@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Core as C, note, clip, audio, makeSf2 } from "./util.mjs";
+const eq = assert.deepEqual, near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
+const ts = c => C.expandClip(c).map(n => n.t);
+
+test("位置と時間の表示", () => {
+  assert.equal(C.posText(0, [4, 4]), "1.1.1"); assert.equal(C.posText(1920 + 480 + 120, [4, 4]), "2.2.2");
+  assert.equal(C.posText(1440, [6, 8]), "2.1.1"); assert.equal(C.timeText(65.27), "01:05.2");
+  near(C.tickToSec(480, 120), .5); near(C.secToTick(.5, 120), 480);
+});
+test("くり返しは中身を並べ、終わりで切る", () => {
+  eq(ts(clip({ len: 1200, loop: 480, notes: [note(0), note(240)] })), [0, 240, 480, 720, 960]);
+  const l = C.expandClip(clip({ len: 480, notes: [note(400, 60, 400)] })); assert.equal(l[0].d, 80);
+});
+test("off より前と、終わりより後ろのノートは鳴らさない", () => {
+  eq(ts(clip({ start: 1000, len: 480, off: 240, notes: [note(0), note(240), note(700), note(720)] })), [1000, 1460]);
+  eq(ts(clip({ start: 0, len: 960, off: 240, loop: 480, notes: [note(0), note(240)] })), [0, 240, 480, 720]);
+});
+test("分割しても鳴る音は変わらない", () => {
+  for (const o of [{}, { loop: 480 }, { off: 120 }, { loop: 480, off: 120, swing: 60 }]) {
+    const c = clip({ start: 960, len: 1920, ...o, notes: [0, 120, 240, 360, 480, 960, 1500].map(t => note(t, 60, 60)) });
+    const [a, b] = C.splitClip(c, 960 + 720, 120), x = [...C.expandClip(a), ...C.expandClip(b)].map(n => [n.t, n.d]);
+    eq(x, C.expandClip(c).map(n => [n.t, n.d])); assert.equal(a.len + b.len, 1920); assert.notEqual(a.id, b.id);
+  }
+  assert.equal(C.splitClip(clip(), 0, 120), null); assert.equal(C.splitClip(clip(), 5000, 120), null);
+});
+test("オーディオの分割と左端の伸縮", () => {
+  const [a, b] = C.splitClip(audio({ dur: 4, off: 1, fi: 3, fo: 3 }), 960, 120);
+  near(a.dur, 1); near(b.off, 2); near(b.dur, 3); assert.equal(a.fo, 0); assert.equal(b.fi, 0); assert.ok(a.fi <= a.dur && b.fo <= b.dur);
+  const c = audio({ start: 960, off: .5, dur: 2 }); C.trimLeft(c, 0, 120); near(c.off, 0); near(c.start, 480); near(c.dur, 2.5);
+});
+test("左端の伸縮で、ノートの曲の上の位置は変わらない", () => {
+  const c = clip({ start: 960, len: 960, notes: [note(0), note(480)] }); C.trimLeft(c, 1200, 120); eq(ts(c), [1440]);
+  C.trimLeft(c, 0, 120); assert.equal(c.start, 960); eq(ts(c), [960, 1440]);
+});
+test("クオンタイズ", () => {
+  const n = [note(10), note(110), note(250)]; assert.equal(C.quantize(n, 120), 3); eq(n.map(x => x.t), [0, 120, 240]);
+  const m = [note(20)]; C.quantize(m, 120, .5); assert.equal(m[0].t, 10);
+});
+test("スイングは 100% で 3 連の位置", () => { assert.equal(C.swingAt(120, 100), 160); assert.equal(C.swingAt(240, 100), 240); assert.equal(C.swingAt(120, 0), 120) });
+test("スケール", () => { assert.ok(C.inScale(64, { root: 0, scale: "major" })); assert.ok(!C.inScale(63, { root: 0, scale: "major" })); assert.ok(C.inScale(63, { root: 0, scale: "none" })); assert.ok(C.inScale(66, { root: 2, scale: "major" })) });
+test("数値の欄の計算", () => { assert.equal(C.calc("１２０＋10*2"), 140); assert.equal(C.calc("(1+2)/2"), 1.5); assert.equal(C.calc("−6"), -6); assert.equal(C.calc("+24"), 24); assert.equal(C.calc("abc"), null); assert.equal(C.calc("1/0"), null) });
+test("フェーダーの位置と dB は行き来できる", () => { for (const d of [-48, -12, 0, 6]) near(C.posDb(C.dbPos(d)), d, 1e-6); assert.equal(C.dbPos(-60), 0); near(C.posDb(1), 6.02, .01) });
+
+test("MIDI を書いて読むと同じ曲になる", () => {
+  const T = (o) => ({ vol: 0, pan: 0, inst: { kind: "synth" }, type: "midi", ...o });
+  const p = { name: "曲", bpm: 93.5, sig: [6, 8], tracks: [T({ name: "ピアノ", clips: [clip({ start: 480, notes: [note(0, 60, 200, 77), note(0, 64, 200, 1), note(300, 60, 100, 127)] })] }), T({ name: "太鼓", type: "drum", clips: [clip({ loop: 480, notes: [note(0, 36)] })] })] };
+  const m = C.parseMidi(C.writeMidi(p, 0, Infinity, () => 5));
+  near(m.bpm, 93.5, .01); eq(m.sig, [6, 8]); assert.equal(m.tracks.length, 2); assert.equal(m.tracks[0].name, "ピアノ"); assert.equal(m.tracks[0].prog, 5); assert.equal(m.tracks[1].ch, 9);
+  eq(m.tracks[0].notes.map(n => [n.t, n.p, n.d, n.v]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), [[480, 60, 200, 77], [480, 64, 200, 1], [780, 60, 100, 127]]);
+  eq(m.tracks[1].notes.map(n => n.t), [0, 480, 960, 1440]);
+});
+test("MIDI：範囲を切って書く", () => {
+  const p = { name: "", bpm: 120, sig: [4, 4], tracks: [{ name: "a", type: "midi", vol: 0, pan: 0, inst: {}, clips: [clip({ notes: [note(0), note(480, 60, 960), note(960)] })] }] };
+  eq(C.parseMidi(C.writeMidi(p, 480, 960)).tracks[0].notes.map(n => [n.t, n.d]), [[0, 480]]);
+});
+test("MIDI：ランニングステータス、長い時間、同じ高さの重なり", () => {
+  const b = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 0,
+    0, 0x90, 60, 100, 0x60, 60, 0, 0x81, 0x40, 62, 90, 0, 62, 80, 0x60, 62, 0, 0x60, 62, 0, 0, 0xff, 0x2f, 0]; b[21] = b.length - 22;
+  eq(C.parseMidi(new Uint8Array(b)).tracks[0].notes.map(n => [n.t, n.p, n.d]), [[0, 60, 480], [1440, 62, 480], [1440, 62, 960]]);
+});
+test("MIDI ではないファイルは断る", () => assert.throws(() => C.parseMidi(new Uint8Array(40)), /MIDI/));
+
+test("WAV", () => {
+  for (const [bits, size] of [[16, 2], [24, 3], [32, 4]]) {
+    const b = C.encodeWav([new Float32Array([0, 1, -1, 2]), new Float32Array(4)], 44100, bits), d = new DataView(b);
+    assert.equal(b.byteLength, 44 + 8 * size); assert.equal(d.getUint32(40, true), 8 * size); assert.equal(d.getUint16(34, true), bits); assert.equal(d.getUint16(20, true), bits === 32 ? 3 : 1);
+  }
+  const d = new DataView(C.encodeWav([new Float32Array([1, 2, -2])], 8000, 24)); assert.equal(d.getUint8(46), 0x7f); assert.equal(d.getUint8(49), 0x7f); assert.equal(d.getUint8(52), 0x80);
+});
+test("ZIP を書いて読むと同じ。壊れていれば断る", () => {
+  assert.equal(C.crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
+  const f = [{ name: "project.json", data: new TextEncoder().encode("{\"a\":1}") }, { name: "assets/あ", data: new Uint8Array(1000).map((_, i) => i) }];
+  const parts = C.zipParts(f), u = new Uint8Array(parts.reduce((s, p) => s + p.length, 0)); let o = 0; for (const p of parts) { u.set(p, o); o += p.length }
+  const z = C.unzip(u); eq([...z.keys()], f.map(x => x.name)); eq(z.get("assets/あ"), f[1].data);
+  u[45] ^= 1; assert.throws(() => C.unzip(u), /壊れ/); assert.throws(() => C.unzip(new Uint8Array(10)), /壊れ/);
+});
+test("OGG：ページの区切りと CRC", () => {
+  const pk = Array.from({ length: 120 }, (_, i) => ({ data: new Uint8Array(200 + i * 3).fill(i), n: 960 })), u = C.muxOpus(pk, { preSkip: 312, total: 100000 }), d = new DataView(u.buffer);
+  let o = 0, n = 0, bytes = 0, last = 0n, flag = 0;
+  while (o < u.length) {
+    assert.equal(String.fromCharCode(...u.subarray(o, o + 4)), "OggS"); assert.equal(d.getUint32(o + 18, true), n); flag = u[o + 5]; last = d.getBigUint64(o + 6, true);
+    const s = u[o + 26], len = u.subarray(o + 27, o + 27 + s).reduce((a, b) => a + b, 0), end = o + 27 + s + len, pg = u.slice(o, end), crc = d.getUint32(o + 22, true); pg.fill(0, 22, 26);
+    let c = 0; for (const b of pg) { c ^= b << 24; for (let k = 0; k < 8; k++)c = c & 0x80000000 ? c << 1 ^ 0x04c11db7 : c << 1 } assert.equal(c >>> 0, crc); if (n > 1) bytes += len; o = end; n++
+  }
+  assert.equal(flag, 4); assert.equal(last, 100312n); assert.equal(bytes, pk.reduce((s, p) => s + p.data.length, 0));
+});
+test("SoundFont", () => {
+  const s = C.parseSf2(makeSf2()); eq(s.presets.map(p => [p.bank, p.prog, p.name]), [[0, 5, "Sine"], [128, 0, "Kit"]]);
+  const r = s.regions(s.presets[0]); eq(r.map(x => [x.k0, x.k1, x.root]), [[0, 59, 69], [60, 127, 72]]); assert.equal(r[0].att, 150); assert.equal(r[0].loop, 1); eq([r[0].ls, r[0].le], [100, 900]); near(r[0].r, 1); near(r[0].sus, 1);
+  assert.equal(s.regions(s.presets[1])[0].att, 50); const f = s.pcm(0, 100); near(f[25], 20000 / 32768, 1e-3);
+  assert.throws(() => C.parseSf2(new Uint8Array(50)), /SoundFont/);
+});
+test("ひな形はどれもノートを作れる", () => {
+  for (const r of C.RHYTHMS) { const n = C.rhythmNotes(r); assert.ok(n.length > 5, r[0]); assert.ok(n.every(x => x.t < 1920 && C.PADNAME[x.p]), r[0]); for (const k in r[1]) assert.equal(r[1][k].length, 16, r[0]) }
+  for (const p of C.PROGS) for (let k = 0; k < 12; k++) { const n = C.progNotes(p, k, 1920); assert.ok(n.every(x => x.p > 35 && x.p < 90), p[0] + k); const pc = new Set(n.filter(x => x.t === 0).map(x => x.p % 12)); assert.ok(pc.has((p[1][0][0] + k) % 12), p[0]) }
+});
+test("打楽器の波形はすべて有限で、大きすぎない", () => { for (const k in C.KITS) for (const p of C.PADS) { const w = C.drumWave(p.p, k, 44100); assert.ok(w.length > 500 && w.every(x => Math.abs(x) <= 1), k + p.name) } });

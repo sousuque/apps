@@ -1,0 +1,1117 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drum Kit</title>
+<meta name="description" content="Virtuosity Drums の高音質サンプルで演奏できる Web ドラムセット">
+<meta name="theme-color" content="#ebeae6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0c0e" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Shared look with ../piano/index.html (Grand Piano) */
+  :root {
+    --bg: #ebeae6;
+    --text: #17181b;
+    --muted: #6b6c70;
+    --case: #141518;
+    --case-hi: #1d1e22;
+    --line: rgba(255, 255, 255, .07);
+    --panel: #0b0c0e;
+    --ink: #f3f2ef;
+    --ink-muted: #8a8b91;
+    --accent: #e9b25f;
+    --accent-soft: rgba(233, 178, 95, .18);
+    --ok: #46c27a;
+    --warn: #e9b25f;
+    --err: #ee6656;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0c0e;
+      --text: #ecebe8;
+      --muted: #85868c;
+      --case: #151619;
+      --case-hi: #1e1f23;
+      --line: rgba(255, 255, 255, .08);
+      color-scheme: dark;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    padding: 28px 16px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button { font: inherit; color: inherit; }
+
+  .app {
+    width: min(1480px, 100%);
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  /* ---------- header ---------- */
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    flex-wrap: wrap;
+    padding: 0 4px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 40px; height: 40px;
+    display: grid; place-items: center;
+    border-radius: 12px;
+    background: var(--case);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 14px -6px rgba(0, 0, 0, .5);
+  }
+  a.logo { transition: background .15s; }
+  a.logo:hover { background: #2a2b30; }
+  h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+  .brand p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+
+  .status {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    color: var(--muted);
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .status .dot {
+    width: 7px; height: 7px; flex: none;
+    border-radius: 50%;
+    background: var(--warn);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .status .bar {
+    width: 72px; height: 3px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
+  .status .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+  .status[data-state="ready"] .dot { background: var(--ok); animation: none; }
+  .status[data-state="warn"] .dot { background: var(--warn); animation: none; }
+  .status[data-state="error"] .dot { background: var(--err); animation: none; }
+  .status:not([data-state="loading"]) .bar { display: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  /* ---------- instrument ---------- */
+  .case {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+    border-radius: 22px;
+    color: var(--ink);
+    background: linear-gradient(180deg, var(--case-hi), var(--case));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .06),
+      0 0 0 1px var(--line),
+      0 40px 80px -30px rgba(0, 0, 0, .55),
+      0 12px 24px -12px rgba(0, 0, 0, .35);
+  }
+
+  .panel {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) auto;
+    gap: 12px;
+  }
+
+  .display {
+    min-height: 92px;
+    min-width: 0;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6), 0 0 0 1px var(--line);
+  }
+  .display .eyebrow {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--accent);
+    transition: opacity .3s;
+  }
+  .display .main {
+    margin-top: 4px;
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color .3s;
+  }
+  .display .sub {
+    margin-top: 5px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .display.idle .main { color: #55565c; }
+  .display.idle .eyebrow { opacity: .45; }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  .mod {
+    min-width: 128px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 9px;
+    border: 0;
+    border-radius: 12px;
+    text-align: left;
+    background: rgba(255, 255, 255, .035);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .mod.wide { min-width: 170px; }
+  .mod-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--ink-muted);
+    letter-spacing: .03em;
+  }
+  .mod-label output { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .mod-value {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    max-width: 150px;
+  }
+  .mod-value span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .toggle { cursor: pointer; transition: background .15s; }
+  .toggle:hover { background: rgba(255, 255, 255, .06); }
+  .led {
+    width: 8px; height: 8px; flex: none;
+    border-radius: 50%;
+    background: #3a3b40;
+    transition: background .12s, box-shadow .12s;
+  }
+  .toggle[aria-pressed="true"] .led { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+
+  .stepper { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .stepper button {
+    width: 26px; height: 26px;
+    display: grid; place-items: center;
+    border: 0;
+    border-radius: 8px;
+    font-size: 15px;
+    line-height: 1;
+    background: rgba(255, 255, 255, .07);
+    cursor: pointer;
+    transition: background .15s;
+  }
+  .stepper button:hover { background: rgba(255, 255, 255, .13); }
+  .stepper output { min-width: 32px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .seg {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, .06);
+  }
+  .seg button {
+    flex: 1;
+    padding: 5px 9px;
+    border: 0;
+    border-radius: 7px;
+    font-size: 12.5px;
+    white-space: nowrap;
+    color: var(--ink-muted);
+    background: none;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"] { font-weight: 600; color: #1b1407; background: var(--accent); }
+
+  input[type="range"] {
+    --val: 50%;
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 16px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  input[type="range"]:focus-visible { outline: none; }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) var(--val), rgba(255, 255, 255, .12) var(--val));
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .5);
+    transition: box-shadow .15s;
+  }
+  input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 5px var(--accent-soft); }
+  input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); }
+  input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
+  input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
+
+  /* ---------- drum kit ---------- */
+  .kit-frame {
+    overflow: hidden;
+    border-radius: 12px;
+    background: radial-gradient(ellipse at 50% 45%, #25262b 0%, #131417 62%, #0a0a0c 100%);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .6);
+  }
+  .felt { height: 4px; background: linear-gradient(180deg, #9a2329, #5d1216); }
+  .kit {
+    display: block;
+    width: 100%;
+    height: clamp(300px, 100vh - 330px, 660px);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .kit.tall { height: auto; }
+  .pad { cursor: pointer; }
+  .pad .body { transform-box: fill-box; transform-origin: center; }
+  .pad .glow { opacity: 0; pointer-events: none; }
+  .kit text { pointer-events: none; text-anchor: middle; font-weight: 500; }
+  .kit .on-head { fill: #6d6e73; }
+  .kit .on-brass { fill: #33250b; }
+  .kit .on-dark { fill: #b4b5ba; }
+  .kit .cap rect { fill: rgba(12, 12, 14, .82); }
+  .kit .cap text { fill: #f3f2ef; font-weight: 600; }
+  .kit .cap { pointer-events: none; }
+  .kit.hide-labels .cap { display: none; }
+
+  /* ---------- footer ---------- */
+  .foot {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 24px;
+    padding: 0 4px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .hints { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  .hints > span { display: inline-flex; align-items: center; gap: 5px; }
+  kbd {
+    min-width: 20px; height: 20px;
+    padding: 0 5px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 5px;
+    font-family: inherit;
+    font-size: 11px;
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--text) 16%, transparent);
+  }
+  .credit a { color: inherit; text-underline-offset: 2px; }
+
+  @media (pointer: coarse) {
+    .hints .pc { display: none; }
+  }
+  @media (max-width: 1180px) {
+    .panel { grid-template-columns: 1fr; }
+    .controls { justify-content: stretch; }
+    .mod { flex: 1 1 128px; }
+    .mod.wide { flex-basis: 170px; }
+    .kit { height: clamp(300px, 100vh - 440px, 660px); }
+  }
+  @media (max-width: 640px) {
+    body { padding: 16px; place-items: start center; }
+    .case { padding: 12px; border-radius: 18px; gap: 12px; }
+    /* The kit comes before the controls, so it is on screen without scrolling */
+    .panel { display: contents; }
+    .controls { order: 1; }
+    .display { min-height: 80px; }
+    .display .main { font-size: 24px; }
+    .mod, .mod.wide { flex-basis: calc(50% - 5px); min-width: 0; }
+  }
+  /* Phones in landscape: the kit gets the whole screen height, controls scroll below */
+  @media (max-height: 520px) and (orientation: landscape) {
+    body { padding: 10px 14px; place-items: start center; }
+    .kit-frame { order: -1; }
+    .kit { height: calc(100vh - 100px); min-height: 230px; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div class="brand">
+      <a class="logo" href="../index.html" aria-label="楽器一覧へ戻る" title="楽器一覧へ戻る">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <ellipse cx="12" cy="11" rx="8.5" ry="3.4"/>
+          <path d="M3.5 11v6c0 1.9 3.8 3.4 8.5 3.4s8.5-1.5 8.5-3.4v-6"/>
+          <path d="M13 10.5 20.5 3M10 10 5 3.6"/>
+        </svg>
+      </a>
+      <div>
+        <h1>Drum Kit</h1>
+        <p>ジャズドラムセット · Virtuosity Drums サンプル</p>
+      </div>
+    </div>
+    <div class="status" id="status" data-state="loading" role="status">
+      <span class="dot"></span>
+      <span id="statusText">音源を読み込み中…</span>
+      <span class="bar"><i id="statusBar"></i></span>
+    </div>
+  </header>
+
+  <section class="case" aria-label="ドラムセット">
+    <div class="panel">
+      <div class="display idle" id="display">
+        <div class="eyebrow" id="dEyebrow">Ready</div>
+        <div class="main" id="dMain">—</div>
+        <div class="sub" id="dSub"></div>
+      </div>
+
+      <div class="controls">
+        <label class="mod">
+          <span class="mod-label">音量 <output id="volumeOut">80</output></span>
+          <input type="range" id="volume" min="0" max="100" value="80">
+        </label>
+        <label class="mod">
+          <span class="mod-label">リバーブ <output id="reverbOut">15</output></span>
+          <input type="range" id="reverb" min="0" max="100" value="15">
+        </label>
+        <div class="mod">
+          <span class="mod-label">チューニング（半音）</span>
+          <div class="stepper">
+            <button type="button" id="tuneDown" aria-label="太鼓の音程を下げる">−</button>
+            <output id="tuneOut">0</output>
+            <button type="button" id="tuneUp" aria-label="太鼓の音程を上げる">+</button>
+          </div>
+        </div>
+        <div class="mod wide">
+          <span class="mod-label">配置</span>
+          <div class="seg" id="handSeg" role="group" aria-label="配置">
+            <button type="button" data-hand="right" aria-pressed="true">右利き</button>
+            <button type="button" data-hand="left" aria-pressed="false">左利き</button>
+          </div>
+        </div>
+        <button type="button" class="mod toggle" id="labelsBtn" aria-pressed="true">
+          <span class="mod-label">キー表示</span>
+          <span class="mod-value"><span class="led"></span><span id="labelsState">ON</span></span>
+        </button>
+        <button type="button" class="mod toggle" id="midiBtn" aria-pressed="false">
+          <span class="mod-label">MIDI 入力</span>
+          <span class="mod-value"><span class="led"></span><span id="midiState">接続する</span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="kit-frame">
+      <div class="felt"></div>
+      <svg class="kit" id="kit" role="group" aria-label="上から見たドラムセット"></svg>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="hints">
+      <span class="pc"><kbd>Space</kbd> キック</span>
+      <span class="pc"><kbd>Shift</kbd> 同時押しで弱く</span>
+      <span class="pc"><kbd>←</kbd><kbd>→</kbd> チューニング</span>
+      <span>打面の中心ほど強い音</span>
+      <span>ハイハットは内側でクローズ、外側でオープン</span>
+      <span>スネアの縁でリムショット</span>
+    </div>
+    <div class="credit">
+      Samples: <a href="https://github.com/sfzinstruments/virtuosity_drums" target="_blank" rel="noopener">Virtuosity Drums</a>
+      by Versilian Studios &amp; Karoryfer Samples · CC0
+    </div>
+  </footer>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- small helpers ----------
+  const $ = id => document.getElementById(id);
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const store = {
+    get(key, fallback) {
+      try { const v = localStorage.getItem('drums.' + key); return v == null ? fallback : JSON.parse(v); }
+      catch { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem('drums.' + key, JSON.stringify(value)); } catch { /* storage unavailable */ }
+    }
+  };
+
+  // ---------- samples ----------
+  // Virtuosity Drums (CC0), web-sized build: https://github.com/jonsatella/ludodex-samples
+  // The first source is pinned to a commit; the second is the pack's own site, used if the CDN fails.
+  const SOURCES = [
+    'https://cdn.jsdelivr.net/gh/jonsatella/ludodex-samples@fdcbbf86f867841933082a29f57349a87de4bd7f/drums-virtuosity/',
+    'https://jonsatella.github.io/ludodex-samples/drums-virtuosity/'
+  ];
+  const EXT = new Audio().canPlayType('audio/ogg; codecs="vorbis"') ? '.ogg' : '.m4a';
+
+  // layers: [highest MIDI velocity, recorded takes to alternate between], softest first
+  const takes = (name, tops, ids, rr) => tops.map((top, i) => ({
+    top,
+    files: rr ? Array.from({ length: rr }, (_, r) => `oh_${name}_vl${ids[i]}_rr${r + 1}`) : [`oh_${name}_vl${ids[i]}`]
+  }));
+  const T3 = [42, 85, 127], T4 = [32, 64, 95, 127], T6 = [21, 42, 64, 85, 106, 127], T8 = [16, 32, 48, 64, 79, 95, 111, 127];
+  const SAMPLES = {
+    kick:     takes('kick_snon', T4, [1, 2, 3, 4], 2),
+    snare:    takes('snare_center', T8, [5, 9, 14, 18, 23, 27, 32, 36]),
+    rimshot:  takes('snare_rimshot', T6, [2, 4, 6, 8, 10, 12]),
+    cross:    takes('snare_crossstick', T6, [3, 5, 8, 11, 13, 16]),
+    htom:     takes('htom_center', T6, [3, 5, 8, 11, 13, 16]),
+    ltom:     takes('ltom_center', T6, [3, 5, 8, 11, 13, 16]),
+    hhClosed: takes('hh_closed', T4, [1, 2, 3, 4], 2),
+    hhOpen:   takes('hh_open', T3, [1, 3, 4], 2),
+    hhPedal:  takes('hh_pedal', T3, [1, 2, 3], 2),
+    crash:    takes('crash_crash', T3, [1, 2, 3], 2),
+    sizzle:   takes('crash_sizzle', [64, 127], [2, 3], 1),
+    ride:     takes('ride_ride', T3, [1, 2, 3], 2),
+    bell:     takes('ride_bell', T3, [1, 2, 3], 1)
+  };
+
+  // ---------- sounds ----------
+  // semis: offset from the recorded pitch / tuned: follows the tuning control / trim: dB to balance the overhead-mic
+  // levels against the snare / synth: stand-in [Hz, tone, noise, seconds]
+  const SOUNDS = {
+    kick:     { ja: 'キック',               en: 'Bass drum',         set: 'kick',     tuned: true, trim: 7, synth: [55, 1, .12, .35] },
+    snare:    { ja: 'スネア',               en: 'Snare drum',        set: 'snare',    tuned: true, synth: [185, .45, .6, .2] },
+    rimshot:  { ja: 'リムショット',         en: 'Snare rimshot',     set: 'rimshot',  tuned: true, synth: [240, .6, .7, .2] },
+    cross:    { ja: 'クロススティック',     en: 'Snare cross-stick', set: 'cross',    tuned: true, trim: 3, synth: [820, .5, .15, .06] },
+    tom1:     { ja: 'ハイタム',             en: 'High tom',          set: 'htom',     tuned: true, semis: 2, trim: 1, synth: [170, .9, .08, .4] },
+    tom2:     { ja: 'ミドルタム',           en: 'Mid tom',           set: 'htom',     tuned: true, semis: -1, trim: 1, synth: [135, .9, .08, .5] },
+    floor:    { ja: 'フロアタム',           en: 'Floor tom',         set: 'ltom',     tuned: true, trim: 4, synth: [92, .95, .08, .6] },
+    hhClosed: { ja: 'ハイハット クローズ',  en: 'Hi-hat closed',     set: 'hhClosed', trim: 5, synth: [0, 0, .5, .06] },
+    hhOpen:   { ja: 'ハイハット オープン',  en: 'Hi-hat open',       set: 'hhOpen',   synth: [0, 0, .5, .5] },
+    hhPedal:  { ja: 'ハイハット ペダル',    en: 'Hi-hat pedal',      set: 'hhPedal',  trim: 10, synth: [0, 0, .35, .05] },
+    crash:    { ja: 'クラッシュ',           en: 'Crash cymbal',      set: 'crash',    trim: 8, synth: [0, 0, .6, 1.4] },
+    sizzle:   { ja: 'シズル',               en: 'Sizzle cymbal',     set: 'sizzle',   trim: 8, synth: [0, 0, .6, 1.8] },
+    ride:     { ja: 'ライド',               en: 'Ride cymbal',       set: 'ride',     trim: 7, synth: [0, 0, .35, 1] },
+    bell:     { ja: 'ライド ベル',          en: 'Ride bell',         set: 'bell',     trim: 8, synth: [780, .3, .2, 1] }
+  };
+  const KB_VELOCITY = 0.8, KB_SOFT = 0.4;
+  const MAX_VOICES = 48, MAX_PER_SOUND = 5;
+
+  // ---------- audio graph ----------
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ latencyHint: 'interactive' });
+  const bus = ctx.createGain();
+  const dry = ctx.createGain();
+  const wet = ctx.createGain();
+  const reverb = ctx.createConvolver();
+  const limiter = ctx.createDynamicsCompressor();
+  const master = ctx.createGain();
+
+  // Only catches stacked hits; a slower attack than the piano's keeps the stick transients
+  limiter.threshold.value = -6;
+  limiter.knee.value = 6;
+  limiter.ratio.value = 8;
+  limiter.attack.value = 0.004;
+  limiter.release.value = 0.12;
+
+  bus.connect(dry).connect(limiter);
+  bus.connect(reverb).connect(wet).connect(limiter);
+  limiter.connect(master).connect(ctx.destination);
+  reverb.buffer = makeImpulse(1.6, 0.012);
+
+  // Synthetic room: stereo noise that darkens and decays over time
+  function makeImpulse(seconds, preDelay) {
+    const rate = ctx.sampleRate;
+    const len = Math.floor(rate * seconds);
+    const pre = Math.floor(rate * preDelay);
+    const ir = ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch);
+      let lp = 0;
+      for (let i = pre; i < len; i++) {
+        const t = (i - pre) / (len - pre);
+        lp += (0.9 - 0.75 * t) * ((Math.random() * 2 - 1) - lp);
+        data[i] = lp * Math.pow(1 - t, 2.2) * Math.exp(-3 * t);
+      }
+    }
+    return ir;
+  }
+
+  const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  noise.getChannelData(0).forEach((_, i, d) => { d[i] = Math.random() * 2 - 1; });
+
+  function setParam(param, value) {
+    if (ctx.state === 'running') param.setTargetAtTime(value, ctx.currentTime, 0.02);
+    else param.value = value;
+  }
+
+  function resumeAudio() {
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach(type =>
+    window.addEventListener(type, resumeAudio, { capture: true, passive: true }));
+
+  // ---------- sample loading ----------
+  const buffers = new Map();  // file name -> { buffer, start } — start: seconds of lead-in to skip
+  const statusEl = $('status');
+
+  function setStatus(state, text, progress) {
+    statusEl.dataset.state = state;
+    $('statusText').textContent = text;
+    if (progress != null) $('statusBar').style.width = (progress * 100) + '%';
+  }
+
+  const decode = data => new Promise((resolve, reject) => ctx.decodeAudioData(data, resolve, reject));
+
+  // Recordings start a few ms before the hit; skipping that keeps playing tight
+  function findOnset(buffer) {
+    const data = buffer.getChannelData(0);
+    let peak = 0;
+    for (const x of data) peak = Math.max(peak, Math.abs(x));
+    const i = data.findIndex(x => Math.abs(x) > peak * 0.1);
+    return Math.max(0, i / buffer.sampleRate - 0.002);
+  }
+
+  async function loadFile(name) {
+    let error;
+    for (const base of SOURCES) {
+      try {
+        const res = await fetch(base + name + EXT);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const buffer = await decode(await res.arrayBuffer());
+        buffers.set(name, { buffer, start: findOnset(buffer) });
+        return;
+      } catch (err) { error = err; }
+    }
+    throw error;
+  }
+
+  async function loadSamples() {
+    // The layer nearest normal playing strength first, so every drum is usable soonest
+    const usual = KB_VELOCITY * 127;
+    const files = Object.values(SAMPLES).flat()
+      .sort((a, b) => Math.abs(a.top - usual) - Math.abs(b.top - usual))
+      .flatMap(layer => layer.files);
+    let done = 0, failed = 0;
+    setStatus('loading', `音源を読み込み中 0 / ${files.length}`, 0);
+    await Promise.all(files.map(async name => {
+      try { await loadFile(name); }
+      catch (err) { failed++; console.warn('Sample failed:', name, err); }
+      done++;
+      setStatus('loading', `音源を読み込み中 ${done} / ${files.length}`, done / files.length);
+    }));
+    if (!failed) setStatus('ready', `準備完了 · ${Object.keys(SOUNDS).length}種類の音`);
+    else if (failed < files.length) setStatus('warn', `${failed} 件の音源を読み込めませんでした`);
+    else setStatus('error', '音源を読み込めません — 簡易音源で再生中');
+  }
+
+  // ---------- voices ----------
+  const pool = [];            // every live voice, oldest first
+  const turn = new Map();     // layer -> index of the take to play next
+
+  function pickSample(set, vel) {
+    const ready = SAMPLES[set].filter(l => l.files.some(f => buffers.has(f)));
+    if (!ready.length) return null;
+    const layer = ready.find(l => vel <= l.top) || ready[ready.length - 1];
+    const files = layer.files.filter(f => buffers.has(f));
+    const i = (turn.get(layer) || 0) % files.length;
+    turn.set(layer, i + 1);
+    // Layers are recorded at their natural level, so gain only bridges the steps between them
+    return { ...buffers.get(files[i]), gain: Math.pow(vel / layer.top, 2) };
+  }
+
+  function playSound(id, velocity) {
+    resumeAudio();
+    const s = SOUNDS[id];
+    const now = ctx.currentTime;
+    const vel = clamp(Math.round(velocity * 127), 1, 127);
+    const rate = Math.pow(2, ((s.semis || 0) + (s.tuned ? tuning : 0)) / 12);
+
+    // The hats closing cuts off an open hat that is still ringing
+    if (id === 'hhClosed' || id === 'hhPedal') pool.filter(v => v.id === 'hhOpen').forEach(v => fadeVoice(v, 0.02));
+
+    const out = ctx.createGain();
+    out.connect(bus);
+    const sample = pickSample(s.set, vel);
+    let src;
+    if (sample) {
+      src = ctx.createBufferSource();
+      src.buffer = sample.buffer;
+      src.playbackRate.value = rate;
+      out.gain.setValueAtTime(0, now);
+      out.gain.linearRampToValueAtTime(sample.gain * Math.pow(10, (s.trim || 0) / 20), now + 0.001);
+      src.connect(out);
+      src.start(now, sample.start);
+    } else {
+      src = startSynth(s, rate, out, now);
+      out.gain.value = Math.pow(vel / 127, 2) * 0.6;
+    }
+
+    const voice = { id, src, out, fading: false };
+    src.onended = () => {
+      out.disconnect();
+      const i = pool.indexOf(voice);
+      if (i >= 0) pool.splice(i, 1);
+    };
+    pool.push(voice);
+    const same = pool.filter(v => v.id === id && !v.fading);
+    if (same.length > MAX_PER_SOUND) fadeVoice(same[0], 0.05);
+    else if (pool.length > MAX_VOICES) {
+      const victim = pool.find(v => !v.fading);
+      if (victim) fadeVoice(victim, 0.03);
+    }
+  }
+
+  // Fallback tone while samples are missing: a pitched body plus a burst of noise
+  function startSynth({ synth: [hz, tone, hiss, seconds] }, rate, out, now) {
+    const decay = (level, tau) => {
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(level, now);
+      g.gain.setTargetAtTime(0, now, tau);
+      g.connect(out);
+      return g;
+    };
+    if (tone) {
+      const osc = ctx.createOscillator();
+      osc.frequency.setValueAtTime(hz * rate * 1.8, now);
+      osc.frequency.exponentialRampToValueAtTime(hz * rate, now + 0.05);
+      osc.connect(decay(tone, seconds / 4));
+      osc.start(now);
+      osc.stop(now + seconds * 2);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = tone ? 1200 : 6500;
+    src.connect(filter).connect(decay(hiss, seconds / 4));
+    src.start(now);
+    src.stop(now + seconds * 2);
+    return src;
+  }
+
+  function fadeVoice(voice, tau) {
+    if (voice.fading) return;
+    voice.fading = true;
+    const now = ctx.currentTime;
+    const g = voice.out.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.setTargetAtTime(0, now, tau);
+    try { voice.src.stop(now + tau * 10); } catch { /* already stopped */ }
+  }
+
+  // ---------- kit layout ----------
+  // Seen from above, drummer at the bottom, right-handed; x is mirrored for left-handed kits
+  const LAYOUTS = {
+    wide: {
+      w: 1200, h: 600, font: 16,
+      shell: [600, 30, 236, 300], kickPedal: [600, 455, 96, 200], hatPedal: [196, 505, 58, 130],
+      tom1: [505, 205, 84], tom2: [695, 205, 90], snare: [385, 430, 108], floor: [815, 445, 118],
+      hat: [165, 300, 112], crash: [335, 128, 116], sizzle: [880, 125, 108], ride: [1020, 325, 138]
+    },
+    tall: {
+      w: 700, h: 900, font: 23,
+      shell: [352, 120, 230, 330], kickPedal: [350, 805, 130, 160], hatPedal: [62, 655, 66, 150],
+      tom1: [262, 275, 86], tom2: [444, 275, 90], snare: [240, 600, 108], floor: [500, 635, 120],
+      hat: [120, 420, 108], crash: [145, 135, 120], sizzle: [555, 135, 120], ride: [575, 425, 122]
+    }
+  };
+  const tallScreen = matchMedia('(max-width: 640px) and (orientation: portrait)');
+
+  // Zone borders as a fraction of the pad's radius
+  const SNARE_RIM = 0.86, HAT_INNER = 0.62, RIDE_BELL = 0.3;
+
+  // ---------- kit drawing ----------
+  const kitEl = $('kit');
+  let glows = {};             // sound id -> element that lights up
+  let bodies = {};            // sound id -> element that moves
+  let hand = store.get('hand', 'right') === 'left' ? 'left' : 'right';
+
+  const DEFS = `<defs>
+    <radialGradient id="gHead" cx=".42" cy=".36" r=".75"><stop offset="0" stop-color="#fdfcf9"/><stop offset=".6" stop-color="#eeece6"/><stop offset="1" stop-color="#cfccc3"/></radialGradient>
+    <linearGradient id="gHoop" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f2f2f3"/><stop offset=".35" stop-color="#8d8e94"/><stop offset=".6" stop-color="#d9dadd"/><stop offset="1" stop-color="#5a5b60"/></linearGradient>
+    <radialGradient id="gBrass"><stop offset="0" stop-color="#f3d58d"/><stop offset=".22" stop-color="#c99a45"/><stop offset=".26" stop-color="#e3bb68"/><stop offset=".7" stop-color="#cc9d49"/><stop offset="1" stop-color="#a87a30"/></radialGradient>
+    <linearGradient id="gShell"><stop offset="0" stop-color="#3d0b0e"/><stop offset=".3" stop-color="#9a2329"/><stop offset=".45" stop-color="#c04a4e"/><stop offset=".6" stop-color="#8a1d23"/><stop offset="1" stop-color="#36090c"/></linearGradient>
+    <linearGradient id="gPedal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f9096"/><stop offset=".5" stop-color="#c9cacd"/><stop offset="1" stop-color="#77787e"/></linearGradient>
+    <linearGradient id="gStick"><stop offset="0" stop-color="#e8c896"/><stop offset="1" stop-color="#c79b5e"/></linearGradient>
+    <filter id="fShadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#000" flood-opacity=".55"/></filter>
+    <filter id="fSoft"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>`;
+
+  const circle = (x, y, r, attrs) => `<circle cx="${x}" cy="${y}" r="${r}" ${attrs}/>`;
+  const glow = (id, shape) => `<g class="glow" data-glow="${id}">${shape}</g>`;
+  const GLOW = 'fill="#e9b25f" fill-opacity=".62"';
+
+  function drumSvg(pad, sound, x, y, r) {
+    let lugs = '';
+    for (let i = 0; i < 8; i++) {
+      const a = (i + .5) * Math.PI / 4;
+      lugs += circle((x + Math.cos(a) * r * .955).toFixed(1), (y + Math.sin(a) * r * .955).toFixed(1), r * .035, 'fill="#3c3d42"');
+    }
+    const ring = pad === 'snare'
+      ? glow('rimshot', circle(x, y, r * .93, `fill="none" stroke="#e9b25f" stroke-width="${r * .14}"`)) : '';
+    return `<g class="pad" data-pad="${pad}"><g class="body" data-body="${sound}">
+      ${circle(x, y, r, 'fill="#5d1216" filter="url(#fShadow)"')}
+      ${circle(x, y, r * .955, `fill="none" stroke="url(#gHoop)" stroke-width="${r * .09}"`)}${lugs}
+      ${circle(x, y, r * .9, 'fill="url(#gHead)"')}
+      ${circle(x, y, r * .78, 'fill="none" stroke="#000" stroke-opacity=".05" stroke-width="2"')}
+      ${glow(sound, circle(x, y, r * .9, GLOW))}${ring}</g></g>`;
+  }
+
+  function cymbalSvg(pad, sound, x, y, r) {
+    let grooves = '';
+    for (let f = .36; f < .98; f += .075) grooves += circle(x, y, (r * f).toFixed(1), 'fill="none" stroke="#5b3d0e" stroke-opacity=".17"');
+    // Two opposite light streaks, like polished bronze under a lamp
+    const at = (deg, d) => `${(x + Math.cos(deg * Math.PI / 180) * d).toFixed(1)} ${(y + Math.sin(deg * Math.PI / 180) * d).toFixed(1)}`;
+    const streak = deg => `<path d="M${x} ${y}L${at(deg - 13, r * .93)}A${r * .93} ${r * .93} 0 0 1 ${at(deg + 13, r * .93)}Z" fill="#fff6dc" fill-opacity=".42" filter="url(#fSoft)"/>`;
+    const ringMid = (HAT_INNER + 1) / 2;
+    const lights = pad === 'hat'
+      ? glow('hhClosed', circle(x, y, r * HAT_INNER, GLOW.replace('#e9b25f', '#fff3d6'))) +
+        glow('hhOpen', circle(x, y, r * ringMid, `fill="none" stroke="#fff3d6" stroke-opacity=".62" stroke-width="${r * (1 - HAT_INNER)}"`))
+      : glow(sound, circle(x, y, r, 'fill="#fff3d6" fill-opacity=".55"')) +
+        (pad === 'ride' ? glow('bell', circle(x, y, r * RIDE_BELL, 'fill="#fff" fill-opacity=".85"')) : '');
+    const zone = pad === 'hat' ? circle(x, y, r * HAT_INNER, 'fill="none" stroke="#5b3d0e" stroke-opacity=".5" stroke-width="1.5" stroke-dasharray="4 5"') : '';
+    return `<g class="pad" data-pad="${pad}"><g class="body" data-body="${sound}">
+      ${circle(x, y, r, 'fill="url(#gBrass)" filter="url(#fShadow)"')}${streak(-52)}${streak(128)}${grooves}
+      ${circle(x, y, r * (pad === 'ride' ? RIDE_BELL : .24), 'fill="#dcb25e" stroke="#7d5a1e" stroke-opacity=".5"')}${zone}
+      ${circle(x, y, r - 1, 'fill="none" stroke="#ffe9b8" stroke-opacity=".45" stroke-width="1.5"')}
+      ${lights}${circle(x, y, 6, 'fill="#2a2b2f" stroke="#8d8e94" stroke-width="1.5"')}</g></g>`;
+  }
+
+  function pedalSvg(pad, sound, [x, y, w, h]) {
+    let grip = '';
+    for (let i = 1; i < 6; i++) grip += `<path d="M${x - w * .3} ${y - h * .5 + h * i / 7}h${w * .6}" stroke="#3c3d42" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>`;
+    const box = `x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${w * .2}"`;
+    return `<g class="pad" data-pad="${pad}"><g class="body" data-body="${sound}">
+      <rect ${box} fill="url(#gPedal)" filter="url(#fShadow)"/>${grip}
+      ${glow(sound, `<rect ${box} ${GLOW}/>`)}</g></g>`;
+  }
+
+  function shellSvg([x, y, w, h]) {
+    const hoop = yy => `<rect x="${x - w / 2 - 7}" y="${yy}" width="${w + 14}" height="15" rx="5" fill="#17181b" stroke="#fff" stroke-opacity=".12"/>`;
+    return `<g class="pad" data-pad="kick"><rect x="${x - w / 2}" y="${y}" width="${w}" height="${h}" rx="6" fill="url(#gShell)" filter="url(#fShadow)"/>
+      ${hoop(y - 4)}${hoop(y + h - 11)}</g>`;
+  }
+
+  const text = (str, x, y, cls, size) => `<text class="${cls}" x="${x}" y="${y}" font-size="${size}">${str}</text>`;
+  const escapeXml = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+  function capSvg(sound, x, y, size) {
+    const codes = Object.keys(KEYS).filter(code => KEYS[code] === sound);
+    const names = codes.map(labelFor);
+    const h = size * 1.45, gap = 4;
+    const widths = names.map(n => Math.max(h, n.length * size * .62 + size * .8));
+    let left = x - (widths.reduce((a, b) => a + b) + gap * (names.length - 1)) / 2;
+    return names.map((name, i) => {
+      const out = `<g class="cap"><rect x="${left}" y="${y - h / 2}" width="${widths[i]}" height="${h}" rx="5"/>
+        <text x="${left + widths[i] / 2}" y="${y + size * .35}" font-size="${size}">${escapeXml(name)}</text></g>`;
+      left += widths[i] + gap;
+      return out;
+    }).join('');
+  }
+
+  function renderKit() {
+    const tall = tallScreen.matches;
+    const L = tall ? LAYOUTS.tall : LAYOUTS.wide;
+    const f = L.font;
+    const flip = hand === 'left';
+    const at = key => { const [x, ...rest] = L[key]; return [flip ? L.w - x : x, ...rest]; };
+    const tom1 = at('tom1'), tom2 = at('tom2'), snare = at('snare'), floor = at('floor');
+    const hat = at('hat'), crash = at('crash'), sizzle = at('sizzle'), ride = at('ride');
+    const kickPedal = at('kickPedal'), hatPedal = at('hatPedal');
+
+    // Cross-stick: a stick lying over the near side of the snare
+    const side = flip ? -1 : 1;
+    const [sx, sy, sr] = snare;
+    const stick = [sx - side * sr * .72, sy + sr * .86, sx + side * sr * 1.12, sy + sr * .5];
+    const line = `x1="${stick[0]}" y1="${stick[1]}" x2="${stick[2]}" y2="${stick[3]}" stroke-linecap="round"`;
+    const stickSvg = `<g class="pad" data-pad="cross"><g class="body" data-body="cross">
+      <line ${line} stroke="#000" stroke-opacity="0" stroke-width="${sr * .34}"/>
+      <line ${line} stroke="#9c7238" stroke-width="${sr * .125}" filter="url(#fShadow)"/>
+      <line ${line} stroke="#e2bf88" stroke-width="${sr * .085}"/>
+      ${glow('cross', `<line ${line} stroke="#e9b25f" stroke-width="${sr * .2}"/>`)}</g></g>`;
+
+    const title = (id, [x, y], cls, dy = 0) => text(SOUNDS[id].ja, x, y + dy - f * .55, cls, f) + capSvg(id, x, y + dy + f * .85, f * .92);
+    const [hx, hy, hr] = hat, [rx, ry, rr] = ride;
+    const labels = [
+      title('tom1', tom1, 'on-head'), title('tom2', tom2, 'on-head'), title('floor', floor, 'on-head'),
+      title('snare', snare, 'on-head', -sr * .12),
+      capSvg('rimshot', sx, sy - sr * .93, f * .92),
+      capSvg('cross', stick[2], stick[3], f * .92),
+      title('crash', crash, 'on-brass', crash[2] * .55), title('sizzle', sizzle, 'on-brass', sizzle[2] * .55),
+      title('ride', ride, 'on-brass', rr * .6), capSvg('bell', rx, ry - rr * .13, f * .92),
+      text('クローズ', hx, hy + hr * .33, 'on-brass', f), capSvg('hhClosed', hx, hy - hr * .32, f * .92),
+      text('オープン', hx, hy + hr * .85, 'on-brass', f), capSvg('hhOpen', hx, hy - hr * .81, f * .92),
+      text('キック', kickPedal[0], kickPedal[1] + kickPedal[3] / 2 - f * .8, 'on-head', f).replace('on-head', 'on-brass'),
+      capSvg('kick', kickPedal[0], kickPedal[1] + kickPedal[3] * .22, f * .92),
+      capSvg('hhPedal', hatPedal[0], hatPedal[1] + hatPedal[3] * .3, f * .92)
+    ].join('');
+
+    kitEl.setAttribute('viewBox', `0 0 ${L.w} ${L.h}`);
+    kitEl.classList.toggle('tall', tall);
+    kitEl.innerHTML = DEFS + shellSvg(at('shell')) +
+      pedalSvg('kick', 'kick', kickPedal) + pedalSvg('hatPedal', 'hhPedal', hatPedal) +
+      drumSvg('tom1', 'tom1', ...tom1) + drumSvg('tom2', 'tom2', ...tom2) +
+      drumSvg('floor', 'floor', ...floor) + drumSvg('snare', 'snare', ...snare) + stickSvg +
+      cymbalSvg('hat', 'hhClosed', ...hat) + cymbalSvg('crash', 'crash', ...crash) +
+      cymbalSvg('sizzle', 'sizzle', ...sizzle) + cymbalSvg('ride', 'ride', ...ride) + labels;
+
+    glows = {}; bodies = {};
+    kitEl.querySelectorAll('[data-glow]').forEach(el => { glows[el.dataset.glow] = el; });
+    kitEl.querySelectorAll('[data-body]').forEach(el => { bodies[el.dataset.body] = el; });
+    bodies.rimshot = bodies.snare;
+    bodies.hhOpen = bodies.hhClosed;
+    bodies.bell = bodies.ride;
+    pads = { tom1, tom2, snare, floor, hat, crash, sizzle, ride };
+  }
+  let pads = {};              // round pads -> [x, y, r] as drawn
+
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const CYMBALS = ['hhClosed', 'hhOpen', 'crash', 'sizzle', 'ride', 'bell'];
+
+  function animateHit(id, v) {
+    glows[id].animate([{ opacity: .35 + .65 * v }, { opacity: 0 }], { duration: 320, easing: 'ease-out' });
+    if (calm.matches) return;
+    if (CYMBALS.includes(id)) {
+      // Cymbals tilt on their stand and settle
+      const big = id === 'crash' || id === 'sizzle' ? 1 : .4;
+      const tilt = k => ({ transform: `translate(${k * 5 * v * big}px, 0) scale(${1 - Math.abs(k) * .05 * v * big}, 1)` });
+      bodies[id].animate([tilt(0), tilt(1), tilt(-.7), tilt(.4), tilt(-.2), tilt(0)], { duration: 250 + 650 * big, easing: 'ease-out' });
+    } else {
+      bodies[id].animate([{ transform: `scale(${1 - .03 * v})` }, { transform: 'scale(1)' }], { duration: 140, easing: 'ease-out' });
+    }
+  }
+
+  // ---------- hitting ----------
+  function hit(id, velocity) {
+    playSound(id, velocity);
+    animateHit(id, velocity);
+    showHit(id, velocity);
+  }
+
+  // Which sound a point on a pad makes, and how hard: nearer the centre of the playing area is louder
+  function soundAt(pad, clientX, clientY) {
+    if (pad === 'kick') return ['kick', 0.85];
+    if (pad === 'hatPedal') return ['hhPedal', 0.8];
+    if (pad === 'cross') return ['cross', 0.8];
+    const [x, y, r] = pads[pad];
+    const p = new DOMPoint(clientX, clientY).matrixTransform(kitEl.getScreenCTM().inverse());
+    const d = Math.hypot(p.x - x, p.y - y) / r;
+    const strength = t => 1 - 0.6 * clamp(t, 0, 1);
+    if (pad === 'snare') return d > SNARE_RIM ? ['rimshot', 0.85] : ['snare', strength(d / SNARE_RIM)];
+    if (pad === 'hat') return d > HAT_INNER ? ['hhOpen', 0.8] : ['hhClosed', strength(d / HAT_INNER)];
+    if (pad === 'ride') return d < RIDE_BELL ? ['bell', 0.85] : ['ride', strength((d - RIDE_BELL) / (1 - RIDE_BELL))];
+    return [pad, strength(d)];
+  }
+
+  kitEl.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const pad = e.target.closest('[data-pad]');
+    if (!pad) return;
+    e.preventDefault();
+    hit(...soundAt(pad.dataset.pad, e.clientX, e.clientY));
+  });
+  kitEl.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ---------- PC keyboard ----------
+  // Physical key positions (event.code), so it works on US and JIS layouts alike
+  const KEYS = {
+    Space: 'kick',
+    KeyF: 'snare', KeyG: 'snare', KeyD: 'rimshot', KeyS: 'cross',
+    KeyR: 'tom1', KeyT: 'tom2', KeyY: 'floor',
+    KeyH: 'hhClosed', KeyJ: 'hhClosed', KeyK: 'hhOpen', KeyN: 'hhPedal',
+    KeyU: 'crash', KeyI: 'sizzle', KeyL: 'ride', KeyO: 'bell'
+  };
+  let layoutMap = null;
+  const labelFor = code => code === 'Space' ? 'Space'
+    : ((layoutMap && layoutMap.get(code)) || code.replace(/^Key/, '')).toUpperCase();
+
+  if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
+    navigator.keyboard.getLayoutMap().then(map => { layoutMap = map; renderKit(); }).catch(() => {});
+  }
+
+  window.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && e.target.tagName !== 'INPUT') {
+      e.preventDefault();
+      if (!e.repeat) setTuning(tuning + (e.code === 'ArrowRight' ? 1 : -1));
+      return;
+    }
+    const id = KEYS[e.code];
+    if (!id) return;
+    e.preventDefault();
+    if (!e.repeat) hit(id, e.shiftKey ? KB_SOFT : KB_VELOCITY);
+  });
+  // Space is the bass drum, so it must not also press a focused button (Enter still does)
+  window.addEventListener('keyup', e => { if (e.code === 'Space') e.preventDefault(); });
+
+  // ---------- display ----------
+  const displayEl = $('display');
+  const DYNAMICS = [[24, 'pp'], [44, 'p'], [64, 'mp'], [84, 'mf'], [108, 'f'], [127, 'ff']];
+  const TOGETHER_MS = 45;     // hits this close count as one stroke
+  let stroke = [], strokeAt = 0, idleTimer = 0;
+
+  $('dSub').textContent = matchMedia('(pointer: coarse)').matches
+    ? 'ドラムをタップして演奏' : 'ドラムをクリック、またはキーボードで演奏';
+
+  function showHit(id, velocity) {
+    const now = performance.now();
+    if (now - strokeAt > TOGETHER_MS) { stroke = []; strokeAt = now; }
+    if (!stroke.includes(id)) stroke.push(id);
+    const vel = clamp(Math.round(velocity * 127), 1, 127);
+    $('dEyebrow').textContent = stroke.map(s => SOUNDS[s].en).join(' + ');
+    $('dMain').textContent = stroke.map(s => SOUNDS[s].ja).join(' + ');
+    $('dSub').textContent = `強さ ${vel} · ${DYNAMICS.find(([top]) => vel <= top)[1]}`;
+    displayEl.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => displayEl.classList.add('idle'), 900);
+  }
+
+  // ---------- controls ----------
+  function bindRange(input, output, key, apply) {
+    input.value = store.get(key, +input.value);
+    const update = () => {
+      input.style.setProperty('--val', input.value + '%');
+      output.textContent = input.value;
+      apply(input.value / 100);
+    };
+    input.addEventListener('input', () => { update(); store.set(key, +input.value); });
+    update();
+  }
+  bindRange($('volume'), $('volumeOut'), 'volume', v => setParam(master.gain, Math.pow(v, 1.6) * 1.1));
+  bindRange($('reverb'), $('reverbOut'), 'reverb', v => {
+    setParam(wet.gain, v * 0.6);
+    setParam(dry.gain, 1 - v * 0.3);
+  });
+
+  let tuning = 0;             // semitones, drums only — cymbals cannot be tuned
+  function setTuning(t) {
+    tuning = clamp(Math.round(t) || 0, -6, 6);
+    store.set('tuning', tuning);
+    $('tuneOut').textContent = tuning > 0 ? '+' + tuning : String(tuning).replace('-', '−');
+  }
+  $('tuneDown').addEventListener('click', () => setTuning(tuning - 1));
+  $('tuneUp').addEventListener('click', () => setTuning(tuning + 1));
+
+  const handSeg = $('handSeg');
+  function setHand(h) {
+    hand = h;
+    handSeg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.hand === h));
+    renderKit();
+  }
+  handSeg.addEventListener('click', e => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    setHand(button.dataset.hand);
+    store.set('hand', hand);
+  });
+
+  const labelsBtn = $('labelsBtn');
+  function setLabels(on) {
+    labelsBtn.setAttribute('aria-pressed', on);
+    $('labelsState').textContent = on ? 'ON' : 'OFF';
+    kitEl.classList.toggle('hide-labels', !on);
+  }
+  labelsBtn.addEventListener('click', () => {
+    const on = labelsBtn.getAttribute('aria-pressed') !== 'true';
+    setLabels(on);
+    store.set('labels', on);
+  });
+
+  // ---------- MIDI (opt-in: browsers ask permission) ----------
+  // General MIDI percussion map, plus the edge notes common on electronic kits (22, 26)
+  const MIDI_NOTES = {
+    35: 'kick', 36: 'kick', 37: 'cross', 38: 'snare', 40: 'rimshot',
+    41: 'floor', 43: 'floor', 45: 'tom2', 47: 'tom2', 48: 'tom1', 50: 'tom1',
+    22: 'hhClosed', 42: 'hhClosed', 44: 'hhPedal', 26: 'hhOpen', 46: 'hhOpen',
+    49: 'crash', 55: 'crash', 52: 'sizzle', 57: 'sizzle', 51: 'ride', 59: 'ride', 53: 'bell'
+  };
+  const midiBtn = $('midiBtn');
+  const midiState = $('midiState');
+  let midiAccess = null;
+
+  function onMidi(e) {
+    const [status, note, vel = 0] = e.data;
+    if ((status & 0xf0) === 0x90 && vel > 0 && MIDI_NOTES[note]) hit(MIDI_NOTES[note], vel / 127);
+  }
+
+  function bindMidiInputs() {
+    const names = [];
+    midiAccess.inputs.forEach(input => { input.onmidimessage = onMidi; names.push(input.name); });
+    midiBtn.setAttribute('aria-pressed', names.length > 0);
+    midiState.textContent = names.length ? names[0] : 'デバイスなし';
+    midiBtn.title = names.join(', ');
+  }
+
+  midiBtn.addEventListener('click', async () => {
+    if (midiAccess) { bindMidiInputs(); return; }
+    if (!navigator.requestMIDIAccess) { midiState.textContent = '非対応'; return; }
+    midiState.textContent = '接続中…';
+    try {
+      midiAccess = await navigator.requestMIDIAccess();
+      midiAccess.onstatechange = bindMidiInputs;
+      bindMidiInputs();
+    } catch {
+      midiState.textContent = '許可されません';
+    }
+  });
+
+  // ---------- start ----------
+  setTuning(store.get('tuning', 0));
+  setHand(hand);
+  setLabels(store.get('labels', !matchMedia('(pointer: coarse)').matches));
+  tallScreen.addEventListener('change', renderKit);
+  loadSamples();
+})();
+</script>
+</body>
+</html>

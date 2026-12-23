@@ -1,0 +1,14 @@
+# EasyEdit PDF メモ
+
+- 仕様は `SPEC.md`。機能や動きを変えたら、いっしょに直す。
+- 見た目は Sousuqué アプリ用スタイルガイドに従う。`css/app.css` はガイドの標準 CSS の写しなので変更せず、足すものは `css/editor.css` に書く。
+- ビルドなしの ES Modules。ライブラリは `vendor/` に同梱し、CDN を使わない（書類を開く画面で第三者のコードを動かさないため）。
+- `index.html` の CSP をゆるめない。外部への通信を止めている要。
+- ページに置くものの描画は `js/prims.js` の 1 か所で作り、画面（SVG）と書き出し（PDF）の両方が読む。片方だけ直さない。
+- 座標は「回転前のページの左上が原点、pt、下向きが正」。変換は `js/geom.js`。
+- 変更したら `npm test`。`npm test -- 注釈` のように名前の一部で絞れる。
+
+## 公開先
+
+- https://apps.sousuque.com/easyeditpdf/ （リポジトリ `sousuque/apps` の `easyeditpdf/`）
+- 作業の決まりは、リポジトリ直下の `CLAUDE.md` を見る。

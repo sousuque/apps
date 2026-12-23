@@ -1,0 +1,68 @@
+/* =========================================================
+   音。録音は使わず、減衰する音は波形を計算し、伸びる音は発振器で鳴らす
+   ========================================================= */
+/* 伸びる音：[倍音の強さ, 立ち上がり, 余韻, ローパス（基音の倍数）, ビブラートの深さ（セント）, 大きさ] */
+const SUSTAIN={
+ organ:[[1,.8,.5,.55,.1,.25,.05,.3],.012,.06,14,0,.2],voice:[[1,.62,.36,.2,.24,.12,.05,.03],.07,.14,7,16,.26],flute:[[1,.32,.12,.05,.02],.05,.09,7,10,.32],
+ reed:[[.55,.8,1,.7,.5,.4,.3,.2,.15,.1],.03,.07,10,7,.15],clar:[[1,.05,.6,.06,.4,.05,.22,.03,.12],.035,.07,9,0,.23],sax:[[.9,1,.7,.55,.4,.3,.2,.14,.1,.06],.035,.08,8,9,.17],
+ horn:[[1,.7,.42,.25,.14,.07,.04],.055,.11,6,0,.25],brass:[[.8,1,.9,.75,.6,.45,.35,.25,.18,.12,.08],.03,.08,8,5,.15],string:[[1,.62,.5,.36,.32,.24,.18,.15,.12,.1,.08,.06],.075,.16,10,13,.18]};
+/* 減衰する音：t 秒の波形を作る関数 */
+const PLUCKED={
+ piano:(f,sr)=>partials(f,sr,3.8,n=>Math.pow(n,-1.15)*(n%7===0?.3:1)*Math.exp(-f*n/9000),n=>(.55+f/600)*(1+.32*n),n=>Math.sqrt(1+.00035*n*n),.012),
+ epiano:(f,sr)=>partials(f,sr,3,n=>[0,1,.18,.1,.04,0,0,0,.12][n]||0,n=>n===8?9:.9+f/900,()=>1,.004),
+ bell:(f,sr)=>partials(f,sr,3,n=>[0,1,.1,.32,.05,.12][n]||0,n=>.8+n*.7,n=>[1,1,1,1.0,1.1,1.36][n]||1,.004),
+ mallet:(f,sr)=>partials(f,sr,.9,n=>[0,1,.04,.05,.3][n]||0,n=>4+f/250+n*3,()=>1,.01),
+ timp:(f,sr)=>partials(f,sr,1.8,n=>[0,1,.55,.35,.2][n]||0,n=>1.8+n*.9,n=>[1,1,.75,.667,.625][n]||1,.02),
+ pluck:(f,sr)=>string(f,sr,2.6,.5,.996),harp:(f,sr)=>string(f,sr,3.2,.32,.9975),bass:(f,sr)=>string(f,sr,2.6,.22,.998)};
+function norm(b,g=.9){let m=0;for(const v of b)m=Math.max(m,Math.abs(v));if(m)for(let i=0;i<b.length;i++)b[i]*=g/m;const n=Math.min(2000,b.length);for(let i=0;i<n;i++)b[b.length-1-i]*=i/n;return b}
+function partials(f,sr,sec,amp,dec,ratio,hit){
+  const N=Math.floor(sr*sec),b=new Float32Array(N);for(let n=1;n<=24;n++){const a=amp(n),w=f*n*ratio(n);if(a<.004||w>sr*.42)continue;const c=2*Math.cos(2*Math.PI*w/sr),k=Math.exp(-dec(n)/sr);let y1=Math.sin(-2*Math.PI*w/sr),y2=Math.sin(-4*Math.PI*w/sr),e=a;const slow=n<4?.25*a:0,ks=Math.exp(-dec(n)*.32/sr);let es=slow;
+    for(let i=0;i<N;i++){const y=c*y1-y2;y2=y1;y1=y;b[i]+=y*(e*.75+es);e*=k;es*=ks;if(e<1e-5&&es<1e-5)break}}
+  let s=1234567,lp=0;const H=Math.floor(sr*hit);for(let i=0;i<H*4&&i<N;i++){s=s*16807%2147483647;lp+=.25*((s/1073741824-1)-lp);b[i]+=lp*.35*Math.exp(-i/H)}const at=Math.floor(sr*.0015);for(let i=0;i<at;i++)b[i]*=i/at;return norm(b);
+}
+/* 弦をはじく音（Karplus–Strong） */
+function string(f,sr,sec,bright,loss){
+  const N=Math.floor(sr*sec),b=new Float32Array(N),P=sr/f-.5,L=Math.floor(P),fr=P-L,d=new Float32Array(L+2);let s=7654321,lp=0;for(let i=0;i<d.length;i++){s=s*16807%2147483647;lp+=(bright+.3)*((s/1073741824-1)-lp);d[i]=lp}
+  let p=0,ap=0,z=0,prev=0;const M=L+1,k=Math.pow(loss,1);for(let i=0;i<N;i++){const x=d[p],y=k*(.5*x+.5*z);z=x;const o=(1-fr)*prev+fr*y+0;prev=y;b[i]=x;d[p]=fr<.001?prev:o;p=(p+1)%M;ap=o}void ap;return norm(b);
+}
+
+class Player{
+  constructor(){this.cx=null;this.on=false;this.rate=1;this.metro=false;this.count=false;this.bufs=new Map();this.waves={};this.mix=[];this.onEnd=()=>{}}
+  init(){
+    if(!this.cx){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw new Error("audio");const cx=this.cx=new C({latencyHint:"interactive"});this.out=cx.createDynamicsCompressor();this.out.threshold.value=-14;this.out.ratio.value=5;const g=cx.createGain();g.gain.value=.85;this.out.connect(g).connect(cx.destination);
+      this.vib=cx.createOscillator();this.vib.frequency.value=5.3;this.vib.start()}
+    if(this.cx.state==="suspended")this.cx.resume();return this.cx}
+  wave(k){if(!this.waves[k]){const h=SUSTAIN[k][0],im=new Float32Array(h.length+1);h.forEach((v,i)=>im[i+1]=v);this.waves[k]=this.cx.createPeriodicWave(new Float32Array(h.length+1),im)}return this.waves[k]}
+  buf(k,m){const r=Math.round(m/4)*4,key=k+r;if(!this.bufs.has(key)){const sr=this.cx.sampleRate,d=PLUCKED[k](440*2**((r-69)/12),sr),b=this.cx.createBuffer(1,d.length,sr);b.copyToChannel(d,0);this.bufs.set(key,b)}return[this.bufs.get(key),2**((m-r)/12)]}
+  voice(k,m,at,dur,v,to){
+    const cx=this.cx,g=cx.createGain();g.connect(to);
+    if(PLUCKED[k]){const[b,r]=this.buf(k,m),s=cx.createBufferSource(),ring=["bell","mallet","timp","harp"].includes(k),f=cx.createBiquadFilter();s.buffer=b;s.playbackRate.value=r;f.type="lowpass";f.frequency.value=Math.min(18000,1200+v*v*11000);const a=.42*(.15+v*v*.95);g.gain.setValueAtTime(a,at);let end=at+b.duration/r;if(!ring){g.gain.setValueAtTime(a,at+dur);g.gain.setTargetAtTime(0,at+dur,.07);end=Math.min(end,at+dur+.5)}s.connect(f).connect(g);s.start(at);s.stop(end);return s}
+    const[,atk,rel,cut,vib,amp]=SUSTAIN[k]||SUSTAIN.flute,o=cx.createOscillator(),f=cx.createBiquadFilter(),hz=440*2**((m-69)/12);o.setPeriodicWave(this.wave(SUSTAIN[k]?k:"flute"));o.frequency.value=hz;f.type="lowpass";f.frequency.value=Math.min(16000,hz*cut*(.45+v*.8)+300);
+    const a=amp*(.18+v*v*.95),up=Math.min(atk,dur*.4);g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(a,at+up);g.gain.setTargetAtTime(a*.82,at+up,.25);g.gain.setTargetAtTime(0,at+dur,rel/3);o.connect(f).connect(g);
+    let q=null;if(vib&&dur>.35){q=cx.createGain();q.gain.setValueAtTime(0,at);q.gain.linearRampToValueAtTime(vib,at+Math.min(.6,dur));this.vib.connect(q);q.connect(o.detune);o.onended=()=>{try{this.vib.disconnect(q)}catch(e){}}}
+    o.start(at);o.stop(at+dur+rel*2.2);return o}
+  click(at,strong,to){const cx=this.cx,o=cx.createOscillator(),g=cx.createGain();o.type="triangle";o.frequency.value=strong?1760:1175;g.gain.setValueAtTime(strong?.5:.32,at);g.gain.exponentialRampToValueAtTime(.001,at+.05);o.connect(g).connect(to);o.start(at);o.stop(at+.06);return o}
+  /* 入力した音を短く鳴らす */
+  preview(ms,inst,v=.6){try{this.init()}catch(e){return}const at=this.cx.currentTime+.005;for(const m of ms.slice(0,8))this.voice(INST[inst].snd,m,at,.35,v,this.out)}
+  setMix(parts){const solo=parts.some(p=>p.solo);this.mix=parts.map(p=>p.mute||solo&&!p.solo?0:clamp(p.vol,0,1)*1.15);if(this.on)this.gains.forEach((g,i)=>g.gain.setTargetAtTime(this.mix[i]||0,this.cx.currentTime,.02))}
+  /* P = perform() の結果。from・to は展開後の位置。loop なら [a, b) をくり返す */
+  play(P,S,{from=0,loop=null,count=this.count}={}){
+    this.stop(true);const cx=this.init();this.P=P;this.S=S;this.setMix(S.parts);this.bus=cx.createGain();this.bus.connect(this.out);this.gains=S.parts.map((p,i)=>{const g=cx.createGain();g.gain.value=this.mix[i];g.connect(this.bus);return g});
+    const a=loop?loop[0]:0,b=loop?loop[1]:P.ticks;if(from<a||from>=b)from=a;this.lp=!!loop;this.A=tickToSec(P,a);this.B=tickToSec(P,b);const s0=tickToSec(P,from);
+    this.ev=P.notes.map(n=>({s:tickToSec(P,n.t),n})).filter(e=>e.s<this.B-1e-6);const beats=[];for(const r of P.bars){const c=isCompound(r.ts)&&r.ts.d>=8?WHOLE/r.ts.d*3:WHOLE/r.ts.d;for(let t=0;t<r.cap-1;t+=c)beats.push({s:tickToSec(P,r.t+t),c:t===0&&r.num>0?2:1})}
+    this.ev.push(...beats.filter(e=>e.s<this.B-1e-6));this.ev.sort((x,y)=>x.s-y.s);
+    let t0=cx.currentTime+.09;this.live=new Set();this.runs=[];
+    if(count){const r=barAt(P,from),c=isCompound(r.ts)&&r.ts.d>=8?WHOLE/r.ts.d*3:WHOLE/r.ts.d,spt=segFind(P.segs,"tick",from).spt/this.rate,n=Math.round(WHOLE*r.ts.n/r.ts.d/c);for(let i=0;i<n;i++)this.live.add(this.click(t0+i*c*spt,!i,this.bus));t0+=n*c*spt}
+    this.begin(t0,s0);this.on=true;this.pump();this.timer=setInterval(()=>this.pump(),30)}
+  begin(t0,s0){this.runs.push({t0,s0});if(this.runs.length>4)this.runs.shift();let i=0;while(i<this.ev.length&&this.ev[i].s<s0-1e-4)i++;this.i=i}
+  pump(){
+    const cx=this.cx,now=cx.currentTime,lim=now+(document.hidden?1.6:.22);
+    for(let guard=0;guard<50;guard++){const r=this.runs[this.runs.length-1];while(this.i<this.ev.length){const e=this.ev[this.i],at=r.t0+(e.s-r.s0)/this.rate;if(at>lim)return this.check(now);this.i++;if(at<now-.05)continue;
+          let x;if(e.c){if(!this.metro)continue;x=this.click(Math.max(at,now),e.c===2,this.bus)}else{const n=e.n,d=(tickToSec(this.P,n.t+n.dur)-e.s)/this.rate;x=this.voice(INST[this.S.parts[n.pi].inst].snd,n.m,Math.max(at,now),Math.max(.03,d),n.v,this.gains[n.pi])}
+          this.live.add(x);x.addEventListener("ended",()=>this.live.delete(x))}
+      const end=r.t0+(this.B-r.s0)/this.rate;if(!this.lp||this.B-this.A<.05){this.endAt=end;return this.check(now)}if(end>lim)return;this.begin(end,this.A)}}
+  check(now){if(!this.lp&&this.i>=this.ev.length&&now>this.endAt+.25){this.stop();this.onEnd()}}
+  /* 今の位置（展開後） */
+  pos(){if(!this.on)return null;const t=this.cx.currentTime-(this.cx.outputLatency||0);let r=this.runs[0];for(const q of this.runs)if(q.t0<=t)r=q;return clamp(secToTick(this.P,clamp(r.s0+Math.max(0,t-r.t0)*this.rate,this.lp?this.A:0,this.B)),0,this.P.ticks)}
+  stop(){if(!this.on)return;this.on=false;clearInterval(this.timer);const b=this.bus,n=this.cx.currentTime;b.gain.setTargetAtTime(0,n,.02);const L=this.live;setTimeout(()=>{L.forEach(x=>{try{x.stop()}catch(e){}});b.disconnect()},150)}
+}

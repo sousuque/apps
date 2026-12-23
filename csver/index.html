@@ -1,0 +1,1915 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CSVer — 大きなCSVも軽快に見られるビューア</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f4d5c'/%3E%3Cpath d='M7 10h18M7 16h18M7 22h18M13 7v18' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap">
+<meta name="theme-color" content="#ecedef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141619" media="(prefers-color-scheme: dark)">
+<script>
+/* テーマ：自動（OS の設定に従う）→ ライト → ダーク の順に切り替える */
+(function(){
+  var KEY='csver-theme', NAMES={auto:"自動",light:"ライト",dark:"ダーク"}, ORDER=["auto","light","dark"];
+  function get(){try{var t=localStorage.getItem(KEY);return t==="light"||t==="dark"?t:"auto"}catch(e){return "auto"}}
+  function apply(m){var r=document.documentElement;if(m==="auto")r.removeAttribute("data-theme");else r.setAttribute("data-theme",m);
+    document.querySelectorAll("[data-theme-toggle]").forEach(function(b){b.textContent="テーマ："+NAMES[m]})}
+  apply(get());
+  document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-theme-toggle]");if(!b)return;
+    var m=ORDER[(ORDER.indexOf(get())+1)%3];try{if(m==="auto")localStorage.removeItem(KEY);else localStorage.setItem(KEY,m)}catch(e){}apply(m)});
+  document.addEventListener("DOMContentLoaded",function(){apply(get())});
+})();
+</script>
+<style>
+:root{color-scheme:light;--bg:#ecedef;--ink:#16181d;--mute:#666c75;--line:#c5c9cf;--acc:#1f4d5c;--ph:#d8dbe0;--warn:#a3312a;--ease:cubic-bezier(.2,.7,.1,1);--sans:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;--mid:color-mix(in srgb,var(--acc) 40%,var(--bg))}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141619;--ink:#e4e6e9;--mute:#979da6;--line:#363a41;--acc:#8ec5d3;--ph:#23262b;--warn:#f08a80}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141619;--ink:#e4e6e9;--mute:#979da6;--line:#363a41;--acc:#8ec5d3;--ph:#23262b;--warn:#f08a80}
+/* CSVer — Sousuqué スタイルガイド準拠版
+   表は地と同じ色に 1px の罫線だけ。縞模様はやめ、ホバー・選択・検索の一致だけを --acc の薄い塗りで示す。
+   列の型（数値・日付・文字列）は色ではなく文字のラベルで区別する。 */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+:root{
+  --surface:var(--bg);--surface2:var(--bg);--head:var(--bg);--line2:var(--line);
+  --text:var(--ink);--muted:var(--mute);--faint:var(--mute);--accent:var(--acc);--accent-weak:color-mix(in srgb,var(--acc) 12%,var(--bg));--accent-text:var(--bg);
+  --hover:color-mix(in srgb,var(--acc) 6%,var(--bg));--selrow:color-mix(in srgb,var(--acc) 12%,var(--bg));--selcol:color-mix(in srgb,var(--acc) 5%,transparent);
+  --mark:var(--acc);--marktext:var(--bg);--danger:var(--warn);
+  --font:var(--sans);--mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;
+  --rh:28px;--hh:36px;--gw:56px;
+}
+body{font-family:var(--font);font-weight:300;letter-spacing:.02em;background:var(--bg);color:var(--ink);font-size:13px;overflow:hidden}
+::selection{background:var(--acc);color:var(--bg)}
+button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
+b,strong{font-weight:500}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#app{display:flex;flex-direction:column;height:100vh}
+
+/* ナビ（道具の列） */
+#top{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--bg);border-bottom:1px solid var(--line);min-height:60px}
+.brand{display:flex;align-items:baseline;gap:12px;font-size:14px;white-space:nowrap;user-select:none;margin-right:8px}
+.brand b{font-weight:500;letter-spacing:.04em}
+.brand small{font-size:13px;letter-spacing:.1em;color:var(--mute)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:none;cursor:pointer;white-space:nowrap;font-size:13px;letter-spacing:.06em;transition:color .3s,border-color .3s,background-color .3s,opacity .3s}
+.btn:hover{border-color:var(--acc);color:var(--acc)}
+.btn:disabled{opacity:.4;cursor:default;pointer-events:none}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.btn.primary:hover{color:var(--bg);opacity:.85}
+.btn.icon{width:32px;padding:0;justify-content:center}
+.btn.sm{height:26px;padding:0 12px;font-size:12px}
+.btn.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.btn svg{width:16px;height:16px;flex:none;stroke-width:1.5}
+.theme-link{font-size:13px;letter-spacing:.08em;color:var(--mute);border:0;background:linear-gradient(currentColor,currentColor) 100% 100%/0 1px no-repeat;padding:0;cursor:pointer;white-space:nowrap;transition:background-size .55s var(--ease),color .3s}
+.theme-link:hover,.theme-link:focus-visible{color:var(--acc);background-position:0 100%;background-size:100% 1px}
+#fileInfo{display:flex;align-items:baseline;gap:10px;min-width:0;overflow:hidden}
+#fileInfo .fname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:32vw;font-size:14px}
+#fileInfo .fmeta{color:var(--mute);white-space:nowrap;font-size:12px;letter-spacing:.06em}
+.grow{flex:1}
+/* 検索：下線だけの欄 */
+.search{display:flex;align-items:center;gap:6px;height:34px;border-bottom:1px solid var(--line);padding:0 2px;transition:border-color .3s}
+.search:focus-within{border-color:var(--acc)}
+.search select{border:0;background:transparent;height:28px;max-width:150px;padding:0 4px 0 0;color:var(--mute);outline:none;cursor:pointer}
+.search select option{background:var(--bg);color:var(--ink)}
+.search .sep{width:1px;height:16px;background:var(--line)}
+.search input{border:0;outline:none;background:transparent;width:240px;height:28px;padding:0 4px;font-size:14px}
+.search input::placeholder{color:var(--mute)}
+.search .tg{height:24px;min-width:28px;padding:0 6px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--mute);cursor:pointer;font-family:var(--mono);font-size:12px;transition:color .3s,border-color .3s,background-color .3s}
+.search .tg:hover{color:var(--acc)}
+.search .tg.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+.search .clr{border:0;background:transparent;color:var(--mute);cursor:pointer;width:22px;height:22px;border-radius:50%;display:none}
+.search .clr:hover{color:var(--acc)}
+.search.has .clr{display:block}
+#searchInfo{color:var(--mute);font-size:12px;letter-spacing:.06em;white-space:nowrap;min-width:64px;text-align:right}
+#searchInfo.err{color:var(--warn)}
+#searchInfo.hit{color:var(--acc)}
+
+#opts{display:flex;align-items:center;gap:20px;padding:8px 20px;background:var(--bg);border-bottom:1px solid var(--line);font-size:12px;letter-spacing:.06em;color:var(--mute);flex-wrap:wrap}
+#opts label{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+#opts select{height:26px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:0 18px 0 0;color:var(--ink);cursor:pointer;outline:0}
+#opts select:focus{border-color:var(--acc)}
+#opts select option{background:var(--bg);color:var(--ink)}
+#opts select:disabled{opacity:.5}
+#opts input[type=checkbox]{accent-color:var(--acc);width:14px;height:14px;margin:0}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 4px 0 12px;border-radius:999px;background:var(--acc);color:var(--bg);white-space:nowrap}
+.chip button{border:0;background:transparent;color:inherit;cursor:pointer;width:18px;height:18px;border-radius:50%;line-height:1}
+.chip button:hover{opacity:.7}
+.hidden{display:none!important}
+
+/* 表 */
+#main{flex:1;display:flex;min-height:0}
+#gridWrap{flex:1;position:relative;min-width:0;background:var(--bg)}
+#scroller{position:absolute;inset:0;overflow:auto;overflow-anchor:none;outline:none}
+#inner{position:relative}
+#layer{position:sticky;top:0;left:0;overflow:hidden;font-size:13px}
+#bodyClip{position:absolute;top:var(--hh);left:var(--gw);right:0;bottom:0;overflow:hidden;cursor:cell}
+#bodyInner,#headInner{position:absolute;top:0;left:0;will-change:transform}
+.row{position:absolute;left:0;top:0;height:var(--rh)}
+.row:hover{background:var(--hover)}
+.row.sel{background:var(--selrow)}
+.cell{position:absolute;top:0;height:var(--rh);line-height:calc(var(--rh) - 1px);padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.cell.num{text-align:right;font-variant-numeric:tabular-nums}
+.cell.ccol{background:var(--selcol)}
+.cell.cur{box-shadow:inset 0 0 0 1px var(--acc);background:var(--bg)}
+.row.sel .cell.cur{background:var(--bg)}
+.row.loading .cell::after{content:"";position:absolute;left:10px;right:30%;top:50%;height:1px;background:var(--line)}
+.cell mark{background:var(--mark);color:var(--marktext);padding:0 1px}
+#headClip{position:absolute;top:0;left:var(--gw);right:0;height:var(--hh);overflow:hidden;background:var(--bg);border-bottom:1px solid var(--ink);z-index:2}
+.hcell{position:absolute;top:0;height:var(--hh);display:flex;align-items:center;gap:6px;padding:0 4px 0 10px;border-right:1px solid var(--line);font-weight:500;font-size:12.5px;letter-spacing:.04em;cursor:pointer;user-select:none;transition:color .3s}
+.hcell:hover{color:var(--acc)}
+.hcell.sel{color:var(--acc);box-shadow:inset 0 -1px 0 var(--acc)}
+.hcell.num{justify-content:flex-end}
+.hcell.num .hname{order:2}.hcell.num .hbadge{order:1}.hcell.num .hsort{order:3}.hcell.num .hmenu{order:4}
+.hname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.hcell:not(.num) .hname{flex:1}
+.hbadge{flex:none;font-size:10px;font-weight:300;letter-spacing:.04em;padding:0 6px;border-radius:999px;line-height:1.5;border:1px solid var(--line);color:var(--mute)}
+.hbadge.number{border-color:var(--acc);color:var(--acc)}
+.hbadge.date{border-color:var(--ink);color:var(--ink)}
+.hbadge.text{border-color:var(--line);color:var(--mute)}
+.hbadge.empty{border-style:dashed}
+.hsort{flex:none;color:var(--acc);font-size:10px}
+.hsort:empty{display:none}
+.hmenu{position:absolute;right:6px;top:50%;margin-top:-10px;width:20px;height:20px;border:1px solid var(--line);border-radius:50%;background:var(--bg);color:var(--mute);cursor:pointer;padding:0;display:none;font-size:10px;z-index:2}
+.hcell:hover .hmenu{display:block}
+.hmenu:hover{color:var(--acc);border-color:var(--acc)}
+.hresize{position:absolute;right:-4px;top:0;width:8px;height:100%;cursor:col-resize;z-index:3}
+.hresize:hover,body.resizing .hresize{background:linear-gradient(var(--acc),var(--acc)) center/1px 100% no-repeat}
+body.resizing{cursor:col-resize!important;user-select:none}
+#gutter{position:absolute;top:var(--hh);left:0;width:var(--gw);bottom:0;overflow:hidden;background:var(--bg);border-right:1px solid var(--line);z-index:1;cursor:pointer}
+.gcell{position:absolute;left:0;top:0;width:100%;height:var(--rh);line-height:calc(var(--rh) - 1px);padding:0 10px;text-align:right;color:var(--mute);font-size:11px;letter-spacing:.04em;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
+.gcell.sel{color:var(--bg);background:var(--acc)}
+#corner{position:absolute;top:0;left:0;width:var(--gw);height:var(--hh);background:var(--bg);border-right:1px solid var(--line);border-bottom:1px solid var(--ink);z-index:3;display:grid;place-items:center;color:var(--mute);font-size:11px}
+#topProg{position:absolute;left:0;top:0;height:1px;background:var(--acc);z-index:5;width:0;transition:width .3s var(--ease);pointer-events:none}
+#topProg.ind{width:30%!important;animation:ind 1.1s var(--ease) infinite}
+@keyframes ind{0%{left:-30%}100%{left:100%}}
+#noRows{position:absolute;left:0;right:0;top:calc(var(--hh) + 40px);text-align:center;color:var(--mute);pointer-events:none;font-size:14px}
+
+/* 最初の画面 */
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:32px 24px;overflow:auto;background:var(--bg)}
+.drop{width:min(760px,100%);border:1px dashed var(--line);padding:48px 40px;text-align:left}
+.drop>svg{display:none}
+.drop h1{margin:0 0 12px;font-weight:300;font-size:clamp(26px,4vw,40px);line-height:1.35;letter-spacing:.02em}
+.drop p{margin:8px 0;color:var(--mute);font-size:15px;line-height:1.9;letter-spacing:.06em}
+.drop p kbd{font-size:11px}
+.drop .acts{display:flex;gap:10px;margin:28px 0 12px;flex-wrap:wrap}
+.drop .acts .btn{height:40px;padding:0 22px;font-size:14px}
+.feats{display:grid;grid-template-columns:repeat(2,1fr);gap:0 32px;margin-top:36px;text-align:left;border-top:1px solid var(--line)}
+.feat{display:block;padding:16px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--mute);line-height:1.8;letter-spacing:.04em}
+.feat b{display:block;color:var(--ink);font-size:15px;font-weight:300;letter-spacing:.04em;margin-bottom:2px}
+.feat i{display:none}
+.privacy{margin-top:24px;font-size:13px;letter-spacing:.06em;color:var(--mute)}
+#dropOverlay{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 85%,transparent);border:1px dashed var(--acc);z-index:50;display:none;align-items:center;justify-content:center;font-size:clamp(22px,3vw,28px);font-weight:300;letter-spacing:.04em;color:var(--acc);pointer-events:none}
+body.dragging #dropOverlay{display:flex}
+
+/* 詳細パネル */
+#panel{width:380px;flex:none;border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-height:0}
+.ptabs{display:flex;align-items:center;gap:24px;padding:12px 16px 0;border-bottom:1px solid var(--line)}
+.ptab{border:0;background:linear-gradient(currentColor,currentColor) 100% 100%/0 1px no-repeat;padding:6px 0 10px;cursor:pointer;color:var(--mute);font-size:14px;transition:background-size .55s var(--ease),color .3s}
+.ptab:hover,.ptab.on{color:var(--acc)}
+.ptab:hover,.ptab:focus-visible,.ptab.on{background-position:0 100%;background-size:100% 1px}
+.ptabs .grow{flex:1}
+#pbody{flex:1;overflow:auto;padding:16px 16px 24px;min-height:0;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.phint{color:var(--mute);line-height:1.9;padding:24px 4px;text-align:center;font-size:13px;letter-spacing:.06em}
+.phead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:14px}
+.ptitle{font-size:18px;font-weight:300;word-break:break-all}
+.psub{color:var(--mute);font-size:12px;letter-spacing:.06em;margin-top:2px}
+.pact{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pfilter{width:100%;height:32px;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:0;background:none;outline:none;margin-bottom:12px;font-size:14px}
+.pfilter:focus{border-color:var(--acc)}
+.kv{padding:8px 0;cursor:pointer;border-bottom:1px solid var(--line);transition:color .3s}
+.kv:hover{color:var(--acc)}
+.kv.cur{color:var(--acc)}
+.kv.cur .k{color:var(--acc)}
+.kv .k{display:flex;gap:6px;align-items:baseline;color:var(--mute);font-size:12px;letter-spacing:.06em}
+.kv .kidx{font-variant-numeric:tabular-nums;min-width:18px}
+.kv .v{margin-top:2px;white-space:pre-wrap;word-break:break-word;line-height:1.7;padding-left:24px;font-size:14px}
+.kv .v.empty{color:var(--mute)}
+.kv .v.num{font-variant-numeric:tabular-nums}
+.sgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 20px;margin:12px 0 20px;border-top:1px solid var(--line)}
+.sitem{padding:10px 0;border-bottom:1px solid var(--line);min-width:0}
+.sitem .sl{font-size:12px;letter-spacing:.08em;color:var(--mute)}
+.sitem .sv{font-size:20px;letter-spacing:-.01em;margin-top:2px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sitem .ss{font-size:11px;color:var(--mute)}
+.ssec{font-weight:500;font-size:13px;letter-spacing:.12em;margin:8px 0 10px;display:flex;justify-content:space-between;align-items:baseline}
+.ssec span{font-weight:300;color:var(--mute);font-size:11px;letter-spacing:.06em}
+.tv{position:relative;display:flex;width:100%;gap:8px;align-items:center;border:0;background:transparent;padding:6px 0;cursor:pointer;text-align:left;overflow:hidden;border-bottom:1px solid var(--line);transition:color .3s}
+.tv:hover{color:var(--acc)}
+.tvbar{position:absolute;left:0;bottom:0;height:1px;background:var(--acc);z-index:0;top:auto!important}
+.tvk,.tvc{position:relative;z-index:1}
+.tvk{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tvc{color:var(--mute);font-variant-numeric:tabular-nums;font-size:12px}
+.loadingTxt{color:var(--mute);padding:24px 0;text-align:center}
+
+/* 下の帯 */
+#status{display:flex;align-items:center;gap:16px;height:30px;padding:0 20px;background:var(--bg);border-top:1px solid var(--line);font-size:12px;letter-spacing:.06em;color:var(--mute);white-space:nowrap;overflow:hidden}
+#stProg{color:var(--acc)}
+#stSel{overflow:hidden;text-overflow:ellipsis;max-width:60vw}
+#stSel b{color:var(--ink);font-weight:300}
+
+/* メニュー・ダイアログ・トースト：地と同じ色、1px の枠、角は 0、影なし */
+#menu{position:fixed;z-index:60;min-width:220px;background:var(--bg);border:1px solid var(--line);padding:6px 0}
+#menu button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:16px;border:0;background:transparent;padding:7px 16px;cursor:pointer;text-align:left;font-size:13px;transition:color .3s}
+#menu button:hover:not(:disabled){color:var(--acc)}
+#menu button:disabled{opacity:.4;cursor:default}
+#menu button kbd{color:var(--mute);font-family:var(--font);font-size:11px;border:0;padding:0}
+#menu hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+#modal{position:fixed;inset:0;background:rgb(0 0 0/.35);z-index:70;display:flex;align-items:flex-start;justify-content:center;padding-top:12vh}
+.mbox{width:min(580px,92vw);max-height:76vh;overflow:auto;background:var(--bg);border:1px solid var(--line);padding:28px;animation:up .55s var(--ease) both}
+.mbox h2{margin:0 0 16px;font-size:20px;font-weight:300;letter-spacing:.04em}
+.mbox table{border-collapse:collapse;width:100%;font-size:13px;border-top:1px solid var(--line)}
+.mbox td{padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.7}
+.mbox td:first-child{white-space:nowrap;color:var(--mute);width:1%}
+kbd{display:inline-block;font-family:var(--mono);font-size:11px;padding:0 5px;border:1px solid var(--line);color:var(--ink);letter-spacing:0}
+code{font-family:var(--mono);font-size:12px;padding:0 4px;border:1px solid var(--line);letter-spacing:0}
+.mbox input{width:100%;height:38px;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:0;background:none;outline:none;font-size:16px}
+.mbox input:focus{border-color:var(--acc)}
+.mrow{display:flex;gap:10px;justify-content:flex-end;margin-top:20px}
+#toasts{position:fixed;bottom:44px;left:50%;transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+.toast{background:var(--ink);color:var(--bg);padding:10px 22px;font-size:14px;letter-spacing:.06em;animation:tin .55s var(--ease);max-width:80vw}
+.toast.error{background:var(--warn)}
+@keyframes tin{from{opacity:0;transform:translateY(12px)}}
+@keyframes up{from{opacity:0;transform:translateY(16px)}}
+@media(max-width:900px){.search input{width:130px}#panel{width:300px}.feats{grid-template-columns:1fr}.brand small{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(max-width:600px){#top{flex-wrap:wrap;row-gap:8px;padding:10px 16px}.brand-sub{display:none}#empty{padding:20px 16px}.drop{padding:32px 20px}.drop .acts .btn{width:100%;justify-content:center}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="brand" title="CSVer"><b>CSVer<span class="brand-sub"> — CSVビューア</span></b><small>csver</small></div>
+    <button class="btn primary" id="openBtn" title="ファイルを開く (Ctrl+O)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>開く
+    </button>
+    <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.tab,.dat,text/csv,text/plain" hidden>
+    <div id="fileInfo"></div>
+    <div class="grow"></div>
+    <div class="search hidden" id="searchBox">
+      <select id="searchCol" title="検索する列"><option value="-1">すべての列</option></select>
+      <span class="sep"></span>
+      <input id="searchInput" type="text" placeholder="検索・絞り込み (Ctrl+F)" autocomplete="off" spellcheck="false">
+      <button class="clr" id="searchClr" title="検索をクリア">✕</button>
+      <button class="tg" id="csBtn" title="大文字と小文字を区別">Aa</button>
+      <button class="tg" id="reBtn" title="正規表現">.*</button>
+    </div>
+    <span id="searchInfo" class="hidden"></span>
+    <button class="btn icon hidden" id="exportBtn" title="表示中の行をCSVで保存">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>
+    </button>
+    <button class="btn icon hidden" id="panelBtn" title="詳細パネル (行の詳細・列の統計)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+    </button>
+    <button class="theme-link" id="themeBtn" data-theme-toggle>テーマ：自動</button>
+    <button class="btn icon" id="helpBtn" title="使い方とショートカット">?</button>
+  </header>
+  <div id="opts" class="hidden">
+    <label>文字コード
+      <select id="encSel">
+        <option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS</option><option value="euc-jp">EUC-JP</option>
+        <option value="utf-16le">UTF-16LE</option><option value="utf-16be">UTF-16BE</option>
+      </select>
+    </label>
+    <label>区切り文字
+      <select id="delimSel">
+        <option value="comma">カンマ ( , )</option><option value="tab">タブ</option><option value="semicolon">セミコロン ( ; )</option><option value="pipe">パイプ ( | )</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="hdrChk" checked>1行目を見出しにする</label>
+    <span id="sortChip" class="chip hidden"></span>
+    <span id="filterChip" class="chip hidden"></span>
+  </div>
+  <main id="main">
+    <div id="gridWrap">
+      <div id="scroller" tabindex="0">
+        <div id="inner">
+          <div id="layer">
+            <div id="bodyClip"><div id="bodyInner"></div></div>
+            <div id="gutter"></div>
+            <div id="headClip"><div id="headInner"></div></div>
+            <div id="corner">#</div>
+            <div id="noRows" class="hidden"></div>
+          </div>
+        </div>
+      </div>
+      <div id="topProg"></div>
+      <div id="empty">
+        <div class="drop">
+          <svg width="56" height="56" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M7 10h18M7 16h18M7 22h18M13 7v18" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+          <h1>CSVファイルをここにドロップ</h1>
+          <p>数百MB〜GB級のCSVでも、必要な部分だけを描画するのでスムーズに閲覧できます。</p>
+          <div class="acts">
+            <button class="btn primary" id="openBtn2">ファイルを選択</button>
+            <button class="btn" data-sample="10000">サンプル（1万行）</button>
+            <button class="btn" data-sample="1000000">サンプル（100万行）</button>
+          </div>
+          <p style="font-size:12px">クリップボードのCSV/表データを <kbd>Ctrl</kbd>+<kbd>V</kbd> で貼り付けて開くこともできます。</p>
+          <div class="feats">
+            <div class="feat"><i>⚡</i><div><b>大きなファイルも軽快</b>読み込みながら表示。仮想スクロールで何百万行でもカクつきません。</div></div>
+            <div class="feat"><i>あ</i><div><b>文字コード自動判定</b>UTF-8 / Shift_JIS / EUC-JP / UTF-16 を自動で判別。文字化けしません。</div></div>
+            <div class="feat"><i>↕</i><div><b>並べ替え・検索・絞り込み</b>数値・日付を理解した並べ替え。列指定や <code>&gt;=100</code> のような条件検索も。</div></div>
+            <div class="feat"><i>Σ</i><div><b>列の統計・行の詳細</b>合計・平均・頻出値をひと目で。横に長い行は縦に並べて確認。</div></div>
+          </div>
+          <div class="privacy">ファイルはブラウザ内だけで処理され、外部に送信されることはありません。</div>
+        </div>
+      </div>
+    </div>
+    <aside id="panel" class="hidden">
+      <div class="ptabs">
+        <button class="ptab" data-tab="row">行の詳細</button>
+        <button class="ptab" data-tab="col">列の統計</button>
+        <span class="grow"></span>
+        <button class="btn icon sm" id="panelClose" title="閉じる" style="width:26px">✕</button>
+      </div>
+      <div id="pbody"></div>
+    </aside>
+  </main>
+  <footer id="status">
+    <span id="stInfo">CSVファイルを開いてください</span>
+    <span id="stProg"></span>
+    <span class="grow"></span>
+    <span id="stSel"></span>
+  </footer>
+</div>
+<div id="menu" class="hidden"></div>
+<div id="modal" class="hidden"><div class="mbox" id="mbox"></div></div>
+<div id="toasts"></div>
+<div id="dropOverlay">ドロップして開く</div>
+
+<script>
+/* =====================================================================
+   CSVer データエンジン（Web Worker 内で動作）
+   - ファイル全体を Uint8Array に保持し、行の開始位置だけを索引化
+   - 表示に必要な行だけをその場でデコード／パースする
+   ===================================================================== */
+function workerMain(self){
+  'use strict';
+  const BLOCK = 4 << 20, READ = 16 << 20;
+  let file = null, fileSize = 0, bytes = new Uint8Array(0), total = 0, loaded = 0, done = false;
+  let starts = new Uint32Array(16), nRows = 0, F64 = false;
+  let ix = {pos:0, st:0, cols:0}, maxCols = 0;
+  let D = 44, srcEnc = 'utf-8', enc = 'utf-8', decoder = new TextDecoder('utf-8'), bom = 0, converted = false, eol = '\n';
+  let H = 1, view = null, viewVer = 0;
+  let loadTok = 0, qTok = 0, sTok = 0, eTok = 0;
+  let loadP = Promise.resolve(), loadRes = null;
+  let spec = {filter:null, sort:null};
+  let types = [], metaSent = false;
+  let GV = '';
+  const post = m => self.postMessage(m);
+  const yieldNow = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+
+  function newLoad(){ done = false; loadP = new Promise(r => loadRes = r); }
+  function finishLoad(){ done = true; if (loadRes) { loadRes(); loadRes = null; } }
+  const viewCount = () => view ? view.length : Math.max(0, nRows - H);
+  const viewRow = v => view ? view[v] : v + H;
+
+  /* ---------- 索引作成（バイト単位の状態機械） ---------- */
+  function initIndex(){
+    dataGen++; keyCache = null;
+    F64 = total >= 4294967295;
+    const cap = Math.max(1024, Math.min(1 << 22, Math.floor(total / 48) + 16));
+    starts = new (F64 ? Float64Array : Uint32Array)(cap);
+    starts[0] = bom; nRows = 0; ix = {pos:bom, st:0, cols:0}; maxCols = 0; metaSent = false;
+  }
+  function grow(){ const n = new (F64 ? Float64Array : Uint32Array)(starts.length * 2); n.set(starts); starts = n; }
+  // st: 0=フィールド先頭 1=非引用 2=引用中 3=引用中の " の直後
+  function indexStep(limit, fin){
+    const b = bytes, d = D; let i = ix.pos, st = ix.st, cols = ix.cols, mc = maxCols, n = nRows, s = starts;
+    const end = fin ? limit : limit - 1;
+    while (i < end) {
+      const c = b[i];
+      if (st === 2) { while (i < end && b[i] !== 34) i++; if (i < end) { st = 3; i++; } continue; }
+      if (c === 34) { if (st !== 1) st = 2; i++; continue; }
+      if (c === d) { st = 0; cols++; i++; continue; }
+      if (c === 10 || c === 13) {
+        if (c === 13 && i + 1 < limit && b[i + 1] === 10) { i++; continue; }
+        i++; if (cols + 1 > mc) mc = cols + 1; cols = 0; st = 0;
+        if (n + 1 >= s.length) { nRows = n; grow(); s = starts; }
+        s[++n] = i; continue;
+      }
+      st = 1; i++;
+    }
+    nRows = n; ix.pos = i; ix.st = st; ix.cols = cols; maxCols = mc;
+    if (fin && starts[nRows] < limit) {
+      if (cols + 1 > maxCols) maxCols = cols + 1;
+      if (nRows + 1 >= starts.length) grow();
+      starts[++nRows] = limit; ix.cols = 0;
+    }
+  }
+
+  /* ---------- 文字列レベルのパーサ ---------- */
+  // 1行をパースして行末の次の位置を返す。out があれば全フィールドを push、なければ target 列だけ GV に入れる
+  function parseRow(S, p, n, Dl, out, target){
+    let col = 0;
+    for (;;) {
+      const need = out !== null || col === target;
+      let val = '';
+      if (p < n && S.charCodeAt(p) === 34) {
+        let j = p + 1, seg = j, buf = '';
+        for (;;) {
+          if (j >= n) { if (need) buf += S.slice(seg, j); break; }
+          const c = S.charCodeAt(j);
+          if (c === 34) {
+            if (j + 1 < n && S.charCodeAt(j + 1) === 34) { if (need) buf += S.slice(seg, j + 1); j += 2; seg = j; continue; }
+            if (need) buf += S.slice(seg, j); j++; break;
+          }
+          j++;
+        }
+        let k = j; while (k < n) { const c = S.charCodeAt(k); if (c === Dl || c === 10 || c === 13) break; k++; }
+        if (need && k > j) buf += S.slice(j, k);
+        val = buf; p = k;
+      } else {
+        let k = p; while (k < n) { const c = S.charCodeAt(k); if (c === Dl || c === 10 || c === 13) break; k++; }
+        if (need) val = S.slice(p, k); p = k;
+      }
+      if (out !== null) out.push(val); else if (col === target) GV = val;
+      col++;
+      if (p >= n) return n;
+      const c = S.charCodeAt(p);
+      if (c === Dl) { p++; continue; }
+      if (c === 13 && p + 1 < n && S.charCodeAt(p + 1) === 10) return p + 2;
+      return p + 1;
+    }
+  }
+  function rowEnd(S, p, n, Dl){
+    let st = 0;
+    for (; p < n; p++) {
+      const c = S.charCodeAt(p);
+      if (st === 2) { if (c === 34) st = 3; continue; }
+      if (c === 34) { if (st !== 1) st = 2; continue; }
+      if (c === Dl) { st = 0; continue; }
+      if (c === 10) return p + 1;
+      if (c === 13) return (p + 1 < n && S.charCodeAt(p + 1) === 10) ? p + 2 : p + 1;
+      st = 1;
+    }
+    return n;
+  }
+  const rowStr = r => decoder.decode(bytes.subarray(starts[r], starts[r + 1]));
+  function rowFields(r, trunc){
+    const s = rowStr(r), out = [];
+    parseRow(s, 0, s.length, D, out, -1);
+    if (trunc) for (let i = 0; i < out.length; i++) if (out[i].length > trunc) out[i] = out[i].slice(0, trunc) + '…';
+    return out;
+  }
+  function colValue(r, col){ const s = rowStr(r); GV = ''; parseRow(s, 0, s.length, D, null, col); return GV; }
+  function isBlank(v){ for (let i = 0; i < v.length; i++) { const c = v.charCodeAt(i); if (c > 32 && c !== 0x3000 && c !== 0xA0) return false; } return true; }
+  const own = s => s.length > 12 ? JSON.parse(JSON.stringify(s)) : s; // 大きな文字列への参照を切る
+
+  /* ---------- 値の解釈 ---------- */
+  const NUM_RE = /^[+-]?[¥￥$€£]?\s?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][+-]?\d+)?\s?[%円]?$/;
+  function parseNum(s){
+    s = s.trim();
+    if (!s || s.length > 40) return NaN;
+    const c = s.charCodeAt(0);
+    if (!((c >= 48 && c <= 57) || c === 45 || c === 43 || c === 46 || c === 165 || c === 65509 || c === 36 || c === 8364 || c === 163)) return NaN;
+    if (!NUM_RE.test(s) || !/\d/.test(s)) return NaN;
+    return parseFloat(s.replace(/[¥￥$€£,%円\s]/g, ''));
+  }
+  const DATE_RE = /^(\d{4})[-\/.年](\d{1,2})[-\/.月](\d{1,2})日?(?:[ T]+(\d{1,2})[:時](\d{1,2})(?:[:分](\d{1,2})(?:\.\d+)?秒?)?)?\s*(?:Z|[+-]\d{2}:?\d{2})?$/;
+  function parseDate(s){
+    s = s.trim();
+    if (s.length < 8 || s.length > 40) return NaN;
+    const m = DATE_RE.exec(s); if (!m) return NaN;
+    const mo = +m[2], d = +m[3];
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return NaN;
+    return Date.UTC(+m[1], mo - 1, d, +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+  }
+  function dispW(v){ let w = 0; const n = Math.min(v.length, 80); for (let i = 0; i < n; i++) { const c = v.charCodeAt(i); w += (c >= 0x1100 && !(c >= 0xFF61 && c <= 0xFF9F)) ? 2 : 1; } return w; }
+
+  /* ---------- 文字コード・区切り文字の判定 ---------- */
+  function bomLen(u8, e){
+    if (e === 'utf-8' && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) return 3;
+    if ((e === 'utf-16le' && u8[0] === 0xFF && u8[1] === 0xFE) || (e === 'utf-16be' && u8[0] === 0xFE && u8[1] === 0xFF)) return 2;
+    return 0;
+  }
+  function detectEncoding(u8, size){
+    if (u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) return {enc:'utf-8', bom:3};
+    if (u8[0] === 0xFF && u8[1] === 0xFE) return {enc:'utf-16le', bom:2};
+    if (u8[0] === 0xFE && u8[1] === 0xFF) return {enc:'utf-16be', bom:2};
+    const n = Math.min(u8.length, 4 << 20);
+    { // BOMなしUTF-16
+      const m = Math.min(n, 4000) & ~1; let z0 = 0, z1 = 0;
+      for (let i = 0; i < m; i += 2) { if (u8[i] === 0) z0++; if (u8[i + 1] === 0) z1++; }
+      const h = m / 2;
+      if (m >= 8) { if (z1 > h * 0.3 && z0 < h * 0.05) return {enc:'utf-16le', bom:0}; if (z0 > h * 0.3 && z1 < h * 0.05) return {enc:'utf-16be', bom:0}; }
+    }
+    let cut = n;
+    if (n < size) { let k = n - 1, back = 0; while (k > 0 && back < 3 && (u8[k] & 0xC0) === 0x80) { k--; back++; } if (u8[k] >= 0xC0) cut = k; }
+    let ascii = true; for (let i = 0; i < cut; i++) if (u8[i] >= 0x80) { ascii = false; break; }
+    if (ascii) return {enc:'utf-8', bom:0};
+    try { new TextDecoder('utf-8', {fatal:true}).decode(u8.subarray(0, cut)); return {enc:'utf-8', bom:0}; } catch (e) {}
+    const smp = u8.subarray(0, Math.min(cut, 1 << 20));
+    const score = label => {
+      let s; try { s = new TextDecoder(label).decode(smp); } catch (e) { return -1e12; }
+      let sc = 0;
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c === 0xFFFD) sc -= 5;
+        else if ((c >= 0x3040 && c <= 0x30FF) || (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3000 && c <= 0x303F) || (c >= 0xFF01 && c <= 0xFF5E)) sc += 1;
+        else if (c >= 0xFF61 && c <= 0xFF9F) sc += 0.3;
+      }
+      return sc;
+    };
+    const sj = score('shift_jis'), eu = score('euc-jp');
+    return {enc: eu > sj ? 'euc-jp' : 'shift_jis', bom:0};
+  }
+  function detectDelim(text, truncated, fname){
+    let best = 44, bestScore = -1;
+    for (const d of [44, 9, 59, 124]) {
+      const counts = []; let p = 0; const n = text.length;
+      while (p < n && counts.length < 80) { const out = []; const e = parseRow(text, p, n, d, out, -1); if (e >= n && truncated) break; counts.push(out.length); p = e; }
+      if (!counts.length) continue;
+      const freq = new Map(); for (const c of counts) freq.set(c, (freq.get(c) || 0) + 1);
+      let mode = 1, mf = 0; for (const [c, f] of freq) if (f > mf || (f === mf && c > mode)) { mode = c; mf = f; }
+      if (mode < 2) continue;
+      let sc = (mf / counts.length) * 100 + Math.min(mode, 30);
+      if (d === 9 && /\.(tsv|tab)$/i.test(fname)) sc += 60;
+      if (d === 44 && /\.csv$/i.test(fname)) sc += 5;
+      if (sc > bestScore) { bestScore = sc; best = d; }
+    }
+    return best;
+  }
+  function detectEol(){
+    if (nRows < 1) return; const e = starts[1];
+    eol = (bytes[e - 1] === 10 && bytes[e - 2] === 13) ? '\r\n' : bytes[e - 1] === 13 ? '\r' : '\n';
+  }
+
+  /* ---------- メタ情報 ---------- */
+  function sendMeta(){
+    metaSent = true;
+    const names = (H && nRows > 0) ? rowFields(0, 300) : [];
+    const lim = Math.min(nRows, H + 3000), C = Math.max(maxCols, names.length);
+    const ne = new Uint32Array(C), nu = new Uint32Array(C), da = new Uint32Array(C), ws = [];
+    for (let c = 0; c < C; c++) ws.push([]);
+    for (let r = H; r < lim; r++) {
+      const f = rowFields(r, 0);
+      for (let c = 0; c < f.length && c < C; c++) {
+        const v = f[c]; if (isBlank(v)) continue;
+        ne[c]++;
+        if (parseNum(v) === parseNum(v)) nu[c]++; else if (parseDate(v) === parseDate(v)) da[c]++;
+        ws[c].push(dispW(v));
+      }
+    }
+    types = []; const hints = [];
+    for (let c = 0; c < C; c++) {
+      types[c] = !ne[c] ? 'empty' : nu[c] >= ne[c] * 0.95 ? 'number' : (da[c] > 0 && da[c] + nu[c] >= ne[c] * 0.95) ? 'date' : 'text';
+      const a = ws[c].sort((x, y) => x - y);
+      hints[c] = a.length ? Math.max(a[Math.min(a.length - 1, Math.floor(a.length * 0.92))], Math.ceil(a[a.length - 1] * 0.6)) : 4;
+    }
+    post({type:'meta', names, types, hints, cols:C, encoding:srcEnc, delimiter:String.fromCharCode(D), header:!!H, final:done});
+  }
+  function sendProgress(t0){
+    post({type:'progress', loaded, total, rows:nRows, cols:maxCols, count: view ? null : viewCount(), totalRows: Math.max(0, nRows - H), done, ms: performance.now() - t0});
+  }
+  function opened(){
+    post({type:'opened', ver:viewVer, name:file.name, size:fileSize, encoding:srcEnc, delimiter:String.fromCharCode(D), header:!!H, converted});
+  }
+
+  /* ---------- 読み込み ---------- */
+  async function open(m){
+    const my = ++loadTok; qTok++; sTok++; eTok++;
+    file = m.file; fileSize = file.size; H = m.header ? 1 : 0;
+    view = null; viewVer++; spec = {filter:null, sort:null}; types = []; converted = false;
+    newLoad();
+    bytes = null; starts = new Uint32Array(16); nRows = 0;
+    try { bytes = new Uint8Array(fileSize); }
+    catch (e) { post({type:'error', fatal:true, message:'メモリが不足しているため、このファイルを読み込めません。'}); return; }
+    const read = async (o, sz) => new Uint8Array(await file.slice(o, Math.min(fileSize, o + (sz || READ))).arrayBuffer());
+    const t0 = performance.now();
+    const first = fileSize ? await read(0, 1 << 20) : new Uint8Array(0); // 最初は小さく読んで、すぐに表示
+    if (my !== loadTok) return;
+    bytes.set(first, 0); loaded = first.length;
+    const det = (m.encoding && m.encoding !== 'auto') ? {enc:m.encoding, bom:bomLen(first, m.encoding)} : detectEncoding(first, fileSize);
+    srcEnc = det.enc;
+    if (srcEnc === 'utf-16le' || srcEnc === 'utf-16be') {
+      while (loaded < fileSize) {
+        const ch = await read(loaded); if (my !== loadTok) return;
+        bytes.set(ch, loaded); loaded += ch.length;
+        post({type:'progress', loaded, total:fileSize, rows:0, cols:0, count:0, totalRows:0, done:false, ms:0});
+      }
+      const text = new TextDecoder(srcEnc).decode(bytes);
+      bytes = null; bytes = new TextEncoder().encode(text);
+      total = loaded = bytes.length; enc = 'utf-8'; bom = 0; converted = true;
+    } else { enc = srcEnc; bom = det.bom; total = fileSize; }
+    decoder = new TextDecoder(enc);
+    if (m.delimiter && m.delimiter !== 'auto') D = m.delimiter.charCodeAt(0);
+    else {
+      const lim = Math.min(loaded, bom + (256 << 10));
+      D = detectDelim(decoder.decode(bytes.subarray(bom, lim)), lim < total, file.name);
+    }
+    initIndex(); opened();
+    indexStep(loaded, loaded >= total);
+    if (!metaSent && nRows > H) { detectEol(); sendMeta(); }
+    sendProgress(t0);
+    while (loaded < total) {
+      const ch = await read(loaded); if (my !== loadTok) return;
+      bytes.set(ch, loaded); loaded += ch.length;
+      indexStep(loaded, loaded >= total);
+      if (!metaSent && nRows > H) { detectEol(); sendMeta(); }
+      sendProgress(t0);
+      await yieldNow(); if (my !== loadTok) return; // 表示用の行リクエストを先に処理する
+    }
+    finishLoad(); detectEol(); sendMeta(); sendProgress(t0);
+  }
+  async function reindex(){
+    if (!file || !bytes) return;
+    const my = ++loadTok; qTok++; sTok++;
+    view = null; viewVer++; spec = {filter:null, sort:null};
+    newLoad(); initIndex(); opened();
+    const t0 = performance.now(); let pos = bom;
+    for (;;) {
+      const lim = Math.min(total, pos + READ);
+      indexStep(lim, lim >= total);
+      if (!metaSent && nRows > H) sendMeta();
+      if (lim >= total) break;
+      pos = lim; sendProgress(t0);
+      await yieldNow(); if (my !== loadTok) return;
+    }
+    finishLoad(); detectEol(); sendMeta(); sendProgress(t0);
+  }
+  function setEncoding(e){
+    if (!file) return;
+    const u16 = x => x === 'utf-16le' || x === 'utf-16be';
+    if (u16(e) || u16(srcEnc) || converted || !done) { open({file, encoding:e, delimiter:'auto', header:!!H}); return; }
+    srcEnc = enc = e; decoder = new TextDecoder(enc); dataGen++; keyCache = null;
+    sendMeta(); refreshView();
+  }
+  function refreshView(){
+    if (spec.filter || spec.sort) query({filter:spec.filter, sort:spec.sort, reason:'refresh'});
+    else { viewVer++; post({type:'view', ver:viewVer, count:viewCount(), total:Math.max(0, nRows - H), identity:true, reason:'refresh'}); }
+  }
+
+  /* ---------- ブロック単位の走査 ---------- */
+  async function forBlocks(r0, r1, alive, key, label, cb){
+    let r = r0, last = performance.now(); const span = r1 - r0;
+    while (r < r1) {
+      const target = starts[r] + BLOCK; let lo = r + 1, hi = r1;
+      while (lo < hi) { const mid = Math.floor((lo + hi + 1) / 2); if (starts[mid] <= target) lo = mid; else hi = mid - 1; }
+      cb(decoder.decode(bytes.subarray(starts[r], starts[lo])), r, lo);
+      r = lo;
+      const now = performance.now();
+      if (now - last > 60) { last = now; post({type:'busy', key, label, pct: span ? (r - r0) / span : 1}); await yieldNow(); if (!alive()) return false; }
+    }
+    return alive();
+  }
+  // バイト列上で r 行目の col 列の範囲を探す（デコードせずに済むので高速）。結果は FS/FE/FQ に入る
+  let FS = 0, FE = 0, FQ = 0;
+  function locate(r, col){
+    const b = bytes, d = D, end = starts[r + 1];
+    let p = starts[r], c = 0;
+    for (;;) {
+      let k;
+      if (p < end && b[p] === 34) {
+        let j = p + 1, esc = false;
+        for (;;) {
+          while (j < end && b[j] !== 34) j++;
+          if (j < end && j + 1 < end && b[j + 1] === 34) { esc = true; j += 2; continue; }
+          break;
+        }
+        k = j + 1; while (k < end) { const x = b[k]; if (x === d || x === 10 || x === 13) break; k++; }
+        if (k > end) k = end;
+        if (c === col) { FS = p + 1; FE = j < end ? j : end; FQ = esc ? 2 : 1; return true; }
+      } else {
+        k = p; while (k < end) { const x = b[k]; if (x === d || x === 10 || x === 13) break; k++; }
+        if (c === col) { FS = p; FE = k; FQ = 0; return true; }
+      }
+      if (k >= end || b[k] !== d) return false;
+      p = k + 1; c++;
+    }
+  }
+  function fieldStr(){
+    const s0 = FS, n = FE - s0; if (n <= 0) return '';
+    let s;
+    if (n <= 64) {
+      let ascii = true; for (let i = s0; i < FE; i++) if (bytes[i] >= 128) { ascii = false; break; }
+      s = ascii ? String.fromCharCode.apply(null, bytes.subarray(s0, FE)) : decoder.decode(bytes.subarray(s0, FE));
+    } else s = decoder.decode(bytes.subarray(s0, FE));
+    return FQ === 2 ? s.replace(/""/g, '"') : s;
+  }
+  // 行番号配列 rows について、各行の col 列の値を fn(i, value) で受け取る
+  async function eachValue(rows, col, alive, key, label, fn){
+    const m = rows.length; let last = performance.now();
+    for (let i = 0; i < m; i++) {
+      fn(i, locate(rows[i], col) ? fieldStr() : '');
+      if ((i & 8191) === 8191 && performance.now() - last > 60) { last = performance.now(); post({type:'busy', key, label, pct: i / m}); await yieldNow(); if (!alive()) return false; }
+    }
+    return alive();
+  }
+  // H..nRows の全データ行について同様に走査（行番号配列を作らない版）
+  async function eachValueAll(col, alive, key, label, fn){
+    let last = performance.now(); const span = nRows - H;
+    for (let r = H; r < nRows; r++) {
+      fn(r, locate(r, col) ? fieldStr() : '');
+      if ((r & 8191) === 8191 && performance.now() - last > 60) { last = performance.now(); post({type:'busy', key, label, pct: (r - H) / span}); await yieldNow(); if (!alive()) return false; }
+    }
+    return alive();
+  }
+  // 安定な順位付きカウントソート（比較関数を使わないので数百万行でも高速）
+  function rankKeys(keys, idx){
+    const n = idx.length, vals = new Float64Array(n);
+    for (let i = 0; i < n; i++) vals[i] = keys[idx[i]];
+    vals.sort();
+    let u = 0; for (let i = 0; i < n; i++) if (u === 0 || vals[i] !== vals[u - 1]) vals[u++] = vals[i];
+    const rank = new Uint32Array(keys.length);
+    for (let i = 0; i < n; i++) {
+      const x = keys[idx[i]]; let lo = 0, hi = u - 1;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (vals[mid] < x) lo = mid + 1; else hi = mid; }
+      rank[idx[i]] = lo;
+    }
+    return {rank, u};
+  }
+  function countingSort(idx, rank, u, desc){
+    const n = idx.length, cnt = new Uint32Array(u + 1), out = new Uint32Array(n);
+    for (let i = 0; i < n; i++) { const r = rank[idx[i]]; cnt[(desc ? u - 1 - r : r) + 1]++; }
+    for (let i = 1; i <= u; i++) cnt[i] += cnt[i - 1];
+    for (let i = 0; i < n; i++) { const r = rank[idx[i]]; out[cnt[desc ? u - 1 - r : r]++] = idx[i]; }
+    return out;
+  }
+  function identityRows(){ const n = Math.max(0, nRows - H), a = new Uint32Array(n); for (let i = 0; i < n; i++) a[i] = i + H; return a; }
+
+  /* ---------- 絞り込み ---------- */
+  function cmpOp(op, a, b){ switch (op) { case '>': return a > b; case '>=': return a >= b; case '<': return a < b; case '<=': return a <= b; case '=': return a === b; default: return a !== b; } }
+  function makeMatcher(text, re, cs){
+    if (re) return v => re.test(v);
+    const m = /^\s*(>=|<=|!=|<>|>|<|=)\s*([\s\S]*)$/.exec(text);
+    if (m) {
+      const op = m[1] === '<>' ? '!=' : m[1], rhs = m[2].trim();
+      const n = parseNum(rhs);
+      if (rhs !== '' && n === n) { const f = v => { const x = parseNum(v); return x === x ? cmpOp(op, x, n) : op === '!='; }; f.cmp = {op, rhs:n, isDate:false}; return f; }
+      const d = parseDate(rhs);
+      if (d === d) { const f = v => { const x = parseDate(v); return x === x ? cmpOp(op, x, d) : op === '!='; }; f.cmp = {op, rhs:d, isDate:true}; return f; }
+      const r = cs ? rhs : rhs.toLowerCase();
+      return v => { const x = (cs ? v : v.toLowerCase()).trim(); return cmpOp(op, x, r); };
+    }
+    const q = cs ? text : text.toLowerCase();
+    return cs ? v => v.indexOf(q) >= 0 : v => v.toLowerCase().indexOf(q) >= 0;
+  }
+  async function doFilter(f, alive){
+    const out = new Uint32Array(Math.max(0, nRows - H)); let cnt = 0;
+    const cs = !!f.cs, col = f.col;
+    let re = null;
+    if (f.regex) { try { re = new RegExp(f.text, cs ? '' : 'i'); } catch (e) { return {error:'正規表現が正しくありません'}; } }
+    let cb;
+    if (col < 0 && re) {
+      cb = (S, r0, r1) => {
+        let p = 0; const n = S.length;
+        for (let r = r0; r < r1; r++) {
+          const e = rowEnd(S, p, n, D); let ce = e;
+          if (ce > p && S.charCodeAt(ce - 1) === 10) ce--;
+          if (ce > p && S.charCodeAt(ce - 1) === 13) ce--;
+          if (re.test(S.slice(p, ce))) out[cnt++] = r;
+          p = e;
+        }
+      };
+    } else if (col < 0) {
+      const q = cs ? f.text : f.text.toLowerCase();
+      cb = (S, r0, r1) => {
+        const L = cs ? S : S.toLowerCase();
+        let mi = L.indexOf(q); if (mi < 0) return;
+        let p = 0; const n = L.length;
+        for (let r = r0; r < r1 && mi >= 0; r++) {
+          const e = rowEnd(L, p, n, D);
+          if (mi < e) { out[cnt++] = r; mi = L.indexOf(q, e); }
+          p = e;
+        }
+      };
+    } else {
+      const test = makeMatcher(f.text, re, cs);
+      if (test.cmp) { // 数値・日付の比較は文字列を作らずに判定
+        const {op, rhs, isDate} = test.cmp; let last = performance.now();
+        for (let r = H; r < nRows; r++) {
+          let ok;
+          if (locate(r, col)) { const x = numField(isDate); ok = x !== null && x === x ? cmpOp(op, x, rhs) : op === '!='; }
+          else ok = op === '!=';
+          if (ok) out[cnt++] = r;
+          if ((r & 8191) === 8191 && performance.now() - last > 60) { last = performance.now(); post({type:'busy', key:'query', label:'検索中', pct:(r - H) / (nRows - H)}); await yieldNow(); if (!alive()) return false; }
+        }
+        return out.slice(0, cnt);
+      }
+      const ok = await eachValueAll(col, alive, 'query', '検索中', (r, v) => { if (test(v)) out[cnt++] = r; });
+      return ok ? out.slice(0, cnt) : false;
+    }
+    const ok = await forBlocks(H, nRows, alive, 'query', '検索中', cb);
+    if (!ok) return false;
+    return out.slice(0, cnt);
+  }
+
+  /* ---------- 並べ替え ---------- */
+  // 数値・日付をバイト列から直接読む（文字列を作らない高速経路）。読めない形式なら undefined
+  function numB(i, e){
+    const b = bytes; let neg = false;
+    if (b[i] === 45) { neg = true; i++; } else if (b[i] === 43) i++;
+    let v = 0, digits = 0, scale = 1, dot = false;
+    for (; i < e; i++) {
+      const c = b[i];
+      if (c >= 48 && c <= 57) { v = v * 10 + (c - 48); digits++; if (dot) scale *= 10; }
+      else if (c === 46 && !dot) dot = true;
+      else return undefined;
+    }
+    if (!digits || digits > 15) return undefined;
+    v /= scale; return neg ? -v : v;
+  }
+  let DV = 0;
+  function dig(i, e, min, max){ // 連続する数字を読んで DV に入れ、次の位置を返す（失敗は -1）
+    let v = 0, n = 0; const b = bytes;
+    while (i < e && n < max && b[i] >= 48 && b[i] <= 57) { v = v * 10 + b[i] - 48; i++; n++; }
+    DV = v; return n >= min ? i : -1;
+  }
+  function dateB(i, e){
+    const b = bytes; let y, mo, d, h = 0, mi = 0, se = 0;
+    if ((i = dig(i, e, 4, 4)) < 0) return undefined; y = DV;
+    const sep = b[i]; if (sep !== 45 && sep !== 47 && sep !== 46) return undefined;
+    if ((i = dig(i + 1, e, 1, 2)) < 0) return undefined; mo = DV;
+    if (b[i] !== sep) return undefined;
+    if ((i = dig(i + 1, e, 1, 2)) < 0) return undefined; d = DV;
+    if (i < e) {
+      if (b[i] !== 32 && b[i] !== 84) return undefined;
+      if ((i = dig(i + 1, e, 1, 2)) < 0) return undefined; h = DV;
+      if (b[i] !== 58) return undefined;
+      if ((i = dig(i + 1, e, 1, 2)) < 0) return undefined; mi = DV;
+      if (i < e && b[i] === 58) { if ((i = dig(i + 1, e, 1, 2)) < 0) return undefined; se = DV; }
+      if (i < e) return undefined;
+    }
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return NaN;
+    return Date.UTC(y, mo - 1, d, h, mi, se);
+  }
+  // locate 済みのフィールドを数値として読む。空欄なら null、読めなければ NaN
+  function numField(isDate){
+    const b = bytes; let i = FS, e = FE;
+    while (i < e && (b[i] === 32 || b[i] === 9)) i++;
+    while (e > i && (b[e - 1] === 32 || b[e - 1] === 9)) e--;
+    if (i >= e) return null;
+    if (FQ !== 2) { const x = isDate ? dateB(i, e) : numB(i, e); if (x !== undefined) return x; }
+    const s = fieldStr(); if (isBlank(s)) return null;
+    return isDate ? parseDate(s) : parseNum(s);
+  }
+  // 列ごとの並べ替えキー（全行ぶん、16bit の桁の並び）。直近の1列だけ保持して、昇順⇔降順の切り替えを即座にする
+  //   数値・日付: 浮動小数点を大小順に並ぶ 64bit 整数に変換して 4 桁
+  //   文字列    : 小文字化した先頭 9 文字を 9 桁（それ以降は後で比較）
+  const TD = 9, f64 = new Float64Array(1), u32 = new Uint32Array(f64.buffer);
+  let keyCache = null, dataGen = 0;
+  async function getKeys(col, mode, alive){
+    if (keyCache && keyCache.col === col && keyCache.mode === mode && keyCache.gen === dataGen && keyCache.n === nRows) return keyCache;
+    keyCache = null;
+    const N = nRows, numeric = mode !== 'text', isDate = mode === 'date', W = numeric ? 4 : TD;
+    const dg = numeric ? null : new Uint16Array(N * W), k1 = numeric ? new Float64Array(N) : null;
+    const kind = new Uint8Array(N), lng = numeric ? null : new Uint8Array(N);
+    let last = performance.now();
+    for (let r = 0; r < N; r++) {
+      const o = r * W;
+      if (!locate(r, col)) kind[r] = 2;
+      else if (numeric) {
+        const x = numField(isDate);
+        if (x === null) kind[r] = 2;
+        else if (x !== x) kind[r] = 1;
+        else k1[r] = x === 0 ? 0 : x;
+      } else {
+        const v = fieldStr();
+        if (isBlank(v)) kind[r] = 2;
+        else {
+          const L = v.toLowerCase(), n = L.length < TD ? L.length : TD;
+          for (let j = 0; j < n; j++) { const c = L.charCodeAt(j) + 1; dg[o + j] = c > 65535 ? 65535 : c; }
+          if (L.length > TD) lng[r] = 1;
+        }
+      }
+      if ((r & 8191) === 8191 && performance.now() - last > 60) {
+        last = performance.now(); post({type:'busy', key:'query', label:'並べ替えの準備中', pct:r / N});
+        await yieldNow(); if (!alive()) return false;
+      }
+    }
+    if (!alive()) return false;
+    return keyCache = {col, mode, gen:dataGen, n:N, W, dg, k1, kind, lng};
+  }
+  // 16bit 桁の LSD 基数ソート（安定）。desc なら各桁を反転して降順に
+  function radixSort(idx, dg, W, desc){
+    const n = idx.length; let a = idx, b = new Uint32Array(n);
+    const cnt = new Uint32Array(65537), tmp = new Uint16Array(n);
+    for (let j = W - 1; j >= 0; j--) {
+      if (desc) for (let i = 0; i < n; i++) tmp[i] = 65535 - dg[a[i] * W + j];
+      else for (let i = 0; i < n; i++) tmp[i] = dg[a[i] * W + j];
+      cnt.fill(0);
+      for (let i = 0; i < n; i++) cnt[tmp[i] + 1]++;
+      let skip = false; for (let k = 1; k <= 65536; k++) if (cnt[k] === n) { skip = true; break; } else if (cnt[k]) break;
+      if (skip) continue;
+      for (let k = 1; k <= 65536; k++) cnt[k] += cnt[k - 1];
+      for (let i = 0; i < n; i++) b[cnt[tmp[i]]++] = a[i];
+      const t = a; a = b; b = t;
+    }
+    return a;
+  }
+  // 文字列配列を off 文字目以降で安定ソートした順序を返す（6文字ずつの基数ソート＋小さい塊は比較ソート）
+  function pack3(s, o){ const n = s.length; return ((o < n ? s.charCodeAt(o) + 1 : 0) * 65537 + (o + 1 < n ? s.charCodeAt(o + 1) + 1 : 0)) * 65537 + (o + 2 < n ? s.charCodeAt(o + 2) + 1 : 0); }
+  function sortStrings(strs, off0, desc){
+    const n = strs.length, order = new Uint32Array(n), sgn = desc ? -1 : 1;
+    for (let i = 0; i < n; i++) order[i] = i;
+    const ka = new Float64Array(n), kb = new Float64Array(n);
+    const stack = [[0, n, off0]];
+    while (stack.length) {
+      const [lo, hi, off] = stack.pop(), len = hi - lo;
+      if (len < 2) continue;
+      const sub = order.subarray(lo, hi);
+      if (len <= 48) {
+        const arr = Array.from(sub);
+        arr.sort((x, y) => { const a = strs[x], b = strs[y]; return a < b ? -sgn : a > b ? sgn : x - y; });
+        sub.set(arr); continue;
+      }
+      for (let i = 0; i < len; i++) { const k = sub[i], t = strs[k]; ka[k] = pack3(t, off); kb[k] = pack3(t, off + 3); }
+      let srt = sub.slice();
+      let R = rankKeys(kb, srt); srt = countingSort(srt, R.rank, R.u, desc);
+      R = rankKeys(ka, srt); srt = countingSort(srt, R.rank, R.u, desc);
+      sub.set(srt);
+      let i = 0;
+      while (i < len) {
+        const a = sub[i]; let j = i + 1, long = strs[a].length > off + 6;
+        while (j < len && ka[sub[j]] === ka[a] && kb[sub[j]] === kb[a]) { if (strs[sub[j]].length > off + 6) long = true; j++; }
+        if (j - i > 1 && long) stack.push([lo + i, lo + j, off + 6]);
+        i = j;
+      }
+    }
+    return order;
+  }
+  // 数値の安定ソート：大小順に並ぶ64bit整数の下位ビットに位置を埋め込み、ネイティブの BigUint64Array.sort で並べる
+  function numericSort(idx, k1, desc){
+    const n = idx.length; if (n < 2) return idx;
+    const IB = Math.max(1, Math.ceil(Math.log2(n))), mask = IB >= 32 ? 0xFFFFFFFF : ((1 << IB) >>> 0) - 1;
+    const B = new BigUint64Array(n), U = new Uint32Array(B.buffer);
+    for (let i = 0; i < n; i++) {
+      f64[0] = k1[idx[i]]; let hi = u32[1], lo = u32[0];
+      if (hi & 0x80000000) { hi = ~hi >>> 0; lo = ~lo >>> 0; } else hi = (hi | 0x80000000) >>> 0;
+      if (desc) { hi = ~hi >>> 0; lo = ~lo >>> 0; }
+      U[2 * i] = ((IB >= 32 ? 0 : (lo >>> IB) << IB) | i) >>> 0; U[2 * i + 1] = hi;
+    }
+    B.sort();
+    const out = new Uint32Array(n);
+    for (let i = 0; i < n; i++) out[i] = idx[U[2 * i] & mask];
+    // 下位ビットを削った影響で順序が怪しい（ごく近い値どうしの）区間だけ、比較ソートで直す
+    let i = 0;
+    while (i < n) {
+      const hi = U[2 * i + 1], lt = IB >= 32 ? 0 : U[2 * i] >>> IB; let j = i + 1, mixed = false;
+      while (j < n && U[2 * j + 1] === hi && (IB >= 32 ? 0 : U[2 * j] >>> IB) === lt) { if (k1[out[j]] !== k1[out[i]]) mixed = true; j++; }
+      if (mixed) {
+        const arr = Array.from(out.subarray(i, j)), pos = new Map(arr.map((r, q) => [r, q]));
+        arr.sort((a, b) => (desc ? k1[b] - k1[a] : k1[a] - k1[b]) || pos.get(a) - pos.get(b));
+        out.set(arr, i);
+      }
+      i = j;
+    }
+    return out;
+  }
+  async function doSort(rows, s, alive){
+    const col = s.col, desc = s.dir < 0, sgn = desc ? -1 : 1, m = rows.length;
+    const t = types[col], mode = t === 'number' ? 'num' : t === 'date' ? 'date' : 'text';
+    const K = await getKeys(col, mode, alive); if (!K) return false;
+    const {W, dg, k1, kind, lng} = K;
+    post({type:'busy', key:'query', label:'並べ替え中', pct:-1});
+    await yieldNow(); if (!alive()) return false;
+    let n0 = 0, n1 = 0, n2 = 0;
+    for (let i = 0; i < m; i++) { const k = kind[rows[i]]; if (k === 0) n0++; else if (k === 1) n1++; else n2++; }
+    let idx0 = new Uint32Array(n0); const idx1 = new Uint32Array(n1), idx2 = new Uint32Array(n2);
+    { let a = 0, b = 0, c = 0; for (let i = 0; i < m; i++) { const r = rows[i], k = kind[r]; if (k === 0) idx0[a++] = r; else if (k === 1) idx1[b++] = r; else idx2[c++] = r; } }
+    if (mode !== 'text') idx0 = numericSort(idx0, k1, desc);
+    else {
+      idx0 = radixSort(idx0, dg, W, desc);
+      // 先頭9文字が同じ長い値どうしは、続きの文字で並べ直す
+      const same = (x, y) => { const p = x * W, q = y * W; for (let j = 0; j < W; j++) if (dg[p + j] !== dg[q + j]) return false; return true; };
+      let i = 0, work = 0;
+      while (i < n0) {
+        const a = idx0[i]; let j = i + 1, any = lng[a] === 1;
+        while (j < n0 && same(idx0[j], a)) { if (lng[idx0[j]]) any = true; j++; }
+        if (j - i > 1 && any) {
+          const len = j - i, strs = new Array(len);
+          for (let q = i; q < j; q++) strs[q - i] = (locate(idx0[q], col) ? fieldStr() : '').toLowerCase();
+          if (len <= 32) { // 小さな塊は挿入ソート（安定）
+            for (let x = 1; x < len; x++) {
+              const sv = strs[x], rv = idx0[i + x]; let y = x - 1;
+              while (y >= 0 && (desc ? strs[y] < sv : strs[y] > sv)) { strs[y + 1] = strs[y]; idx0[i + y + 1] = idx0[i + y]; y--; }
+              strs[y + 1] = sv; idx0[i + y + 1] = rv;
+            }
+          } else {
+            const ord = sortStrings(strs, TD, desc), tmp = new Uint32Array(len);
+            for (let q = 0; q < len; q++) tmp[q] = idx0[i + ord[q]];
+            idx0.set(tmp, i);
+          }
+          work += len;
+          if (work > 200000) { work = 0; await yieldNow(); if (!alive()) return false; }
+        }
+        i = j;
+      }
+    }
+    const out = new Uint32Array(m); out.set(idx0, 0); out.set(idx1, n0); out.set(idx2, n0 + n1);
+    return out;
+  }
+
+  async function query(m){
+    const my = ++qTok, alive = () => my === qTok;
+    spec = {filter:m.filter, sort:m.sort};
+    if (!done) post({type:'busy', key:'query', label:'読み込み完了を待っています', pct:-1});
+    await loadP; if (!alive()) return;
+    let rows = null, error = null;
+    const f = spec.filter, s = spec.sort;
+    if (f && f.text !== '') {
+      const res = await doFilter(f, alive); if (res === false) return;
+      if (res.error) { error = res.error; rows = new Uint32Array(0); } else rows = res;
+    }
+    if (s && s.dir && s.col >= 0 && !error) {
+      const res = await doSort(rows || identityRows(), s, alive); if (res === false) return;
+      rows = res;
+    }
+    view = rows; viewVer++;
+    post({type:'view', ver:viewVer, count:viewCount(), total:Math.max(0, nRows - H), identity:!rows, reason:m.reason, error});
+    post({type:'busy', key:'query', label:null});
+  }
+
+  /* ---------- 列の統計 ---------- */
+  async function stats(m){
+    const my = ++sTok, alive = () => my === sTok;
+    await loadP; if (!alive()) return;
+    const col = m.col, ver = viewVer;
+    const rows = view ? Uint32Array.from(view).sort() : identityRows();
+    const N = rows.length, isDate = types[col] === 'date';
+    let empty = 0, nc = 0, sum = 0, mn = Infinity, mx = -Infinity, minL = Infinity, maxL = 0, dc = 0, dmn = Infinity, dmx = -Infinity, capped = false;
+    const nums = new Float64Array(N), map = new Map(), CAP = 100000;
+    const ct = types[col];
+    if (ct === 'number' || ct === 'date') {
+      const isD = ct === 'date'; let last = performance.now(), sMin = Infinity, sMax = 0; const nmap = new Map();
+      for (let i = 0; i < N; i++) {
+        const r = rows[i];
+        const x = locate(r, col) ? numField(isD) : null;
+        if (x === null) { empty++; }
+        else {
+          const L = FE - FS; if (L < sMin) sMin = L; if (L > sMax) sMax = L;
+          if (x === x) {
+            if (isD) { dc++; if (x < dmn) dmn = x; if (x > dmx) dmx = x; }
+            else { nums[nc++] = x; sum += x; if (x < mn) mn = x; if (x > mx) mx = x; }
+            const c = nmap.get(x);
+            if (c !== undefined) nmap.set(x, c + 1); else if (nmap.size < CAP) nmap.set(x, 1); else capped = true;
+          } else {
+            const v = fieldStr(), k = v.length > 200 ? v.slice(0, 200) : v, c = map.get(k);
+            if (c !== undefined) map.set(k, c + 1); else if (map.size < CAP) map.set(own(k), 1); else capped = true;
+          }
+        }
+        if ((i & 8191) === 8191 && performance.now() - last > 60) { last = performance.now(); post({type:'busy', key:'stats', label:'集計中', pct:i / N}); await yieldNow(); if (!alive()) return; }
+      }
+      minL = sMin; maxL = sMax;
+      const fmtKey = isD ? (ms => { const iso = new Date(ms).toISOString(); return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso.slice(0, 19).replace('T', ' '); }) : (x => String(x));
+      for (const [k, c] of nmap) map.set(fmtKey(k), (map.get(fmtKey(k)) || 0) + c);
+    }
+    const ok = (ct === 'number' || ct === 'date') ? alive() : await eachValue(rows, col, alive, 'stats', '集計中', (i, v) => {
+      if (isBlank(v)) { empty++; return; }
+      const L = v.length; if (L < minL) minL = L; if (L > maxL) maxL = L;
+      const x = parseNum(v);
+      if (x === x && isFinite(x)) { nums[nc++] = x; sum += x; if (x < mn) mn = x; if (x > mx) mx = x; }
+      else if (isDate) { const d = parseDate(v); if (d === d) { dc++; if (d < dmn) dmn = d; if (d > dmx) dmx = d; } }
+      const k = L > 200 ? v.slice(0, 200) : v, c = map.get(k);
+      if (c !== undefined) map.set(k, c + 1); else if (map.size < CAP) map.set(own(k), 1); else capped = true;
+    });
+    if (!ok) return;
+    const arr = []; for (const e of map) arr.push(e);
+    arr.sort((a, b) => b[1] - a[1]);
+    let median = null;
+    if (nc) { const s = nums.subarray(0, nc).sort(); median = nc % 2 ? s[(nc - 1) / 2] : (s[nc / 2 - 1] + s[nc / 2]) / 2; }
+    post({type:'stats', id:m.id, col, ver, N, empty, distinct:map.size, capped, nc, sum, min:mn, max:mx, mean: nc ? sum / nc : null, median,
+          minL: minL === Infinity ? 0 : minL, maxL, top:arr.slice(0, 20), colType:types[col], dc, dmin:dmn, dmax:dmx, uniqueAll: !capped && map.size === N - empty});
+    post({type:'busy', key:'stats', label:null});
+  }
+
+  /* ---------- 書き出し ---------- */
+  async function doExport(m){
+    const my = ++eTok, alive = () => my === eTok;
+    await loadP; if (!alive()) return;
+    const parts = [];
+    if ((srcEnc === 'utf-8' && bom === 3) || converted) parts.push(new Uint8Array([0xEF, 0xBB, 0xBF]));
+    const NL = eol === '\r\n' ? new Uint8Array([13, 10]) : new Uint8Array([10]);
+    const endsNL = e => e > 0 && (bytes[e - 1] === 10 || bytes[e - 1] === 13);
+    if (H && nRows > 0) { parts.push(bytes.subarray(starts[0], starts[1])); if (!endsNL(starts[1])) parts.push(NL); }
+    if (!view) { if (nRows > H) { parts.push(bytes.subarray(starts[H], starts[nRows])); if (!endsNL(starts[nRows])) parts.push(NL); } }
+    else {
+      const CH = 8 << 20; let buf = new Uint8Array(CH), bl = 0, last = performance.now();
+      for (let i = 0; i < view.length; i++) {
+        const r = view[i], s = starts[r], e = starts[r + 1], len = e - s;
+        if (bl + len + 2 > buf.length) { parts.push(buf.subarray(0, bl)); buf = new Uint8Array(Math.max(CH, len + 2)); bl = 0; }
+        buf.set(bytes.subarray(s, e), bl); bl += len;
+        if (!endsNL(e)) { buf.set(NL, bl); bl += NL.length; }
+        if ((i & 16383) === 16383 && performance.now() - last > 60) { last = performance.now(); post({type:'busy', key:'export', label:'書き出し中', pct:i / view.length}); await yieldNow(); if (!alive()) return; }
+      }
+      parts.push(buf.subarray(0, bl));
+    }
+    const blob = new Blob(parts, {type:'text/csv'});
+    post({type:'export', blob, encoding: converted ? 'utf-8' : srcEnc, rows: viewCount()});
+    post({type:'busy', key:'export', label:null});
+  }
+
+  /* ---------- メッセージ処理 ---------- */
+  function rowsReq(m){
+    if (!file || !bytes) return;
+    const cnt = viewCount(), s = m.start, e = Math.min(cnt, s + m.count);
+    const rows = []; const nums = view ? new Uint32Array(Math.max(0, e - s)) : null;
+    for (let v = s; v < e; v++) { const r = viewRow(v); rows.push(rowFields(r, 1000)); if (nums) nums[v - s] = r - H + 1; }
+    post({type:'rows', block:m.block, ver:viewVer, start:s, rows, nums});
+  }
+  function rowReq(m){
+    if (!file || m.ver !== viewVer || m.v < 0 || m.v >= viewCount()) { post({type:'row', id:m.id, fields:null}); return; }
+    const r = viewRow(m.v);
+    post({type:'row', id:m.id, fields:rowFields(r, 0), num:r - H + 1, v:m.v});
+  }
+  self.onmessage = e => {
+    const m = e.data;
+    const fail = err => post({type:'error', message:(err && err.message) || String(err)});
+    try {
+      switch (m.type) {
+        case 'open': open(m).catch(fail); break;
+        case 'rows': rowsReq(m); break;
+        case 'row': rowReq(m); break;
+        case 'query': query(m).catch(fail); break;
+        case 'stats': stats(m).catch(fail); break;
+        case 'export': doExport(m).catch(fail); break;
+        case 'setEncoding': setEncoding(m.encoding); break;
+        case 'setDelimiter': D = m.delimiter.charCodeAt(0); reindex().catch(fail); break;
+        case 'setHeader': H = m.header ? 1 : 0; if (file && bytes) { sendMeta(); refreshView(); } break;
+      }
+    } catch (err) { fail(err); }
+  };
+  post({type:'hello'});
+}
+
+/* =====================================================================
+   CSVer UI（メインスレッド）
+   ===================================================================== */
+(() => {
+'use strict';
+const ROW_H = 26, HEAD_H = 34, BR = 256, MAX_DOM_H = 8000000, TRUNC = 1000;
+const $ = id => document.getElementById(id);
+const scroller = $('scroller'), inner = $('inner'), layer = $('layer'), bodyClip = $('bodyClip'), bodyInner = $('bodyInner');
+const headClip = $('headClip'), headInner = $('headInner'), gutter = $('gutter'), noRows = $('noRows');
+const searchInput = $('searchInput'), searchCol = $('searchCol'), searchBox = $('searchBox'), searchInfo = $('searchInfo');
+const csBtn = $('csBtn'), reBtn = $('reBtn'), encSel = $('encSel'), delimSel = $('delimSel'), hdrChk = $('hdrChk');
+const panel = $('panel'), pbody = $('pbody'), menu = $('menu'), modal = $('modal'), mbox = $('mbox'), topProg = $('topProg');
+const ENC_LABEL = {'utf-8':'UTF-8', 'shift_jis':'Shift_JIS', 'euc-jp':'EUC-JP', 'utf-16le':'UTF-16LE', 'utf-16be':'UTF-16BE'};
+const DELIM = {comma:',', tab:'\t', semicolon:';', pipe:'|'};
+const DELIM_KEY = {',':'comma', '\t':'tab', ';':'semicolon', '|':'pipe'};
+const TYPE_BADGE = {number:'123', date:'日付', text:'Abc', empty:'—'};
+const TYPE_NAME = {number:'数値', date:'日付', text:'文字列', empty:'空'};
+const OP_RE = /^\s*(>=|<=|!=|<>|>|<|=)/;
+const fmt = n => n.toLocaleString('ja-JP');
+const fmtNum = x => x == null || !isFinite(x) ? '—' : Number.isInteger(x) ? fmt(x) : x.toLocaleString('ja-JP', {maximumFractionDigits:4});
+function fmtSize(b){ if (b < 1024) return b + ' B'; const u = ['KB', 'MB', 'GB', 'TB']; let i = -1; do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1); return b.toFixed(b < 10 ? 2 : 1) + ' ' + u[i]; }
+function fmtDate(ms){ const d = new Date(ms), iso = d.toISOString(); return (d.getUTCHours() || d.getUTCMinutes() || d.getUTCSeconds()) ? iso.slice(0, 19).replace('T', ' ') : iso.slice(0, 10); }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]));
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+const S = {
+  open:false, loading:false, fileName:'', fileSize:0, encoding:'utf-8', delimiter:',', header:true,
+  cols:0, names:[], types:[], hints:[], widths:[], userW:[], colX:new Float64Array(1),
+  total:0, count:0, identity:true, ver:0, cache:new Map(), pending:new Set(),
+  realTop:0, realMax:0, lastDom:0, ratio:1, vw:0, vh:0, GW:56,
+  sel:{v:-1, c:-1}, sort:{col:-1, dir:0}, filter:{text:'', col:-1, regex:false, cs:false},
+  panel:null, pfilter:'', busy:{}, loadPct:0, loadMs:null, doneAt:0, stats:null, statsReq:null, justResized:false
+};
+
+/* ---------- Worker ---------- */
+let worker = null, workerAlive = false, lastOpen = null;
+function createInline(){
+  const fake = {onmessage:null, postMessage(m){ setTimeout(() => onMsg(m), 0); }};
+  workerMain(fake);
+  return {postMessage(m){ setTimeout(() => fake.onmessage({data:m}), 0); }};
+}
+function createWorker(){
+  try {
+    const url = URL.createObjectURL(new Blob(['(' + workerMain.toString() + ')(self);'], {type:'text/javascript'}));
+    const w = new Worker(url);
+    w.onmessage = e => { workerAlive = true; onMsg(e.data); };
+    w.onerror = e => {
+      if (!workerAlive) { if (e.preventDefault) e.preventDefault(); worker = createInline(); if (lastOpen) worker.postMessage(lastOpen); }
+      else toast('内部エラー: ' + (e.message || ''), 'error');
+    };
+    return w;
+  } catch (err) { return createInline(); }
+}
+worker = createWorker();
+function send(m){ if (m.type === 'open') lastOpen = m; worker.postMessage(m); }
+
+/* ---------- 列の幅 ---------- */
+const mctx = document.createElement('canvas').getContext('2d');
+const bodyFont = getComputedStyle(document.body).fontFamily;
+function measure(t, font){ mctx.font = font || ('13px ' + bodyFont); return mctx.measureText(t).width; }
+function colName(c){ const n = S.header ? S.names[c] : null; return n != null && n.trim() !== '' ? n : '列' + (c + 1); }
+function calcWidth(c){
+  const hw = measure(colName(c), '600 12.5px ' + bodyFont) + measure(TYPE_BADGE[S.types[c] || 'text'], '700 10px ' + bodyFont) + 54;
+  const dw = (S.hints[c] || 6) * 7.4 + 20;
+  return Math.round(clamp(Math.max(Math.min(hw, 260), dw), 60, 420));
+}
+function computeColX(){
+  const n = S.cols, x = new Float64Array(n + 1);
+  for (let c = 0; c < n; c++) x[c + 1] = x[c] + S.widths[c];
+  S.colX = x;
+}
+function ensureCols(n){
+  if (n <= S.cols) return;
+  for (let c = S.cols; c < n; c++) S.widths[c] = S.hints[c] ? calcWidth(c) : 120;
+  S.cols = n; computeColX(); rebuildSearchCols();
+}
+function colAt(x){
+  const X = S.colX; let lo = 0, hi = S.cols - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (X[mid] <= x) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+
+/* ---------- サイズとスクロール ---------- */
+function updateSizes(){
+  const gw = Math.max(48, String(Math.max(S.total, 1)).length * 8 + 22);
+  if (gw !== S.GW) { S.GW = gw; layer.style.setProperty('--gw', gw + 'px'); }
+  inner.style.width = (S.GW + S.colX[S.cols] + 1) + 'px';
+  const contentH = S.count * ROW_H, domH = Math.min(contentH, MAX_DOM_H);
+  inner.style.height = (HEAD_H + domH) + 'px';
+  const bodyH = S.vh - HEAD_H;
+  S.realMax = Math.max(0, contentH - bodyH);
+  const domMax = Math.max(0, domH - bodyH);
+  S.ratio = domMax > 0 ? S.realMax / domMax : 1;
+  if (S.realTop > S.realMax) S.realTop = S.realMax;
+  syncDom();
+}
+function syncDom(){
+  const d = S.realTop / S.ratio;
+  if (Math.abs(scroller.scrollTop - d) > 0.5) scroller.scrollTop = d;
+  S.lastDom = scroller.scrollTop;
+}
+function setRealTop(v){ S.realTop = clamp(v, 0, S.realMax); syncDom(); render(); }
+scroller.addEventListener('scroll', () => {
+  const st = scroller.scrollTop;
+  if (Math.abs(st - S.lastDom) >= 1) S.realTop = Math.min(S.realMax, st * S.ratio);
+  S.lastDom = st;
+  render(); closeMenu();
+}, {passive:true});
+// 行数が非常に多いときは、ホイール1回で進む量を通常どおりに保つ
+scroller.addEventListener('wheel', e => {
+  if (S.ratio <= 1.001 || e.ctrlKey) return;
+  e.preventDefault();
+  const k = e.deltaMode === 1 ? ROW_H : e.deltaMode === 2 ? (S.vh - HEAD_H) : 1;
+  let dy = e.deltaY * k, dx = e.deltaX * k;
+  if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+  if (dx) scroller.scrollLeft += dx;
+  if (dy) setRealTop(S.realTop + dy);
+}, {passive:false});
+new ResizeObserver(() => {
+  S.vw = scroller.clientWidth; S.vh = scroller.clientHeight;
+  layer.style.width = S.vw + 'px'; layer.style.height = S.vh + 'px';
+  if (S.open) { updateSizes(); render(); }
+}).observe(scroller);
+
+/* ---------- 行データのキャッシュ ---------- */
+function getRow(v){ const e = S.cache.get(Math.floor(v / BR)); return e ? e.rows[v % BR] : undefined; }
+function rowNum(v){ const e = S.cache.get(Math.floor(v / BR)); return e && e.nums ? e.nums[v % BR] : v + 1; }
+function requestRows(r0, r1){
+  if (!S.count) return;
+  const last = Math.floor((S.count - 1) / BR);
+  const b0 = Math.max(0, Math.floor(r0 / BR) - 1), b1 = Math.min(last, Math.floor(Math.max(r1 - 1, 0) / BR) + 1);
+  for (let b = b0; b <= b1; b++) {
+    if (S.pending.has(b)) continue;
+    const e = S.cache.get(b), need = Math.min(BR, S.count - b * BR);
+    if (e && e.rows.length >= need) continue;
+    S.pending.add(b);
+    send({type:'rows', block:b, start:b * BR, count:BR});
+  }
+}
+let rafId = 0;
+function scheduleRender(){ if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; render(); }); }
+
+/* ---------- 描画（見えている範囲だけ） ---------- */
+const rowPool = [], headPool = [];
+function makeRow(){
+  const el = document.createElement('div'); el.className = 'row'; bodyInner.appendChild(el);
+  const g = document.createElement('div'); g.className = 'gcell'; gutter.appendChild(g);
+  return {el, g, cells:[], y:null, cls:null, gcls:null, gt:null, w:null, hidden:false};
+}
+function makeHead(){
+  const el = document.createElement('div'); el.className = 'hcell';
+  el.innerHTML = '<span class="hname"></span><span class="hbadge"></span><span class="hsort"></span><button class="hmenu" tabindex="-1" title="列メニュー">▾</button><div class="hresize" title="ドラッグで幅を変更／ダブルクリックで自動調整"></div>';
+  headInner.appendChild(el);
+  return {el, name:el.children[0], badge:el.children[1], sort:el.children[2], key:null, l:null, w:null, hidden:false};
+}
+function hlInfo(){
+  const f = S.filter;
+  if (!f.text || f.regex || S.identity) return null;
+  if (f.col >= 0 && OP_RE.test(f.text)) return null;
+  return {q: f.cs ? f.text : f.text.toLowerCase(), col:f.col, cs:f.cs};
+}
+function setCell(C, t, q, cs){
+  if (q) {
+    const i = (cs ? t : t.toLowerCase()).indexOf(q);
+    if (i >= 0) { C.innerHTML = esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length)); return; }
+  }
+  C.textContent = t;
+}
+function render(){
+  if (!S.open) return;
+  const vw = S.vw, vh = S.vh, top = S.realTop, sl = scroller.scrollLeft;
+  const bodyH = vh - HEAD_H, bodyW = vw - S.GW;
+  const count = S.count, cols = S.cols, X = S.colX, W = S.widths;
+  const r0 = Math.min(count, Math.floor(top / ROW_H)), r1 = Math.min(count, Math.ceil((top + bodyH) / ROW_H));
+  let c0 = 0, c1 = -1;
+  if (cols > 0) { c0 = colAt(sl); c1 = colAt(sl + bodyW); }
+  const tx = 'translate3d(' + (-sl) + 'px,0,0)';
+  bodyInner.style.transform = tx; headInner.style.transform = tx;
+  requestRows(r0, r1);
+  const hl = hlInfo(), sel = S.sel, totalW = X[cols] + 'px';
+  const nVis = Math.max(0, r1 - r0);
+  for (let k = 0; k < nVis; k++) {
+    let R = rowPool[k]; if (!R) { R = makeRow(); rowPool.push(R); }
+    const v = r0 + k, y = v * ROW_H - top;
+    if (R.hidden) { R.el.style.display = ''; R.g.style.display = ''; R.hidden = false; }
+    if (R.y !== y) { const t = 'translate3d(0,' + y + 'px,0)'; R.el.style.transform = t; R.g.style.transform = t; R.y = y; }
+    if (R.w !== totalW) { R.el.style.width = totalW; R.w = totalW; }
+    const data = getRow(v), isSel = v === sel.v;
+    const cls = 'row' + (v & 1 ? ' odd' : '') + (isSel ? ' sel' : '') + (data ? '' : ' loading');
+    if (R.cls !== cls) { R.el.className = cls; R.cls = cls; }
+    const gcls = isSel ? 'gcell sel' : 'gcell';
+    if (R.gcls !== gcls) { R.g.className = gcls; R.gcls = gcls; }
+    const gt = data ? String(rowNum(v)) : '';
+    if (R.gt !== gt) { R.g.textContent = gt; R.gt = gt; }
+    let j = 0;
+    for (let c = c0; c <= c1; c++, j++) {
+      let C = R.cells[j];
+      if (!C) { C = document.createElement('div'); R.el.appendChild(C); R.cells.push(C); C._l = C._w = C._t = C._q = C._c = null; C._h = false; }
+      if (C._h) { C.style.display = ''; C._h = false; }
+      const l = X[c], w = W[c];
+      if (C._l !== l) { C.style.left = l + 'px'; C._l = l; }
+      if (C._w !== w) { C.style.width = w + 'px'; C._w = w; }
+      const ccls = 'cell' + (S.types[c] === 'number' ? ' num' : '') + (c === sel.c ? (isSel ? ' cur' : ' ccol') : '');
+      if (C._c !== ccls) { C.className = ccls; C._c = ccls; }
+      const t = data ? (data[c] === undefined ? '' : data[c]) : '';
+      const q = hl && (hl.col < 0 || hl.col === c) ? hl.q : '';
+      if (C._t !== t || C._q !== q) { C._t = t; C._q = q; setCell(C, t, q, hl && hl.cs); }
+    }
+    for (; j < R.cells.length; j++) { const C = R.cells[j]; if (!C._h) { C.style.display = 'none'; C._h = true; } }
+  }
+  for (let k = nVis; k < rowPool.length; k++) { const R = rowPool[k]; if (!R.hidden) { R.el.style.display = 'none'; R.g.style.display = 'none'; R.hidden = true; } }
+  // 見出し
+  let j = 0;
+  for (let c = c0; c <= c1; c++, j++) {
+    let Hc = headPool[j]; if (!Hc) { Hc = makeHead(); headPool.push(Hc); }
+    if (Hc.hidden) { Hc.el.style.display = ''; Hc.hidden = false; }
+    Hc.el._col = c;
+    const l = X[c], w = W[c];
+    if (Hc.l !== l) { Hc.el.style.left = l + 'px'; Hc.l = l; }
+    if (Hc.w !== w) { Hc.el.style.width = w + 'px'; Hc.w = w; }
+    const t = S.types[c] || 'text', sd = S.sort.col === c ? S.sort.dir : 0, nm = colName(c);
+    const key = c + '|' + nm + '|' + t + '|' + sd + '|' + (sel.c === c);
+    if (Hc.key !== key) {
+      Hc.key = key;
+      Hc.name.textContent = nm;
+      Hc.badge.textContent = TYPE_BADGE[t]; Hc.badge.className = 'hbadge ' + t;
+      Hc.sort.textContent = sd > 0 ? '▲' : sd < 0 ? '▼' : '';
+      Hc.el.className = 'hcell' + (sel.c === c ? ' sel' : '') + (t === 'number' ? ' num' : '');
+      Hc.el.title = '列 ' + (c + 1) + '：' + nm + '（' + TYPE_NAME[t] + '）\nクリックで並べ替え / 右クリックでメニュー';
+    }
+  }
+  for (; j < headPool.length; j++) { const Hc = headPool[j]; if (!Hc.hidden) { Hc.el.style.display = 'none'; Hc.hidden = true; } }
+  const showNo = !S.loading && count === 0;
+  noRows.classList.toggle('hidden', !showNo);
+  if (showNo) noRows.textContent = S.identity ? (S.total === 0 ? 'データ行がありません' : '') : '条件に一致する行はありません';
+}
+
+/* ---------- 選択とキーボード操作 ---------- */
+function select(v, c, opt){
+  v = clamp(v, 0, S.count - 1); c = clamp(c, 0, S.cols - 1);
+  if (S.count <= 0) v = -1;
+  S.sel = {v, c};
+  if (!opt || opt.scroll !== false) ensureVisible(v, c);
+  render(); updateSel(); if (S.panel) updatePanelSoon();
+}
+function ensureVisible(v, c){
+  const bodyH = S.vh - HEAD_H;
+  if (v >= 0) {
+    const y = v * ROW_H;
+    if (y < S.realTop) setRealTop(y);
+    else if (y + ROW_H > S.realTop + bodyH) setRealTop(y + ROW_H - bodyH);
+  }
+  if (c >= 0) {
+    const bodyW = S.vw - S.GW, x = S.colX[c], x2 = S.colX[c + 1], sl = scroller.scrollLeft;
+    if (x < sl) scroller.scrollLeft = x;
+    else if (x2 > sl + bodyW) scroller.scrollLeft = Math.min(x, x2 - bodyW);
+  }
+}
+function cellFromEvent(e){
+  const r = bodyClip.getBoundingClientRect();
+  const x = e.clientX - r.left + scroller.scrollLeft, y = e.clientY - r.top + S.realTop;
+  const v = Math.floor(y / ROW_H);
+  if (v < 0 || v >= S.count || S.cols === 0 || x >= S.colX[S.cols]) return null;
+  return {v, c:colAt(x)};
+}
+bodyClip.addEventListener('mousedown', e => {
+  if (e.button !== 0 && e.button !== 2) return;
+  const p = cellFromEvent(e); if (p) select(p.v, p.c, {scroll:false});
+  scroller.focus({preventScroll:true});
+});
+bodyClip.addEventListener('dblclick', e => { const p = cellFromEvent(e); if (p) openPanel('row'); });
+bodyClip.addEventListener('contextmenu', e => {
+  const p = cellFromEvent(e); if (!p) return;
+  e.preventDefault();
+  openMenu([
+    {label:'セルの値をコピー', kbd:'Ctrl+C', action:() => copyCell()},
+    {label:'行をコピー（タブ区切り）', kbd:'Ctrl+Shift+C', action:() => copyRow('tsv')},
+    {label:'行をJSONでコピー', action:() => copyRow('json')},
+    '-',
+    {label:'この値で絞り込み', action:() => filterByValue(p.v, p.c)},
+    {label:'この列で並べ替え（昇順）', action:() => setSort(p.c, 1)},
+    {label:'この列で並べ替え（降順）', action:() => setSort(p.c, -1)},
+    '-',
+    {label:'行の詳細を表示', kbd:'Enter', action:() => openPanel('row')},
+    {label:'列の統計を表示', action:() => openPanel('col')},
+  ], e.clientX, e.clientY);
+});
+gutter.addEventListener('mousedown', e => {
+  const r = gutter.getBoundingClientRect(), v = Math.floor((e.clientY - r.top + S.realTop) / ROW_H);
+  if (v >= 0 && v < S.count) select(v, Math.max(S.sel.c, 0), {scroll:false});
+  scroller.focus({preventScroll:true});
+});
+document.addEventListener('keydown', e => {
+  const mod = e.ctrlKey || e.metaKey, k = e.key;
+  const inField = e.target.closest && e.target.closest('input,select,textarea,[contenteditable=true]');
+  if (!modal.classList.contains('hidden')) { if (k === 'Escape') closeModal(); return; }
+  if (mod && (k === 'o' || k === 'O')) { e.preventDefault(); $('fileInput').click(); return; }
+  if (!S.open) return;
+  if (mod && (k === 'f' || k === 'F')) { e.preventDefault(); searchInput.focus(); searchInput.select(); return; }
+  if (mod && (k === 'g' || k === 'G')) { e.preventDefault(); openGoto(); return; }
+  if (k === 'Escape') {
+    if (!menu.classList.contains('hidden')) { closeMenu(); return; }
+    if (e.target === searchInput) { if (searchInput.value) { searchInput.value = ''; applySearch(); } else { searchInput.blur(); scroller.focus({preventScroll:true}); } return; }
+  }
+  if (inField) return;
+  const page = Math.max(1, Math.floor((S.vh - HEAD_H) / ROW_H) - 1);
+  let {v, c} = S.sel;
+  if (v < 0 && ['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','PageDown','PageUp','Home','End','Tab','Enter'].includes(k)) {
+    if (S.count) { e.preventDefault(); select(Math.floor(S.realTop / ROW_H), Math.max(c, 0)); } return;
+  }
+  switch (k) {
+    case 'ArrowDown': v = mod ? S.count - 1 : v + 1; break;
+    case 'ArrowUp': v = mod ? 0 : v - 1; break;
+    case 'ArrowRight': c = mod ? S.cols - 1 : c + 1; break;
+    case 'ArrowLeft': c = mod ? 0 : c - 1; break;
+    case 'PageDown': v += page; break;
+    case 'PageUp': v -= page; break;
+    case 'Home': if (mod) v = 0; c = 0; break;
+    case 'End': if (mod) v = S.count - 1; c = S.cols - 1; break;
+    case 'Tab': c += e.shiftKey ? -1 : 1; break;
+    case 'Enter': e.preventDefault(); openPanel('row'); return;
+    case 'c': case 'C': if (mod) { e.preventDefault(); e.shiftKey ? copyRow('tsv') : copyCell(); } return;
+    default: return;
+  }
+  e.preventDefault(); select(v, c);
+});
+
+/* ---------- 見出し：並べ替え・幅変更・メニュー ---------- */
+headClip.addEventListener('mousedown', e => { const rz = e.target.closest('.hresize'); if (rz) startResize(rz.parentNode._col, e); });
+headClip.addEventListener('dblclick', e => { const rz = e.target.closest('.hresize'); if (rz) autoFit(rz.parentNode._col); });
+headClip.addEventListener('click', e => {
+  if (S.justResized || e.target.closest('.hresize')) return;
+  const h = e.target.closest('.hcell'); if (!h) return;
+  const c = h._col;
+  if (e.target.closest('.hmenu')) { const r = e.target.getBoundingClientRect(); openColMenu(c, r.left, r.bottom + 4); return; }
+  toggleSort(c);
+});
+headClip.addEventListener('contextmenu', e => { const h = e.target.closest('.hcell'); if (!h) return; e.preventDefault(); openColMenu(h._col, e.clientX, e.clientY); });
+function startResize(c, e){
+  e.preventDefault(); e.stopPropagation();
+  const x0 = e.clientX, w0 = S.widths[c];
+  document.body.classList.add('resizing'); S.justResized = true;
+  const mm = ev => { S.widths[c] = Math.max(36, Math.round(w0 + ev.clientX - x0)); S.userW[c] = true; computeColX(); updateSizes(); render(); };
+  const mu = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); document.body.classList.remove('resizing'); setTimeout(() => S.justResized = false, 0); };
+  window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+}
+function autoFit(c){
+  let w = measure(colName(c), '600 12.5px ' + bodyFont) + measure(TYPE_BADGE[S.types[c] || 'text'], '700 10px ' + bodyFont) + 44, n = 0;
+  for (const e of S.cache.values()) { for (const r of e.rows) { const t = r[c]; if (t) { const m = measure(t.length > 200 ? t.slice(0, 200) : t) + 20; if (m > w) w = m; } if (++n > 3000) break; } if (n > 3000) break; }
+  S.widths[c] = Math.round(clamp(w, 40, 900)); S.userW[c] = true;
+  computeColX(); updateSizes(); render();
+}
+function toggleSort(c){
+  if (S.sort.col !== c) setSort(c, 1);
+  else if (S.sort.dir === 1) setSort(c, -1);
+  else setSort(-1, 0);
+}
+function setSort(c, dir){
+  S.sort = {col: dir ? c : -1, dir};
+  sendQuery('sort'); render();
+}
+function openColMenu(c, x, y){
+  select(S.sel.v, c, {scroll:false});
+  const sorted = S.sort.col === c;
+  openMenu([
+    {label:'昇順で並べ替え ▲', action:() => setSort(c, 1)},
+    {label:'降順で並べ替え ▼', action:() => setSort(c, -1)},
+    {label:'並べ替えを解除', disabled:!S.sort.dir, action:() => setSort(-1, 0)},
+    '-',
+    {label:'この列で検索…', action:() => { searchCol.value = String(c); searchInput.focus(); applySearch(); }},
+    {label:'列の統計を表示', action:() => openPanel('col')},
+    {label:'幅を自動調整', action:() => autoFit(c)},
+    {label:'列名をコピー', action:() => copyText(colName(c))},
+  ], x, y);
+  void sorted;
+}
+
+/* ---------- メニュー・モーダル・トースト ---------- */
+function openMenu(items, x, y){
+  menu.innerHTML = '';
+  for (const it of items) {
+    if (it === '-') { menu.appendChild(document.createElement('hr')); continue; }
+    const b = document.createElement('button');
+    b.innerHTML = '<span>' + esc(it.label) + '</span>' + (it.kbd ? '<kbd>' + esc(it.kbd) + '</kbd>' : '');
+    b.disabled = !!it.disabled;
+    b.onclick = () => { closeMenu(); it.action(); };
+    menu.appendChild(b);
+  }
+  menu.classList.remove('hidden');
+  const r = menu.getBoundingClientRect();
+  menu.style.left = clamp(x, 4, innerWidth - r.width - 4) + 'px';
+  menu.style.top = (y + r.height > innerHeight - 4 ? Math.max(4, y - r.height) : y) + 'px';
+}
+function closeMenu(){ if (!menu.classList.contains('hidden')) menu.classList.add('hidden'); }
+document.addEventListener('mousedown', e => { if (!menu.contains(e.target)) closeMenu(); }, true);
+window.addEventListener('blur', closeMenu);
+function openModal(html, onOpen){ mbox.innerHTML = html; modal.classList.remove('hidden'); if (onOpen) onOpen(mbox); }
+function closeModal(){ modal.classList.add('hidden'); scroller.focus({preventScroll:true}); }
+modal.addEventListener('mousedown', e => { if (e.target === modal) closeModal(); });
+function toast(msg, kind){
+  const t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : ''); t.textContent = msg;
+  $('toasts').appendChild(t); setTimeout(() => t.remove(), kind === 'error' ? 4500 : 2200);
+}
+function openGoto(){
+  openModal('<h2>行へ移動</h2><p style="color:var(--muted);margin:0 0 10px">表示中の何行目へ移動するかを入力（1〜' + fmt(S.count) + '）</p><input id="gotoIn" type="number" min="1" max="' + S.count + '"><div class="mrow"><button class="btn" id="gotoCancel">キャンセル</button><button class="btn primary" id="gotoOk">移動</button></div>', b => {
+    const inp = b.querySelector('#gotoIn'); inp.focus();
+    const go = () => { const n = parseInt(inp.value, 10); if (n >= 1) { closeModal(); select(n - 1, Math.max(S.sel.c, 0)); } };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    b.querySelector('#gotoOk').onclick = go; b.querySelector('#gotoCancel').onclick = closeModal;
+  });
+}
+function openHelp(){
+  openModal(`<h2>CSVer の使い方</h2>
+  <table>
+  <tr><td>ファイルを開く</td><td>「開く」ボタン、ドラッグ＆ドロップ、<kbd>Ctrl</kbd>+<kbd>O</kbd>、または表データを <kbd>Ctrl</kbd>+<kbd>V</kbd></td></tr>
+  <tr><td>並べ替え</td><td>列見出しをクリック（昇順 → 降順 → 解除）。数値・日付は値として比較します</td></tr>
+  <tr><td>検索</td><td><kbd>Ctrl</kbd>+<kbd>F</kbd>。左のプルダウンで列を指定できます。<code>Aa</code> 大文字小文字を区別／<code>.*</code> 正規表現</td></tr>
+  <tr><td>条件で絞り込み</td><td>列を指定して <code>&gt;=1000</code> <code>&lt;2024-01-01</code> <code>=東京都</code> <code>!=</code>（空でない）<code>=</code>（空）</td></tr>
+  <tr><td>セル移動</td><td><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> <kbd>PageUp</kbd><kbd>PageDown</kbd> <kbd>Home</kbd><kbd>End</kbd>、<kbd>Ctrl</kbd>+矢印で端まで</td></tr>
+  <tr><td>行へ移動</td><td><kbd>Ctrl</kbd>+<kbd>G</kbd></td></tr>
+  <tr><td>コピー</td><td><kbd>Ctrl</kbd>+<kbd>C</kbd> セル、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> 行（タブ区切り）</td></tr>
+  <tr><td>行の詳細</td><td><kbd>Enter</kbd> またはダブルクリック。横に長い行を縦に並べて表示</td></tr>
+  <tr><td>列の統計</td><td>見出しの ▾ メニューから。件数・合計・平均・頻出値など。頻出値をクリックで絞り込み</td></tr>
+  <tr><td>列の幅</td><td>見出しの右端をドラッグ、ダブルクリックで自動調整</td></tr>
+  <tr><td>保存</td><td>⤓ ボタンで、絞り込み・並べ替え後の行を元の文字コードのままCSV保存</td></tr>
+  </table>
+  <p style="color:var(--muted);font-size:12px;margin:14px 0 0">ファイルはブラウザ内だけで処理され、外部には送信されません。</p>
+  <div class="mrow"><button class="btn primary" id="helpOk">閉じる</button></div>`, b => { b.querySelector('#helpOk').onclick = closeModal; });
+}
+
+/* ---------- コピー ---------- */
+const rowCbs = new Map(); let rowSeq = 0;
+function getFullRow(v){ return new Promise(res => { const id = ++rowSeq; rowCbs.set(id, res); send({type:'row', id, v, ver:S.ver}); }); }
+function copyText(t, msg){
+  const ok = () => toast(msg || 'コピーしました');
+  const fb = () => { const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); ok(); } catch (e) { toast('コピーできませんでした', 'error'); } ta.remove(); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(ok, fb); else fb();
+}
+async function cellValue(v, c){
+  const r = getRow(v), t = r ? r[c] : undefined;
+  if (t !== undefined && t.length <= TRUNC) return t;
+  const res = await getFullRow(v); return res.fields ? (res.fields[c] || '') : '';
+}
+async function copyCell(){ const {v, c} = S.sel; if (v < 0) return; copyText(await cellValue(v, c)); }
+async function copyRow(kind){
+  const {v} = S.sel; if (v < 0) return;
+  const res = await getFullRow(v); if (!res.fields) return;
+  if (kind === 'json') copyText(JSON.stringify(rowObject(res.fields), null, 2), 'JSONでコピーしました');
+  else copyText(res.fields.map(x => /[\t\n\r"]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x).join('\t'), '行をコピーしました');
+}
+function rowObject(fields){
+  const o = {}, n = Math.max(S.cols, fields.length);
+  for (let c = 0; c < n; c++) { let k = colName(c), i = 2; while (k in o) k = colName(c) + '_' + i++; o[k] = fields[c] === undefined ? '' : fields[c]; }
+  return o;
+}
+
+/* ---------- 検索 ---------- */
+let searchTimer = 0;
+function applySearch(){
+  clearTimeout(searchTimer);
+  const f = {text:searchInput.value, col:parseInt(searchCol.value, 10), regex:reBtn.classList.contains('on'), cs:csBtn.classList.contains('on')};
+  searchBox.classList.toggle('has', f.text !== '');
+  const o = S.filter;
+  if (o.text === f.text && o.col === f.col && o.regex === f.regex && o.cs === f.cs) return;
+  const wasEmpty = o.text === '';
+  S.filter = f;
+  if (f.text === '' && wasEmpty) return;
+  sendQuery('filter');
+}
+searchInput.addEventListener('input', () => { searchBox.classList.toggle('has', searchInput.value !== ''); clearTimeout(searchTimer); searchTimer = setTimeout(applySearch, 350); });
+searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') { applySearch(); } });
+searchCol.addEventListener('change', applySearch);
+$('searchClr').addEventListener('click', () => { searchInput.value = ''; applySearch(); searchInput.focus(); });
+for (const b of [csBtn, reBtn]) b.addEventListener('click', () => { b.classList.toggle('on'); applySearch(); });
+function rebuildSearchCols(){
+  const cur = searchCol.value, frag = document.createDocumentFragment();
+  const o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = 'すべての列'; frag.appendChild(o0);
+  for (let c = 0; c < S.cols; c++) { const o = document.createElement('option'); o.value = String(c); o.textContent = (c + 1) + ': ' + colName(c); frag.appendChild(o); }
+  searchCol.innerHTML = ''; searchCol.appendChild(frag);
+  searchCol.value = (+cur < S.cols) ? cur : '-1';
+}
+function filterByValue(v, c){
+  cellValue(v, c).then(t => { searchCol.value = String(c); searchInput.value = '=' + t; reBtn.classList.remove('on'); applySearch(); });
+}
+function sendQuery(reason){
+  const f = S.filter.text !== '' ? Object.assign({}, S.filter) : null;
+  const s = S.sort.dir ? Object.assign({}, S.sort) : null;
+  send({type:'query', filter:f, sort:s, reason});
+  if (f) { searchInfo.className = ''; searchInfo.textContent = S.loading ? '読込後に検索' : '検索中…'; }
+  updateChips(); updateStatus();
+}
+function updateSearchInfo(err){
+  if (err) { searchInfo.className = 'err'; searchInfo.textContent = err; return; }
+  if (!S.filter.text) { searchInfo.className = 'hidden'; searchInfo.textContent = ''; return; }
+  searchInfo.className = S.count ? 'hit' : '';
+  searchInfo.textContent = S.count ? fmt(S.count) + ' 件' : '該当なし';
+}
+function updateChips(){
+  const sc = $('sortChip'), fc = $('filterChip');
+  if (S.sort.dir) {
+    sc.classList.remove('hidden');
+    sc.innerHTML = '並べ替え：' + esc(colName(S.sort.col)) + (S.sort.dir > 0 ? ' ▲' : ' ▼') + '<button title="並べ替えを解除">✕</button>';
+    sc.querySelector('button').onclick = () => setSort(-1, 0);
+  } else sc.classList.add('hidden');
+  if (S.filter.text) {
+    fc.classList.remove('hidden');
+    const where = S.filter.col >= 0 ? colName(S.filter.col) : 'すべての列';
+    fc.innerHTML = '絞り込み：' + esc(where) + ' に「' + esc(S.filter.text.length > 30 ? S.filter.text.slice(0, 30) + '…' : S.filter.text) + '」<button title="絞り込みを解除">✕</button>';
+    fc.querySelector('button').onclick = () => { searchInput.value = ''; applySearch(); };
+  } else fc.classList.add('hidden');
+}
+
+/* ---------- 詳細パネル ---------- */
+let panelTimer = 0, rowPanelKey = null;
+function openPanel(tab){
+  S.panel = tab; panel.classList.remove('hidden'); $('panelBtn').classList.add('on');
+  for (const b of panel.querySelectorAll('.ptab')) b.classList.toggle('on', b.dataset.tab === tab);
+  rowPanelKey = null; updatePanel();
+}
+function closePanel(){ S.panel = null; panel.classList.add('hidden'); $('panelBtn').classList.remove('on'); }
+function updatePanelSoon(){ clearTimeout(panelTimer); panelTimer = setTimeout(updatePanel, 70); }
+function updatePanel(){ if (S.panel === 'row') renderRowPanel(); else if (S.panel === 'col') renderColPanel(); }
+for (const b of panel.querySelectorAll('.ptab')) b.addEventListener('click', () => openPanel(b.dataset.tab));
+$('panelClose').addEventListener('click', closePanel);
+$('panelBtn').addEventListener('click', () => S.panel ? closePanel() : openPanel('row'));
+function renderRowPanel(){
+  const v = S.sel.v;
+  if (v < 0 || v >= S.count) { rowPanelKey = null; pbody.innerHTML = '<div class="phint">セルをクリックすると、その行のすべての項目を<br>ここに縦に並べて表示します。<br><br>列が多いCSVを確認するときに便利です。</div>'; return; }
+  const key = S.ver + ':' + v;
+  if (rowPanelKey === key) { markPanelCol(); return; }
+  rowPanelKey = key;
+  getFullRow(v).then(res => {
+    if (rowPanelKey !== key || S.panel !== 'row') return;
+    if (!res.fields) { pbody.innerHTML = '<div class="loadingTxt">読み込み中…</div>'; rowPanelKey = null; return; }
+    const n = Math.max(S.cols, res.fields.length);
+    let h = '<div class="phead"><div><div class="ptitle">行 ' + fmt(res.num) + '</div><div class="psub">表示位置 ' + fmt(v + 1) + ' / ' + fmt(S.count) + ' ・ ' + n + ' 項目</div></div>' +
+            '<div class="pact"><button class="btn sm" data-act="tsv">コピー</button><button class="btn sm" data-act="json">JSON</button></div></div>' +
+            '<input class="pfilter" placeholder="項目名や値で絞り込み" value="' + esc(S.pfilter) + '"><div class="kvlist">';
+    for (let c = 0; c < n; c++) {
+      const val = res.fields[c] === undefined ? '' : res.fields[c];
+      h += '<div class="kv" data-c="' + c + '"><div class="k"><span class="kidx">' + (c + 1) + '</span><span class="kn">' + esc(colName(c)) + '</span></div><div class="v' +
+           (val === '' ? ' empty' : '') + (S.types[c] === 'number' ? ' num' : '') + '">' + (val === '' ? '（空）' : esc(val)) + '</div></div>';
+    }
+    pbody.innerHTML = h + '</div>';
+    applyPanelFilter(); markPanelCol(true);
+  });
+}
+function markPanelCol(scroll){
+  for (const el of pbody.querySelectorAll('.kv.cur')) el.classList.remove('cur');
+  const el = pbody.querySelector('.kv[data-c="' + S.sel.c + '"]');
+  if (el) { el.classList.add('cur'); if (scroll !== false) el.scrollIntoView({block:'nearest'}); }
+}
+function applyPanelFilter(){
+  const q = S.pfilter.trim().toLowerCase();
+  for (const el of pbody.querySelectorAll('.kv')) el.style.display = !q || el.textContent.toLowerCase().includes(q) ? '' : 'none';
+}
+pbody.addEventListener('input', e => { if (e.target.classList.contains('pfilter')) { S.pfilter = e.target.value; applyPanelFilter(); } });
+pbody.addEventListener('click', e => {
+  const act = e.target.closest('[data-act]');
+  if (act) { copyRow(act.dataset.act); return; }
+  const kv = e.target.closest('.kv');
+  if (kv) { select(S.sel.v, +kv.dataset.c); return; }
+  const tv = e.target.closest('.tv');
+  if (tv && S.stats) { const val = tv.dataset.val; searchCol.value = String(S.stats.col); searchInput.value = '=' + val; reBtn.classList.remove('on'); applySearch(); }
+});
+let statsSeq = 0;
+function renderColPanel(){
+  const c = S.sel.c;
+  if (c < 0 || c >= S.cols) { pbody.innerHTML = '<div class="phint">セルまたは列見出しを選ぶと、<br>その列の件数・合計・平均・よく出る値などを集計します。</div>'; return; }
+  const st = S.stats;
+  if (st && st.col === c && st.ver === S.ver) { pbody.innerHTML = statsHtml(st); return; }
+  if (S.statsReq && S.statsReq.col === c && S.statsReq.ver === S.ver) return;
+  S.statsReq = {col:c, ver:S.ver, id:++statsSeq};
+  pbody.innerHTML = '<div class="phead"><div><div class="ptitle">' + esc(colName(c)) + '</div><div class="psub">列 ' + (c + 1) + '</div></div></div><div class="loadingTxt">集計中…</div>';
+  send({type:'stats', id:statsSeq, col:c});
+}
+function statsHtml(st){
+  const c = st.col, filled = st.N - st.empty;
+  const item = (l, v, s) => '<div class="sitem"><div class="sl">' + l + '</div><div class="sv" title="' + esc(v) + '">' + esc(v) + '</div>' + (s ? '<div class="ss">' + s + '</div>' : '') + '</div>';
+  const pct = n => st.N ? (n / st.N * 100).toFixed(1) + '%' : '';
+  let h = '<div class="phead"><div><div class="ptitle">' + esc(colName(c)) + '</div><div class="psub">列 ' + (c + 1) + ' ・ ' + TYPE_NAME[st.colType || 'text'] + ' ・ ' + (S.identity ? '全' : '表示中の') + ' ' + fmt(st.N) + ' 行が対象</div></div></div><div class="sgrid">';
+  h += item('値あり', fmt(filled), pct(filled)) + item('空欄', fmt(st.empty), pct(st.empty));
+  h += item('種類（ユニーク）', st.capped ? '10万以上' : fmt(st.distinct), st.uniqueAll && filled > 1 ? 'すべて異なる値' : '');
+  h += item('文字数', filled ? st.minL + ' 〜 ' + st.maxL : '—');
+  if (st.nc > 0) {
+    h += item('合計', fmtNum(st.sum), fmt(st.nc) + ' 件の数値') + item('平均', fmtNum(st.mean));
+    h += item('最小', fmtNum(st.min)) + item('最大', fmtNum(st.max)) + item('中央値', fmtNum(st.median));
+  }
+  if (st.dc > 0) h += item('最も古い日付', fmtDate(st.dmin)) + item('最も新しい日付', fmtDate(st.dmax));
+  h += '</div>';
+  if (st.top.length && !(st.uniqueAll && filled > 20)) {
+    h += '<div class="ssec">よく出る値<span>クリックで絞り込み</span></div>';
+    const mx = st.top[0][1];
+    for (const [k, n] of st.top) {
+      h += '<button class="tv" data-val="' + esc(k) + '" title="' + esc(k) + '"><span class="tvbar" style="width:' + (n / mx * 100).toFixed(1) + '%"></span><span class="tvk">' + esc(k) + '</span><span class="tvc">' + fmt(n) + (filled ? ' (' + (n / filled * 100).toFixed(1) + '%)' : '') + '</span></button>';
+    }
+    if (st.capped) h += '<div class="psub" style="margin-top:6px">※ 種類が多いため、頻出値は概算です</div>';
+  }
+  return h;
+}
+
+/* ---------- ステータスバー ---------- */
+function updateStatus(){
+  const info = $('stInfo'), prog = $('stProg');
+  if (!S.open) { info.textContent = 'CSVファイルを開いてください'; prog.textContent = ''; topProg.style.width = '0'; return; }
+  info.textContent = (S.identity || S.count === S.total) ? fmt(S.total) + ' 行 × ' + fmt(S.cols) + ' 列' : fmt(S.count) + ' / ' + fmt(S.total) + ' 行を表示 × ' + fmt(S.cols) + ' 列';
+  const b = S.busy.query || S.busy.stats || S.busy.export;
+  topProg.classList.remove('ind');
+  if (S.loading) {
+    prog.textContent = '読み込み中 ' + Math.floor(S.loadPct * 100) + '%';
+    topProg.style.width = (S.loadPct * 100) + '%';
+  } else if (b) {
+    prog.textContent = b.label + (b.pct >= 0 ? ' ' + Math.floor(b.pct * 100) + '%' : '…');
+    if (b.pct >= 0) topProg.style.width = (b.pct * 100) + '%'; else topProg.classList.add('ind');
+  } else {
+    topProg.style.width = '0';
+    prog.textContent = S.loadMs != null && performance.now() - S.doneAt < 6000 ? '読み込み完了（' + (S.loadMs / 1000).toFixed(2) + ' 秒）' : '';
+  }
+}
+function updateSel(){
+  const el = $('stSel'), {v, c} = S.sel;
+  if (!S.open || v < 0 || c < 0) { el.textContent = ''; return; }
+  const r = getRow(v), t = r ? (r[c] || '') : '';
+  el.innerHTML = '行 <b>' + fmt(rowNum(v)) + '</b> ・ 列 <b>' + (c + 1) + '</b> ' + esc(colName(c)) + (t ? ' ： ' + esc(t.length > 120 ? t.slice(0, 120) + '…' : t).replace(/\r?\n/g, ' ⏎ ') : '');
+}
+
+/* ---------- Worker からのメッセージ ---------- */
+function onMsg(m){
+  switch (m.type) {
+    case 'opened': onOpened(m); break;
+    case 'progress': onProgress(m); break;
+    case 'meta': onMeta(m); break;
+    case 'rows':
+      S.pending.delete(m.block);
+      if (m.ver !== S.ver) return;
+      S.cache.set(m.block, {rows:m.rows, nums:m.nums});
+      if (S.cache.size > 120) S.cache.delete(S.cache.keys().next().value);
+      scheduleRender();
+      if (Math.floor(S.sel.v / BR) === m.block) updateSel();
+      break;
+    case 'row': { const cb = rowCbs.get(m.id); if (cb) { rowCbs.delete(m.id); cb(m); } break; }
+    case 'view': onView(m); break;
+    case 'stats':
+      if (!S.statsReq || m.id !== S.statsReq.id) return;
+      S.stats = m; S.statsReq = null;
+      if (S.panel === 'col') renderColPanel();
+      break;
+    case 'busy': S.busy[m.key] = m.label ? {label:m.label, pct:m.pct} : null; updateStatus(); break;
+    case 'export': download(m); break;
+    case 'error':
+      toast(m.message, 'error');
+      if (m.fatal) { S.loading = false; updateStatus(); updateControls(); }
+      break;
+  }
+}
+function onOpened(m){
+  Object.assign(S, {ver:m.ver, encoding:m.encoding, delimiter:m.delimiter, header:m.header, fileName:m.name, fileSize:m.size,
+    cols:0, names:[], types:[], hints:[], widths:[], userW:[], colX:new Float64Array(1), total:0, count:0, identity:true,
+    realTop:0, sel:{v:-1, c:-1}, sort:{col:-1, dir:0}, filter:{text:'', col:-1, regex:false, cs:false}, loading:true, loadPct:0, loadMs:null, stats:null, statsReq:null, busy:{}});
+  S.cache.clear(); S.pending.clear(); rowPanelKey = null;
+  searchInput.value = ''; searchBox.classList.remove('has'); rebuildSearchCols(); updateSearchInfo();
+  encSel.value = m.encoding; delimSel.value = DELIM_KEY[m.delimiter] || 'comma'; hdrChk.checked = m.header;
+  scroller.scrollLeft = 0; scroller.scrollTop = 0; S.lastDom = 0;
+  for (const h of headPool) h.key = null;
+  $('fileInfo').innerHTML = '<span class="fname" title="' + esc(m.name) + '">' + esc(m.name) + '</span><span class="fmeta">' + fmtSize(m.size) + ' ・ ' + ENC_LABEL[m.encoding] + (m.converted ? '（UTF-8に変換して表示）' : '') + '</span>';
+  document.title = m.name + ' — CSVer';
+  updateSizes(); render(); updateChips(); updateStatus(); updateControls(); updateSel();
+  if (S.panel) updatePanel();
+}
+function onProgress(m){
+  S.loadPct = m.total ? m.loaded / m.total : 1;
+  if (m.cols > S.cols) ensureCols(m.cols);
+  S.total = m.totalRows;
+  if (m.count != null && S.identity) S.count = m.count;
+  const wasLoading = S.loading;
+  S.loading = !m.done;
+  if (m.done && wasLoading) { S.loadMs = m.ms; S.doneAt = performance.now(); setTimeout(updateStatus, 6100); }
+  updateSizes(); scheduleRender(); updateStatus(); updateControls();
+}
+function onMeta(m){
+  S.names = m.names; S.types = m.types; S.hints = m.hints;
+  if (m.cols > S.cols) ensureCols(m.cols);
+  for (let c = 0; c < S.cols; c++) if (!S.userW[c]) S.widths[c] = calcWidth(c);
+  computeColX(); rebuildSearchCols();
+  S.encoding = m.encoding; encSel.value = m.encoding;
+  for (const h of headPool) h.key = null;
+  updateSizes(); render(); updateChips(); updateSel();
+  if (S.panel === 'row') { rowPanelKey = null; updatePanelSoon(); }
+}
+function onView(m){
+  if (m.ver < S.ver) return;
+  S.ver = m.ver; S.count = m.count; S.total = m.total; S.identity = m.identity;
+  S.cache.clear(); S.pending.clear(); rowPanelKey = null;
+  if (m.reason === 'filter' || m.reason === 'sort') { S.realTop = 0; S.sel = {v:-1, c:S.sel.c}; }
+  if (S.sel.v >= S.count) S.sel.v = S.count - 1;
+  updateSizes(); render(); updateSearchInfo(m.error); updateStatus(); updateSel(); updateChips();
+  if (S.panel) updatePanelSoon();
+}
+function updateControls(){
+  const on = S.open;
+  for (const id of ['searchBox', 'exportBtn', 'panelBtn', 'opts']) $(id).classList.toggle('hidden', !on);
+  searchInfo.classList.toggle('hidden', !on || !S.filter.text);
+  $('empty').classList.toggle('hidden', on);
+  delimSel.disabled = S.loading; encSel.disabled = S.loading;
+}
+function download(m){
+  const base = S.fileName.replace(/\.[^.]+$/, '') || 'export';
+  const suffix = (S.filter.text ? '_絞り込み' : '') + (S.sort.dir ? '_並べ替え' : '');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(m.blob); a.download = base + (suffix || '_コピー') + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  toast(fmt(m.rows) + ' 行を保存しました（' + ENC_LABEL[m.encoding] + '）');
+}
+
+/* ---------- ファイルを開く ---------- */
+function openFile(file, opt){
+  if (!file) return;
+  S.open = true; S.loading = true; S.fileName = file.name;
+  updateControls();
+  send({type:'open', file, encoding:(opt && opt.encoding) || 'auto', delimiter:(opt && opt.delimiter) || 'auto', header:hdrChk.checked});
+  scroller.focus({preventScroll:true});
+}
+$('openBtn').addEventListener('click', () => $('fileInput').click());
+$('openBtn2').addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; openFile(f); });
+$('exportBtn').addEventListener('click', () => { send({type:'export'}); toast('保存用のファイルを作成しています…'); });
+$('helpBtn').addEventListener('click', openHelp);
+encSel.addEventListener('change', () => send({type:'setEncoding', encoding:encSel.value}));
+delimSel.addEventListener('change', () => send({type:'setDelimiter', delimiter:DELIM[delimSel.value]}));
+hdrChk.addEventListener('change', () => { S.header = hdrChk.checked; send({type:'setHeader', header:hdrChk.checked}); });
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+document.addEventListener('paste', e => {
+  if (e.target.closest && e.target.closest('input,textarea')) return;
+  const t = e.clipboardData && e.clipboardData.getData('text');
+  if (t && /[\n\t,]/.test(t)) { e.preventDefault(); openFile(new File([t], '貼り付けたデータ.' + (t.includes('\t') ? 'tsv' : 'csv'), {type:'text/csv'})); }
+});
+
+/* ---------- サンプルデータ ---------- */
+document.querySelectorAll('[data-sample]').forEach(b => b.addEventListener('click', () => makeSample(+b.dataset.sample)));
+async function makeSample(n){
+  toast(fmt(n) + ' 行のサンプルを作成しています…');
+  await new Promise(r => setTimeout(r, 40));
+  let seed = 20241126;
+  const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const sei = ['佐藤','鈴木','高橋','田中','伊藤','渡辺','山本','中村','小林','加藤','吉田','山田','佐々木','松本','井上','木村','林','清水'];
+  const mei = ['翔太','陽菜','蓮','結衣','大翔','美咲','悠真','葵','湊','さくら','健太','七海','拓海','彩花','颯','真央'];
+  const pref = ['北海道','宮城県','東京都','神奈川県','埼玉県','千葉県','愛知県','京都府','大阪府','兵庫県','広島県','福岡県','沖縄県'];
+  const items = [['ノートPC',128000],['モニター 27インチ',39800],['キーボード',8980],['マウス',3480],['USBハブ',2980],['Webカメラ',6980],['ヘッドセット',12800],['外付けSSD 1TB',15800],['デスクチェア',45000],['タブレット',54800]];
+  const status = ['発送済み','発送済み','発送済み','処理中','キャンセル','返品'];
+  const memos = ['', '', '', '', '', '至急', 'ギフト包装希望', '"置き配" を希望', '平日午前に配達, 不在時は宅配ボックス', '領収書が必要\n宛名：株式会社サンプル'];
+  const q = s => /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  const parts = ['注文ID,注文日時,氏名,都道府県,商品,数量,単価,金額,ステータス,備考\r\n'];
+  const t0 = Date.UTC(2023, 0, 1), span = 730 * 86400000;
+  let buf = [];
+  for (let i = 1; i <= n; i++) {
+    const d = new Date(t0 + Math.floor(rnd() * span));
+    const ds = d.toISOString().slice(0, 16).replace('T', ' ');
+    const it = pick(items), qty = 1 + Math.floor(rnd() * rnd() * 8);
+    buf.push('A' + String(i).padStart(8, '0') + ',' + ds + ',' + pick(sei) + ' ' + pick(mei) + ',' + pick(pref) + ',' + it[0] + ',' + qty + ',' + it[1] + ',' + (qty * it[1]) + ',' + pick(status) + ',' + q(pick(memos)) + '\r\n');
+    if (buf.length === 20000) { parts.push(buf.join('')); buf = []; }
+  }
+  parts.push(buf.join(''));
+  openFile(new File(parts, 'sample_' + n + '.csv', {type:'text/csv'}));
+}
+
+/* ---------- テーマ ---------- */
+
+layer.style.setProperty('--gw', S.GW + 'px');
+updateControls(); updateStatus();
+window.CSVer = {S, openFile}; // デバッグ用
+})();
+</script>
+</body>
+</html>

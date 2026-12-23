@@ -1,0 +1,36 @@
+# ScoreNoter
+
+ブラウザだけで動く楽譜作成アプリ。五線譜を入力し、音で確かめ、PDF・PNG・SVG・MIDI・MusicXML に書き出せます。
+
+公開ページ: https://apps.sousuque.com/scorenoter/
+
+## 使い方
+
+公開ページか、手元の `index.html` をブラウザで開くだけで動きます。楽譜はブラウザの中（IndexedDB）に自動で保存され、端末の外には送りません。
+
+1. 「新しい楽譜」で楽器・調・拍子を選ぶ（「見本を開く」で試せます）
+2. `N` で入力を始め、`2`〜`7` で音価、`A`〜`G` で音を置く。譜面のクリックでも置けます
+3. `Space` で再生、`Ctrl+E` で書き出し。キーの一覧は `?`
+
+## できること
+
+- 五線譜・大譜表、和音、2 声部、付点、2〜7 連符、タイ、スラー、臨時記号
+- 調号・拍子・テンポ（曲中で変更可）、反復とかっこ、D.C.／D.S.、強弱、奏法、コードネーム、歌詞 3 番まで
+- 約 40 種の楽器、移調楽器、総譜とパート譜
+- 再生（追従するカーソル、くり返し、メトロノーム、ミュート・ソロ・音量、速さ）
+- 読み込み: `.scorenoter`・MusicXML（`.mxl` も）・MIDI
+
+TAB 譜・ドラム譜・リアルタイム入力は、まだありません。範囲と決めごとは [SPEC.md](SPEC.md) にあります。
+
+## 直すとき
+
+`index.html` は `src/` から作ります。直接書き換えず、`src/` を直してから次を実行します（npm のパッケージは不要です）。
+
+```
+node tools/build.mjs
+node --test tests/*.test.mjs
+```
+
+## ライセンス表示
+
+楽譜の記号は Bravura（Copyright © 2015, Steinberg Media Technologies GmbH）の輪郭を使っています。SIL Open Font License 1.1（[licenses/Bravura-OFL.txt](licenses/Bravura-OFL.txt)）。

@@ -1,0 +1,194 @@
+/* =========================================================
+   編集画面
+   ========================================================= */
+const E={S:null,id:null,sel:[],input:false,cur:{mi:0,pi:0,si:0,vi:0,t:0},dur:4,dots:0,rest:false,acc:null,voice:0,view:LS.get("view","page"),zoom:LS.get("zoom",1),concert:false,part:null,L:null,ix:null,hist:[],hp:0,clip:null,last:null,loop:false,sound:LS.get("sound",true),tab:"parts",bar:null,anchor:null};
+const PL=new Player(),work=$("#work"),pagesEl=$("#pages"),MM=96/25.4,pxmm=()=>MM*E.zoom;
+const fam=()=>E.S.layout.font;
+
+/* ---------- 履歴：小節ごとの文字列で持ち、同じ小節は前の段と共有する ---------- */
+function snap(label,prev){const{measures,nid,...head}=E.S,p=prev&&prev.ms;return{label,head:JSON.stringify(head),ms:measures.map((m,i)=>{const s=JSON.stringify(m);return p?(p[i]===s?p[i]:s):s}),sel:E.sel}}
+const sameSnap=(a,b)=>a.head===b.head&&a.ms.length===b.ms.length&&a.ms.every((s,i)=>s===b.ms[i]);
+function commit(label){const s=snap(label,E.hist[E.hp]);if(sameSnap(s,E.hist[E.hp])){refresh();return false}E.hist.length=E.hp+1;E.hist.push(s);if(E.hist.length>201)E.hist.shift();E.hp=E.hist.length-1;relayout();refresh();saveSoon();return true}
+/* 楽譜を変える操作はすべてここを通す */
+function edit(label,fn){if(PL.on)stopPlay();const r=fn(E.S);const ids=buildIndex(E.S).map;E.sel=E.sel.filter(s=>ids.has(s.id));commit(label);return r}
+function travel(d){const n=E.hp+d;if(n<0||n>=E.hist.length)return;if(PL.on)stopPlay();const from=E.hist[E.hp],to=E.hist[n],mix=new Map(E.S.parts.map(p=>[p.id,p])),S=JSON.parse(to.head);S.measures=to.ms.map((s,i)=>s===from.ms[i]?E.S.measures[i]:JSON.parse(s));
+  for(const p of S.parts){const o=mix.get(p.id);if(o){p.vol=o.vol;p.mute=o.mute;p.solo=o.solo}}S.nid=E.S.nid;E.S=S;E.hp=n;if(E.part!=null&&E.part>=S.parts.length)E.part=null;const ids=buildIndex(S).map;E.sel=(d<0?from.sel:to.sel).filter(s=>ids.has(s.id));fixCur();relayout();refresh();saveSoon();toast((d<0?"取り消し：":"やり直し：")+(d<0?from.label:to.label))}
+const undo=()=>travel(-1),redo=()=>travel(1);
+
+/* ---------- 組版と描画 ---------- */
+let pageEls=[],seen=new Set();
+const io=new IntersectionObserver(es=>{for(const e of es){const i=pageEls.findIndex(p=>p.box===e.target);if(i<0)continue;if(e.isIntersecting){seen.add(i);paintPage(i)}else seen.delete(i)}},{root:work,rootMargin:"400px"});
+function relayout(){
+  E.ix=buildIndex(E.S);E.L=layoutScore(E.S,{parts:E.part==null?null:[E.part],scroll:E.view==="scroll",concert:E.concert});
+  while(pageEls.length>E.L.pages.length){const p=pageEls.pop();io.unobserve(p.box);p.box.remove();seen.delete(pageEls.length)}
+  E.L.pages.forEach((pg,i)=>{let p=pageEls[i];if(!p){const box=el("div",{class:"paper","data-page":i});box.innerHTML='<div class="pg" style="position:absolute;inset:0"></div><svg class="ov"></svg>';p={box,pg:$(".pg",box),ov:$(".ov",box),svg:""};pageEls.push(p);pagesEl.append(box);io.observe(box)}p.dirty=true;$(".ov",p.box).setAttribute("viewBox",`0 0 ${pg.w} ${pg.h}`)});
+  sizePages();for(const i of seen)paintPage(i);if(!seen.size)for(let i=0;i<Math.min(2,pageEls.length);i++)paintPage(i);
+}
+function sizePages(){E.L.pages.forEach((pg,i)=>{const s=pageEls[i].box.style;s.width=pg.w*pxmm()+"px";s.height=pg.h*pxmm()+"px"});$("#zVal").textContent=Math.round(E.zoom*100)+"%"}
+function paintPage(i){const p=pageEls[i];if(!p||!p.dirty)return;p.dirty=false;const s=pageSVG(E.L.pages[i],fam());if(s!==p.svg){p.svg=s;p.pg.innerHTML=s}markSel()}
+function setZoom(z,cx,cy){
+  z=clamp(z,.25,4);if(Math.abs(z-E.zoom)<1e-4)return;const r=work.getBoundingClientRect(),x=cx==null?r.width/2:cx-r.left,y=cy==null?r.height/2:cy-r.top,k=z/E.zoom,ax=pageEls[0].box.offsetLeft,ay=pageEls[0].box.offsetTop,sx=work.scrollLeft+x-ax,sy=work.scrollTop+y-ay;
+  E.zoom=z;LS.set("zoom",z);sizePages();work.scrollLeft=sx*k+pageEls[0].box.offsetLeft-x;work.scrollTop=sy*k+pageEls[0].box.offsetTop-y;closeInline(true)}
+const fitZoom=()=>setZoom(E.view==="scroll"?(work.clientHeight-48)/(E.L.pages[0].h*MM):(work.clientWidth-48)/(E.L.pages[0].w*MM));
+function setView(o){Object.assign(E,o);if("view"in o)LS.set("view",E.view);E.bar=null;relayout();refresh();if(E.sel.length)reveal()}
+
+/* ---------- 選択 ---------- */
+function markSel(){const ids=new Map();for(const s of E.sel){if(!ids.has(s.id))ids.set(s.id,new Set());ids.get(s.id).add(s.n==null?"*":String(s.n))}
+  for(const p of pageEls)for(const g of $$("g.sel",p.pg))g.classList.remove("sel");if(!ids.size)return drawOver();
+  for(const[id,ns]of ids){const b=E.L.ev.get(id);if(!b)continue;const p=pageEls[b.page];if(p)for(const g of p.pg.querySelectorAll(`g[data-e="${id}"]`)){const n=g.dataset.n;if(ns.has("*")||n!=null&&ns.has(n))g.classList.add("sel")}}drawOver()}
+let mq=null,ghost=null;
+function drawOver(){
+  const out=E.L.pages.map(()=>"");const done=new Set();
+  if(!E.input)for(const s of E.sel){const b=E.L.ev.get(s.id);if(!b)continue;const h=s.n!=null&&b.heads?b.heads.find(q=>q.n===s.n):null,k=s.id+"/"+(h?s.n:"");if(done.has(k))continue;done.add(k);const[x0,y0,x1,y1]=h?h.box:b.box;out[b.page]+=`<rect class="sb" x="${x0-.4}" y="${y0-.4}" width="${x1-x0+.8}" height="${y1-y0+.8}"/>`}
+  if(E.input){const c=caretPos();if(c)out[c.page]+=`<rect class="caret" x="${c.x-.6}" y="${c.y0}" width="${Math.max(3,GW("head4")*E.L.sp+1.2)}" height="${c.y1-c.y0}"/><path class="cl" d="M${c.x-.6} ${c.y0}V${c.y1}"/>`;
+    if(ghost){const g=ghost,sp=E.L.sp;let leg="";for(let s=-2;s>=g.step;s-=2)leg+=`<path d="M-.35 ${s/2}h1.9" stroke="currentColor" stroke-width=".16"/>`;for(let s=10;s<=g.step;s+=2)leg+=`<path d="M-.35 ${s/2}h1.9" stroke="currentColor" stroke-width=".16"/>`;
+      out[g.page]+=`<g class="ghost" fill="currentColor" transform="translate(${g.x} ${g.y0}) scale(${sp})">${E.rest?`<use href="#g-rest${E.dur}" transform="translate(0 ${E.dur===1?1:2}) scale(.004)"/>`:leg+`<use href="#g-${headG(E.dur)}" transform="translate(0 ${g.step/2}) scale(.004)"/>`}</g>`}}
+  if(mq)out[mq.page]+=`<rect class="mq" x="${Math.min(mq.x0,mq.x1)}" y="${Math.min(mq.y0,mq.y1)}" width="${Math.abs(mq.x1-mq.x0)}" height="${Math.abs(mq.y1-mq.y0)}"/>`;
+  out.forEach((s,i)=>{const o=pageEls[i].ov;if(o.innerHTML!==s)o.innerHTML=s});
+}
+function caretPos(){const c=E.cur,at=E.ix.at;let mi=c.mi,t=c.t;if(mi>=E.S.measures.length){mi=E.S.measures.length-1;t=at[mi].cap}const p=xAt(E.L,mi,t),st=E.L.F.findIndex(f=>f.pi===c.pi&&f.si===c.si);if(!p||st<0)return null;const y=p.sys.ys[st],sp=E.L.sp;return{page:p.page,x:p.x,y0:y-2*sp,y1:y+6*sp}}
+const selIds=()=>uniq(E.sel.map(s=>s.id)),selObjs=()=>selIds().map(i=>E.ix.map.get(i)).filter(Boolean).sort((a,b)=>a.abs-b.abs||a.pi-b.pi||a.si-b.si);
+function setSel(list,{bar=null,keep=false}={}){E.sel=list;E.bar=bar;if(!keep)E.anchor=list.length?list[0].id:null;markSel();refresh()}
+const barsOf=()=>{const L=selObjs();if(!L.length)return E.input?[Math.min(E.cur.mi,E.S.measures.length-1),Math.min(E.cur.mi,E.S.measures.length-1)]:null;return[Math.min(...L.map(o=>o.mi)),Math.max(...L.map(o=>{let m=o.mi,e=o.abs+o.dur;while(m+1<E.ix.at.length&&E.ix.at[m+1].abs<e-1)m++;return m}))]};
+const curStaff=()=>{const L=selObjs();return L.length?{pi:L[0].pi,si:L[0].si}:{pi:E.cur.pi,si:E.cur.si}};
+function eventsIn(m0,m1,s0,s1,t0=0,t1=Infinity){const out=[];for(let i=s0;i<=s1;i++){const f=E.L.F[i];if(!f)continue;for(const vi of[0,1])for(const o of E.ix.seq[f.pi+"."+f.si+"."+vi]||[])if(o.mi>=m0&&o.mi<=m1&&o.abs>=t0-1&&o.abs<t1-1)out.push({id:o.e.id})}return out}
+function selectBars(m0,m1,s0,s1){setSel(eventsIn(m0,m1,s0,s1),{bar:{m0,m1,s0,s1}})}
+const staffNo=o=>E.L.F.findIndex(f=>f.pi===o.pi&&f.si===o.si);
+function extendTo(id){const a=E.ix.map.get(E.anchor),b=E.ix.map.get(id);if(!a||!b)return setSel([{id}]);const s=[staffNo(a),staffNo(b)].sort((x,y)=>x-y),t0=Math.min(a.abs,b.abs),t1=Math.max(a.abs+a.dur,b.abs+b.dur);setSel(eventsIn(0,1e9,s[0],s[1],t0,t1),{keep:true})}
+function reveal(box){
+  if(!box){const id=E.input?null:E.sel.length&&E.sel[E.sel.length-1].id;const b=id&&E.L.ev.get(id);if(b)box={page:b.page,x0:b.box[0],x1:b.box[2],y0:b.box[1],y1:b.box[3]};else{const c=E.input&&caretPos();if(!c)return;box={page:c.page,x0:c.x,x1:c.x+4,y0:c.y0,y1:c.y1}}}
+  const p=pageEls[box.page].box,k=pxmm(),x0=p.offsetLeft+box.x0*k,x1=p.offsetLeft+box.x1*k,y0=p.offsetTop+box.y0*k,y1=p.offsetTop+box.y1*k,m=40,W=work.clientWidth,H=work.clientHeight;
+  if(x0<work.scrollLeft+m)work.scrollLeft=x0-W*.2;else if(x1>work.scrollLeft+W-m)work.scrollLeft=x1-W*(E.view==="scroll"?.3:.7);if(y0<work.scrollTop+m)work.scrollTop=y0-H*.2;else if(y1>work.scrollTop+H-m)work.scrollTop=y1-H*.7}
+function step(d,o={}){
+  if(E.input)return moveCaret(d,o);const L=selObjs();if(!L.length){const f=E.L.F[0],q=E.ix.seq[f.pi+"."+f.si+".0"];if(q)setSel([{id:q[0].e.id}]);return reveal()}
+  let c=d>0?L[L.length-1]:L[0];if(o.extend){const an=E.ix.map.get(E.anchor)||c;c=L[0]!==an&&L[0].abs<an.abs?L[0]:L[L.length-1];const q=E.ix.seq[c.k],n=q[c.i+d];if(n)extendTo(n.e.id);return reveal()}
+  const q=E.ix.seq[c.k];let n;if(o.bar){const mi=clamp(d>0?c.mi+1:c.t>0?c.mi:c.mi-1,0,E.S.measures.length-1);n=q.find(x=>x.mi===mi)||E.ix.seq[c.pi+"."+c.si+".0"].find(x=>x.mi===mi)}else n=q[c.i+d];if(n){setSel([{id:n.e.id}]);hear(n.e,n.pi);reveal()}
+}
+function stepStaff(d){if(E.input){const i=staffNo(E.cur)+d,f=E.L.F[i];if(f){E.cur={...E.cur,pi:f.pi,si:f.si};refresh();drawOver();reveal()}return}const o=selObjs()[0];if(!o)return;const f=E.L.F[staffNo(o)+d];if(!f)return;const q=E.ix.seq[f.pi+"."+f.si+".0"];let n=q[0];for(const x of q)if(x.abs<=o.abs+1)n=x;setSel([{id:n.e.id}]);hear(n.e,n.pi);reveal()}
+function moveCaret(d,{bar}={}){const c=E.cur,at=E.ix.at,k=c.pi+"."+c.si+"."+c.vi,q=(E.ix.seq[k]||[]).concat(c.vi?E.ix.seq[c.pi+"."+c.si+".0"]:[]);let mi=c.mi,t=c.t;
+  if(bar){if(d>0)mi=Math.min(mi+1,E.S.measures.length-1);else if(t<1)mi=Math.max(0,mi-1);t=0}else{const abs=mi<at.length?at[mi].abs+t:total(at);const B=q.flatMap(o=>o.e.mr?Array.from({length:Math.ceil(o.dur/(WHOLE/at[o.mi].ts.d))},(_,i)=>o.abs+i*WHOLE/at[o.mi].ts.d):[o.abs]);B.push(total(at));B.sort((a,b)=>a-b);const n=d>0?B.find(v=>v>abs+1):B.filter(v=>v<abs-1).pop();if(n==null)return;if(n>=total(at)-1){mi=at.length;t=0}else{mi=measureAt(at,n);t=n-at[mi].abs}}
+  E.cur={...c,mi,t};drawOver();refresh();reveal()}
+function fixCur(){const c=E.cur,at=E.ix?attrs(E.S):[];if(c.pi>=E.S.parts.length||c.si>=E.S.parts[c.pi].staves)Object.assign(c,{pi:0,si:0});if(c.mi>=E.S.measures.length||at[c.mi]&&c.t>=at[c.mi].cap)Object.assign(c,{mi:Math.min(c.mi,E.S.measures.length-1),t:0})}
+
+/* ---------- 入力 ---------- */
+function setInput(on){E.input=on;ghost=null;E.acc=null;E.rest=false;$("#ed").classList.toggle("input",on);
+  if(on){const o=selObjs()[0];if(o)E.cur={mi:o.mi,pi:o.pi,si:o.si,vi:o.vi,t:o.t};else{const f=E.L.F.some(f=>f.pi===E.cur.pi&&f.si===E.cur.si)?E.cur:E.L.F[0];E.cur={...E.cur,pi:f.pi,si:f.si}}E.voice=E.cur.vi;fixCur();if(o&&!o.e.mr){E.dur=o.e.d;E.dots=o.e.dots||0}E.sel=[];reveal()}markSel();refresh();work.focus({preventScroll:true})}
+function hear(e,pi,force){if(!E.sound&&!force||PL.on||!e||!e.n)return;PL.preview(e.n.map(midiOf),E.S.parts[pi].inst)}
+const trAt=(pi,mi)=>dispTr(E.S.parts[pi],E.ix.at[Math.min(mi,E.ix.at.length-1)].key,E.concert);
+/* カーソルの所に、記譜音 ws（空なら休符）を置いて進む */
+function putAt(ws,{chord=false,tie=false}={}){
+  const c=E.cur,T=trAt(c.pi,c.mi),ns=ws.map(w=>fromDisp(w,T)).filter(n=>{const m=midiOf(n);return m>=12&&m<=119});if(ws.length&&!ns.length)return;
+  let id=null;edit(chord?"和音に足す":ws.length?"音を入力":"休符を入力",S=>{
+    if(chord&&E.last){const o=buildIndex(S).map.get(E.last);if(o&&o.e.n){o.e.n.push(...ns);sortNotes(o.e);id=E.last;hear(o.e,o.pi);return}}
+    if(c.mi>=S.measures.length)addMeasure(S);
+    if(tie&&E.last){const o=buildIndex(S).map.get(E.last);if(o&&o.e.n)o.e.n.forEach(n=>n.t=1)}
+    const ev={d:E.dur,dots:E.dots};if(ns.length)ev.n=ns;else ev.r=1;const r=putEvent(S,c,ev);if(!r){toast("連符の中に入りません（短い音価を選んでください）");return}id=r.id;E.cur={...c,mi:r.end.mi,t:r.end.t};prune(S);hear(ev,c.pi)});
+  if(!id)return;E.acc=null;E.last=id;E.sel=E.ix.map.has(id)?[{id}]:[];markSel();refresh();reveal();
+}
+/* 直前の音にいちばん近い高さで、音名 s を置く */
+function putStep(s,chord){
+  const c=E.cur,T=trAt(c.pi,c.mi);let ref=null;const l=E.last&&E.ix.map.get(E.last);if(l&&l.e.n&&l.pi===c.pi&&l.si===c.si)ref=toDisp(l.e.n[l.e.n.length-1],T).p;else{const q=E.ix.seq[c.pi+"."+c.si+"."+c.vi]||[];for(const o of q)if(o.e.n&&(o.mi<c.mi||o.mi===c.mi&&o.t<c.t))ref=toDisp(o.e.n[o.e.n.length-1],T).p}
+  if(ref==null)ref=CLEFS[clefAt(E.S,E.S.parts[c.pi],c.si,Math.min(c.mi,E.S.measures.length-1))].top-5;let p=ref+mod(s-mod(ref,7)+3,7)-3;if(chord&&l&&l.e.n){p=ref+mod(s-mod(ref,7),7);if(p===ref)p+=7}putAt([{p,a:E.acc!=null?E.acc:keyAlter(p,T.key)}],{chord})}
+function setDur(d){E.dur=d;E.dots=0;E.rest=false;if(!E.input&&E.sel.length)edit("音価の変更",S=>selObjs().forEach(o=>{const t=buildIndex(S).map.get(o.e.id);if(t&&setDuration(S,o.e.id,d,0)==null)toast("連符の中に入りません")}));else refresh();drawOver()}
+function toggleDot(n=1){if(!E.input&&E.sel.length){edit("付点",S=>{const L=selObjs(),on=L.some(o=>(o.e.dots||0)!==n);for(const o of L){const t=buildIndex(S).map.get(o.e.id);if(t&&!t.e.mr&&setDuration(S,o.e.id,t.e.d,on?okDots(t.e.d,n):0)==null)toast("連符の中に入りません")}})}else{E.dots=E.dots===n?0:okDots(E.dur,n);refresh()}}
+function doRest(){if(E.input)putAt([]);else if(E.sel.length)del();else toast("先に音符か小節を選んでください")}
+function doAcc(a){if(E.input){E.acc=E.acc===a?null:a;refresh();return}if(!needSel())return;edit("臨時記号",S=>setAlter(S,E.sel,a,E.concert));const o=selObjs()[0];o&&hear(o.e,o.pi)}
+function doTie(){if(E.input){const o=E.last&&E.ix.map.get(E.last);if(!o||!o.e.n)return toast("先に音を置いてください");const T=trAt(E.cur.pi,E.cur.mi);putAt(o.e.n.map(n=>toDisp(n,T)),{tie:true});return}if(!needSel())return;let n=0;edit("タイ",S=>{n=toggleTie(S,E.sel)});if(!n)toast("すぐ後ろに同じ高さの音がありません")}
+const needSel=()=>E.sel.length?true:(toast("先に音符か小節を選んでください"),false);
+function doArt(a){if(!needSel())return;let r;edit("奏法",S=>{r=toggleArt(S,selIds(),a)});if(!r)toast("先に音符を選んでください")}
+function doMove(kind,k){if(!needSel())return;edit("音の高さ",S=>movePitch(S,E.sel,kind,k,E.concert));const o=selObjs().find(o=>o.e.n);if(o)hear(E.sel.length===1&&E.sel[0].n!=null?{n:[o.e.n[E.sel[0].n]||o.e.n[0]]}:o.e,o.pi);reveal()}
+function doRespell(){if(!needSel())return;edit("異名同音",S=>eachNote(S,E.sel,(n,o,ix)=>{const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,E.concert),c=fromDisp(respell(toDisp(n,T)),T);n.p=c.p;n.a=c.a}))}
+function doTuplet(n){
+  if(E.input){const c=E.cur;let id=null;edit(n+" 連符",S=>{if(c.mi>=S.measures.length)addMeasure(S);const r=putEvent(S,c,{d:E.dur,dots:E.dots,r:1,hid:1});if(!r)return;const o=buildIndex(S).map.get(r.id);delete o.e.hid;id=makeTuplet(S,r.id,n);if(!id)putEvent(S,c,{d:E.dur,dots:E.dots,r:1})});if(id){const e=E.ix.map.get(id).e;E.dur=e.d;E.dots=0;E.cur={...c};refresh();drawOver()}else toast("この長さは "+n+" 連符にできません");return}
+  if(!needSel())return;const o=selObjs()[0];let id=null;edit(n+" 連符",S=>{id=makeTuplet(S,o.e.id,n)});if(!id)toast(o.e.mr?"先に音価を決めた音符か休符を選んでください":"この音符は "+n+" 連符にできません");else setSel([{id}])}
+function doVoice(v){E.voice=v;if(E.input){E.cur={...E.cur,vi:v};drawOver()}refresh()}
+function doSpan(type,name){if(!needSel())return;let n;edit(name,S=>{n=addSpan(S,type,selIds())});if(!n)toast("先に音符を 2 つ以上選んでください")}
+function setDyn(d){if(!needSel())return;edit("強弱",S=>{const L=selObjs(),o=L.find(x=>x.e.n)||L[0],e=buildIndex(S).map.get(o.e.id).e;if(e.dy===d||!d)delete e.dy;else e.dy=d})}
+function del(){if(!needSel())return;const s=E.sel;edit("削除",S=>deleteSel(S,s));if(s.some(x=>x.n!=null))setSel(uniq(s.map(x=>x.id)).filter(i=>E.ix.map.has(i)).map(id=>({id})))}
+function copy(cut){if(!needSel())return;E.clip=copySel(E.S,selIds());if(cut)edit("切り取り",S=>deleteSel(S,selIds().map(id=>({id}))));else toast("コピーしました")}
+function paste(){if(!E.clip)return toast("先に音符をコピーしてください");const o=selObjs()[0]||(E.input?{pi:E.cur.pi,si:E.cur.si,abs:E.cur.mi<E.ix.at.length?E.ix.at[E.cur.mi].abs+E.cur.t:total(E.ix.at)}:null);if(!o)return toast("先に貼り付ける位置を選んでください");let r;edit("貼り付け",S=>{r=pasteAt(S,E.clip,o.pi,o.si,o.abs)});after(r)}
+function after(r){if(r.lost)toast(`${r.lost} 個は置けませんでした（段か小節に収まりません）`);setSel(r.ids.filter(i=>E.ix.map.has(i)).map(id=>({id})));reveal()}
+function repeatSel(){if(!needSel())return;const c=copySel(E.S,selIds()),L=selObjs(),f=E.L.F[Math.min(...L.map(staffNo))],end=Math.min(...L.map(o=>o.abs))+c.len;let r;edit("くり返す",S=>{r=pasteAt(S,c,f.pi,f.si,end)});after(r)}
+const selAll=()=>selectBars(0,E.S.measures.length-1,0,E.L.F.length-1);
+const barEdit=(label,fn)=>{const b=barsOf();if(!b)return toast("先に音符か小節を選んでください");edit(label,S=>fn(S,b[0],b[1]));};
+function setClef(c){const f=curStaff();barEdit("音部記号",(S,a)=>{const p=S.parts[f.pi],cell=S.measures[a].st[p.id][f.si];cell.clef=c;if(a>0&&clefAt(S,p,f.si,a-1)===c)delete cell.clef;else if(a===0&&INST[p.inst].clefs[f.si]===c)delete cell.clef})}
+function setKey(k){const b=barsOf()||[0,0];edit("調号",S=>setBarAttr(S,b[0],"key",k))}
+function setTS(ts,len){const b=barsOf()||[0,0];let lost;edit("拍子",S=>{lost=setTimeSig(S,b[0],ts,len)});if(lost)toast(`小節線をまたぐ連符 ${lost} 個を休符にしました`)}
+function setTempo(t){const b=barsOf()||[0,0];edit("テンポ",S=>setBarAttr(S,b[0],"tempo",t))}
+function insertBars(where){const b=barsOf(),n=E.S.measures.length,at=where==="end"?n:!b?n:where==="before"?b[0]:b[1]+1;edit("小節を挿入",S=>insertMeasures(S,at,1));if(!E.input){const s=curStaff(),i=E.L.F.findIndex(f=>f.pi===s.pi&&f.si===s.si);selectBars(at,at,Math.max(0,i),Math.max(0,i));reveal()}}
+async function appendBars(){const i=inp(8,{type:"number",min:1,max:500,"data-focus":true});if(await dialog({title:"小節を末尾に追加",body:field("小節の数",i),okText:"追加する",cls:"confirm"})){const n=clamp(Math.round(+i.value)||1,1,500);edit("小節を追加",S=>insertMeasures(S,S.measures.length,n))}}
+function removeBars(){barEdit("小節を削除",(S,a,b)=>deleteMeasures(S,a,b));fixCur();E.bar=null;refresh();drawOver()}
+function clearBars(){const b=barsOf();if(!b)return needSel();edit("中身を空にする",S=>deleteSel(S,eventsIn(b[0],b[1],0,E.L.F.length-1)))}
+
+/* ---------- 譜面の上での文字の入力（歌詞・コードネーム・文字） ---------- */
+let IN=null;
+function closeInline(save){if(!IN)return;const q=IN;IN=null;if(save)q.save();q.box.remove()}
+function openInline(kind,id,verse=0){
+  closeInline(true);const o=E.ix.map.get(id),b=E.L.ev.get(id);if(!o||!b)return;const p=pageEls[b.page],s=E.L.sys[b.sys],k=pxmm(),sp=E.L.sp,z=clamp(2.1*sp*k,13,40),old=kind==="ly"?((o.e.ly||[])[verse]||{}).t||"":kind==="ch"?transposeChord(o.e.ch||"",trAt(o.pi,o.mi).d,trAt(o.pi,o.mi).c):o.e.tx||"";
+  const y=kind==="ly"?Math.max(b.box[3]+1.5*sp,s.ys[b.st]+5.6*sp)+verse*2.5*sp:Math.min(b.box[1]-3*sp,s.ys[b.st]-4*sp),i=el("input",{class:"inl",value:old,"aria-label":{ly:"歌詞 "+(verse+1)+" 番",ch:"コードネーム",tx:"文字"}[kind],autocomplete:"off",spellcheck:"false",style:`left:${b.box[0]*k-4}px;top:${y*k}px;font-size:${z}px;width:${kind==="ly"?4:7}em`});
+  const next=d=>{const q=E.ix.seq[o.k];for(let j=o.i+d;j>=0&&j<q.length;j+=d){const e=q[j].e;if(kind==="ly"&&(!e.n||tiedFrom(q[j-1]&&q[j-1].e,e)))continue;return e.id}return null};let hy=false;
+  IN={box:i,save(){const v=i.value.trim(),h=kind==="ly"&&(hy||(v===old&&((o.e.ly||[])[verse]||{}).h));if(v===old&&!hy)return;edit({ly:"歌詞",ch:"コードネーム",tx:"文字"}[kind],S=>{const x=buildIndex(S).map.get(id);if(!x)return;const e=x.e;if(kind==="ly")setLyric(e,verse,{t:v,...(h?{h:1}:{})});else if(kind==="ch"){const T=trAt(x.pi,x.mi);if(v)e.ch=transposeChord(v,-T.d,-T.c);else delete e.ch}else if(v)e.tx=v;else delete e.tx})}};
+  const go=d=>{const n=next(d);closeInline(true);if(n){setSel([{id:n}]);reveal();openInline(kind,n,verse)}else work.focus()};
+  i.addEventListener("keydown",e=>{e.stopPropagation();if(e.isComposing||e.keyCode===229)return;if(e.key==="Escape"||e.key==="Enter"){e.preventDefault();closeInline(true);work.focus()}else if(e.key==="Tab"||e.key===" "&&kind!=="tx"){e.preventDefault();go(e.shiftKey?-1:1)}else if(e.key==="-"&&kind==="ly"&&i.value){e.preventDefault();hy=true;go(1)}else if(kind==="ly"&&(e.key==="ArrowDown"||e.key==="ArrowUp")){const v=verse+(e.key==="ArrowDown"?1:-1);if(v>=0&&v<3){e.preventDefault();closeInline(true);openInline(kind,id,v)}}});
+  i.addEventListener("blur",()=>{if(IN&&IN.box===i)closeInline(true)});i.addEventListener("pointerdown",e=>e.stopPropagation());p.box.append(i);i.focus({preventScroll:true});i.select()}
+function startText(kind){if(E.input)setInput(false);const o=selObjs().find(o=>kind!=="ly"||o.e.n);if(!o)return toast(kind==="ly"?"先に歌詞を付ける音符を選んでください":"先に音符を選んでください");setSel([{id:o.e.id}]);reveal();openInline(kind,o.e.id)}
+async function pourDialog(){const o=selObjs().find(o=>o.e.n);if(!o)return toast("先に歌い出しの音符を選んでください");const ta=el("textarea",{class:"in","data-focus":true,placeholder:"さいた さいた チューリップの はなが"}),v=chips([[0,"1 番"],[1,"2 番"],[2,"3 番"]],0),h=el("p",{class:"hint"},"日本語は 1 文字ずつ、小さい字は前の字と一緒に割り当てます。英語は単語ごとで、- で音節に分けます。タイの続きの音符は飛ばします。");
+  if(await dialog({title:"歌詞をまとめて流し込む",body:[field("番",v),field("歌詞",ta),h],okText:"流し込む",ok:()=>ta.value.trim()?true:(ta.focus(),false)})){const s=splitLyrics(ta.value);let k=0;edit("歌詞を流し込む",S=>{k=pourLyrics(S,o.e.id,v.value,s)});toast(k<s.length?`${k} 個の音節を割り当てました（音符が足りず、${s.length-k} 個が残りました）`:`${k} 個の音節を割り当てました`)}}
+
+/* ---------- マウスと指 ---------- */
+const pt=e=>{const b=e.target.closest&&e.target.closest(".paper")||pageEls.map(p=>p.box).find(b=>{const r=b.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom});if(!b)return null;const r=b.getBoundingClientRect(),k=pxmm();return{page:+b.dataset.page,x:(e.clientX-r.left)/k,y:(e.clientY-r.top)/k}};
+function hitAt(p,tol=0){let best=null,bs=1e9;for(const[id,b]of E.L.ev){if(b.page!==p.page)continue;const inb=q=>p.x>=q[0]-tol&&p.x<=q[2]+tol&&p.y>=q[1]-tol&&p.y<=q[3]+tol;if(b.heads)for(const h of b.heads)if(inb(h.box))return{id,n:h.n,head:true};if(inb(b.box)){const a=(b.box[2]-b.box[0])*(b.box[3]-b.box[1]);if(a<bs){bs=a;best={id}}}}return best}
+/* 入力中：点に近い、置ける位置 */
+function snapAt(p){const q=locate(E.L,p.page,p.x,p.y);if(!q)return null;const vi=E.voice,seq=(E.ix.seq[q.f.pi+"."+q.f.si+"."+vi]||[]).filter(o=>o.mi===q.mi),base=seq.length?seq:[{t:0,dur:q.bar.cap,e:{r:1,mr:1}}],g=Math.min(PPQ,durTicks(E.dur,0)),c=[];for(const o of base){c.push(o.t);if(o.e.r&&!o.e.tu)for(let t=Math.ceil((o.t+1)/g)*g;t<o.t+o.dur-1;t+=g)c.push(t)}
+  let best=null,bd=1e9;for(const t of c){const x=xAt(E.L,q.mi,t).x,d=Math.abs(p.x-x-.6*E.L.sp);if(d<bd){bd=d;best={t,x}}}return{...q,...best,at:base.find(o=>Math.abs(o.t-best.t)<1)}}
+let drag=null;
+work.addEventListener("pointerdown",e=>{
+  if(e.button===1||e.target.closest(".inl"))return;closeInline(true);work.focus({preventScroll:true});const p=pt(e);if(e.button===2)return;if(!p){if(!E.input)setSel([]);return}
+  if(E.input){if(e.pointerType==="touch")return;placeAt(p);return}
+  const h=hitAt(p,e.pointerType==="touch"?1:0);if(e.pointerType==="touch"){drag={touch:true,x:e.clientX,y:e.clientY,p,h};return}
+  if(h){if(e.shiftKey&&E.anchor){extendTo(h.id);return}const o=E.ix.map.get(h.id),multi=h.head&&o.e.n.length>1,mine=E.sel.some(s=>s.id===h.id&&(s.n==null||s.n===h.n));if(!mine||E.sel.length===1&&multi){setSel([multi?{id:h.id,n:h.n}:{id:h.id}])}hear(multi?{n:[o.e.n[h.n]]}:o.e,o.pi);if(h.head){drag={k:0,y:e.clientY,orig:snap("",E.hist[E.hp]),pid:e.pointerId};work.setPointerCapture(e.pointerId)}return}
+  drag={mq:p,x:e.clientX,y:e.clientY,shift:e.shiftKey,pid:e.pointerId};work.setPointerCapture(e.pointerId);
+});
+function placeAt(p){const q=snapAt(p);if(!q||!q.inStaff&&Math.abs(q.step-4)>14)return;E.cur={mi:q.mi,pi:q.f.pi,si:q.f.si,vi:E.voice,t:q.t};if(E.rest){putAt([]);return}const w={p:q.w.p,a:E.acc!=null?E.acc:q.w.a},o=q.at&&q.at.e;
+  if(o&&o.n&&o.d===E.dur&&(o.dots||0)===E.dots){E.last=o.id;const c={...E.cur};putAt([w],{chord:true});E.cur=c;moveCaret(1);return}putAt([w])}
+work.addEventListener("pointermove",e=>{
+  if(!drag){if(E.input&&e.pointerType!=="touch"){const p=pt(e),q=p&&snapAt(p);ghost=q&&Math.abs(q.step-4)<=14?{page:p.page,x:q.x,y0:q.sys.ys[q.st],step:q.step}:null;drawOver()}return}
+  if(drag.touch)return;
+  if(drag.mq){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5&&!mq)return;const r=pageEls[drag.mq.page].box.getBoundingClientRect(),k=pxmm();mq={page:drag.mq.page,x0:drag.mq.x,y0:drag.mq.y,x1:(e.clientX-r.left)/k,y1:(e.clientY-r.top)/k};drawOver();return}
+  const k=-Math.round((e.clientY-drag.y)/(E.L.sp*pxmm()/2));if(k===drag.k)return;restore(drag.orig);drag.k=k;if(k)movePitch(E.S,E.sel,"dia",k,E.concert);relayout();markSel();const o=selObjs().find(o=>o.e.n);if(o)hear(E.sel[0].n!=null&&o.e.n[E.sel[0].n]?{n:[o.e.n[E.sel[0].n]]}:o.e,o.pi)});
+/* ドラッグの途中で、始めの状態に戻す */
+function restore(s){const h=JSON.parse(s.head);E.S.spans=h.spans;E.S.measures=s.ms.map((m,i)=>JSON.stringify(E.S.measures[i])===m?E.S.measures[i]:JSON.parse(m));E.ix=buildIndex(E.S)}
+function endDrag(e,cancel){const d=drag;drag=null;if(!d)return;
+  if(d.touch){if(!cancel&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<10){if(d.h){const o=E.ix.map.get(d.h.id);setSel([d.h.head&&o.e.n.length>1?{id:d.h.id,n:d.h.n}:{id:d.h.id}]);hear(o.e,o.pi)}else clickEmpty(d.p,false)}return}
+  if(d.mq){if(mq){const x0=Math.min(mq.x0,mq.x1),x1=Math.max(mq.x0,mq.x1),y0=Math.min(mq.y0,mq.y1),y1=Math.max(mq.y0,mq.y1),pg=mq.page;mq=null;const L=[];if(!cancel)for(const[id,b]of E.L.ev)if(b.page===pg){const c=b.heads?b.heads[0].box:b.box,x=(c[0]+c[2])/2,y=(c[1]+c[3])/2;if(x>=x0&&x<=x1&&y>=y0&&y<=y1)L.push({id})}setSel(L)}else if(!cancel)clickEmpty(d.mq,d.shift);return}
+  if(cancel&&d.k){restore(d.orig);relayout();markSel()}else if(d.k)commit("音の高さ")}
+function clickEmpty(p,shift){const q=locate(E.L,p.page,p.x,p.y);if(!q||q.step<-4||q.step>12)return setSel([]);const b=E.bar;if(shift&&b)selectBars(Math.min(b.m0,q.mi),Math.max(b.m1,q.mi),Math.min(b.s0,q.st),Math.max(b.s1,q.st));else selectBars(q.mi,q.mi,q.st,q.st)}
+work.addEventListener("pointerup",e=>{if(E.input&&e.pointerType==="touch"&&!drag){const p=pt(e);if(p)placeAt(p);return}endDrag(e,false)});work.addEventListener("pointercancel",e=>endDrag(e,true));
+work.addEventListener("pointerleave",()=>{if(ghost){ghost=null;drawOver()}});
+work.addEventListener("dblclick",e=>{const p=pt(e),h=p&&!E.input&&hitAt(p);if(h)setSel([{id:h.id}])});
+work.addEventListener("contextmenu",e=>{const p=pt(e);if(!p)return;e.preventDefault();if(E.input){setInput(false)}const h=hitAt(p);if(h&&!E.sel.some(s=>s.id===h.id))setSel([{id:h.id}]);else if(!h){const q=locate(E.L,p.page,p.x,p.y);if(q&&q.step>=-4&&q.step<=12&&!(E.bar&&q.mi>=E.bar.m0&&q.mi<=E.bar.m1))selectBars(q.mi,q.mi,q.st,q.st)}openMenu(ctxMenu(),e.clientX,e.clientY)});
+work.addEventListener("wheel",e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setZoom(E.zoom*Math.exp(-e.deltaY*(e.deltaMode?.05:.0018)),e.clientX,e.clientY)}else if(E.view==="scroll"&&!e.shiftKey&&!e.deltaX&&work.scrollHeight<=work.clientHeight+1){e.preventDefault();work.scrollLeft+=e.deltaY}},{passive:false});
+let pinch=null;work.addEventListener("touchstart",e=>{if(e.touches.length===2){const[a,b]=e.touches;pinch={d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),z:E.zoom};drag=null}},{passive:true});
+work.addEventListener("touchmove",e=>{if(pinch&&e.touches.length===2){e.preventDefault();const[a,b]=e.touches;setZoom(pinch.z*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/pinch.d,(a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2)}},{passive:false});work.addEventListener("touchend",e=>{if(e.touches.length<2)pinch=null});
+
+/* ---------- 再生 ---------- */
+let head=null,raf=0,nowIds=new Set();
+function loopRange(P){const b=barsOf();if(!E.loop)return null;if(!b||E.input||!E.sel.length)return[0,P.ticks];const k=P.bars.findIndex(x=>x.mi===b[0]);if(k<0)return[0,P.ticks];let j=k;while(j+1<P.bars.length&&P.bars[j].mi!==b[1]&&P.bars[j+1].mi===P.bars[j].mi+1)j++;return[P.bars[k].t,P.bars[j].t+P.bars[j].cap]}
+function play(){
+  if(PL.on)return stopPlay();closeInline(true);const P=perform(E.S);if(!P.notes.length&&!PL.metro)return toast("先に音を入力してください");let from=0;const o=!E.input&&selObjs()[0],b=o&&P.bars.find(b=>b.mi===o.mi);if(b)from=b.t+o.t;else if(!o&&E.resume)from=Math.min(E.resume,P.ticks-1);
+  try{PL.play(P,E.S,{from,loop:loopRange(P)})}catch(err){return toast("音を出せませんでした（このブラウザは Web Audio に対応していません）",true)}
+  head=el("div",{class:"phead"});raf=requestAnimationFrame(follow);refreshBar()}
+function stopPlay(rewind){if(PL.on){const t=PL.pos();E.resume=rewind?0:t||0;PL.stop()}else if(rewind)E.resume=0;cancelAnimationFrame(raf);if(head){head.remove();head=null}markNow(new Set());refreshBar()}
+PL.onEnd=()=>{E.resume=0;stopPlay(true)};
+function markNow(ids){for(const id of nowIds)if(!ids.has(id))$$(`g[data-e="${id}"].now`,pagesEl).forEach(g=>g.classList.remove("now"));for(const id of ids)if(!nowIds.has(id))$$(`g[data-e="${id}"]`,pagesEl).forEach(g=>g.classList.add("now"));nowIds=ids}
+const clock=(P,t)=>{const s=tickToSec(P,t),b=barAt(P,t);return`${b.num||0} 小節　${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,"0")}`};
+function follow(){
+  if(!PL.on)return;raf=requestAnimationFrame(follow);const P=PL.P,t=PL.pos(),b=barAt(P,t),p=xAt(E.L,b.mi,t-b.t);$("#tm").textContent=clock(P,t);if(!p||!head)return;const s=p.sys,k=pxmm(),box=pageEls[p.page].box,sp=E.L.sp;if(head.parentNode!==box)box.append(head);head.style.height=(s.y1-s.y0+3*sp)*k+"px";head.style.transform=`translate(${p.x*k}px,${(s.y0-1.5*sp)*k}px)`;
+  const key=p.page+"/"+s.i;if(E.view==="scroll"){const x=box.offsetLeft+p.x*k;if(x>work.scrollLeft+work.clientWidth*.8||x<work.scrollLeft)work.scrollLeft=x-work.clientWidth*.2}else if(follow.key!==key||follow.t>t){follow.key=key;const y0=box.offsetTop+(s.top-4)*k,y1=box.offsetTop+(s.bot+4)*k;if(y0<work.scrollTop||y1>work.scrollTop+work.clientHeight)work.scrollTop=y0-20;const x=box.offsetLeft+p.x*k;if(x<work.scrollLeft||x>work.scrollLeft+work.clientWidth)work.scrollLeft=x-80}follow.t=t;
+  const ids=new Set(),N=P.notes;let lo=0,hi=N.length;while(lo<hi){const m=(lo+hi)>>1;if(N[m].t<=t)lo=m+1;else hi=m}const at=b.t+0;for(let i=lo-1;i>=0&&i>lo-160;i--){const n=N[i];if(n.t+n.dur>t){for(const id of n.ids){const o=E.ix.map.get(id);if(o&&o.mi===b.mi&&at+o.t<=t+1&&at+o.t+o.dur>t)ids.add(id)}}}markNow(ids)}
+
+/* ---------- MIDI キーボード ---------- */
+let midi=null;const held=new Set();
+async function toggleMidi(){if(midi){for(const i of midi.inputs.values())i.onmidimessage=null;midi=null;return toast("MIDI キーボード：オフ")}if(!navigator.requestMIDIAccess)return toast("このブラウザは MIDI キーボードに対応していません（Chrome か Edge で使えます）",true);
+  try{midi=await navigator.requestMIDIAccess()}catch(e){return toast("MIDI キーボードを使えませんでした（ブラウザの許可を確認してください）",true)}const bind=()=>{for(const i of midi.inputs.values())i.onmidimessage=onMidi};bind();midi.onstatechange=()=>midi&&bind();toast(midi.inputs.size?"MIDI キーボード：オン":"MIDI キーボードが見つかりません（つなぐと使えます）")}
+function onMidi(e){const[s,m,v]=e.data,c=s&240;if(c===128||c===144&&!v){held.delete(m);return}if(c!==144||E.S==null||$("#ed").hidden)return;const chord=held.size>0;held.add(m);if(!E.input){PL.preview([m],E.S.parts[curStaff().pi].inst,v/127);return}const cu=E.cur,T=trAt(cu.pi,cu.mi);putAt([spell(m+T.c,T.key)],{chord})}

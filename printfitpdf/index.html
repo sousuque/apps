@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PrintFit PDF — PDF を印刷しやすく</title>
+<meta name="description" content="PDF を印刷しやすく整える、冊子用に面付けする、印刷するページを選ぶ、向きを変える、メタデータを編集する。すべてブラウザの中で処理します。">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><style>g{color:%231f4d5c}@media (prefers-color-scheme:dark){g{color:%238ec5d3}}</style><g fill='none' stroke='currentColor' stroke-width='2.8'><path d='M7 14h50v36H7z'/><path d='M32 14v36'/><path d='M13 24h13M13 31h13M13 38h9M38 24h13M38 31h13M38 38h9'/></g></svg>">
+<meta name="theme-color" content="#ecedef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141619" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap">
+<style>
+:root{color-scheme:light;--bg:#ecedef;--ink:#16181d;--mute:#666c75;--line:#c5c9cf;--acc:#1f4d5c;--ph:#d8dbe0;--warn:#a3312a}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141619;--ink:#e4e6e9;--mute:#979da6;--line:#363a41;--acc:#8ec5d3;--ph:#23262b;--warn:#f08a80}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141619;--ink:#e4e6e9;--mute:#979da6;--line:#363a41;--acc:#8ec5d3;--ph:#23262b;--warn:#f08a80}
+/* PrintFit PDF — Sousuqué スタイルガイド準拠。
+   灰色の地に 1px の罫線、細字 300・太字 500、アクセントは --acc の 1 色。角は 0 か 999px、影は使わない。 */
+:root{--ease:cubic-bezier(.2,.7,.1,1)}
+*{box-sizing:border-box;margin:0}
+html{scroll-padding-top:84px}
+body{font:300 16px/1.9 "Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;letter-spacing:.04em;background:var(--bg);color:var(--ink)}
+::selection{background:var(--acc);color:var(--bg)}
+a{color:inherit}
+b,strong{font-weight:500}
+[hidden]{display:none!important}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:4px}
+button{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+small{font-size:13px;color:var(--mute);letter-spacing:.1em}
+.w{max-width:1100px;margin:auto;padding-inline:24px}
+
+/* Nav */
+.top{position:sticky;top:0;z-index:20;display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding-block:24px;font-size:14px;background:var(--bg)}
+.top b{white-space:nowrap}
+.top div{display:flex;flex-wrap:wrap;justify-content:flex-end;column-gap:24px}
+.top div a{text-decoration:none;color:var(--mute);background:linear-gradient(currentColor,currentColor) 100% 100%/0 1px no-repeat;transition:background-size .55s var(--ease),color .3s}
+.top div a:hover,.top div a[aria-current]{color:var(--acc)}
+.top div a:hover,.top div a:focus-visible,.top div a[aria-current]{background-position:0 100%;background-size:100% 1px}
+.top.stuck{box-shadow:0 1px 0 var(--line)}
+.theme{font-size:13px;color:var(--mute);letter-spacing:.1em;transition:color .3s}
+.theme:hover{color:var(--acc)}
+
+/* Hero */
+.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:32px;padding-block:40px 56px}
+.hero h1{font-weight:300;font-size:clamp(44px,10vw,132px);line-height:.95;letter-spacing:-.04em;padding-bottom:.14em;animation:rv 1.4s var(--ease) both}
+@keyframes rv{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+.bar{align-self:stretch;border-left:1px solid var(--ink);margin:32px 64px 0 0}
+
+/* Section */
+.sec{display:grid;grid-template-columns:180px 1fr;gap:32px;padding-block:80px;border-top:1px solid var(--line)}
+.sec>*{min-width:0}
+.sec h2,.label{font-size:15px;font-weight:500;letter-spacing:.12em}
+.sec h2{position:sticky;top:96px;align-self:start}
+.intro{max-width:32em;margin-bottom:32px}
+
+/* RowList */
+.rows{list-style:none;padding:0;border-top:1px solid var(--line)}
+.rows li{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding-block:18px;border-bottom:1px solid var(--line);font-size:clamp(20px,3vw,28px)}
+.rows li.sub{display:block}
+.rows li small{text-align:right;overflow-wrap:anywhere}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+.note{margin-top:6px;font-size:15px;letter-spacing:.06em;color:var(--mute)}
+.rows.sm li{font-size:17px;padding-block:12px}
+
+/* Chip */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:3px 14px;border:1px solid var(--line);border-radius:999px;font-size:13px;letter-spacing:.06em;color:var(--mute);transition:color .3s,border-color .3s,background-color .3s}
+.chip:hover{border-color:var(--acc);color:var(--acc)}
+.chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.chip span{margin-left:6px;font-size:11px;opacity:.75}
+.chips.big .chip{padding:6px 18px;font-size:14px}
+
+/* Button */
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:4px 22px;border:1px solid var(--line);border-radius:999px;font-size:14px;letter-spacing:.08em;transition:color .3s,border-color .3s,background-color .3s,opacity .3s}
+.btn:hover{border-color:var(--acc);color:var(--acc)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.btn.pri:hover{opacity:.85;color:var(--bg)}
+.btn.del:hover{border-color:var(--warn);color:var(--warn)}
+.btn.sm{min-height:30px;padding:2px 14px;font-size:13px}
+.btn:disabled{opacity:.4;pointer-events:none}
+.link{font-size:13px;letter-spacing:.08em;color:var(--mute);background:linear-gradient(currentColor,currentColor) 100% 100%/0 1px no-repeat;transition:background-size .55s var(--ease),color .3s}
+.link:hover,.link:focus-visible{color:var(--acc);background-position:0 100%;background-size:100% 1px}
+.link.del:hover{color:var(--warn)}
+
+/* Field */
+.field{display:grid;gap:2px;margin-bottom:28px;min-width:0}
+.field>span,.olabel{font-size:13px;color:var(--mute);letter-spacing:.1em}
+.field>span i,.olabel i{font-style:normal;font-size:11px;margin-left:6px;opacity:.8}
+.in{width:100%;min-width:0;padding:10px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;font:inherit;font-size:16px;letter-spacing:inherit;color:inherit;outline:0;transition:border-color .3s}
+.in:focus{border-color:var(--acc)}
+.in::placeholder{color:var(--mute);opacity:.8}
+.in.big{font-size:clamp(20px,3vw,26px)}
+select.in{appearance:none;cursor:pointer;padding-right:22px;background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(135deg,var(--mute) 50%,transparent 50%);background-position:calc(100% - 9px) 55%,calc(100% - 4px) 55%;background-size:5px 5px;background-repeat:no-repeat}
+select.in option{background:var(--bg);color:var(--ink)}
+.unit{display:flex;align-items:baseline;gap:8px;border-bottom:1px solid var(--line);transition:border-color .3s}
+.unit:focus-within{border-color:var(--acc)}
+.unit .in{border:0}
+.unit i{font-style:normal;font-size:13px;color:var(--mute)}
+.hint{font-size:13px;color:var(--mute);letter-spacing:.06em;margin-top:6px}
+.hint.err{color:var(--warn)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));column-gap:28px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));column-gap:28px}
+.span{grid-column:1/-1}
+.opt{margin-bottom:28px}
+.olabel{display:block;margin-bottom:8px}
+.ck{display:flex;align-items:center;gap:10px;padding-block:5px;font-size:15px;letter-spacing:.06em;cursor:pointer;width:fit-content}
+.ck input{appearance:none;flex:none;display:grid;place-content:center;width:16px;height:16px;margin:0;border:1px solid var(--mute);border-radius:0;cursor:pointer;transition:background-color .3s,border-color .3s}
+.ck input:checked{background:var(--acc);border-color:var(--acc)}
+.ck input:checked::after{content:"";width:8px;height:4px;border-left:1.5px solid var(--bg);border-bottom:1.5px solid var(--bg);transform:translateY(-1px) rotate(-45deg)}
+.ck input:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+.cks{margin-bottom:28px}
+.sub-h{margin:8px 0 18px;padding-top:28px;border-top:1px solid var(--line)}
+
+/* Drop zone */
+.drop{display:grid;place-items:center;gap:2px;width:100%;padding:64px 24px;border:1px solid var(--line);text-align:center;transition:border-color .3s,color .3s}
+.drop:hover,.drop.over{border-color:var(--acc);color:var(--acc)}
+.drop-t{font-size:clamp(20px,3vw,26px)}
+body.over::after{content:"PDF をドロップして開く";position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--acc);font-size:clamp(22px,3vw,30px);outline:1px solid var(--acc);outline-offset:-16px}
+
+/* Thumbnails */
+.tbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px}
+.tbar .olabel{margin:0 4px 0 0;min-width:5em}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:22px 16px;margin-top:28px;padding-top:28px;border-top:1px solid var(--line)}
+.tb{min-width:0}
+.tb-c{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:1/1;padding:4px;cursor:pointer;transition:opacity .3s}
+.tb-c canvas{display:block;max-width:100%;max-height:100%;background:#fff;outline:1px solid var(--line);transition:outline-color .3s}
+.tb-c .ph{width:70%;aspect-ratio:1/1.414;background:var(--ph)}
+.tb-c:hover canvas{outline-color:var(--acc)}
+.tb-c::after{content:"";position:absolute;top:2px;right:2px;width:18px;height:18px;border:1px solid var(--line);border-radius:999px;background:var(--bg);transition:background-color .3s,border-color .3s}
+.tb.on .tb-c::after{background:var(--acc);border-color:var(--acc)}
+.tb.on .tb-c::before{content:"";position:absolute;z-index:1;top:8px;right:7px;width:8px;height:4px;border-left:1.5px solid var(--bg);border-bottom:1.5px solid var(--bg);transform:rotate(-45deg)}
+.tb.off .tb-c{opacity:.28}
+.tb.out .tb-c{opacity:.28}
+.tb figcaption{display:flex;justify-content:space-between;align-items:center;gap:4px;margin-top:6px;font-size:13px;color:var(--mute);letter-spacing:.06em}
+.tb figcaption b{font-weight:500;color:var(--ink)}
+.tb.off figcaption b{color:var(--mute);text-decoration:line-through}
+.ib{display:inline-grid;place-items:center;width:26px;height:26px;border:1px solid var(--line);border-radius:999px;color:var(--mute);transition:color .3s,border-color .3s}
+.ib:hover{color:var(--acc);border-color:var(--acc)}
+.ib svg{width:13px;height:13px}
+
+/* Layout + preview */
+.lay{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:48px;align-items:start}
+.pv{position:sticky;top:96px}
+.pv-st{display:grid;place-items:center;aspect-ratio:1/1;border:1px solid var(--line);padding:14px;overflow:hidden}
+.pv-st canvas{display:block;max-width:100%;max-height:100%;background:#fff;outline:1px solid var(--line);transition:opacity .3s}
+.pv.busy .pv-st canvas{opacity:.45}
+.pv-st p{font-size:13px;color:var(--mute);text-align:center}
+.pv-nav{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}
+.pv-nav small{text-align:center;flex:1;letter-spacing:.06em}
+.pv-cap{margin-top:4px;font-size:13px;color:var(--mute);letter-spacing:.06em;text-align:center;min-height:1.9em}
+.pv-sum{margin-top:16px}
+
+/* Metadata */
+.cus{border-top:1px solid var(--line);margin-bottom:14px}
+.cus-r{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:20px;align-items:end;padding-block:6px;border-bottom:1px solid var(--line)}
+.cus-r .in{border-bottom:0}
+.cus-e{padding-block:14px;font-size:13px;color:var(--mute)}
+details{margin-top:14px}
+summary{cursor:pointer;font-size:13px;color:var(--mute);letter-spacing:.08em;width:fit-content}
+summary:hover{color:var(--acc)}
+pre{margin-top:10px;max-height:320px;overflow:auto;padding:16px;border:1px solid var(--line);font:12px/1.6 ui-monospace,Consolas,monospace;letter-spacing:0;white-space:pre-wrap;word-break:break-all}
+
+/* Toast */
+.toasts{position:fixed;left:50%;bottom:24px;z-index:60;display:grid;gap:8px;justify-items:center;transform:translateX(-50%);pointer-events:none;width:max-content;max-width:calc(100vw - 32px)}
+.toast{padding:10px 22px;border-radius:0;background:var(--ink);color:var(--bg);font-size:14px;letter-spacing:.06em;animation:up .5s var(--ease) both}
+.toast.err{background:var(--warn)}
+.toast.bye{opacity:0;transition:opacity .4s}
+@keyframes up{from{opacity:0;transform:translateY(20px)}}
+
+/* Footer */
+.foot-site{padding-block:40px;font-size:13px;color:var(--mute);border-top:1px solid var(--line)}
+
+@media(max-width:720px){
+.w{padding-inline:20px}
+html{scroll-padding-top:100px}
+.top{flex-direction:column;gap:6px;padding-block:14px}
+.top div{justify-content:space-between;width:100%;column-gap:14px}
+.hero{padding-block:28px 40px}
+.sec{grid-template-columns:1fr;gap:20px;padding-block:48px}
+.sec h2{position:static}
+.rows li{font-size:19px;padding-block:16px}
+.lay{grid-template-columns:1fr;gap:36px}
+.pv{position:static}
+.pv-st{aspect-ratio:4/3}
+.thumbs{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:18px 12px}
+.cus-r{grid-template-columns:1fr auto;gap:0 12px}
+.cus-r .k{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<nav class="w top" id="nav"><b>PrintFit PDF</b><div><a href="#file">ファイル</a><a href="#pages">ページ</a><a href="#layout">仕上げ</a><a href="#meta">メタデータ</a><a href="#export">書き出し</a><button class="theme" type="button" id="tg">テーマ：自動</button></div></nav>
+<header class="w hero"><h1>PrintFit</h1><span class="bar" aria-hidden="true"></span></header>
+<main class="w">
+
+<section class="sec" id="file"><h2>File</h2><div>
+<p class="intro">PDF を、印刷しやすいかたちに整える。</p>
+<div id="pick">
+<button class="drop" id="drop" type="button"><span class="drop-t">PDF をここにドロップ</span><small>またはクリックして選ぶ</small></button>
+<p class="hint">ファイルはこのブラウザの中だけで処理され、どこにも送信されません。</p>
+<ul class="rows" style="margin-top:40px">
+<li class="sub"><div class="hd"><span>印刷用に整える</span><small>Print</small></div><p class="note">用紙サイズに合わせて拡大縮小し、余白やとじしろを付ける。1 枚に 2・4・6 ページなどの割り付けもできる。</p></li>
+<li class="sub"><div class="hd"><span>冊子にする</span><small>Booklet</small></div><p class="note">中綴じ冊子になるようにページを並べ替えて 2 ページずつ面付けする。左綴じ・右綴じ、折丁、クリープ補正に対応。</p></li>
+<li class="sub"><div class="hd"><span>印刷するページを選ぶ</span><small>Pages</small></div><p class="note">サムネイルをクリックして、出力するページとしないページを切り替える。ページ範囲での指定や並べ替えもできる。</p></li>
+<li class="sub"><div class="hd"><span>向きを変える</span><small>Orientation</small></div><p class="note">1 ページずつ、またはまとめて回転する。縦向き・横向きにそろえることもできる。</p></li>
+<li class="sub"><div class="hd"><span>メタデータを編集する</span><small>Metadata</small></div><p class="note">タイトル・作成者・キーワード・日付などを追加・編集・削除する。XMP も作り直すか消せる。</p></li>
+</ul>
+</div>
+<div id="finfo" hidden>
+<ul class="rows" id="frows"></ul>
+<div class="row" style="margin-top:20px"><button class="link" id="reopen" type="button">別の PDF を開く</button></div>
+</div>
+<input type="file" id="fi" accept="application/pdf,.pdf" hidden>
+</div></section>
+
+<section class="sec" id="pages" hidden><h2>Pages</h2><div>
+<p class="intro">印刷するページと向きを決める。サムネイルをクリックすると、出力する・しないが切り替わる。</p>
+<label class="field"><span>ページ範囲<i>Range</i></span><input class="in" id="range" placeholder="すべて（例：1-4, 7, 10-）" autocomplete="off"><p class="hint" id="rangeHint">空欄ならすべてのページ。書いた順に並ぶので、並べ替えにも使える（例：3, 1-2）。</p></label>
+<div class="tbar"><span class="olabel">選ぶ</span><button class="btn sm" type="button" data-sel="all">すべて選ぶ</button><button class="btn sm" type="button" data-sel="none">すべて外す</button><button class="btn sm" type="button" data-sel="invert">反転</button><button class="btn sm" type="button" data-sel="odd">奇数ページ</button><button class="btn sm" type="button" data-sel="even">偶数ページ</button></div>
+<div class="tbar"><span class="olabel">向き</span><button class="btn sm" type="button" data-rot="270">左へ 90°</button><button class="btn sm" type="button" data-rot="90">右へ 90°</button><button class="btn sm" type="button" data-rot="180">180°</button><button class="btn sm" type="button" data-orient="p">縦にそろえる</button><button class="btn sm" type="button" data-orient="l">横にそろえる</button><button class="link" type="button" id="rotReset">回転を戻す</button></div>
+<p class="hint">向きのボタンは、出力するページ（選ばれていて範囲に入っているページ）だけにかかる。</p>
+<div class="thumbs" id="thumbs"></div>
+</div></section>
+
+<section class="sec" id="layout" hidden><h2>Layout</h2><div class="lay">
+<div>
+<p class="intro">仕上げ方を選ぶ。プレビューは設定を変えるたびに作り直される。</p>
+<div class="opt"><span class="olabel">仕上げ方</span><div class="chips big" data-k="mode"><button class="chip" type="button" data-v="keep">そのまま</button><button class="chip" type="button" data-v="print">印刷用に整える</button><button class="chip" type="button" data-v="booklet">冊子にする</button></div></div>
+
+<div data-show="mode=keep"><p class="note" style="margin-bottom:28px">ページの選択・並べ替え・回転とメタデータだけを反映する。中身はそのままなので、リンクやしおり・フォームも残る。</p></div>
+
+<div data-show="mode=print">
+<div class="opt"><span class="olabel">用紙サイズ</span><div class="chips" data-k="print.paper"><button class="chip" type="button" data-v="A4">A4</button><button class="chip" type="button" data-v="A3">A3</button><button class="chip" type="button" data-v="A5">A5</button><button class="chip" type="button" data-v="B4">B4</button><button class="chip" type="button" data-v="B5">B5</button><button class="chip" type="button" data-v="Letter">Letter</button><button class="chip" type="button" data-v="Legal">Legal</button><button class="chip" type="button" data-v="orig">元のサイズ</button><button class="chip" type="button" data-v="custom">指定</button></div></div>
+<div class="grid" data-show="print.paper=custom"><label class="field"><span>幅</span><div class="unit"><input class="in" type="number" min="20" max="2000" step="1" data-k="print.cw"><i>mm</i></div></label><label class="field"><span>高さ</span><div class="unit"><input class="in" type="number" min="20" max="2000" step="1" data-k="print.ch"><i>mm</i></div></label></div>
+<div class="opt"><span class="olabel">用紙の向き</span><div class="chips" data-k="print.orient"><button class="chip" type="button" data-v="auto">自動</button><button class="chip" type="button" data-v="portrait">縦</button><button class="chip" type="button" data-v="landscape">横</button></div></div>
+<div class="opt"><span class="olabel">割り付け（1 枚あたりのページ数）</span><div class="chips" data-k="print.nup"><button class="chip" type="button" data-v="1">1</button><button class="chip" type="button" data-v="2">2</button><button class="chip" type="button" data-v="4">4</button><button class="chip" type="button" data-v="6">6</button><button class="chip" type="button" data-v="8">8</button><button class="chip" type="button" data-v="9">9</button><button class="chip" type="button" data-v="16">16</button></div></div>
+<div class="opt" data-show="print.nup!=1"><span class="olabel">並べる順</span><div class="chips" data-k="print.order"><button class="chip" type="button" data-v="z">左から右へ</button><button class="chip" type="button" data-v="rz">右から左へ</button><button class="chip" type="button" data-v="n">上から下へ（左の列から）</button><button class="chip" type="button" data-v="rn">上から下へ（右の列から）</button></div></div>
+<div class="opt"><span class="olabel">拡大縮小</span><div class="chips" data-k="print.scale"><button class="chip" type="button" data-v="fit">用紙に収める</button><button class="chip" type="button" data-v="shrink">縮小のみ</button><button class="chip" type="button" data-v="actual">原寸</button><button class="chip" type="button" data-v="fill">切り抜いて埋める</button><button class="chip" type="button" data-v="pct">倍率を指定</button></div></div>
+<div class="grid">
+<label class="field" data-show="print.scale=pct"><span>倍率</span><div class="unit"><input class="in" type="number" min="5" max="800" step="1" data-k="print.pct"><i>%</i></div></label>
+<label class="field"><span>余白</span><div class="unit"><input class="in" type="number" min="0" max="100" step="1" data-k="print.margin"><i>mm</i></div></label>
+<label class="field" data-show="print.nup!=1"><span>ページ間のすき間</span><div class="unit"><input class="in" type="number" min="0" max="50" step="1" data-k="print.gap"><i>mm</i></div></label>
+<label class="field"><span>とじしろ</span><div class="unit"><input class="in" type="number" min="0" max="60" step="1" data-k="print.gutter"><i>mm</i></div></label>
+<label class="field" data-show="print.gutter!=0"><span>とじしろの位置</span><select class="in" data-k="print.gside"><option value="left">左</option><option value="right">右</option><option value="top">上</option></select></label>
+</div>
+<div class="cks">
+<label class="ck" data-show="print.gutter!=0"><input type="checkbox" data-k="print.mirror">裏面（偶数枚目）はとじしろを反対側に付ける</label>
+<label class="ck"><input type="checkbox" data-k="print.autoRot">ページを回転して大きく収める</label>
+<label class="ck" data-show="print.nup!=1"><input type="checkbox" data-k="print.border">ページの周りに枠線を引く</label>
+<label class="ck"><input type="checkbox" data-k="print.even">両面印刷用に枚数を偶数にそろえる</label>
+</div>
+</div>
+
+<div data-show="mode=booklet">
+<div class="opt"><span class="olabel">用紙（横向きに 2 ページ並べて中央で折る）</span><div class="chips" data-k="book.sheet"><button class="chip" type="button" data-v="A3">A3<span>A4 冊子</span></button><button class="chip" type="button" data-v="A4">A4<span>A5 冊子</span></button><button class="chip" type="button" data-v="B4">B4<span>B5 冊子</span></button><button class="chip" type="button" data-v="B5">B5<span>B6 冊子</span></button><button class="chip" type="button" data-v="Letter">Letter<span>ハーフレター</span></button><button class="chip" type="button" data-v="orig">元のページ 2 枚分</button></div></div>
+<div class="opt"><span class="olabel">綴じ方向</span><div class="chips" data-k="book.dir"><button class="chip" type="button" data-v="ltr">左綴じ（横書き）</button><button class="chip" type="button" data-v="rtl">右綴じ（縦書き）</button></div></div>
+<div class="opt"><span class="olabel">拡大縮小</span><div class="chips" data-k="book.scale"><button class="chip" type="button" data-v="fit">収める</button><button class="chip" type="button" data-v="shrink">縮小のみ</button><button class="chip" type="button" data-v="actual">原寸</button></div></div>
+<div class="grid">
+<label class="field"><span>外側の余白</span><div class="unit"><input class="in" type="number" min="0" max="60" step="1" data-k="book.mo"><i>mm</i></div></label>
+<label class="field"><span>のど（中央）の余白</span><div class="unit"><input class="in" type="number" min="0" max="60" step="1" data-k="book.mi"><i>mm</i></div></label>
+<label class="field"><span>折丁<i>1 束の用紙枚数</i></span><div class="unit"><input class="in" type="number" min="0" max="50" step="1" data-k="book.sig"><i>枚</i></div><p class="hint">0 なら全部で 1 束。</p></label>
+<label class="field"><span>クリープ補正<i>最内側</i></span><div class="unit"><input class="in" type="number" min="0" max="10" step="0.1" data-k="book.creep"><i>mm</i></div><p class="hint">内側の紙ほどのどへ寄せる。</p></label>
+<label class="field"><span>足りないページの白紙</span><select class="in" data-k="book.blank"><option value="end">最後に入れる</option><option value="beforeBack">裏表紙の前に入れる</option><option value="afterFront">表紙の後に入れる</option></select></label>
+<label class="field"><span>出力する面</span><select class="in" data-k="book.sides"><option value="both">表と裏（両面印刷）</option><option value="front">表だけ（手差しの 1 回目）</option><option value="back">裏だけ（手差しの 2 回目）</option></select></label>
+</div>
+<div class="cks">
+<label class="ck"><input type="checkbox" data-k="book.rot180">裏面を 180° 回す（長辺綴じでしか両面印刷できないとき）</label>
+<label class="ck"><input type="checkbox" data-k="book.reverse">逆順で出力する</label>
+<label class="ck"><input type="checkbox" data-k="book.fold">中央に折り目の目印を付ける</label>
+</div>
+</div>
+</div>
+
+<aside class="pv" id="pv" aria-label="仕上がりプレビュー">
+<span class="olabel">Preview<i id="pvState"></i></span>
+<div class="pv-st" id="pvSt"><p>PDF を読み込むと、ここに仕上がりが出る。</p></div>
+<div class="pv-nav"><button class="btn sm" type="button" id="pvPrev" aria-label="前の面">前へ</button><small id="pvNum">– / –</small><button class="btn sm" type="button" id="pvNext" aria-label="次の面">次へ</button></div>
+<p class="pv-cap" id="pvCap"></p>
+<ul class="rows sm pv-sum" id="pvSum"></ul>
+</aside>
+</div></section>
+
+<section class="sec" id="meta" hidden><h2>Metadata</h2><div>
+<p class="intro">文書のプロパティを追加・編集・削除する。空欄にした項目は書き出すときに消える。</p>
+<div class="grid2">
+<label class="field span"><span>タイトル<i>Title</i></span><input class="in big" data-m="Title" autocomplete="off"></label>
+<label class="field"><span>作成者<i>Author</i></span><input class="in" data-m="Author" autocomplete="off"></label>
+<label class="field"><span>サブタイトル<i>Subject</i></span><input class="in" data-m="Subject" autocomplete="off"></label>
+<label class="field span"><span>キーワード<i>Keywords</i></span><input class="in" data-m="Keywords" autocomplete="off" placeholder="カンマ区切り"></label>
+<label class="field"><span>アプリケーション<i>Creator</i></span><input class="in" data-m="Creator" autocomplete="off"></label>
+<label class="field"><span>PDF 変換<i>Producer</i></span><input class="in" data-m="Producer" autocomplete="off"></label>
+<label class="field"><span>作成日<i>CreationDate</i></span><input class="in" type="datetime-local" step="1" data-m="CreationDate"></label>
+<label class="field"><span>更新日<i>ModDate</i></span><input class="in" type="datetime-local" step="1" data-m="ModDate"></label>
+<label class="field"><span>言語<i>Lang</i></span><input class="in" data-m="Lang" autocomplete="off" placeholder="例：ja"></label>
+</div>
+<div class="cks"><label class="ck"><input type="checkbox" id="touchMod">書き出すときに更新日を現在の日時にする</label></div>
+
+<h3 class="label sub-h">その他の項目<small style="margin-left:12px;font-weight:300">Custom</small></h3>
+<div class="cus" id="cus"></div>
+<button class="link" type="button" id="cusAdd">項目を追加</button>
+
+<h3 class="label sub-h" style="margin-top:40px">XMP<small style="margin-left:12px;font-weight:300">Extensible Metadata Platform</small></h3>
+<div class="opt"><div class="chips" id="xmpChips"><button class="chip" type="button" data-v="sync">上の内容で作り直す</button><button class="chip" type="button" data-v="remove">削除する</button><button class="chip" type="button" data-v="keep">元のまま残す</button></div><p class="hint" id="xmpHint"></p>
+<details id="xmpBox" hidden><summary>元の XMP を見る</summary><pre id="xmpPre"></pre></details></div>
+
+<div class="row" style="margin-top:36px"><button class="btn del" type="button" id="metaClear">すべて消す</button><button class="link" type="button" id="metaReset">読み込んだときの内容に戻す</button></div>
+</div></section>
+
+<section class="sec" id="export" hidden><h2>Export</h2><div>
+<p class="intro">設定を変えたら、何度でも書き出し直せる。</p>
+<ul class="rows" id="exSum"></ul>
+<label class="field" style="margin-top:32px"><span>ファイル名</span><input class="in" id="fname" autocomplete="off"></label>
+<div class="row"><button class="btn pri" type="button" id="dl">PDF を書き出す</button><button class="btn" type="button" id="pr">印刷する</button><button class="btn" type="button" id="op">新しいタブで開く</button></div>
+<p class="hint" id="exHint" style="margin-top:14px"></p>
+</div></section>
+
+</main>
+<footer class="w foot-site">© 2026 Sousuqué</footer>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<noscript><p class="w">このアプリを使うには JavaScript を有効にしてください。</p></noscript>
+
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" integrity="sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI" crossorigin="anonymous"></script>
+<script>
+/* テーマ切り替えと固定ナビ（ライブラリの読み込みに関係なく動かす） */
+(function(){
+  var modes=["auto","light","dark"],names={auto:"自動",light:"ライト",dark:"ダーク"},b=document.getElementById("tg");
+  var m=localStorage.getItem("printfit:theme")||"auto",i=Math.max(0,modes.indexOf(m));
+  function apply(){var m=modes[i];if(m==="auto")document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",m);b.textContent="テーマ："+names[m];localStorage.setItem("printfit:theme",m)}
+  apply();b.addEventListener("click",function(){i=(i+1)%3;apply()});
+  var nav=document.getElementById("nav");function s(){nav.classList.toggle("stuck",scrollY>4)}s();addEventListener("scroll",s,{passive:true});
+  setTimeout(function(){if(!window.__pfReady){var t=document.createElement("div");t.className="toast err";t.textContent="ライブラリを読み込めませんでした。通信環境を確かめて再読み込みしてください。";document.getElementById("toasts").appendChild(t)}},12000);
+})();
+</script>
+<script type="module">
+import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
+const PJV = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/";
+pdfjsLib.GlobalWorkerOptions.workerSrc = PJV + "build/pdf.worker.min.mjs";
+const PJOPT = { cMapUrl: PJV + "cmaps/", cMapPacked: true, standardFontDataUrl: PJV + "standard_fonts/" };
+
+const { PDFDocument, PDFName, PDFString, PDFHexString, PDFRef, PDFRawStream, degrees, rgb,
+  pushGraphicsState, popGraphicsState, rectangle, clip, endPath, decodePDFRawStream } = window.PDFLib;
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const MM = 72 / 25.4;
+const PAPERS = { A3: [297, 420], A4: [210, 297], A5: [148, 210], B4: [257, 364], B5: [182, 257], B6: [128, 182], Letter: [215.9, 279.4], Legal: [215.9, 355.6] };
+const GRIDS = { 1: [[1, 1]], 2: [[2, 1], [1, 2]], 4: [[2, 2]], 6: [[3, 2], [2, 3]], 8: [[4, 2], [2, 4]], 9: [[3, 3]], 16: [[4, 4]] };
+const STD = ["Title", "Author", "Subject", "Keywords", "Creator", "Producer"];
+const DATES = ["CreationDate", "ModDate"];
+
+/* ---------- 設定（localStorage に保存） ---------- */
+const DEF = {
+  mode: "print",
+  print: { paper: "A4", cw: 210, ch: 297, orient: "auto", nup: 1, order: "z", scale: "fit", pct: 100, margin: 10, gap: 4, gutter: 0, gside: "left", mirror: true, autoRot: true, border: false, even: false },
+  book: { sheet: "A4", dir: "ltr", scale: "fit", mo: 8, mi: 8, sig: 0, creep: 0, blank: "end", sides: "both", rot180: false, reverse: false, fold: true },
+};
+const CFG = structuredClone(DEF);
+try {
+  const s = JSON.parse(localStorage.getItem("printfit:cfg") || "{}");
+  if (s.mode in { keep: 1, print: 1, booklet: 1 }) CFG.mode = s.mode;
+  for (const g of ["print", "book"]) if (s[g]) for (const k in DEF[g]) if (typeof s[g][k] === typeof DEF[g][k]) CFG[g][k] = s[g][k];
+} catch {}
+const saveCfg = () => localStorage.setItem("printfit:cfg", JSON.stringify(CFG));
+
+/* ---------- 状態 ---------- */
+const S = {
+  name: "", size: 0, bytes: null, src: null, pj: null, pages: [], range: "", rangeList: null,
+  meta: null, meta0: null, custom: [], custom0: [], xmpText: "", xmpMode: "remove", touchMod: false,
+  out: null, pvDoc: null, pvIdx: 0, fnameTouched: false,
+};
+
+/* ---------- 小物 ---------- */
+function toast(msg, err) {
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " err" : "");
+  t.textContent = msg;
+  $("#toasts").appendChild(t);
+  setTimeout(() => { t.classList.add("bye"); setTimeout(() => t.remove(), 450); }, err ? 6000 : 2800);
+}
+const fmtBytes = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const effRot = p => (((p.rot + p.user) % 360) + 360) % 360;
+const dispSize = p => effRot(p) % 180 ? [p.h, p.w] : [p.w, p.h];
+function paperName(w, h) {
+  const a = Math.min(w, h) / MM, b = Math.max(w, h) / MM;
+  for (const [n, [x, y]] of Object.entries(PAPERS)) if (Math.abs(a - x) < 2.5 && Math.abs(b - y) < 2.5) return n + (w > h ? " 横" : " 縦");
+  return `${Math.round(w / MM)} × ${Math.round(h / MM)} mm`;
+}
+const pad2 = n => String(n).padStart(2, "0");
+function toLocal(d) { return d && !isNaN(d) ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}` : ""; }
+function fromLocal(s) { if (!s) return null; const d = new Date(s); return isNaN(d) ? null : d; }
+function parsePdfDate(s) {
+  const m = /^\s*(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?([Zz+\-])?(\d{2})?'?(\d{2})?/.exec(s || "");
+  if (!m) return null;
+  const [, Y, Mo = "01", D = "01", h = "00", mi = "00", se = "00", tz, th = "00", tm = "00"] = m;
+  if (!tz) return new Date(+Y, +Mo - 1, +D, +h, +mi, +se);
+  let t = Date.UTC(+Y, +Mo - 1, +D, +h, +mi, +se);
+  const off = (+th * 60 + +tm) * 60000;
+  if (tz === "+") t -= off; else if (tz === "-") t += off;
+  return new Date(t);
+}
+const textOf = v => (v instanceof PDFString || v instanceof PDFHexString) ? v.decodeText() : null;
+
+/* ---------- 読み込み ---------- */
+const fi = $("#fi");
+$("#drop").addEventListener("click", () => fi.click());
+$("#reopen").addEventListener("click", () => fi.click());
+fi.addEventListener("change", () => { if (fi.files[0]) openFile(fi.files[0]); fi.value = ""; });
+let dragDepth = 0;
+addEventListener("dragenter", e => { if (e.dataTransfer?.types?.includes("Files")) { dragDepth++; document.body.classList.add("over"); e.preventDefault(); } });
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("over"); } });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("over");
+  const f = [...(e.dataTransfer?.files || [])].find(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+  if (f) openFile(f); else toast("PDF ファイルをドロップしてください", true);
+});
+
+async function openFile(file) {
+  let bytes, src;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+    src = await PDFDocument.load(bytes, { updateMetadata: false });
+  } catch (e) {
+    console.error(e);
+    toast(/encrypt/i.test(e.message) ? "パスワードや制限が付いた PDF は扱えません" : "PDF を読み込めませんでした：" + e.message, true);
+    return;
+  }
+  if (S.pj) S.pj.destroy();
+  S.name = file.name; S.size = file.size; S.bytes = bytes; S.src = src;
+  S.pages = src.getPages().map((pg, i) => {
+    let b = pg.getCropBox();
+    if (!(b.width > 0 && b.height > 0)) b = pg.getMediaBox();
+    const rot = ((Math.round((pg.getRotation().angle || 0) / 90) * 90) % 360 + 360) % 360;
+    return { i, w: b.width, h: b.height, box: b, rot, user: 0, skip: false, cv: null, drawn: -1 };
+  });
+  S.range = ""; S.rangeList = null; $("#range").value = ""; setRangeHint();
+  S.fnameTouched = false; S.pvIdx = 0;
+  readMeta(src);
+  try { S.pj = await pdfjsLib.getDocument({ data: bytes.slice(), ...PJOPT }).promise; }
+  catch (e) { console.error(e); S.pj = null; toast("サムネイルを表示できませんでした（書き出しはできます）", true); }
+
+  $("#pick").hidden = true; $("#finfo").hidden = false;
+  $$("#pages,#layout,#meta,#export").forEach(s => s.hidden = false);
+  renderFileInfo(); buildThumbs(); renderMeta(); syncUI(); updateFname();
+  schedule(0);
+  toast(`${file.name} を開きました`);
+}
+
+function renderFileInfo() {
+  const n = S.pages.length, p0 = S.pages[0];
+  const sizes = new Set(S.pages.map(p => paperName(...dispSize(p))));
+  const ver = (new TextDecoder().decode(S.bytes.subarray(0, 16)).match(/%PDF-(\d\.\d)/) || [])[1] || "?";
+  $("#frows").innerHTML = [
+    ["ファイル名", `<small>${esc(S.name)}</small>`],
+    ["ページ数", `<small>${n} ページ</small>`],
+    ["ページの大きさ", `<small>${esc([...sizes].slice(0, 3).join("、") + (sizes.size > 3 ? ` ほか ${sizes.size - 3} 種類` : ""))}</small>`],
+    ["ファイルサイズ", `<small>${fmtBytes(S.size)} ・ PDF ${ver}</small>`],
+  ].map(([a, b]) => `<li><span>${a}</span>${b}</li>`).join("");
+  void p0;
+}
+
+/* ---------- ページ範囲・選択 ---------- */
+function parseRange(str, n) {
+  const s = str.normalize("NFKC").replace(/[〜～~]/g, "-").replace(/[、，,\s]+/g, ",").replace(/^,+|,+$/g, "");
+  if (!s) return { list: null };
+  const out = [];
+  for (const part of s.split(",")) {
+    let m;
+    if ((m = /^(\d*)-(\d*)$/.exec(part))) {
+      const a = m[1] ? +m[1] : 1, b = m[2] ? +m[2] : n;
+      if (a < 1 || b < 1 || a > n || b > n) return { err: `「${part}」はページの範囲外です（全 ${n} ページ）` };
+      const st = a <= b ? 1 : -1;
+      for (let i = a; i !== b + st; i += st) out.push(i - 1);
+    } else if (/^\d+$/.test(part)) {
+      const a = +part;
+      if (a < 1 || a > n) return { err: `${a} ページはありません（全 ${n} ページ）` };
+      out.push(a - 1);
+    } else return { err: `「${part}」を読み取れません` };
+  }
+  return { list: out };
+}
+function setRangeHint(err) {
+  const h = $("#rangeHint");
+  h.classList.toggle("err", !!err);
+  h.textContent = err || "空欄ならすべてのページ。書いた順に並ぶので、並べ替えにも使える（例：3, 1-2）。";
+}
+$("#range").addEventListener("input", e => {
+  const r = parseRange(e.target.value, S.pages.length);
+  if (r.err) { setRangeHint(r.err); return; }
+  setRangeHint(); S.rangeList = r.list; S.range = e.target.value;
+  refreshThumbState(); schedule();
+});
+function inRangeSet() { return S.rangeList ? new Set(S.rangeList) : null; }
+function selection() {
+  const idx = S.rangeList || S.pages.map(p => p.i);
+  return idx.map(i => S.pages[i]).filter(p => !p.skip);
+}
+
+/* ---------- サムネイル ---------- */
+const ICON_L = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3.5 6.5A5 5 0 1 1 3 9"/><path d="M3 3v3.5h3.5"/></svg>';
+const ICON_R = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M12.5 6.5A5 5 0 1 0 13 9"/><path d="M13 3v3.5H9.5"/></svg>';
+let io;
+function buildThumbs() {
+  const box = $("#thumbs");
+  box.innerHTML = "";
+  io?.disconnect();
+  io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const p = S.pages[+e.target.dataset.i]; p.visible = true; queueThumb(p); } else S.pages[+e.target.dataset.i].visible = false; }), { rootMargin: "400px" });
+  const frag = document.createDocumentFragment();
+  for (const p of S.pages) {
+    const f = document.createElement("figure");
+    f.className = "tb on"; f.dataset.i = p.i;
+    f.innerHTML = `<div class="tb-c" role="checkbox" tabindex="0" aria-checked="true" aria-label="${p.i + 1} ページを出力する"><div class="ph"></div></div><figcaption><b>${p.i + 1}</b><span><button class="ib" type="button" data-r="270" aria-label="${p.i + 1} ページを左へ回転">${ICON_L}</button> <button class="ib" type="button" data-r="90" aria-label="${p.i + 1} ページを右へ回転">${ICON_R}</button></span></figcaption>`;
+    p.el = f; p.cv = null; p.drawn = -1;
+    frag.appendChild(f); io.observe(f);
+  }
+  box.appendChild(frag);
+  refreshThumbState();
+}
+$("#thumbs").addEventListener("click", e => {
+  const f = e.target.closest(".tb"); if (!f) return;
+  const p = S.pages[+f.dataset.i];
+  const rb = e.target.closest("[data-r]");
+  if (rb) { p.user = (p.user + +rb.dataset.r) % 360; queueThumb(p); schedule(); return; }
+  if (e.target.closest(".tb-c")) { p.skip = !p.skip; refreshThumbState(); schedule(); }
+});
+$("#thumbs").addEventListener("keydown", e => {
+  if ((e.key === " " || e.key === "Enter") && e.target.classList.contains("tb-c")) { e.preventDefault(); e.target.click(); }
+});
+function refreshThumbState() {
+  const rs = inRangeSet();
+  for (const p of S.pages) {
+    if (!p.el) continue;
+    const out = rs && !rs.has(p.i);
+    p.el.classList.toggle("on", !p.skip);
+    p.el.classList.toggle("off", p.skip);
+    p.el.classList.toggle("out", !!out && !p.skip);
+    const c = p.el.firstElementChild;
+    c.setAttribute("aria-checked", String(!p.skip));
+    c.title = p.skip ? "出力しない（クリックで戻す）" : out ? "ページ範囲の外" : "出力する（クリックで外す）";
+  }
+}
+$$("[data-sel]").forEach(b => b.addEventListener("click", () => {
+  const m = b.dataset.sel;
+  for (const p of S.pages) {
+    if (m === "all") p.skip = false;
+    else if (m === "none") p.skip = true;
+    else if (m === "invert") p.skip = !p.skip;
+    else if (m === "odd") p.skip = p.i % 2 === 1;
+    else if (m === "even") p.skip = p.i % 2 === 0;
+  }
+  refreshThumbState(); schedule();
+}));
+$$("[data-rot]").forEach(b => b.addEventListener("click", () => {
+  const sel = selection(); if (!sel.length) return toast("出力するページがありません", true);
+  for (const p of new Set(sel)) { p.user = (p.user + +b.dataset.rot) % 360; queueThumb(p); }
+  schedule();
+}));
+$$("[data-orient]").forEach(b => b.addEventListener("click", () => {
+  const want = b.dataset.orient; let c = 0;
+  for (const p of new Set(selection())) {
+    const [w, h] = dispSize(p);
+    if ((want === "p" && w > h) || (want === "l" && h > w)) { p.user = (p.user + 90) % 360; queueThumb(p); c++; }
+  }
+  toast(c ? `${c} ページを回転しました` : "向きはそろっています");
+  if (c) schedule();
+}));
+$("#rotReset").addEventListener("click", () => { for (const p of S.pages) if (p.user) { p.user = 0; queueThumb(p); } schedule(); });
+
+const tq = []; let tRunning = 0;
+function queueThumb(p) { if (!S.pj || !p.visible || p.drawn === effRot(p)) return; if (!tq.includes(p)) tq.push(p); pumpThumbs(); }
+async function pumpThumbs() {
+  while (tRunning < 3 && tq.length) {
+    const p = tq.shift(); tRunning++;
+    renderThumb(p).catch(e => console.warn(e)).finally(() => { tRunning--; pumpThumbs(); });
+  }
+}
+async function renderThumb(p) {
+  const r = effRot(p);
+  if (p.drawn === r) return;
+  const page = await S.pj.getPage(p.i + 1);
+  const v1 = page.getViewport({ scale: 1, rotation: r });
+  const target = 112 * Math.min(2, devicePixelRatio || 1);
+  const vp = page.getViewport({ scale: target / Math.max(v1.width, v1.height), rotation: r });
+  const cv = document.createElement("canvas");
+  cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+  await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+  if (effRot(p) !== r) { p.drawn = -1; queueThumb(p); return; }
+  const holder = p.el.firstElementChild;
+  holder.replaceChildren(cv);
+  p.drawn = r;
+}
+
+/* ---------- 設定 UI の結び付け ---------- */
+const getK = k => k.split(".").reduce((o, p) => o[p], CFG);
+function setK(k, v) {
+  const ps = k.split("."), last = ps.pop(), o = ps.reduce((o, p) => o[p], CFG), old = o[last];
+  if (typeof old === "number") { const n = parseFloat(v); if (isNaN(n)) return false; o[last] = n; }
+  else if (typeof old === "boolean") o[last] = !!v;
+  else o[last] = v;
+  return true;
+}
+function showMatch(expr) {
+  const m = /^([\w.]+)(!?=)(.*)$/.exec(expr);
+  const v = String(getK(m[1]));
+  return m[2] === "=" ? v === m[3] : v !== m[3];
+}
+function syncUI() {
+  for (const el of $$("[data-k]")) {
+    const v = getK(el.dataset.k);
+    if (el.classList.contains("chips")) for (const c of $$(".chip", el)) c.setAttribute("aria-pressed", String(String(c.dataset.v) === String(v)));
+    else if (el.type === "checkbox") el.checked = v;
+    else if (document.activeElement !== el) el.value = v;
+  }
+  for (const el of $$("[data-show]")) el.hidden = !showMatch(el.dataset.show);
+}
+document.addEventListener("click", e => {
+  const c = e.target.closest(".chips[data-k] .chip");
+  if (!c) return;
+  const k = c.closest(".chips").dataset.k;
+  setK(k, c.dataset.v); afterCfg(k);
+});
+document.addEventListener("input", e => {
+  const el = e.target.closest("input[data-k],select[data-k]");
+  if (!el) return;
+  if (setK(el.dataset.k, el.type === "checkbox" ? el.checked : el.value)) afterCfg(el.dataset.k);
+});
+function afterCfg(k) {
+  syncUI(); saveCfg();
+  if (k === "mode") { updateFname(); S.pvIdx = 0; }
+  schedule();
+}
+
+/* ---------- 面付け ---------- */
+function bboxOf(p) { const b = p.box; return { left: b.x, bottom: b.y, right: b.x + b.width, top: b.y + b.height }; }
+async function embedMap(out, pages) {
+  const uniq = [...new Set(pages.filter(Boolean))].filter(p => !!S.src.getPage(p.i).node.Contents());
+  const m = new Map();
+  if (!uniq.length) return m;
+  // 1 回の embedPages でまとめて取り込む（共有フォントなどを重複させない）
+  const embs = await out.embedPages(uniq.map(p => S.src.getPage(p.i)), uniq.map(bboxOf));
+  uniq.forEach((p, k) => m.set(p, embs[k]));
+  return m;
+}
+/* セル cell の中にページ p を置く。o.extra は追加の回転（時計回り）、o.dx は横のずらし量。 */
+function place(page, emb, p, cell, o) {
+  const r = (effRot(p) + (o.extra || 0)) % 360;
+  const [dw, dh] = r % 180 ? [p.h, p.w] : [p.w, p.h];
+  const fit = Math.min(cell.w / dw, cell.h / dh);
+  const s = o.scale === "shrink" ? Math.min(1, fit) : o.scale === "actual" ? 1 : o.scale === "fill" ? Math.max(cell.w / dw, cell.h / dh) : o.scale === "pct" ? (o.pct || 100) / 100 : fit;
+  const bw = dw * s, bh = dh * s;
+  const X = cell.x + (cell.w - bw) / 2 + (o.dx || 0), Y = cell.y + (cell.h - bh) / 2;
+  const [x, y] = r === 0 ? [X, Y] : r === 90 ? [X, Y + bh] : r === 180 ? [X + bw, Y + bh] : [X + bw, Y];
+  if (emb) {
+    const c = o.clip || cell;
+    page.pushOperators(pushGraphicsState(), rectangle(c.x, c.y, c.w, c.h), clip(), endPath());
+    page.drawPage(emb, { x, y, xScale: s, yScale: s, rotate: degrees(-r) });
+    page.pushOperators(popGraphicsState());
+  }
+  return { x: Math.max(X, cell.x), y: Math.max(Y, cell.y), w: Math.min(bw, cell.w), h: Math.min(bh, cell.h) };
+}
+const pl = p => p ? String(p.i + 1) : "白紙";
+function listPages(arr) {
+  const a = arr.map(p => p.i + 1);
+  if (a.length > 2 && a.every((v, k) => !k || v === a[k - 1] + 1)) return `${a[0]}–${a[a.length - 1]}`;
+  return a.join("・");
+}
+
+async function buildKeep(sel) {
+  const doc = await PDFDocument.load(S.bytes, { updateMetadata: false });
+  const ids = sel.map(p => p.i);
+  const asc = ids.every((v, k) => !k || v > ids[k - 1]);
+  let out = doc;
+  if (asc) {
+    const keep = new Set(ids);
+    for (let i = doc.getPageCount() - 1; i >= 0; i--) if (!keep.has(i)) doc.removePage(i);
+    doc.getPages().forEach((pg, k) => pg.setRotation(degrees(effRot(sel[k]))));
+  } else {
+    out = await PDFDocument.create({ updateMetadata: false });
+    const cps = await out.copyPages(doc, ids);
+    cps.forEach((pg, k) => { pg.setRotation(degrees(effRot(sel[k]))); out.addPage(pg); });
+  }
+  const labels = sel.map((p, k) => `${k + 1} ページ目（元の ${p.i + 1} ページ）`);
+  return { doc: out, labels, sum: [["出力", `${sel.length} ページ`]], hint: "印刷ダイアログでは倍率を「100%（実際のサイズ）」か「用紙に合わせる」にしてください。" };
+}
+
+function chooseLayout(o, p) {
+  const [pw, ph] = dispSize(p);
+  const base = o.paper === "orig" ? [pw, ph] : o.paper === "custom" ? [Math.max(20, o.cw) * MM, Math.max(20, o.ch) * MM] : PAPERS[o.paper].map(v => v * MM);
+  const por = [Math.min(...base), Math.max(...base)], lan = [por[1], por[0]];
+  const opts = o.orient === "portrait" ? [por] : o.orient === "landscape" ? [lan] : (o.paper === "orig" && o.nup === 1) ? [base] : [por, lan];
+  const gap = o.nup > 1 ? o.gap * MM : 0, m = o.margin * MM, g = o.gutter * MM;
+  let best = null;
+  for (const [W, H] of opts) for (const [c, r] of GRIDS[o.nup] || GRIDS[1]) {
+    const iw = W - 2 * m - (o.gside === "top" ? 0 : g), ih = H - 2 * m - (o.gside === "top" ? g : 0);
+    const cw = (iw - (c - 1) * gap) / c, ch = (ih - (r - 1) * gap) / r;
+    let s = Math.min(cw / pw, ch / ph);
+    if (o.autoRot) s = Math.max(s, Math.min(cw / ph, ch / pw));
+    if (!best || s > best.s * 1.001) best = { W, H, cols: c, rows: r, s };
+  }
+  return best;
+}
+async function buildPrint(sel) {
+  const o = CFG.print, n = o.nup;
+  const out = await PDFDocument.create({ updateMetadata: false });
+  const embs = await embedMap(out, sel);
+  const groups = [];
+  for (let i = 0; i < sel.length; i += n) groups.push(sel.slice(i, i + n));
+  if (o.even && groups.length % 2) groups.push([]);
+  const labels = [], sizes = new Set();
+  groups.forEach((grp, si) => {
+    const L = chooseLayout(o, grp[0] || sel[0]);
+    const pg = out.addPage([L.W, L.H]);
+    sizes.add(paperName(L.W, L.H));
+    let side = o.gside;
+    if (si % 2 === 1 && o.mirror) side = side === "left" ? "right" : side === "right" ? "left" : side;
+    const m = o.margin * MM, g = o.gutter * MM;
+    const ml = m + (side === "left" ? g : 0), mr = m + (side === "right" ? g : 0), mt = m + (side === "top" ? g : 0), mb = m;
+    const gap = n > 1 ? o.gap * MM : 0;
+    const cw = (L.W - ml - mr - gap * (L.cols - 1)) / L.cols, ch = (L.H - mt - mb - gap * (L.rows - 1)) / L.rows;
+    if (cw <= 1 || ch <= 1) throw new Error("余白が大きすぎて、ページを置く場所がありません");
+    grp.forEach((p, k) => {
+      let col, row;
+      if (o.order === "z" || o.order === "rz") { col = k % L.cols; row = Math.floor(k / L.cols); }
+      else { row = k % L.rows; col = Math.floor(k / L.rows); }
+      if (o.order === "rz" || o.order === "rn") col = L.cols - 1 - col;
+      const cell = { x: ml + col * (cw + gap), y: L.H - mt - (row + 1) * ch - row * gap, w: cw, h: ch };
+      let extra = 0;
+      if (o.autoRot) {
+        const [dw, dh] = dispSize(p);
+        if (Math.min(cw / dh, ch / dw) > Math.min(cw / dw, ch / dh) * 1.02) extra = 270;
+      }
+      const clipR = (n > 1 || o.scale === "fill") ? cell : { x: 0, y: 0, w: L.W, h: L.H };
+      const b = place(pg, embs.get(p), p, cell, { scale: o.scale, pct: o.pct, extra, clip: clipR });
+      if (o.border && n > 1) pg.drawRectangle({ x: b.x, y: b.y, width: b.w, height: b.h, borderColor: rgb(.55, .57, .6), borderWidth: .5 });
+    });
+    labels.push(`${si + 1} 枚目（${grp.length ? listPages(grp) + " ページ" : "白紙"}）`);
+  });
+  const sum = [["出力", `${groups.length} ページ（元の ${sel.length} ページ分）`], ["用紙", [...sizes].join("、")]];
+  const hint = "印刷ダイアログでは倍率を「100%（実際のサイズ）」にし、用紙サイズを合わせてください。" + (o.even || o.gutter ? "両面印刷は「長辺を綴じる」で。" : "");
+  return { doc: out, labels, sum, hint };
+}
+
+async function buildBooklet(sel) {
+  const o = CFG.book;
+  const P = sel.slice();
+  const blanks = Array((4 - P.length % 4) % 4).fill(null);
+  if (o.blank === "end" || P.length < 2) P.push(...blanks);
+  else if (o.blank === "beforeBack") P.splice(P.length - 1, 0, ...blanks);
+  else P.splice(1, 0, ...blanks);
+  const per = o.sig > 0 ? Math.round(o.sig) * 4 : P.length;
+  const sides = [];
+  let sheetNo = 0;
+  for (let s = 0; s < P.length; s += per) {
+    const Q = P.slice(s, s + per), m = Q.length, k = m / 4;
+    for (let i = 0; i < k; i++) {
+      sheetNo++;
+      const f = [Q[m - 1 - 2 * i], Q[2 * i]], b = [Q[2 * i + 1], Q[m - 2 - 2 * i]];
+      if (o.dir === "rtl") { f.reverse(); b.reverse(); }
+      sides.push({ l: f[0], r: f[1], i, k, back: false, no: sheetNo }, { l: b[0], r: b[1], i, k, back: true, no: sheetNo });
+    }
+  }
+  let list = o.sides === "front" ? sides.filter(x => !x.back) : o.sides === "back" ? sides.filter(x => x.back) : sides;
+  if (o.reverse) list = list.slice().reverse();
+
+  let W, H;
+  if (o.sheet === "orig") { const [pw, ph] = dispSize(sel[0]); W = pw * 2; H = ph; }
+  else { const [a, b] = PAPERS[o.sheet]; W = Math.max(a, b) * MM; H = Math.min(a, b) * MM; }
+  const out = await PDFDocument.create({ updateMetadata: false });
+  const embs = await embedMap(out, P);
+  const mo = o.mo * MM, mi = o.mi * MM, half = W / 2;
+  const cw = half - mo - mi, chh = H - 2 * mo;
+  if (cw <= 1 || chh <= 1) throw new Error("余白が大きすぎて、ページを置く場所がありません");
+  const grey = rgb(.55, .57, .6);
+  for (const sd of list) {
+    const pg = out.addPage([W, H]);
+    const shift = sd.k > 1 ? o.creep * MM * sd.i / (sd.k - 1) : 0;
+    const cells = [
+      { p: sd.l, c: { x: mo, y: mo, w: cw, h: chh }, clip: { x: 0, y: 0, w: half, h: H }, dx: shift },
+      { p: sd.r, c: { x: half + mi, y: mo, w: cw, h: chh }, clip: { x: half, y: 0, w: half, h: H }, dx: -shift },
+    ];
+    const flip = o.rot180 && sd.back;
+    for (const { p, c, clip: cl, dx } of cells) {
+      if (!p) continue;
+      const fc = r => flip ? { x: W - r.x - r.w, y: H - r.y - r.h, w: r.w, h: r.h } : r;
+      place(pg, embs.get(p), p, fc(c), { scale: o.scale, extra: flip ? 180 : 0, dx: flip ? -dx : dx, clip: fc(cl) });
+    }
+    if (o.fold) {
+      const t = Math.min(Math.max(mo * .6, 3 * MM), 8 * MM);
+      for (const [y1, y2] of [[0, t], [H - t, H]]) pg.drawLine({ start: { x: half, y: y1 }, end: { x: half, y: y2 }, thickness: .4, color: grey, dashArray: [2, 2] });
+    }
+  }
+  const labels = list.map(sd => `${sd.no} 枚目・${sd.back ? "裏" : "表"}（${o.rot180 && sd.back ? "180° 回転 ・ " : ""}左 ${pl(sd.l)} ／ 右 ${pl(sd.r)}）`);
+  const sheetName = o.sheet === "orig" ? paperName(W, H) : `${o.sheet} 横`;
+  const sum = [
+    ["用紙", `${sheetNo} 枚（${sheetName}）`],
+    ["出力", `${list.length} ページ`],
+    ["冊子", `${P.length} ページ${blanks.length ? `（白紙 ${blanks.length} を含む）` : ""}${o.sig > 0 ? ` ・ ${Math.ceil(P.length / per)} 折` : ""}`],
+  ];
+  let hint;
+  if (o.sides === "both") hint = o.rot180 ? "両面印刷を「長辺を綴じる」にして、倍率 100% で印刷してください。" : "両面印刷を「短辺を綴じる」にして、倍率 100% で印刷してください。";
+  else if (o.sides === "front") hint = "表だけを印刷したら、紙の束を裏返してプリンターに戻し、「裏だけ」に切り替えて書き出し直して印刷してください。向きが逆になるときは「逆順」や「裏面を 180° 回す」を切り替えます。";
+  else hint = "表を印刷した紙を裏返して戻してから印刷してください。順番や上下が合わないときは「逆順で出力する」「裏面を 180° 回す」を切り替えます。";
+  hint += o.sig > 0 ? " 折丁ごとに半分に折り、順に重ねて綴じます。" : " 刷り上がった束をそのまま半分に折り、中央を綴じます。";
+  return { doc: out, labels, sum, hint };
+}
+
+async function buildLayout() {
+  const sel = selection();
+  if (!sel.length) throw Object.assign(new Error("出力するページがありません"), { soft: true });
+  if (CFG.mode === "keep") return buildKeep(sel);
+  if (CFG.mode === "booklet") return buildBooklet(sel);
+  return buildPrint(sel);
+}
+
+/* ---------- プレビュー ---------- */
+let tm, ver = 0, pvTask = null;
+function schedule(delay = 300) { clearTimeout(tm); tm = setTimeout(refresh, delay); }
+async function refresh() {
+  if (!S.src) return;
+  const my = ++ver;
+  $("#pv").classList.add("busy"); $("#pvState").textContent = "更新中…";
+  try {
+    const r = await buildLayout();
+    const bytes = await r.doc.save();
+    if (my !== ver) return;
+    S.out = { bytes, labels: r.labels, sum: r.sum, hint: r.hint };
+    const old = S.pvDoc;
+    S.pvDoc = await pdfjsLib.getDocument({ data: bytes.slice(), ...PJOPT }).promise;
+    old?.destroy();
+    if (my !== ver) return;
+    S.pvIdx = Math.min(S.pvIdx, S.pvDoc.numPages - 1);
+    await renderPreview();
+    renderSummary(); setExportEnabled(true);
+  } catch (e) {
+    if (my !== ver) return;
+    S.out = null; setExportEnabled(false);
+    $("#pvSt").innerHTML = `<p>${esc(e.message)}</p>`; $("#pvNum").textContent = "– / –"; $("#pvCap").textContent = "";
+    $("#pvSum").innerHTML = ""; $("#exSum").innerHTML = `<li><span>出力できません</span><small>${esc(e.message)}</small></li>`;
+    if (!e.soft) { console.error(e); toast("プレビューを作れませんでした：" + e.message, true); }
+  } finally {
+    if (my === ver) { $("#pv").classList.remove("busy"); $("#pvState").textContent = ""; }
+  }
+}
+async function renderPreview() {
+  const d = S.pvDoc; if (!d) return;
+  const n = d.numPages, i = S.pvIdx;
+  $("#pvNum").textContent = `${i + 1} / ${n}`;
+  $("#pvCap").textContent = S.out?.labels[i] || "";
+  $("#pvPrev").disabled = i <= 0; $("#pvNext").disabled = i >= n - 1;
+  const page = await d.getPage(i + 1);
+  const st = $("#pvSt");
+  const v1 = page.getViewport({ scale: 1 });
+  const box = Math.max(200, st.clientWidth - 30);
+  const scale = box / Math.max(v1.width, v1.height) * Math.min(2, devicePixelRatio || 1);
+  const vp = page.getViewport({ scale });
+  const cv = document.createElement("canvas");
+  cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+  pvTask?.cancel();
+  pvTask = page.render({ canvasContext: cv.getContext("2d"), viewport: vp });
+  try { await pvTask.promise; } catch (e) { if (e?.name === "RenderingCancelledException") return; throw e; }
+  st.replaceChildren(cv);
+}
+$("#pvPrev").addEventListener("click", () => { if (S.pvIdx > 0) { S.pvIdx--; renderPreview(); } });
+$("#pvNext").addEventListener("click", () => { if (S.pvDoc && S.pvIdx < S.pvDoc.numPages - 1) { S.pvIdx++; renderPreview(); } });
+$("#pv").addEventListener("keydown", e => { if (e.key === "ArrowLeft") $("#pvPrev").click(); if (e.key === "ArrowRight") $("#pvNext").click(); });
+
+function renderSummary() {
+  const rows = S.out.sum.map(([a, b]) => `<li><span>${a}</span><small>${esc(b)}</small></li>`).join("");
+  $("#pvSum").innerHTML = rows;
+  $("#exSum").innerHTML = rows + `<li><span>サイズ</span><small>約 ${fmtBytes(S.out.bytes.length)}</small></li>`;
+  $("#exHint").textContent = S.out.hint + (CFG.mode !== "keep" ? " ※ 面付けした PDF では、リンク・しおり・フォームは残りません。" : "");
+}
+function setExportEnabled(on) { for (const id of ["dl", "pr", "op"]) $("#" + id).disabled = !on; }
+
+/* ---------- メタデータ ---------- */
+function readMeta(doc) {
+  const meta = { Title: "", Author: "", Subject: "", Keywords: "", Creator: "", Producer: "", CreationDate: "", ModDate: "", Lang: "" };
+  const custom = [];
+  const info = doc.context.lookup(doc.context.trailerInfo.Info);
+  if (info && info.entries) {
+    for (const [k, v0] of info.entries()) {
+      const key = k.decodeText();
+      const v = v0 instanceof PDFRef ? doc.context.lookup(v0) : v0;
+      const t = textOf(v);
+      if (DATES.includes(key)) { meta[key] = toLocal(parsePdfDate(t || "")); continue; }
+      if (t !== null) { if (STD.includes(key)) meta[key] = t; else custom.push({ k: key, v: t, t: "s" }); }
+      else if (v instanceof PDFName) custom.push({ k: key, v: v.decodeText(), t: "n" });
+      else if (v != null) custom.push({ k: key, v: v.toString(), t: "s" });
+    }
+  }
+  const lang = doc.catalog.lookup(PDFName.of("Lang"));
+  meta.Lang = textOf(lang) || "";
+  S.xmpText = "";
+  try {
+    const md = doc.catalog.lookup(PDFName.of("Metadata"));
+    if (md instanceof PDFRawStream) {
+      const st = decodePDFRawStream(md);
+      S.xmpText = new TextDecoder().decode(st.decode ? st.decode() : st.getBytes());
+    } else if (md && md.getContents) S.xmpText = new TextDecoder().decode(md.getContents());
+  } catch (e) { console.warn("XMP", e); }
+  S.meta = meta; S.meta0 = { ...meta };
+  S.custom = custom; S.custom0 = custom.map(c => ({ ...c }));
+  S.xmpMode = S.xmpText ? "sync" : "remove";
+  S.touchMod = false;
+}
+function renderMeta() {
+  for (const el of $$("[data-m]")) el.value = S.meta[el.dataset.m] || "";
+  $("#touchMod").checked = S.touchMod;
+  renderCustom(); renderXmp();
+}
+function renderCustom() {
+  const box = $("#cus");
+  if (!S.custom.length) { box.innerHTML = `<p class="cus-e">ほかの項目はありません。</p>`; return; }
+  box.innerHTML = S.custom.map((c, i) => `<div class="cus-r" data-i="${i}"><label class="field k" style="margin:0"><span>項目名</span><input class="in" data-c="k" value="${esc(c.k)}" autocomplete="off"></label><label class="field" style="margin:0"><span>値${c.t === "n" ? "（名前）" : ""}</span><input class="in" data-c="v" value="${esc(c.v)}" autocomplete="off"></label><button class="link del" type="button" data-c="x" style="margin-bottom:12px">削除</button></div>`).join("");
+}
+$("#cus").addEventListener("input", e => {
+  const r = e.target.closest(".cus-r"); if (!r) return;
+  S.custom[+r.dataset.i][e.target.dataset.c] = e.target.value;
+});
+$("#cus").addEventListener("click", e => {
+  if (e.target.dataset.c !== "x") return;
+  S.custom.splice(+e.target.closest(".cus-r").dataset.i, 1); renderCustom();
+});
+$("#cusAdd").addEventListener("click", () => { S.custom.push({ k: "", v: "", t: "s" }); renderCustom(); $("#cus .cus-r:last-child input").focus(); });
+document.addEventListener("input", e => { const el = e.target.closest("[data-m]"); if (el) S.meta[el.dataset.m] = el.value; });
+$("#touchMod").addEventListener("change", e => S.touchMod = e.target.checked);
+function renderXmp() {
+  for (const c of $$("#xmpChips .chip")) c.setAttribute("aria-pressed", String(c.dataset.v === S.xmpMode));
+  const has = !!S.xmpText;
+  $("#xmpChips [data-v=keep]").hidden = !has;
+  $("#xmpBox").hidden = !has;
+  $("#xmpPre").textContent = S.xmpText;
+  $("#xmpHint").textContent = (has ? `元の PDF には XMP メタデータがある（${fmtBytes(new TextEncoder().encode(S.xmpText).length)}）。` : "元の PDF には XMP メタデータがない。") +
+    ({ sync: "上の項目から XMP を作り直して入れる。元の XMP にしかない項目は消える。", remove: "XMP を入れない。", keep: "元の XMP をそのまま入れる。上の項目と食い違うと、ソフトによっては XMP 側が表示される。" })[S.xmpMode];
+}
+$("#xmpChips").addEventListener("click", e => { const c = e.target.closest(".chip"); if (!c) return; S.xmpMode = c.dataset.v; renderXmp(); });
+$("#metaClear").addEventListener("click", () => {
+  for (const k in S.meta) S.meta[k] = "";
+  S.custom = []; S.xmpMode = "remove"; S.touchMod = false;
+  renderMeta(); toast("メタデータを空にしました。書き出すと反映されます");
+});
+$("#metaReset").addEventListener("click", () => {
+  S.meta = { ...S.meta0 }; S.custom = S.custom0.map(c => ({ ...c })); S.xmpMode = S.xmpText ? "sync" : "remove"; S.touchMod = false;
+  renderMeta(); toast("読み込んだときの内容に戻しました");
+});
+
+function xmlEsc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ""); }
+function makeXmp(M, cre, mod) {
+  const L = [];
+  const alt = (tag, v) => v && L.push(`<${tag}><rdf:Alt><rdf:li xml:lang="x-default">${xmlEsc(v)}</rdf:li></rdf:Alt></${tag}>`);
+  alt("dc:title", M.Title);
+  if (M.Author) L.push(`<dc:creator><rdf:Seq>${M.Author.split(/\s*;\s*/).filter(Boolean).map(a => `<rdf:li>${xmlEsc(a)}</rdf:li>`).join("")}</rdf:Seq></dc:creator>`);
+  alt("dc:description", M.Subject);
+  if (M.Keywords) {
+    L.push(`<pdf:Keywords>${xmlEsc(M.Keywords)}</pdf:Keywords>`);
+    L.push(`<dc:subject><rdf:Bag>${M.Keywords.split(/\s*[,;、，]\s*/).filter(Boolean).map(k => `<rdf:li>${xmlEsc(k)}</rdf:li>`).join("")}</rdf:Bag></dc:subject>`);
+  }
+  if (M.Lang) L.push(`<dc:language><rdf:Bag><rdf:li>${xmlEsc(M.Lang)}</rdf:li></rdf:Bag></dc:language>`);
+  if (M.Producer) L.push(`<pdf:Producer>${xmlEsc(M.Producer)}</pdf:Producer>`);
+  if (M.Creator) L.push(`<xmp:CreatorTool>${xmlEsc(M.Creator)}</xmp:CreatorTool>`);
+  if (cre) L.push(`<xmp:CreateDate>${cre.toISOString()}</xmp:CreateDate>`);
+  if (mod) L.push(`<xmp:ModifyDate>${mod.toISOString()}</xmp:ModifyDate><xmp:MetadataDate>${mod.toISOString()}</xmp:MetadataDate>`);
+  return `<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">
+<dc:format>application/pdf</dc:format>
+${L.join("\n")}
+</rdf:Description>
+</rdf:RDF>
+</x:xmpmeta>
+${" ".repeat(1024)}
+<?xpacket end="w"?>`;
+}
+function applyMeta(doc) {
+  const M = S.meta;
+  const info = doc.getInfoDict();
+  for (const k of info.keys()) info.delete(k);
+  for (const k of STD) if (M[k].trim()) info.set(PDFName.of(k), PDFHexString.fromText(M[k].trim()));
+  const cre = fromLocal(M.CreationDate), mod = S.touchMod ? new Date() : fromLocal(M.ModDate);
+  if (cre) info.set(PDFName.of("CreationDate"), PDFString.fromDate(cre));
+  if (mod) info.set(PDFName.of("ModDate"), PDFString.fromDate(mod));
+  for (const c of S.custom) {
+    const k = c.k.trim();
+    if (!k || STD.includes(k) || DATES.includes(k) || (!c.v && c.t !== "s")) continue;
+    info.set(PDFName.of(k), c.t === "n" && c.v ? PDFName.of(c.v) : PDFHexString.fromText(c.v));
+  }
+  if (!info.keys().length) doc.context.trailerInfo.Info = undefined;
+  if (M.Lang.trim()) doc.catalog.set(PDFName.of("Lang"), PDFString.of(M.Lang.trim()));
+  else doc.catalog.delete(PDFName.of("Lang"));
+  doc.catalog.delete(PDFName.of("Metadata"));
+  const x = S.xmpMode === "sync" ? makeXmp(M, cre, mod) : S.xmpMode === "keep" ? S.xmpText : "";
+  if (x) {
+    const st = doc.context.stream(new TextEncoder().encode(x), { Type: "Metadata", Subtype: "XML" });
+    doc.catalog.set(PDFName.of("Metadata"), doc.context.register(st));
+  }
+}
+
+/* ---------- 書き出し ---------- */
+function baseName() { return S.name.replace(/\.pdf$/i, ""); }
+function updateFname() {
+  if (S.fnameTouched || !S.name) return;
+  $("#fname").value = baseName() + ({ keep: "_edited", print: "_print", booklet: "_booklet" })[CFG.mode] + ".pdf";
+}
+$("#fname").addEventListener("input", () => S.fnameTouched = true);
+async function finalBytes() {
+  const r = await buildLayout();
+  applyMeta(r.doc);
+  return r.doc.save();
+}
+async function withBusy(btn, fn) {
+  const t = btn.textContent; btn.disabled = true; btn.textContent = "作成中…";
+  try { await fn(); } catch (e) { console.error(e); toast("書き出せませんでした：" + e.message, true); }
+  finally { btn.disabled = false; btn.textContent = t; }
+}
+const blobUrl = bytes => URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+$("#dl").addEventListener("click", e => withBusy(e.currentTarget, async () => {
+  const bytes = await finalBytes();
+  let name = $("#fname").value.trim() || baseName() + ".pdf";
+  if (!/\.pdf$/i.test(name)) name += ".pdf";
+  const a = document.createElement("a");
+  a.href = blobUrl(bytes); a.download = name.replace(/[\\/:*?"<>|]/g, "_");
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast(`${a.download} を書き出しました（${fmtBytes(bytes.length)}）`);
+}));
+$("#op").addEventListener("click", e => {
+  const w = window.open("", "_blank");
+  withBusy(e.currentTarget, async () => {
+    const url = blobUrl(await finalBytes());
+    if (w) w.location.href = url; else location.assign(url);
+  });
+});
+$("#pr").addEventListener("click", e => withBusy(e.currentTarget, async () => {
+  const url = blobUrl(await finalBytes());
+  $("#pf")?.remove();
+  const f = document.createElement("iframe");
+  f.id = "pf"; f.title = "印刷用"; f.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0";
+  f.onload = () => setTimeout(() => {
+    try { f.contentWindow.focus(); f.contentWindow.print(); }
+    catch { window.open(url, "_blank"); }
+  }, 400);
+  f.src = url; document.body.appendChild(f);
+}));
+
+syncUI();
+setExportEnabled(false);
+window.__pfReady = true;
+</script>
+</body>
+</html>

@@ -1,0 +1,1431 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grand Piano</title>
+<meta name="description" content="Salamander Grand Piano の高音質サンプルで演奏できる 88 鍵 Web ピアノ">
+<meta name="theme-color" content="#ebeae6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0c0e" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://tonejs.github.io" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #ebeae6;
+    --text: #17181b;
+    --muted: #6b6c70;
+    --case: #141518;
+    --case-hi: #1d1e22;
+    --line: rgba(255, 255, 255, .07);
+    --panel: #0b0c0e;
+    --ink: #f3f2ef;
+    --ink-muted: #8a8b91;
+    --accent: #e9b25f;
+    --accent-soft: rgba(233, 178, 95, .18);
+    --ok: #46c27a;
+    --warn: #e9b25f;
+    --err: #ee6656;
+    --min-white: 22px;
+    --zoom-white: 46px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0c0e;
+      --text: #ecebe8;
+      --muted: #85868c;
+      --case: #151619;
+      --case-hi: #1e1f23;
+      --line: rgba(255, 255, 255, .08);
+      color-scheme: dark;
+    }
+  }
+  @media (max-width: 640px), (pointer: coarse) {
+    :root { --min-white: 34px; --zoom-white: 54px; }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    padding: 28px 16px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button { font: inherit; color: inherit; }
+
+  .app {
+    width: min(1480px, 100%);
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  /* ---------- header ---------- */
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    flex-wrap: wrap;
+    padding: 0 4px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 40px; height: 40px;
+    display: grid; place-items: center;
+    border-radius: 12px;
+    background: var(--case);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--line), 0 6px 14px -6px rgba(0, 0, 0, .5);
+  }
+  a.logo { transition: background .15s; }
+  a.logo:hover { background: #2a2b30; }
+  h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+  .brand p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+
+  .status {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    color: var(--muted);
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+  }
+  .status .dot {
+    width: 7px; height: 7px; flex: none;
+    border-radius: 50%;
+    background: var(--warn);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .status .bar {
+    width: 72px; height: 3px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
+  .status .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+  .status[data-state="ready"] .dot { background: var(--ok); animation: none; }
+  .status[data-state="warn"] .dot { background: var(--warn); animation: none; }
+  .status[data-state="error"] .dot { background: var(--err); animation: none; }
+  .status:not([data-state="loading"]) .bar { display: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  /* ---------- instrument ---------- */
+  .case {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+    border-radius: 22px;
+    color: var(--ink);
+    background: linear-gradient(180deg, var(--case-hi), var(--case));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .06),
+      0 0 0 1px var(--line),
+      0 40px 80px -30px rgba(0, 0, 0, .55),
+      0 12px 24px -12px rgba(0, 0, 0, .35);
+  }
+
+  .panel {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) auto;
+    gap: 12px;
+  }
+
+  .display {
+    min-height: 92px;
+    min-width: 0;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, .6), 0 0 0 1px var(--line);
+  }
+  .display .eyebrow {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    transition: opacity .3s;
+  }
+  .display .main {
+    margin-top: 4px;
+    font-size: 32px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color .3s;
+  }
+  .display .sub {
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    word-spacing: .3em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .display.idle .main { color: #55565c; }
+  .display.idle .eyebrow { opacity: .45; }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  .mod {
+    min-width: 128px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 9px;
+    border: 0;
+    border-radius: 12px;
+    text-align: left;
+    background: rgba(255, 255, 255, .035);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .mod.wide { min-width: 240px; }
+  .mod-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--ink-muted);
+    letter-spacing: .03em;
+  }
+  .mod-label output { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .mod-value {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    max-width: 150px;
+  }
+  .mod-value span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .toggle { cursor: pointer; transition: background .15s; }
+  .toggle:hover { background: rgba(255, 255, 255, .06); }
+  .led {
+    width: 8px; height: 8px; flex: none;
+    border-radius: 50%;
+    background: #3a3b40;
+    transition: background .12s, box-shadow .12s;
+  }
+  .toggle[aria-pressed="true"] .led { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+
+  .stepper { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .stepper button {
+    width: 26px; height: 26px;
+    display: grid; place-items: center;
+    border: 0;
+    border-radius: 8px;
+    font-size: 15px;
+    line-height: 1;
+    background: rgba(255, 255, 255, .07);
+    cursor: pointer;
+    transition: background .15s;
+  }
+  .stepper button:hover { background: rgba(255, 255, 255, .13); }
+  .stepper output { min-width: 32px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .seg {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, .06);
+  }
+  .seg button {
+    flex: 1;
+    padding: 5px 9px;
+    border: 0;
+    border-radius: 7px;
+    font-size: 12.5px;
+    white-space: nowrap;
+    color: var(--ink-muted);
+    background: none;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .seg button:hover { color: var(--ink); }
+  .seg button[aria-pressed="true"] { font-weight: 600; color: #1b1407; background: var(--accent); }
+
+  .switch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    font-size: 12.5px;
+    background: none;
+    cursor: pointer;
+  }
+  .switch-text { color: var(--ink-muted); white-space: nowrap; transition: color .15s; }
+  .switch[aria-checked="false"] .switch-text:first-child,
+  .switch[aria-checked="true"] .switch-text:last-child { color: var(--ink); font-weight: 600; }
+  .switch-track {
+    position: relative;
+    width: 36px; height: 20px; flex: none;
+    border-radius: 10px;
+    background: #3a3b40;
+    transition: background .18s;
+  }
+  .switch-knob {
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .4);
+    transition: transform .18s cubic-bezier(.3, .7, .4, 1);
+  }
+  .switch[aria-checked="true"] .switch-track { background: var(--accent); }
+  .switch[aria-checked="true"] .switch-knob { transform: translateX(16px); }
+
+  input[type="range"] {
+    --val: 50%;
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 16px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  input[type="range"]:focus-visible { outline: none; }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) var(--val), rgba(255, 255, 255, .12) var(--val));
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .5);
+    transition: box-shadow .15s;
+  }
+  input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 5px var(--accent-soft); }
+  input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); }
+  input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
+  input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
+
+  /* ---------- minimap ---------- */
+  .minimap {
+    position: relative;
+    height: 26px;
+    overflow: hidden;
+    border-radius: 7px;
+    background: #050506;
+    box-shadow: 0 0 0 1px var(--line);
+    cursor: pointer;
+    touch-action: none;
+  }
+  .minimap[hidden] { display: none; }
+  .mk { position: absolute; top: 0; }
+  .mk.w { bottom: 0; background: #d6d5d1; border-left: 1px solid #0b0b0c; }
+  .mk.b { height: 60%; z-index: 1; background: #111; }
+  .mk.w.on { background: var(--accent); }
+  .mk.b.on { background: #b98637; }
+  .mk.mute { opacity: .35; }
+  .mini-window {
+    position: absolute;
+    top: 0; bottom: 0;
+    z-index: 2;
+    border-radius: 6px;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 999px rgba(0, 0, 0, .5);
+  }
+
+  /* ---------- keyboard ---------- */
+  .kb-frame {
+    overflow: hidden;
+    border-radius: 12px;
+    background: #050506;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .6);
+  }
+  .felt { height: 4px; background: linear-gradient(180deg, #9a2329, #5d1216); }
+  .kb-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .kb-scroll::-webkit-scrollbar { display: none; }
+  .keyboard {
+    position: relative;
+    min-width: calc(52 * var(--min-white));
+    aspect-ratio: 52 / 7.4;
+    min-height: 160px;
+    max-height: 300px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    cursor: pointer;
+  }
+  .keyboard::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 14px;
+    z-index: 3;
+    pointer-events: none;
+    background: linear-gradient(rgba(0, 0, 0, .5), transparent);
+  }
+  .key { position: absolute; top: 0; }
+  .key.white {
+    bottom: 0;
+    z-index: 1;
+    border-left: 1px solid rgba(0, 0, 0, .28);
+    border-radius: 0 0 5px 5px;
+    background: linear-gradient(180deg, #d9d8d4 0%, #f6f6f3 6%, #fff 62%, #f2f1ee 100%);
+    box-shadow: inset 0 -8px 0 #e3e2de, inset 0 -9px 0 rgba(0, 0, 0, .06), inset -1px 0 0 rgba(255, 255, 255, .8);
+    transition: box-shadow .06s;
+  }
+  .key.white:first-child { border-left: 0; }
+  .key.white.on {
+    background: linear-gradient(180deg, #c9b089 0%, #f1d9ae 7%, #f6e4c3 70%, #eed3a2 100%);
+    box-shadow: inset 0 -3px 0 #e1c38d, inset 0 3px 8px rgba(0, 0, 0, .18);
+  }
+  .key.black {
+    height: 63%;
+    z-index: 2;
+    border-radius: 0 0 3px 3px;
+    background: linear-gradient(180deg, #0b0b0c 0%, #1b1c1f 82%, #2e2f33 88%, #121214 100%);
+    box-shadow:
+      inset 1px 0 0 rgba(255, 255, 255, .07),
+      inset -1px 0 0 rgba(255, 255, 255, .04),
+      0 3px 5px rgba(0, 0, 0, .55),
+      1px 1px 2px rgba(0, 0, 0, .4);
+  }
+  .key.black.on {
+    background: linear-gradient(180deg, #2e2210 0%, #7a5a2a 86%, #a07839 92%, #54401f 100%);
+    box-shadow: inset 1px 0 0 rgba(255, 255, 255, .06), 0 1px 2px rgba(0, 0, 0, .5);
+  }
+  .key span {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .key .nn { bottom: 13px; font-weight: 500; color: #a2a29d; }
+  .key.white .kl {
+    bottom: 30px;
+    min-width: 16px;
+    padding: 3px 3px 2px;
+    text-align: center;
+    color: #74757a;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, .045);
+  }
+  .key.black .kl { bottom: 12px; font-size: 9.5px; color: rgba(255, 255, 255, .5); }
+  .key .kl:empty, .keyboard.hide-labels .kl { display: none; }
+  .key.mute { filter: brightness(.5); cursor: not-allowed; }   /* would sound below the piano's lowest note */
+
+  /* ---------- zoomed view ---------- */
+  .case.zoomed .kb-scroll { overflow-x: hidden; }   /* moved only by the scrollbar below */
+  .case.zoomed .keyboard {
+    min-width: calc(52 * var(--zoom-white));
+    aspect-ratio: auto;
+    height: min(calc(var(--zoom-white) * 6.6), 62vh);
+    min-height: 200px;
+    max-height: none;
+  }
+  .case.zoomed .key.white { border-radius: 0 0 7px 7px; }
+  .case.zoomed .key span { font-size: 12px; }
+  .case.zoomed .key .nn { bottom: 18px; }
+  .case.zoomed .key.white .kl { bottom: 40px; min-width: 22px; padding: 4px 4px 3px; border-radius: 5px; }
+  .case.zoomed .key.black .kl { bottom: 16px; font-size: 11px; }
+
+  .hscroll-bar { display: flex; align-items: center; gap: 8px; }
+  .hscroll-bar[hidden] { display: none; }
+  .hscroll-step {
+    width: 30px; height: 30px; flex: none;
+    display: grid; place-items: center;
+    border: 0;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, .07);
+    cursor: pointer;
+    transition: background .15s;
+  }
+  .hscroll-step:hover { background: rgba(255, 255, 255, .13); }
+  .hscroll {
+    position: relative;
+    flex: 1;
+    height: 30px;
+    border-radius: 9px;
+    cursor: pointer;
+    touch-action: none;
+  }
+  .hscroll::before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: 50%;
+    height: 10px;
+    margin-top: -5px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, .07);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .4);
+  }
+  .hscroll-thumb {
+    position: absolute;
+    top: 50%; left: 0;
+    height: 10px;
+    margin-top: -5px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, .34);
+    transition: background .15s, height .15s, margin-top .15s;
+  }
+  .hscroll:hover .hscroll-thumb { height: 14px; margin-top: -7px; background: rgba(255, 255, 255, .5); }
+  .hscroll.dragging .hscroll-thumb { height: 14px; margin-top: -7px; background: var(--accent); }
+
+  /* ---------- footer ---------- */
+  .foot {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 24px;
+    padding: 0 4px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .hints { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  .hints > span { display: inline-flex; align-items: center; gap: 5px; }
+  kbd {
+    min-width: 20px; height: 20px;
+    padding: 0 5px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 5px;
+    font-family: inherit;
+    font-size: 11px;
+    color: var(--text);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--text) 16%, transparent);
+  }
+  .credit a { color: inherit; text-underline-offset: 2px; }
+  .hints .touch-hint { display: none; }
+
+  @media (pointer: coarse) {
+    .hints .pc { display: none; }
+    .hints .touch-hint { display: inline-flex; }
+  }
+  @media (max-width: 1480px) {
+    .panel { grid-template-columns: 1fr; }
+    .controls { justify-content: stretch; }
+    .mod { flex: 1 1 128px; }
+    .mod.wide { flex-basis: 240px; }
+  }
+  @media (max-width: 640px) {
+    body { padding: 16px; place-items: start center; }
+    .case { padding: 12px; border-radius: 18px; gap: 12px; }
+    .display { min-height: 80px; }
+    .display .main { font-size: 26px; }
+    .keyboard { max-height: 220px; }
+    .case.zoomed .keyboard { height: min(300px, 50vh); }
+    .mod { flex-basis: calc(50% - 5px); min-width: 0; }
+    .mod.wide { flex-basis: 100%; min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div class="brand">
+      <a class="logo" href="../index.html" aria-label="楽器一覧へ戻る" title="楽器一覧へ戻る">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6">
+          <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+          <path d="M9 4v16M15 4v16"/>
+          <rect x="7.2" y="4" width="3.6" height="9" rx=".8" fill="currentColor" stroke="none"/>
+          <rect x="13.2" y="4" width="3.6" height="9" rx=".8" fill="currentColor" stroke="none"/>
+        </svg>
+      </a>
+      <div>
+        <h1>Grand Piano</h1>
+        <p>Yamaha C5 · Salamander Grand Piano サンプル</p>
+      </div>
+    </div>
+    <div class="status" id="status" data-state="loading" role="status">
+      <span class="dot"></span>
+      <span id="statusText">音源を読み込み中…</span>
+      <span class="bar"><i id="statusBar"></i></span>
+    </div>
+  </header>
+
+  <section class="case" id="case" aria-label="ピアノ">
+    <div class="panel">
+      <div class="display idle" id="display" aria-live="polite">
+        <div class="eyebrow" id="dEyebrow">Ready</div>
+        <div class="main" id="dMain">—</div>
+        <div class="sub" id="dSub">鍵盤をクリック、またはキーボードで演奏</div>
+      </div>
+
+      <div class="controls">
+        <label class="mod">
+          <span class="mod-label">音量 <output id="volumeOut">80</output></span>
+          <input type="range" id="volume" min="0" max="100" value="80">
+        </label>
+        <label class="mod">
+          <span class="mod-label">リバーブ <output id="reverbOut">25</output></span>
+          <input type="range" id="reverb" min="0" max="100" value="25">
+        </label>
+        <div class="mod">
+          <span class="mod-label">オクターブ</span>
+          <div class="stepper">
+            <button type="button" id="octDown" aria-label="オクターブを下げる">−</button>
+            <output id="octOut">C3</output>
+            <button type="button" id="octUp" aria-label="オクターブを上げる">+</button>
+          </div>
+        </div>
+        <div class="mod wide">
+          <span class="mod-label">移調（楽器の調）</span>
+          <div class="seg" id="keySeg" role="group" aria-label="移調">
+            <button type="button" data-transpose="0" aria-pressed="true">C ピアノ</button>
+            <button type="button" data-transpose="-14" aria-pressed="false">B♭ テナー</button>
+            <button type="button" data-transpose="-9" aria-pressed="false">E♭ アルト</button>
+          </div>
+        </div>
+        <button type="button" class="mod toggle" id="sustainBtn" aria-pressed="false">
+          <span class="mod-label">サステイン</span>
+          <span class="mod-value"><span class="led"></span><span>Space</span></span>
+        </button>
+        <button type="button" class="mod toggle" id="labelsBtn" aria-pressed="true">
+          <span class="mod-label">キー表示</span>
+          <span class="mod-value"><span class="led"></span><span id="labelsState">ON</span></span>
+        </button>
+        <div class="mod">
+          <span class="mod-label">表示サイズ</span>
+          <button type="button" class="switch" id="zoomSwitch" role="switch" aria-checked="false" aria-label="拡大表示">
+            <span class="switch-text">縮小</span>
+            <span class="switch-track"><span class="switch-knob"></span></span>
+            <span class="switch-text">拡大</span>
+          </button>
+        </div>
+        <button type="button" class="mod toggle" id="midiBtn" aria-pressed="false">
+          <span class="mod-label">MIDI 入力</span>
+          <span class="mod-value"><span class="led"></span><span id="midiState">接続する</span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="minimap" id="minimap" hidden>
+      <div id="miniKeys"></div>
+      <div class="mini-window" id="miniWindow"></div>
+    </div>
+
+    <div class="kb-frame">
+      <div class="felt"></div>
+      <div class="kb-scroll" id="kbScroll">
+        <div class="keyboard" id="keyboard" role="group" aria-label="88鍵の鍵盤"></div>
+      </div>
+    </div>
+
+    <div class="hscroll-bar" id="scrollbar" hidden>
+      <button type="button" class="hscroll-step" id="scrollPrev" aria-label="左へスクロール">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
+      </button>
+      <div class="hscroll" id="hscroll" role="scrollbar" tabindex="0" aria-controls="kbScroll" aria-orientation="horizontal"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-label="鍵盤のスクロール">
+        <div class="hscroll-thumb" id="hscrollThumb"></div>
+      </div>
+      <button type="button" class="hscroll-step" id="scrollNext" aria-label="右へスクロール">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="hints">
+      <span class="pc"><kbd>Z</kbd>〜<kbd>M</kbd> 下段</span>
+      <span class="pc"><kbd>Q</kbd>〜<kbd id="hintUpperEnd">]</kbd> 上段</span>
+      <span class="pc"><kbd>Space</kbd> ダンパーペダル</span>
+      <span class="pc"><kbd>←</kbd><kbd>→</kbd> オクターブ</span>
+      <span>鍵盤の手前ほど強い音</span>
+      <span class="touch-hint">バーをドラッグして音域を移動</span>
+    </div>
+    <div class="credit">
+      Samples: <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano V3</a>
+      by Alexander Holm · CC BY 3.0
+    </div>
+  </footer>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- music constants ----------
+  const FIRST = 21, LAST = 108;                 // A0 .. C8 (88 keys)
+  const PC_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const isBlack = n => [1, 3, 6, 8, 10].includes(n % 12);
+  const noteName = n => PC_NAMES[n % 12] + (Math.floor(n / 12) - 1);
+  const FLAT_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const flatName = n => FLAT_NAMES[n % 12] + (Math.floor(n / 12) - 1);
+  const freq = n => 440 * Math.pow(2, (n - 69) / 12);
+
+  // Salamander Grand Piano: one sample every minor third, A0..C8
+  const SAMPLE_BASE = 'https://tonejs.github.io/audio/salamander/';
+  const SAMPLE_NOTES = [21];
+  for (let o = 1; o <= 7; o++) for (const pc of [0, 3, 6, 9]) SAMPLE_NOTES.push(12 * (o + 1) + pc);
+  SAMPLE_NOTES.push(108);
+  const sampleFile = n => ({ 0: 'C', 3: 'Ds', 6: 'Fs', 9: 'A' })[n % 12] + (Math.floor(n / 12) - 1) + '.mp3';
+
+  const UNDAMPED_FROM = 89;   // F6 and above have no dampers on a grand piano
+  const MAX_VOICES = 64;
+  const KB_VELOCITY = 0.78;
+
+  // ---------- small helpers ----------
+  const $ = id => document.getElementById(id);
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const store = {
+    get(key, fallback) {
+      try { const v = localStorage.getItem('piano.' + key); return v == null ? fallback : JSON.parse(v); }
+      catch { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem('piano.' + key, JSON.stringify(value)); } catch { /* storage unavailable */ }
+    }
+  };
+
+  // ---------- audio graph ----------
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ latencyHint: 'interactive' });
+  const bus = ctx.createGain();
+  const dry = ctx.createGain();
+  const wet = ctx.createGain();
+  const reverb = ctx.createConvolver();
+  const limiter = ctx.createDynamicsCompressor();
+  const master = ctx.createGain();
+
+  limiter.threshold.value = -12;
+  limiter.knee.value = 8;
+  limiter.ratio.value = 6;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.25;
+
+  bus.connect(dry).connect(limiter);
+  bus.connect(reverb).connect(wet).connect(limiter);
+  limiter.connect(master).connect(ctx.destination);
+  reverb.buffer = makeImpulse(2.8, 0.018);
+
+  // Synthetic hall: stereo noise that darkens and decays over time
+  function makeImpulse(seconds, preDelay) {
+    const rate = ctx.sampleRate;
+    const len = Math.floor(rate * seconds);
+    const pre = Math.floor(rate * preDelay);
+    const ir = ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch);
+      let lp = 0;
+      for (let i = pre; i < len; i++) {
+        const t = (i - pre) / (len - pre);
+        lp += (0.9 - 0.75 * t) * ((Math.random() * 2 - 1) - lp);
+        data[i] = lp * Math.pow(1 - t, 2.2) * Math.exp(-3 * t);
+      }
+    }
+    return ir;
+  }
+
+  function setParam(param, value) {
+    if (ctx.state === 'running') param.setTargetAtTime(value, ctx.currentTime, 0.02);
+    else param.value = value;
+  }
+
+  function resumeAudio() {
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach(type =>
+    window.addEventListener(type, resumeAudio, { capture: true, passive: true }));
+
+  // ---------- sample loading ----------
+  const buffers = new Map();
+  const statusEl = $('status');
+
+  function setStatus(state, text, progress) {
+    statusEl.dataset.state = state;
+    $('statusText').textContent = text;
+    if (progress != null) $('statusBar').style.width = (progress * 100) + '%';
+  }
+
+  const decode = data => new Promise((resolve, reject) => ctx.decodeAudioData(data, resolve, reject));
+
+  async function loadSamples() {
+    // Middle register first so the most-played keys become available soonest
+    const order = [...SAMPLE_NOTES].sort((a, b) => Math.abs(a - 60) - Math.abs(b - 60));
+    let done = 0, failed = 0;
+    setStatus('loading', `音源を読み込み中 0 / ${order.length}`, 0);
+    await Promise.all(order.map(async n => {
+      try {
+        const res = await fetch(SAMPLE_BASE + sampleFile(n));
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        buffers.set(n, await decode(await res.arrayBuffer()));
+      } catch (err) {
+        failed++;
+        console.warn('Sample failed:', sampleFile(n), err);
+      }
+      done++;
+      setStatus('loading', `音源を読み込み中 ${done} / ${order.length}`, done / order.length);
+    }));
+    if (!failed) setStatus('ready', '準備完了 · 88鍵');
+    else if (failed < order.length) setStatus('warn', `${failed} 件の音源を読み込めませんでした`);
+    else setStatus('error', '音源を読み込めません — 簡易音源で再生中');
+  }
+
+  // ---------- voices ----------
+  const voices = new Map();   // note -> voice still sounding for that key
+  const pool = [];            // every live voice, oldest first
+
+  function nearestSample(note) {
+    let best = null, dist = Infinity;
+    for (const s of buffers.keys()) {
+      const d = Math.abs(s - note);
+      if (d < dist) { dist = d; best = s; }
+    }
+    return dist <= 6 ? best : null;
+  }
+
+  const dampTau = note => 0.07 + 0.12 * (1 - (note - FIRST) / (LAST - FIRST));
+
+  function startVoice(note, velocity) {
+    const now = ctx.currentTime;
+    const v = clamp(velocity, 0.05, 1);
+    const amp = 0.08 + 0.92 * Math.pow(v, 1.8);
+
+    // Softer strikes are darker as well as quieter
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.Q.value = 0.5;
+    tone.frequency.value = Math.min(20000, 700 * Math.pow(2, v * 4.8) + note * 30);
+
+    const out = ctx.createGain();
+    let src;
+    const sample = nearestSample(note);
+    if (sample !== null) {
+      src = ctx.createBufferSource();
+      src.buffer = buffers.get(sample);
+      src.playbackRate.value = Math.pow(2, (note - sample) / 12);
+      out.gain.setValueAtTime(amp, now);
+    } else {
+      // Fallback tone while samples are missing
+      src = ctx.createOscillator();
+      src.type = 'triangle';
+      src.frequency.value = freq(note);
+      out.gain.setValueAtTime(0, now);
+      out.gain.linearRampToValueAtTime(amp * 0.5, now + 0.005);
+      out.gain.setTargetAtTime(0, now + 0.005, 0.3 + 1.5 * (LAST - note) / (LAST - FIRST));
+      src.stop(now + 8);
+    }
+
+    src.connect(tone).connect(out).connect(bus);
+    src.start(now);
+
+    const voice = { note, src, out, fading: false };
+    src.onended = () => {
+      out.disconnect();
+      const i = pool.indexOf(voice);
+      if (i >= 0) pool.splice(i, 1);
+      if (voices.get(note) === voice) voices.delete(note);
+    };
+    pool.push(voice);
+    if (pool.length > MAX_VOICES) {
+      const victim = pool.find(p => !p.fading);
+      if (victim) fadeVoice(victim, 0.03);
+    }
+    return voice;
+  }
+
+  function fadeVoice(voice, tau) {
+    if (voice.fading) return;
+    voice.fading = true;
+    const now = ctx.currentTime;
+    const g = voice.out.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.setTargetAtTime(0, now, tau);
+    try { voice.src.stop(now + tau * 10); } catch { /* already stopped */ }
+  }
+
+  function noteOn(note, velocity) {
+    resumeAudio();
+    const prev = voices.get(note);
+    if (prev) fadeVoice(prev, 0.05);
+    voices.set(note, startVoice(note, velocity));
+  }
+
+  function noteOff(note) {
+    if (sustainOn() || note >= UNDAMPED_FROM) return;
+    const v = voices.get(note);
+    if (!v) return;
+    fadeVoice(v, dampTau(note));
+    voices.delete(note);
+  }
+
+  // ---------- sustain pedal ----------
+  let sustainLatched = false, sustainKey = false, sustainMidi = false;
+  const sustainOn = () => sustainLatched || sustainKey || sustainMidi;
+  const sustainBtn = $('sustainBtn');
+
+  function updateSustain() {
+    const on = sustainOn();
+    sustainBtn.setAttribute('aria-pressed', on);
+    if (on) return;
+    for (const [note, v] of voices) {
+      if (held.has(note - transpose) || note >= UNDAMPED_FROM) continue;
+      fadeVoice(v, dampTau(note));
+      voices.delete(note);
+    }
+  }
+  sustainBtn.addEventListener('click', () => { sustainLatched = !sustainLatched; updateSustain(); });
+
+  // ---------- input routing ----------
+  // A key may be held by several inputs at once (mouse, touch, PC key, MIDI)
+  const held = new Map();     // key (written note) -> Set of input ids
+  let transpose = 0;          // semitones from written note to sounding pitch; voices are keyed by sounding pitch
+
+  function press(note, id, velocity) {
+    if (note < FIRST || note > LAST || note + transpose < FIRST) return;
+    let set = held.get(note);
+    if (!set) {
+      set = new Set();
+      held.set(note, set);
+      noteOn(note + transpose, velocity);
+      setKeyVisual(note, true);
+      set.add(id);
+      renderDisplay();
+      return;
+    }
+    set.add(id);
+  }
+
+  function release(note, id) {
+    const set = held.get(note);
+    if (!set || !set.delete(id) || set.size) return;
+    held.delete(note);
+    noteOff(note + transpose);
+    setKeyVisual(note, false);
+    renderDisplay();
+  }
+
+  // ---------- keyboard UI ----------
+  const keyboardEl = $('keyboard');
+  const miniKeysEl = $('miniKeys');
+  const keyEls = new Map();   // note -> { key, mini, label }
+  const WHITE_W = 100 / 52;
+  const BLACK_W = WHITE_W * 0.58;
+  const BLACK_SHIFT = { 1: -0.1, 3: 0.1, 6: -0.12, 8: 0, 10: 0.12 };
+
+  (function buildKeys() {
+    let whites = 0;
+    for (let n = FIRST; n <= LAST; n++) {
+      const black = isBlack(n);
+      const left = black ? (whites + BLACK_SHIFT[n % 12]) * WHITE_W - BLACK_W / 2 : whites * WHITE_W;
+      const width = black ? BLACK_W : WHITE_W;
+
+      const key = document.createElement('div');
+      key.className = 'key ' + (black ? 'black' : 'white');
+      key.style.left = left + '%';
+      key.style.width = width + '%';
+      key.dataset.note = n;
+      const label = document.createElement('span');
+      label.className = 'kl';
+      key.appendChild(label);
+      if (n % 12 === 0) {
+        const nn = document.createElement('span');
+        nn.className = 'nn';
+        nn.textContent = noteName(n);
+        key.appendChild(nn);
+      }
+      keyboardEl.appendChild(key);
+
+      const mini = document.createElement('i');
+      mini.className = 'mk ' + (black ? 'b' : 'w');
+      mini.style.left = left + '%';
+      mini.style.width = width + '%';
+      miniKeysEl.appendChild(mini);
+
+      keyEls.set(n, { key, mini, label });
+      if (!black) whites++;
+    }
+  })();
+
+  function setKeyVisual(note, on) {
+    const k = keyEls.get(note);
+    if (!k) return;
+    k.key.classList.toggle('on', on);
+    k.mini.classList.toggle('on', on);
+  }
+
+  // ---------- pointer / touch ----------
+  const pointers = new Map(); // pointerId -> note under that pointer
+
+  function keyAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    return el && el.closest ? el.closest('#keyboard .key') : null;
+  }
+  // Striking nearer the front edge of a key plays louder
+  function velocityAt(key, y) {
+    const r = key.getBoundingClientRect();
+    return 0.35 + 0.65 * clamp((y - r.top) / r.height, 0, 1);
+  }
+
+  keyboardEl.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    keyboardEl.setPointerCapture(e.pointerId);
+    const key = keyAt(e.clientX, e.clientY);
+    const note = key ? +key.dataset.note : null;
+    pointers.set(e.pointerId, note);
+    if (note != null) press(note, 'p' + e.pointerId, velocityAt(key, e.clientY));
+  });
+
+  keyboardEl.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    const key = keyAt(e.clientX, e.clientY);
+    const note = key ? +key.dataset.note : null;
+    const prev = pointers.get(e.pointerId);
+    if (note === prev) return;
+    if (prev != null) release(prev, 'p' + e.pointerId);
+    pointers.set(e.pointerId, note);
+    if (note != null) press(note, 'p' + e.pointerId, velocityAt(key, e.clientY));
+  });
+
+  function endPointer(e) {
+    const note = pointers.get(e.pointerId);
+    if (note != null) release(note, 'p' + e.pointerId);
+    pointers.delete(e.pointerId);
+  }
+  keyboardEl.addEventListener('pointerup', endPointer);
+  keyboardEl.addEventListener('pointercancel', endPointer);
+  keyboardEl.addEventListener('lostpointercapture', endPointer);
+  keyboardEl.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ---------- PC keyboard ----------
+  // Physical key positions (event.code), so it works on US and JIS layouts alike
+  const LOWER_ROW = ['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM',
+                     'Comma', 'KeyL', 'Period', 'Semicolon', 'Slash'];
+  const UPPER_ROW = ['KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU',
+                     'KeyI', 'Digit9', 'KeyO', 'Digit0', 'KeyP', 'BracketLeft', 'Equal', 'BracketRight'];
+  const CODE_LABELS = { Comma: ',', Period: '.', Slash: '/', Semicolon: ';', BracketLeft: '[', BracketRight: ']', Equal: '=' };
+  let layoutMap = null;
+  let octave = clamp(store.get('octave', 3), 1, 6);
+
+  const labelFor = code =>
+    ((layoutMap && layoutMap.get(code)) || CODE_LABELS[code] || code.replace(/^(Key|Digit)/, '')).toUpperCase();
+
+  function codeToNote(code) {
+    const base = 12 * (octave + 1);
+    let i = LOWER_ROW.indexOf(code);
+    if (i >= 0) return base + i;
+    i = UPPER_ROW.indexOf(code);
+    return i >= 0 ? base + 12 + i : null;
+  }
+
+  function renderKeyLabels() {
+    for (const { label } of keyEls.values()) label.textContent = '';
+    const base = 12 * (octave + 1);
+    // Label the first octave of the lower row, then the whole upper row
+    LOWER_ROW.slice(0, 12).forEach((code, i) => {
+      const k = keyEls.get(base + i);
+      if (k) k.label.textContent = labelFor(code);
+    });
+    UPPER_ROW.forEach((code, i) => {
+      const k = keyEls.get(base + 12 + i);
+      if (k) k.label.textContent = labelFor(code);
+    });
+    $('hintUpperEnd').textContent = labelFor('BracketRight');
+  }
+
+  if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
+    navigator.keyboard.getLayoutMap().then(map => { layoutMap = map; renderKeyLabels(); }).catch(() => {});
+  }
+
+  function setOctave(o, smooth = true) {
+    octave = clamp(o, 1, 6);
+    store.set('octave', octave);
+    $('octOut').textContent = 'C' + octave;
+    renderKeyLabels();
+    const base = 12 * (octave + 1);
+    centerOn(base, base + 31, smooth);
+  }
+  $('octDown').addEventListener('click', () => setOctave(octave - 1));
+  $('octUp').addEventListener('click', () => setOctave(octave + 1));
+
+  const kbHeld = new Map();   // event.code -> note it started
+
+  window.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (!sustainKey) { sustainKey = true; updateSustain(); }
+      return;
+    }
+    if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && e.target.tagName !== 'INPUT' && e.target !== track) {
+      e.preventDefault();
+      if (!e.repeat) setOctave(octave + (e.code === 'ArrowRight' ? 1 : -1));
+      return;
+    }
+    const note = codeToNote(e.code);
+    if (note == null) return;
+    e.preventDefault();
+    if (e.repeat || kbHeld.has(e.code)) return;
+    kbHeld.set(e.code, note);
+    press(note, 'k:' + e.code, KB_VELOCITY);
+  });
+
+  window.addEventListener('keyup', e => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      sustainKey = false;
+      updateSustain();
+      return;
+    }
+    const note = kbHeld.get(e.code);
+    if (note == null) return;
+    kbHeld.delete(e.code);
+    release(note, 'k:' + e.code);
+  });
+
+  // Never leave notes stuck when the window loses focus
+  window.addEventListener('blur', () => {
+    kbHeld.forEach((note, code) => release(note, 'k:' + code));
+    kbHeld.clear();
+    if (sustainKey) { sustainKey = false; updateSustain(); }
+  });
+
+  // ---------- scrolling: minimap (compact view) / scrollbar (zoomed view) ----------
+  const caseEl = $('case');
+  const scroller = $('kbScroll');
+  const minimap = $('minimap');
+  const miniWindow = $('miniWindow');
+  const scrollbar = $('scrollbar');
+  const track = $('hscroll');
+  const thumb = $('hscrollThumb');
+  let zoomed = false;
+  let viewCenter = null;      // fraction of the keyboard width shown at the middle of the viewport
+
+  function syncScrollUI() {
+    const sw = scroller.scrollWidth, cw = scroller.clientWidth;
+    const overflow = sw > cw + 1;
+    minimap.hidden = zoomed || !overflow;
+    scrollbar.hidden = !zoomed || !overflow;
+    if (!overflow) return;
+    if (zoomed) {
+      const trackW = track.clientWidth;
+      const thumbW = Math.max(40, trackW * cw / sw);
+      const ratio = scroller.scrollLeft / (sw - cw);
+      thumb.style.width = thumbW + 'px';
+      thumb.style.transform = `translateX(${ratio * (trackW - thumbW)}px)`;
+      track.setAttribute('aria-valuenow', Math.round(ratio * 100));
+    } else {
+      miniWindow.style.left = (scroller.scrollLeft / sw * 100) + '%';
+      miniWindow.style.width = (cw / sw * 100) + '%';
+    }
+  }
+
+  function rememberCenter() {
+    viewCenter = (scroller.scrollLeft + scroller.clientWidth / 2) / scroller.scrollWidth;
+  }
+  function restoreCenter() {
+    scroller.scrollLeft = viewCenter * scroller.scrollWidth - scroller.clientWidth / 2;
+  }
+
+  scroller.addEventListener('scroll', () => { rememberCenter(); syncScrollUI(); }, { passive: true });
+
+  // First layout shows the PC-key range; later size changes (rotation, resize, zoom) keep the same spot centred
+  const resizeWatch = new ResizeObserver(() => {
+    if (viewCenter === null) {
+      const base = 12 * (octave + 1);
+      centerOn(base, base + 31, false);
+    } else {
+      restoreCenter();
+    }
+    rememberCenter();
+    syncScrollUI();
+  });
+  resizeWatch.observe(scroller);
+  resizeWatch.observe(keyboardEl);
+
+  function centerOn(lo, hi, smooth) {
+    const a = keyEls.get(clamp(lo, FIRST, LAST)).key;
+    const b = keyEls.get(clamp(hi, FIRST, LAST)).key;
+    const mid = (a.offsetLeft + b.offsetLeft + b.offsetWidth) / 2;
+    scroller.scrollTo({ left: mid - scroller.clientWidth / 2, behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  let miniPointer = null;
+  function scrollFromMinimap(x) {
+    const r = minimap.getBoundingClientRect();
+    scroller.scrollLeft = (x - r.left) / r.width * scroller.scrollWidth - scroller.clientWidth / 2;
+  }
+  minimap.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    minimap.setPointerCapture(e.pointerId);
+    miniPointer = e.pointerId;
+    scrollFromMinimap(e.clientX);
+  });
+  minimap.addEventListener('pointermove', e => { if (e.pointerId === miniPointer) scrollFromMinimap(e.clientX); });
+  minimap.addEventListener('pointerup', () => { miniPointer = null; });
+  minimap.addEventListener('pointercancel', () => { miniPointer = null; });
+
+  scroller.addEventListener('wheel', e => {
+    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    if (zoomed) {
+      // Zoomed view ignores wheel and trackpad swipes (and blocks swipe-to-go-back)
+      if (horizontal) e.preventDefault();
+      return;
+    }
+    if (scroller.scrollWidth <= scroller.clientWidth + 1) return;
+    e.preventDefault();
+    scroller.scrollLeft += horizontal ? e.deltaX : e.deltaY;
+  }, { passive: false });
+
+  // Custom scrollbar for the zoomed view
+  let drag = null;            // { id, grab } — grab: pointer offset inside the thumb
+  function dragTo(x) {
+    const r = track.getBoundingClientRect();
+    const ratio = clamp((x - r.left - drag.grab) / (r.width - thumb.offsetWidth), 0, 1);
+    scroller.scrollLeft = ratio * (scroller.scrollWidth - scroller.clientWidth);
+  }
+  track.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    track.setPointerCapture(e.pointerId);
+    const t = thumb.getBoundingClientRect();
+    const onThumb = e.clientX >= t.left && e.clientX <= t.right;
+    // Grabbing the thumb keeps the grip point; pressing the track jumps the thumb under the pointer
+    drag = { id: e.pointerId, grab: onThumb ? e.clientX - t.left : t.width / 2 };
+    track.classList.add('dragging');
+    dragTo(e.clientX);
+  });
+  track.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.id) dragTo(e.clientX); });
+  function endDrag() {
+    drag = null;
+    track.classList.remove('dragging');
+  }
+  track.addEventListener('pointerup', endDrag);
+  track.addEventListener('pointercancel', endDrag);
+
+  const stepView = octaves => scroller.scrollBy({ left: octaves * 7 * keyboardEl.offsetWidth / 52, behavior: 'smooth' });
+  $('scrollPrev').addEventListener('click', () => stepView(-1));
+  $('scrollNext').addEventListener('click', () => stepView(1));
+  track.addEventListener('keydown', e => {
+    const steps = { ArrowLeft: -1, ArrowRight: 1, PageUp: -3, PageDown: 3 };
+    if (e.code in steps) {
+      e.preventDefault();
+      stepView(steps[e.code]);
+    } else if (e.code === 'Home' || e.code === 'End') {
+      e.preventDefault();
+      scroller.scrollTo({ left: e.code === 'Home' ? 0 : scroller.scrollWidth, behavior: 'smooth' });
+    }
+  });
+
+  // ---------- zoom switch ----------
+  const zoomSwitch = $('zoomSwitch');
+  function setZoom(on) {
+    zoomed = on;
+    caseEl.classList.toggle('zoomed', on);
+    zoomSwitch.setAttribute('aria-checked', on);
+    if (viewCenter !== null) restoreCenter();   // zoom around what is currently in the middle
+    syncScrollUI();
+  }
+  zoomSwitch.addEventListener('click', () => {
+    setZoom(!zoomed);
+    store.set('zoom', zoomed);
+  });
+
+  // ---------- display ----------
+  const displayEl = $('display');
+  const INTERVALS = ['ユニゾン', '短2度', '長2度', '短3度', '長3度', '完全4度', '増4度', '完全5度', '短6度', '長6度', '短7度', '長7度'];
+  const CHORDS = new Map([
+    ['0,4,7', ''], ['0,3,7', 'm'], ['0,3,6', 'dim'], ['0,4,8', 'aug'], ['0,5,7', 'sus4'], ['0,2,7', 'sus2'],
+    ['0,4,7,10', '7'], ['0,4,7,11', 'maj7'], ['0,3,7,10', 'm7'], ['0,3,6,10', 'm7(b5)'], ['0,3,6,9', 'dim7'],
+    ['0,3,7,11', 'mMaj7'], ['0,4,8,10', 'aug7'], ['0,5,7,10', '7sus4'],
+    ['0,4,10', '7'], ['0,4,11', 'maj7'], ['0,3,10', 'm7'],
+    ['0,4,7,9', '6'], ['0,3,7,9', 'm6'], ['0,2,4,7', 'add9'], ['0,2,3,7', 'madd9'],
+    ['0,2,4,7,10', '9'], ['0,2,4,7,11', 'maj9'], ['0,2,3,7,10', 'm9'], ['0,2,4,7,9', '6/9'],
+    ['0,2,4,10', '9'], ['0,2,4,11', 'maj9'], ['0,2,3,10', 'm9'],
+    ['0,1,4,7,10', '7(b9)'], ['0,3,4,7,10', '7(#9)'], ['0,4,6,10', '7(b5)']
+  ]);
+
+  function chordName(pcs, bass) {
+    // Try the bass note as root first so inversions read naturally
+    const roots = [bass, ...pcs.filter(p => p !== bass)];
+    for (const root of roots) {
+      const shape = pcs.map(p => (p - root + 12) % 12).sort((a, b) => a - b).join(',');
+      if (CHORDS.has(shape)) return PC_NAMES[root] + CHORDS.get(shape) + (root !== bass ? '/' + PC_NAMES[bass] : '');
+    }
+    return null;
+  }
+
+  function describe(notes) {
+    const names = notes.map(noteName).join(' ');
+    if (notes.length === 1) return { kind: 'Note', main: noteName(notes[0]), sub: freq(notes[0]).toFixed(2) + ' Hz' };
+    const bass = notes[0] % 12;
+    const pcs = [...new Set(notes.map(n => n % 12))];
+    if (pcs.length === 1) return { kind: 'Interval', main: 'オクターブ', sub: names };
+    if (pcs.length === 2) {
+      const d = notes.length === 2 ? (notes[1] - notes[0]) % 12 : (pcs.find(p => p !== bass) - bass + 12) % 12;
+      return { kind: 'Interval', main: INTERVALS[d], sub: names };
+    }
+    return { kind: 'Chord', main: chordName(pcs, bass) || '—', sub: names };
+  }
+
+  function renderDisplay() {
+    const notes = [...held.keys()].sort((a, b) => a - b);
+    // Keep the last reading on screen (dimmed) after all keys are released
+    displayEl.classList.toggle('idle', notes.length === 0);
+    if (!notes.length) return;
+    const info = describe(notes);
+    $('dEyebrow').textContent = info.kind + (transpose ? ' · ' + SAX[transpose].name : '');
+    $('dMain').textContent = info.main;
+    $('dSub').textContent = transpose ? transposedSub(notes) : info.sub;
+  }
+
+  // ---------- transposition ----------
+  // Keys act as the sax's written notes: tenor sounds a major 9th lower, alto a major 6th lower
+  const SAX = {
+    '-14': { name: 'B♭ テナー', score: 'テナー譜', tonic: 'B♭', other: -9 },
+    '-9': { name: 'E♭ アルト', score: 'アルト譜', tonic: 'E♭', other: -14 }
+  };
+
+  function transposedSub(notes) {
+    const pitches = notes.map(n => n + transpose);
+    const other = SAX[transpose].other;
+    const names = list => list.map(flatName).join(' ');
+    return `実音 ${names(pitches)} · ${SAX[other].score} ${names(pitches.map(p => p - other))}`;
+  }
+
+  const keySeg = $('keySeg');
+  function setTranspose(t) {
+    // Anything held or ringing belongs to the old key
+    for (const note of held.keys()) setKeyVisual(note, false);
+    held.clear();
+    pool.forEach(v => fadeVoice(v, 0.05));
+    voices.clear();
+
+    transpose = t;
+    for (const [n, { key, mini }] of keyEls) {
+      const mute = n + t < FIRST;
+      key.classList.toggle('mute', mute);
+      mini.classList.toggle('mute', mute);
+    }
+    keySeg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.transpose === t));
+
+    displayEl.classList.add('idle');
+    $('dEyebrow').textContent = t ? SAX[t].name : 'Ready';
+    $('dMain').textContent = '—';
+    $('dSub').textContent = t ? `鍵盤は${SAX[t].score}の音名 · C を弾くと ${SAX[t].tonic} が鳴ります` : '鍵盤をクリック、またはキーボードで演奏';
+  }
+  keySeg.addEventListener('click', e => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    setTranspose(+button.dataset.transpose);
+    store.set('transpose', transpose);
+  });
+
+  // ---------- controls ----------
+  function bindRange(input, output, key, apply) {
+    input.value = store.get(key, +input.value);
+    const update = () => {
+      input.style.setProperty('--val', input.value + '%');
+      output.textContent = input.value;
+      apply(input.value / 100);
+    };
+    input.addEventListener('input', () => { update(); store.set(key, +input.value); });
+    update();
+  }
+  bindRange($('volume'), $('volumeOut'), 'volume', v => setParam(master.gain, Math.pow(v, 1.6) * 1.1));
+  bindRange($('reverb'), $('reverbOut'), 'reverb', v => {
+    setParam(wet.gain, v * 0.9);
+    setParam(dry.gain, 1 - v * 0.3);
+  });
+
+  const labelsBtn = $('labelsBtn');
+  function setLabels(on) {
+    labelsBtn.setAttribute('aria-pressed', on);
+    $('labelsState').textContent = on ? 'ON' : 'OFF';
+    keyboardEl.classList.toggle('hide-labels', !on);
+  }
+  labelsBtn.addEventListener('click', () => {
+    const on = labelsBtn.getAttribute('aria-pressed') !== 'true';
+    setLabels(on);
+    store.set('labels', on);
+  });
+  setLabels(store.get('labels', !matchMedia('(pointer: coarse)').matches));
+
+  // ---------- MIDI (opt-in: browsers ask permission) ----------
+  const midiBtn = $('midiBtn');
+  const midiState = $('midiState');
+  let midiAccess = null;
+
+  function onMidi(e) {
+    const [status, d1, d2 = 0] = e.data;
+    const cmd = status & 0xf0;
+    if (cmd === 0x90 && d2 > 0) press(d1, 'midi', d2 / 127);
+    else if (cmd === 0x80 || cmd === 0x90) release(d1, 'midi');
+    else if (cmd === 0xb0 && d1 === 64) { sustainMidi = d2 >= 64; updateSustain(); }
+    else if (cmd === 0xb0 && (d1 === 120 || d1 === 123)) [...held.keys()].forEach(n => release(n, 'midi'));
+  }
+
+  function bindMidiInputs() {
+    const names = [];
+    midiAccess.inputs.forEach(input => { input.onmidimessage = onMidi; names.push(input.name); });
+    midiBtn.setAttribute('aria-pressed', names.length > 0);
+    midiState.textContent = names.length ? names[0] : 'デバイスなし';
+    midiBtn.title = names.join(', ');
+  }
+
+  midiBtn.addEventListener('click', async () => {
+    if (midiAccess) { bindMidiInputs(); return; }
+    if (!navigator.requestMIDIAccess) { midiState.textContent = '非対応'; return; }
+    midiState.textContent = '接続中…';
+    try {
+      midiAccess = await navigator.requestMIDIAccess();
+      midiAccess.onstatechange = bindMidiInputs;
+      bindMidiInputs();
+    } catch {
+      midiState.textContent = '許可されません';
+    }
+  });
+
+  // ---------- start ----------
+  $('octOut').textContent = 'C' + octave;
+  renderKeyLabels();
+  setZoom(store.get('zoom', false));
+  const savedTranspose = store.get('transpose', 0);
+  setTranspose(SAX[savedTranspose] ? savedTranspose : 0);
+  loadSamples();
+})();
+</script>
+</body>
+</html>
