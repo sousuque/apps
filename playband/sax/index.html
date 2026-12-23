@@ -346,7 +346,10 @@
   .keyboard .cap rect { fill: rgba(12, 12, 14, .82); }
   .keyboard .cap text { fill: #f3f2ef; font-size: 11px; }
 
-  .sax-frame + .breath { margin-top: 10px; }
+  .blow-row { display: flex; gap: 10px; margin-top: 10px; }
+  .blow-row .breath { flex: 1 1 0; min-width: 0; }
+  .blow-row .hold { flex: 0 0 auto; width: 170px; min-width: 0; border-radius: 14px; }
+  .hold[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
   .breath {
     --level: 0;
     position: relative;
@@ -375,6 +378,56 @@
   .deck .mod { flex: 0 1 auto; }
   .stepper output.long { min-width: 62px; font-size: 13px; white-space: nowrap; }
   .case[data-mode="keys"] .fingers-only, .case[data-mode="fingers"] .keys-only { display: none; }
+
+  /* ---------- key assignment ---------- */
+  .keymap {
+    width: min(760px, 100vw - 24px);
+    max-height: min(760px, 100vh - 24px);
+    padding: 0;
+    border: 0;
+    border-radius: 18px;
+    color: var(--ink);
+    background: var(--case);
+    box-shadow: 0 0 0 1px var(--line), 0 40px 80px -20px rgba(0, 0, 0, .7);
+  }
+  .keymap[open] { display: flex; flex-direction: column; }
+  .keymap::backdrop { background: rgba(0, 0, 0, .55); }
+  .keymap header, .keymap footer { flex: none; padding: 16px 20px; }
+  .keymap header { border-bottom: 1px solid var(--line); }
+  .keymap h2 { margin: 0; font-size: 16px; font-weight: 650; }
+  .keymap header p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-muted); }
+  .keymap footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
+  .keymap footer p { flex: 1 1 220px; min-height: 1.5em; margin: 0; font-size: 12.5px; color: var(--accent); }
+  .keymap footer button {
+    padding: 8px 16px;
+    border: 0;
+    border-radius: 9px;
+    font-size: 13px;
+    background: rgba(255, 255, 255, .08);
+    cursor: pointer;
+  }
+  .keymap footer button:hover { background: rgba(255, 255, 255, .14); }
+  .keymap footer .primary, .keymap footer .primary:hover { font-weight: 600; color: #1b1407; background: var(--accent); }
+  .binds { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 20px 18px; }
+  .binds h3 { margin: 16px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .05em; color: var(--ink-muted); }
+  .binds div { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+  .binds button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px 8px 12px;
+    border: 0;
+    border-radius: 9px;
+    font-size: 13px;
+    text-align: left;
+    background: rgba(255, 255, 255, .04);
+    cursor: pointer;
+  }
+  .binds button:hover { background: rgba(255, 255, 255, .09); }
+  .binds kbd { flex: none; min-width: 26px; height: 24px; font-size: 12px; color: var(--ink); background: rgba(255, 255, 255, .12); box-shadow: none; }
+  .binds .listening { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  .binds .listening kbd { color: #1b1407; background: var(--accent); }
 
   /* ---------- footer ---------- */
   .foot {
@@ -422,6 +475,7 @@
     .display .main { font-size: 24px; }
     .mod, .deck .mod { flex-basis: calc(50% - 5px); min-width: 0; }
     .mod.wide, .deck .mod.wide { flex-basis: 100%; }
+    .blow-row .hold { width: 124px; padding: 10px; }
     .seg button { padding: 5px 4px; }
   }
   /* Portrait phones: the left-hand keys sit above the right-hand ones */
@@ -511,10 +565,16 @@
         <div class="felt keys-only"></div>
         <svg class="keyboard keys-only" id="keyboard" role="group" aria-label="鍵盤"></svg>
       </div>
-      <button type="button" class="breath fingers-only" id="breath" aria-label="息を吹き込む">
-        <span><b>息を吹き込む</b><small>押している間、音が出ます</small></span>
-        <i style="left:14px">弱く</i><i style="right:14px">強く</i>
-      </button>
+      <div class="blow-row fingers-only">
+        <button type="button" class="breath" id="breath" aria-label="息を吹き込む">
+          <span><b>息を吹き込む</b><small id="breathNote"></small></span>
+          <i style="left:14px">弱く</i><i style="right:14px">強く</i>
+        </button>
+        <button type="button" class="mod toggle hold" aria-pressed="false" title="手を離しても息を出し続けます">
+          <span class="mod-label">息を出し続ける</span>
+          <span class="mod-value"><span class="led"></span><span class="state">OFF</span></span>
+        </button>
+      </div>
     </div>
 
     <div class="deck">
@@ -525,6 +585,10 @@
           <button type="button" data-value="fingers">運指</button>
         </div>
       </div>
+      <button type="button" class="mod toggle hold keys-only" aria-pressed="false" title="鍵盤を離しても、最後の音が鳴り続けます">
+        <span class="mod-label">息を出し続ける</span>
+        <span class="mod-value"><span class="led"></span><span class="state">OFF</span></span>
+      </button>
       <label class="mod pc">
         <span class="mod-label">キーボードの息の強さ <output id="powerOut">75</output></span>
         <input type="range" id="power" min="0" max="100" value="75">
@@ -563,6 +627,10 @@
         <span class="mod-label">クリックで押さえたキー</span>
         <span class="mod-value">すべて離す</span>
       </button>
+      <button type="button" class="mod toggle pc" id="keymapBtn" aria-haspopup="dialog">
+        <span class="mod-label">キーの割り当て</span>
+        <span class="mod-value">変更する</span>
+      </button>
     </div>
   </section>
 
@@ -574,6 +642,19 @@
     </div>
   </footer>
 </main>
+
+<dialog class="keymap" id="keymap" aria-labelledby="keymapTitle">
+  <header>
+    <h2 id="keymapTitle"></h2>
+    <p>変えたい項目をクリックして、新しいキーを押してください。ほかで使っているキーを押すと、入れ替わります。</p>
+  </header>
+  <div class="binds" id="binds"></div>
+  <footer>
+    <p id="keymapNote" role="status"></p>
+    <button type="button" id="keymapReset">初期設定に戻す</button>
+    <button type="button" class="primary" id="keymapClose">閉じる</button>
+  </footer>
+</dialog>
 
 <script>
 (() => {
@@ -878,10 +959,11 @@
   // The latest input wins; letting go of it returns to the one still held, as with fingers on the keys
   const held = new Map();                  // input id -> note
   let pedal = false;                       // MIDI pedal keeps the last note going
+  let hold = false;                        // so does the button that keeps the breath flowing
 
   function followHeld(slur = 0.022) {
     const notes = [...held.values()];
-    if (!notes.length) { if (!pedal) stopBlowing(); return; }
+    if (!notes.length) { if (!pedal && !hold) stopBlowing(); return; }
     const note = notes[notes.length - 1];
     if (sounding && sounding.note === note) return;
     startVoice(note, sounding ? slur : 0);
@@ -891,10 +973,12 @@
 
   function press(id, note, strength) {
     if (note < FIRST || note > LAST) return;
+    // The same key again while only the pedal or the button keeps the note going
+    const again = sounding && !held.size && sounding.note === note;
     held.delete(id);
     held.set(id, note);
     if (strength != null) setBreath(strength, sounding ? 0.03 : 0.001);
-    followHeld();
+    if (again) tongue(); else followHeld();
   }
   function slide(id, note, strength) {
     if (!held.has(id)) return press(id, note, strength);
@@ -907,7 +991,9 @@
   }
   function releaseAll() {
     held.clear();
-    pedal = false;
+    pedal = hold = false;
+    showHold();
+    $('breath').classList.remove('on');
     stopBlowing();
   }
   // Tonguing: start the sounding note again
@@ -955,7 +1041,7 @@
   const portrait = matchMedia('(max-width: 640px) and (orientation: portrait)');
   const PANEL_W = 600, PANEL_H = 270, TUBE = 135;
   const SAX_KEYS = [
-    // id, panel, x, y, label, name for screen readers, PC key
+    // id, panel, x, y, label, name, default PC key
     ['O', 0, 96, 236, 'Oct', 'オクターブキー', 'KeyV'],
     ['1', 0, 160, TUBE, '1', '左手 人さし指', 'KeyF'],
     ['2', 0, 270, TUBE, '2', '左手 中指', 'KeyD'],
@@ -977,10 +1063,10 @@
     ['Eb', 1, 380, 236, 'E♭', '右手小指 E♭ キー', 'KeyP'],
     ['C', 1, 490, 236, 'C', '右手小指 低音 C キー', 'Semicolon']
   ];
-  const FINGER_KEYS = Object.fromEntries(SAX_KEYS.map(k => [k[6], k[0]]));
 
   const escapeXml = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
   function cap(str, x, y, size = 11) {
+    if (!str) return '';
     const h = size * 1.55, w = Math.max(h, str.length * size * 0.65 + size * 0.75);
     return `<g class="cap"><rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${size * 0.45}"/>
       <text x="${x}" y="${y + size * 0.36}">${escapeXml(str)}</text></g>`;
@@ -1007,7 +1093,8 @@
       rod(80, 40, 520) + rod(190, 40, 560) + [40, 275, 520].map(x => post(x, 80)).join('') + [40, 300, 560].map(x => post(x, 190)).join('') +
         cup(130, 47) + cup(240, 47) + cup(350, 47) + cup(470, 52)
     ];
-    const keyShape = ([id, , x, y, text, name, code]) => {
+    const keyShape = ([id, , x, y, text, name]) => {
+      const label = labelFor(keymaps.fingers[id]);
       const pearl = y === TUBE;
       const face = extra => pearl ? `<circle cx="${x}" cy="${y}" r="${28 + extra}"` : `<rect x="${x - 44 - extra}" y="${y - 24 - extra}" width="${88 + extra * 2}" height="${48 + extra * 2}" rx="${22 + extra}"`;
       return `<g class="key ${pearl ? 'pearl' : 'pill'}" data-key="${id}" role="button" aria-pressed="false" aria-label="${name}">
@@ -1015,7 +1102,7 @@
         ${face(7)} class="glow" fill="#fff3d6" fill-opacity=".75"/>
         ${face(0)} class="face" stroke="#5a3a0c" stroke-width="2"/>
         <text class="name" x="${x}" y="${y + 7}">${text}</text>
-        ${pearl ? cap(labelFor(code), x + 26, y - 28, 15) : cap(labelFor(code), x + 38, y + (y < TUBE ? 20 : -20), 15)}</g>`;
+        ${pearl ? cap(label, x + 26, y - 28, 15) : cap(label, x + 38, y + (y < TUBE ? 20 : -20), 15)}</g>`;
     };
     const hand = panel => `<g transform="${place(panel)}">${stacked || !panel ? tube : ''}</g>`;
     const details = panel => {
@@ -1056,13 +1143,35 @@
     if (!sounding) showNote(note);
   }
   function blow(strength) {
+    const again = hold && held.has('blow');
     press('blow', noteFor(pressedKeys()), strength);
+    if (again) tongue();
     $('breath').classList.add('on');
   }
+  // The breath goes on while the pad, its PC key or the button still asks for it
   function stopBlow() {
+    if (hold || breathPointer !== null || down.has(keymaps.fingers.blow)) return;
     $('breath').classList.remove('on');
     release('blow');
   }
+
+  // ---------- keeping the breath flowing ----------
+  // Fingering mode blows at once; on the keyboard the last note goes on until the next one
+  function setHold(on) {
+    hold = on;
+    showHold();
+    if (mode === 'keys') followHeld();
+    else if (!on) stopBlow();
+    else if (!held.has('blow')) blow(power);
+  }
+  function showHold() {
+    document.querySelectorAll('.hold').forEach(button => {
+      button.setAttribute('aria-pressed', hold);
+      button.querySelector('.state').textContent = hold ? 'ON' : 'OFF';
+    });
+    $('breathNote').textContent = hold ? '左右で強さが変わり、押すと吹き直します' : '押している間、音が出ます';
+  }
+  document.querySelectorAll('.hold').forEach(button => button.addEventListener('click', () => setHold(!hold)));
 
   function toggleKey(el) {
     const id = el.dataset.key;
@@ -1144,7 +1253,7 @@
     if (!kbEl.clientWidth) return;
     measure();
     const { w, h, blackH, keys } = K;
-    const codes = new Map(NOTE_KEYS.map(([code, step]) => [baseNote() + step, code]));
+    const labels = new Map(NOTE_KEYS.map((_, step) => [baseNote() + step, labelFor(keymaps.keys['n' + step])]));
     let svg = '';
     for (const { note, x, w: kw, black } of keys) {
       const bottom = black ? blackH : h, mid = x + kw / 2;
@@ -1159,7 +1268,9 @@
       } else if (!black && pitchName(note) === 'C') {
         svg += `<text x="${mid}" y="${y + 4}" font-size="11" fill="#8a8b91">${fullName(note, naming === 'written')}</text>`;
       }
-      if (codes.has(note) && kw > 15) svg += cap(labelFor(codes.get(note)), mid, y - r - 13);
+      const label = labels.get(note);
+      // Long names shrink to the width of the key
+      if (label && kw > 15) svg += cap(label, mid, y - r - 13, label.length > 1 ? Math.min(11, kw / (label.length * 0.65 + 0.75)) : 11);
     }
     kbEl.setAttribute('viewBox', `0 0 ${w} ${h}`);
     kbEl.innerHTML = svg;
@@ -1207,42 +1318,81 @@
   const LOWER_ROW = ['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM'];
   const UPPER_ROW = ['KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU',
                      'KeyI', 'Digit9', 'KeyO', 'Digit0', 'KeyP'];
-  const NOTE_KEYS = [...LOWER_ROW.map((code, i) => [code, i]), ...UPPER_ROW.map((code, i) => [code, 12 + i])];
+  const NOTE_KEYS = [...LOWER_ROW, ...UPPER_ROW];
   const baseNote = () => 36 + 12 * octave;
-  const SYMBOLS = { Semicolon: ';' };
+  const KEY_NAMES = {
+    Space: 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+    Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', Backquote: '`',
+    BracketLeft: '[', BracketRight: ']', Backslash: '\\', IntlBackslash: '\\', IntlRo: '\\', IntlYen: '¥',
+    Backspace: 'BS', Delete: 'Del', Insert: 'Ins', PageUp: 'PgUp', PageDown: 'PgDn', Convert: '変換', NonConvert: '無変換',
+    NumpadAdd: 'Num+', NumpadSubtract: 'Num-', NumpadMultiply: 'Num*', NumpadDivide: 'Num/', NumpadDecimal: 'Num.'
+  };
   let layoutMap = null;
-  const labelFor = code => ((layoutMap && layoutMap.get(code)) || SYMBOLS[code] || code.replace(/^(Key|Digit)/, '')).toUpperCase();
+  function labelFor(code) {
+    if (!code) return '';
+    const typed = layoutMap && layoutMap.get(code);
+    return typed ? typed.toUpperCase() : KEY_NAMES[code] || code.replace(/^(Key|Digit)/, '').replace('Numpad', 'Num');
+  }
+  const kbd = code => code ? `<kbd>${escapeXml(labelFor(code))}</kbd>` : '';
 
   if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
     navigator.keyboard.getLayoutMap().then(map => { layoutMap = map; redraw(); }).catch(() => {});
   }
 
+  // Each way of playing has its own keys: action -> event.code
+  // Actions: n0, n1 ... the notes upwards from baseNote(), the ids of the saxophone keys, and the ones named here
+  const SHARED_KEYS = { hold: 'Slash', breathUp: 'ArrowUp', breathDown: 'ArrowDown' };
+  const DEFAULT_KEYS = {
+    keys: {
+      ...Object.fromEntries(NOTE_KEYS.map((code, step) => ['n' + step, code])),
+      tongue: 'Space', octaveDown: 'ArrowLeft', octaveUp: 'ArrowRight', ...SHARED_KEYS
+    },
+    fingers: { ...Object.fromEntries(SAX_KEYS.map(k => [k[0], k[6]])), blow: 'Space', ...SHARED_KEYS }
+  };
+
+  // Saved keys, without duplicates; actions they lack get their default if it is still free
+  function loadKeys(m) {
+    const saved = store.get('keymap.' + m, null) || {};
+    const map = {}, used = new Set();
+    const actions = Object.keys(DEFAULT_KEYS[m]);
+    const take = (action, code) => {
+      if (map[action] || typeof code !== 'string' || !code || used.has(code)) return;
+      map[action] = code;
+      used.add(code);
+    };
+    actions.forEach(action => take(action, saved[action]));
+    actions.forEach(action => take(action, DEFAULT_KEYS[m][action]));
+    return map;
+  }
+  const keymaps = { keys: loadKeys('keys'), fingers: loadKeys('fingers') };
+  const actionFor = code => Object.keys(keymaps[mode]).find(action => keymaps[mode][action] === code);
+  const isSaxKey = action => SAX_KEYS.some(k => k[0] === action);
+
   // Returns true if the key does something here
   function playKey(code, soft) {
+    const action = actionFor(code);
     const strength = power * (soft ? 0.55 : 1);
-    if (code === 'ArrowUp' || code === 'ArrowDown') setPower(power + (code === 'ArrowUp' ? 0.1 : -0.1));
-    else if (mode === 'fingers') {
-      if (code === 'Space') blow(strength);
-      else if (FINGER_KEYS[code]) { fingers.add(FINGER_KEYS[code]); fingersChanged(); }
-      else return false;
-    }
-    else if (code === 'Space') tongue();
-    else if (code === 'ArrowLeft' || code === 'ArrowRight') setOctave(octave + (code === 'ArrowRight' ? 1 : -1));
-    else {
-      const found = NOTE_KEYS.find(k => k[0] === code);
-      if (!found) return false;
-      press(code, baseNote() + found[1], strength);
-    }
+    if (!action) return false;
+    if (action === 'breathUp') setPower(power + 0.1);
+    else if (action === 'breathDown') setPower(power - 0.1);
+    else if (action === 'hold') setHold(!hold);
+    else if (action === 'blow') blow(strength);
+    else if (action === 'tongue') tongue();
+    else if (action === 'octaveDown') setOctave(octave - 1);
+    else if (action === 'octaveUp') setOctave(octave + 1);
+    else if (mode === 'fingers') { fingers.add(action); fingersChanged(); }
+    else press(code, baseNote() + +action.slice(1), strength);
     return true;
   }
 
   const down = new Set();     // keys this page has acted on, so auto-repeat is swallowed too
   window.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code.startsWith('Arrow') && e.target.tagName === 'INPUT') return;
+    if (keymapEl.open || e.ctrlKey || e.metaKey || e.altKey) return;
+    // These move a focused slider
+    if (/^(Arrow|Page|Home|End)/.test(e.code) && e.target.tagName === 'INPUT') return;
     if (e.repeat) {
       if (down.has(e.code)) e.preventDefault();
-      if (e.code === 'ArrowUp' || e.code === 'ArrowDown') playKey(e.code);
+      if (['breathUp', 'breathDown'].includes(actionFor(e.code))) playKey(e.code);
       return;
     }
     if (!playKey(e.code, e.shiftKey)) return;
@@ -1250,22 +1400,109 @@
     e.preventDefault();
   });
   window.addEventListener('keyup', e => {
-    // Space plays, so it must not also press a focused button (Enter still does)
-    if (e.code === 'Space') e.preventDefault();
-    down.delete(e.code);
-    if (e.code === 'Space' && breathPointer === null) stopBlow();
-    if (mode === 'fingers' && fingers.delete(FINGER_KEYS[e.code])) fingersChanged();
+    // A key that plays must not also press a focused button, as Space would (Enter still does)
+    if (down.delete(e.code)) e.preventDefault();
+    if (keymapEl.open) return;
+    const action = actionFor(e.code);
+    if (action === 'blow') stopBlow();
+    if (isSaxKey(action) && fingers.delete(action)) fingersChanged();
     release(e.code);
   });
-  window.addEventListener('blur', () => {
+  function letGo() {
     down.clear();
     fingers.clear();
     breathPointer = null;
     pointers.clear();
-    $('breath').classList.remove('on');
     releaseAll();
     showFingers();
+  }
+  window.addEventListener('blur', letGo);
+
+  // ---------- key assignment ----------
+  const keymapEl = $('keymap');
+  const bindsEl = $('binds');
+  let listening = null;                    // the action waiting for its new key
+
+  // Titles and [action, name] pairs for the current way of playing
+  function keyGroups() {
+    const breathKeys = [['hold', '息を出し続ける'], ['breathUp', '息を強く'], ['breathDown', '息を弱く']];
+    if (mode === 'fingers') {
+      const hand = panel => SAX_KEYS.filter(k => k[1] === panel).map(k => [k[0], k[5]]);
+      return [['左手側', hand(0)], ['右手側', hand(1)], ['息', [['blow', '息を吹き込む'], ...breathKeys]]];
+    }
+    const notes = NOTE_KEYS.map((_, step) => ['n' + step, pitchName(baseNote() + step)]);
+    return [
+      ['1オクターブ目', notes.slice(0, 12)], ['2オクターブ目', notes.slice(12, 24)], ['3オクターブ目', notes.slice(24)],
+      ['そのほか', [['tongue', 'タンギング'], ['octaveDown', '音域を下げる'], ['octaveUp', '音域を上げる'], ...breathKeys]]
+    ];
+  }
+  const actionName = action => keyGroups().flatMap(g => g[1]).find(a => a[0] === action)[1];
+
+  function showBinds() {
+    bindsEl.querySelectorAll('[data-action]').forEach(button => {
+      const waiting = button.dataset.action === listening;
+      button.classList.toggle('listening', waiting);
+      button.querySelector('kbd').textContent = waiting ? 'キーを押す' : labelFor(keymaps[mode][button.dataset.action]) || 'なし';
+    });
+  }
+  function listenFor(action) {
+    listening = action;
+    $('keymapNote').textContent = action ? `「${actionName(action)}」の新しいキーを押してください（Esc で中止）` : '';
+    showBinds();
+  }
+  function keysChanged(note) {
+    listenFor(null);
+    $('keymapNote').textContent = note;
+    redraw();
+    showReady();
+  }
+
+  function assign(code) {
+    const map = keymaps[mode], action = listening, other = actionFor(code);
+    if (other && other !== action) map[other] = map[action];
+    map[action] = code;
+    store.set('keymap.' + mode, map);
+    keysChanged(other && other !== action
+      ? `「${actionName(action)}」を ${labelFor(code)} にし、「${actionName(other)}」と入れ替えました`
+      : `「${actionName(action)}」を ${labelFor(code)} にしました`);
+  }
+
+  // Keys that change other keys, belong to the browser or never report being let go
+  const UNUSABLE = /^(Shift|Control|Alt|Meta|OS|CapsLock|Tab|F\d|Lang|Kana|NumLock|ScrollLock|PrintScreen|Pause|ContextMenu|NumpadEnter|Audio|Browser|Media|Launch|$)/;
+  window.addEventListener('keydown', e => {
+    if (!keymapEl.open || !listening || e.code === 'Enter') return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (e.code === 'Escape') listenFor(null);
+    else if (e.ctrlKey || e.metaKey || e.altKey || UNUSABLE.test(e.code) || /^(Zenkaku|Hankaku|Kanji)/.test(e.key)) {
+      $('keymapNote').textContent = 'このキーは割り当てられません。別のキーを押してください';
+    } else {
+      down.add(e.code);                    // its keyup must not press the focused button
+      assign(e.code);
+    }
   });
+  bindsEl.addEventListener('click', e => {
+    const button = e.target.closest('[data-action]');
+    if (button) listenFor(button.dataset.action === listening ? null : button.dataset.action);
+  });
+  $('keymapBtn').addEventListener('click', () => {
+    letGo();
+    $('keymapTitle').textContent = `キーの割り当て（${mode === 'fingers' ? '運指' : '鍵盤'}）`;
+    bindsEl.innerHTML = keyGroups().map(([title, actions]) => `<h3>${title}</h3><div>${actions.map(([action, name]) =>
+      `<button type="button" data-action="${action}"><span>${name}</span><kbd></kbd></button>`).join('')}</div>`).join('');
+    listenFor(null);
+    keymapEl.showModal();
+    bindsEl.scrollTop = 0;
+  });
+  $('keymapReset').addEventListener('click', () => {
+    keymaps[mode] = { ...DEFAULT_KEYS[mode] };
+    store.set('keymap.' + mode, null);
+    keysChanged('初期設定に戻しました');
+  });
+  $('keymapClose').addEventListener('click', () => keymapEl.close());
+  keymapEl.addEventListener('cancel', e => { if (listening) { e.preventDefault(); listenFor(null); } });
+  keymapEl.addEventListener('click', e => { if (e.target === keymapEl) keymapEl.close(); });     // the backdrop
+  keymapEl.addEventListener('close', () => { listening = null; });
 
   // ---------- display ----------
   const displayEl = $('display');
@@ -1291,7 +1528,7 @@
     $('dEyebrow').textContent = 'Ready';
     $('dMain').textContent = '—';
     $('dSub').textContent = mode === 'fingers'
-      ? (touch ? 'キーを押さえて、息を吹き込む' : 'キーを押さえて、Space で息を吹き込む')
+      ? (touch ? 'キーを押さえて、息を吹き込む' : `キーを押さえて、${labelFor(keymaps.fingers.blow)} で息を吹き込む`)
       : (touch ? '鍵盤を押している間、音が伸びます' : '鍵盤をクリック、またはキーボードで演奏');
   }
   function noteChanged() {
@@ -1301,15 +1538,17 @@
   }
 
   function showHints() {
-    const common = '<span class="pc"><kbd>↑</kbd><kbd>↓</kbd> 息の強さ</span><span class="pc"><kbd>Shift</kbd> 同時押しで弱く</span>';
+    const map = keymaps[mode];
+    const hint = (text, ...actions) => `<span class="pc">${actions.map(a => kbd(map[a])).join('')} ${text}</span>`;
+    const common = hint('息を出し続ける', 'hold') + hint('息の強さ', 'breathUp', 'breathDown') + '<span class="pc"><kbd>Shift</kbd> 同時押しで弱く</span>';
+    const rows = NOTE_KEYS.every((code, step) => map['n' + step] === code)
+      ? `<span class="pc">${kbd('KeyZ')}〜${kbd('KeyM')} 下段</span><span class="pc">${kbd('KeyQ')}〜${kbd('KeyP')} 上段</span>`
+      : '<span class="pc">鍵盤に表示されたキーで演奏</span>';
     $('hints').innerHTML = mode === 'keys'
-      ? `<span class="pc"><kbd>${labelFor('KeyZ')}</kbd>〜<kbd>${labelFor('KeyM')}</kbd> 下段</span><span class="pc"><kbd>${labelFor('KeyQ')}</kbd>〜<kbd>${labelFor('KeyP')}</kbd> 上段</span>
-         <span class="pc"><kbd>←</kbd><kbd>→</kbd> オクターブ</span><span class="pc"><kbd>Space</kbd> タンギング</span>${common}
-         <span>鍵盤の手前ほど強い息</span><span>押したまま次の音へ移るとスラー</span>`
-      : `<span class="pc">左手 <kbd>${labelFor('KeyF')}</kbd><kbd>${labelFor('KeyD')}</kbd><kbd>${labelFor('KeyS')}</kbd></span>
-         <span class="pc">右手 <kbd>${labelFor('KeyJ')}</kbd><kbd>${labelFor('KeyK')}</kbd><kbd>${labelFor('KeyL')}</kbd></span>
-         <span class="pc"><kbd>${labelFor('KeyV')}</kbd> オクターブ</span><span class="pc"><kbd>Space</kbd> 息</span>${common}
-         <span>キーをタップすると押さえたままになります</span>`;
+      ? rows + hint('オクターブ', 'octaveDown', 'octaveUp') + hint('タンギング', 'tongue') + common +
+        '<span>鍵盤の手前ほど強い息</span><span>押したまま次の音へ移るとスラー</span>'
+      : hint('左手', '1', '2', '3') + hint('右手', '4', '5', '6') + hint('オクターブ', 'O') + hint('息', 'blow') + common +
+        '<span>キーをタップすると押さえたままになります</span>';
   }
 
   // ---------- controls ----------
@@ -1441,7 +1680,7 @@
     else if (cmd === 0xb0) {
       if (d1 === 2 || d1 === 11) setBreath(midiBreath = d2 / 127);
       else if (d1 === 1) setVibrato(Math.max($('vibrato').value / 100, d2 / 127));
-      else if (d1 === 64) { pedal = d2 >= 64; if (!pedal && !held.size) stopBlowing(); }
+      else if (d1 === 64) { pedal = d2 >= 64; if (!pedal) followHeld(); }
       else if (d1 === 120 || d1 === 123) releaseAll();
     }
   }
@@ -1476,7 +1715,8 @@
   bindRange($('vibrato'), $('vibratoOut'), 'vibrato', setVibrato);
   bindRange($('power'), $('powerOut'), 'power', v => {
     power = Math.max(0.1, v);
-    if ([...held.keys()].some(id => !/^[pm]/.test(id)) && breathPointer === null) setBreath(power);
+    const byKey = held.size ? [...held.keys()].some(id => !/^[pm]/.test(id)) : hold;
+    if (byKey && breathPointer === null) setBreath(power);
   });
   bindToggle($('labelsBtn'), 'labels', !matchMedia('(pointer: coarse)').matches, on => $('case').classList.toggle('hide-labels', !on));
   bindToggle($('scoopBtn'), 'scoop', false, on => { scoop = on; });
