@@ -22,7 +22,10 @@ $$("[data-theme-toggle]").forEach(b=>b.addEventListener("click",()=>applyTheme(T
 /* ---------- お知らせ ---------- */
 function toast(msg,err){const t=el("div",{class:"toast"+(err?" err":"")},msg);$("#toasts").append(t);setTimeout(()=>t.remove(),err?6000:2600)}
 
-/* ---------- メニュー。項目 = [名前, キー, 関数, {off, on, sub}] か "-" ---------- */
+/* ---------- キーの割り当て。画面の案内は、操作の名前から今のキーを引いて出す ---------- */
+const KB={set:LS.get("keys","flat"),mode:"modeNote"};if(!KEYMAPS[KB.set])KB.set="flat";const kbd=c=>c?keyTxt(keyFor(KB.set,c)):"";
+
+/* ---------- メニュー。項目 = [名前, 操作の名前, 関数, {off, on, sub}] か "-" ---------- */
 let OPEN=null,subT=0;
 function fadeOut(m){m.classList.add("out");m.inert=true;setTimeout(()=>m.remove(),180)}
 function closeSub(){if(!OPEN||!OPEN.sub)return;fadeOut(OPEN.sub);OPEN.parent.setAttribute("aria-expanded","false");OPEN.sub=OPEN.parent=null}
@@ -31,7 +34,7 @@ function buildMenu(items){
   const m=el("div",{class:"menu ed",role:"menu"});
   for(const it of items){if(!it)continue;if(it==="-"){m.append(el("div",{class:"msep"}));continue}const[l,k,fn,o={}]=it,b=el("button",{type:"button",class:"mi",role:"on"in o?"menuitemcheckbox":"menuitem","aria-checked":"on"in o?String(!!o.on):null},el("span",null,l));b.disabled=!!o.off;
     if(o.sub){b.subItems=o.sub;b.setAttribute("aria-haspopup","true");b.setAttribute("aria-expanded","false");b.append(el("i",{class:"ar","aria-hidden":"true"}));b.addEventListener("pointerenter",()=>{clearTimeout(subT);subT=setTimeout(()=>openSub(b),80)});b.addEventListener("click",()=>{clearTimeout(subT);openSub(b)})}
-    else{if(k)b.append(el("kbd",null,keyTxt(k)));b.addEventListener("click",()=>{closeMenu();fn&&fn()})}m.append(b)}
+    else{const q=kbd(k);if(q)b.append(el("kbd",null,q));b.addEventListener("click",()=>{closeMenu();fn&&fn()})}m.append(b)}
   return m;
 }
 function openMenu(items,x,y,btn){closeMenu();const m=buildMenu(items);document.body.append(m);m.style.left=clamp(x,4,innerWidth-m.offsetWidth-4)+"px";m.style.top=clamp(y,4,Math.max(4,innerHeight-m.offsetHeight-4))+"px";
@@ -92,8 +95,8 @@ function download(blob,name){const a=el("a",{href:URL.createObjectURL(blob),down
 const fileName=s=>(s||"無題").replace(/[\\/:*?"<>|\x00-\x1f]/g,"_").trim().slice(0,80)||"無題";
 
 /* ---------- キーの一覧 ---------- */
-const KEYS=[["入力",[["入力の入り切り","N"],["音を置く ／ 和音に足す","A〜G ／ Shift+A〜G"],["音価（32 分・16 分・8 分・4 分・2 分・全）","2・3・4・5・6・7"],["付点","."],["休符","0"],["次の音の ♯・♭・♮（選択中は変える）","+・-・="],["直前の音とタイでつなぐ","T"],["連符","Ctrl+2〜7"],["声部 1・2","Ctrl+Alt+1・2"]]],
-["編集",[["半音上げる・下げる","↑・↓"],["1 オクターブ上げる・下げる","Shift+↑・↓"],["調に沿って上げる・下げる","Alt+↑・↓"],["異名同音に替える","J"],["前後の音 ／ 小節へ","←・→ ／ Ctrl+←・→"],["選択を広げる","Shift+←・→"],["上下の段へ","Alt+←・→"],["取り消し ／ やり直し","Ctrl+Z ／ Ctrl+Shift+Z"],["コピー・切り取り・貼り付け","Ctrl+C・X・V"],["選んだ範囲を後ろにくり返す","R"],["すべてを選択","Ctrl+A"],["選んだものを削除","Delete"]]],
-["記号",[["スラー","S"],["クレッシェンド ／ デクレッシェンド","< ／ >"],["スタッカート・テヌート・アクセント・マルカート","Shift+S・N・V・O"],["歌詞 ／ コードネーム","Ctrl+L ／ Ctrl+K"],["小節を後ろに足す","Ctrl+B"]]],
-["再生とファイル",[["再生・停止","Space"],["開く ／ 保存","Ctrl+O ／ Ctrl+S"],["書き出し ／ 印刷","Ctrl+E ／ Ctrl+P"],["拡大・縮小","Ctrl+ホイール ／ つまむ"],["幅に合わせる ／ 100%","Ctrl+0 ／ Ctrl+1"],["パネルを隠す","Ctrl+\\"],["やめる・閉じる","Esc"],["ショートカット一覧","?"]]]];
-const keyTable=()=>el("table",{class:"kt"},el("tbody",null,KEYS.map(([h,L])=>[el("tr",null,el("th",{colspan:2},h)),L.map(([a,b])=>el("tr",null,el("td",null,a),el("td",null,keyTxt(b))))])));
+function drawKeys(box){box.replaceChildren(chips(KEYSETS,KB.set,setKeys),el("p",{class:"hint"},KB.set==="flat"?"テンキーの数字も同じ働きをします。":"音価や臨時記号はテンキーで選びます。テンキーのないキーボードには Flat.io 式が向いています。"),el("table",{class:"kt"},el("tbody",null,keyRows(KB.set).map(([h,L])=>[el("tr",null,el("th",{colspan:2},h)),L.map(([a,b])=>el("tr",null,el("td",null,a),el("td",null,keyTxt(b))))]))));return box}
+const keyTable=()=>drawKeys(el("div",{class:"keys"}));
+/* 操作の名前を持つボタンの説明を、今のキーに合わせる */
+const relabel=(r=document)=>$$("[data-cmd]",r).forEach(b=>{b.title=ttl(b.dataset.label,b.dataset.cmd)});
+function setKeys(v){KB.set=v;KB.mode="modeNote";LS.set("keys",v);$$(".keys").forEach(drawKeys);relabel();if(E.S){refreshLeft(true);refresh()}}

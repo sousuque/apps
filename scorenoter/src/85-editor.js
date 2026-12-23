@@ -174,9 +174,10 @@ work.addEventListener("touchmove",e=>{if(pinch&&e.touches.length===2){e.preventD
 /* ---------- 再生 ---------- */
 let head=null,raf=0,nowIds=new Set();
 function loopRange(P){const b=barsOf();if(!E.loop)return null;if(!b||E.input||!E.sel.length)return[0,P.ticks];const k=P.bars.findIndex(x=>x.mi===b[0]);if(k<0)return[0,P.ticks];let j=k;while(j+1<P.bars.length&&P.bars[j].mi!==b[1]&&P.bars[j+1].mi===P.bars[j].mi+1)j++;return[P.bars[k].t,P.bars[j].t+P.bars[j].cap]}
-function play(){
-  if(PL.on)return stopPlay();closeInline(true);const P=perform(E.S);if(!P.notes.length&&!PL.metro)return toast("先に音を入力してください");let from=0;const o=!E.input&&selObjs()[0],b=o&&P.bars.find(b=>b.mi===o.mi);if(b)from=b.t+o.t;else if(!o&&E.resume)from=Math.min(E.resume,P.ticks-1);
-  try{PL.play(P,E.S,{from,loop:loopRange(P)})}catch(err){return toast("音を出せませんでした（このブラウザは Web Audio に対応していません）",true)}
+/* bar：小節の頭から、resume：選択によらず止めた所から、replay：前に始めた所から */
+function play({bar=false,resume=false,replay=false}={}){
+  if(PL.on)return stopPlay();closeInline(true);const P=perform(E.S);if(!P.notes.length&&!PL.metro)return toast("先に音を入力してください");let from=0;const o=!E.input&&!resume&&!replay&&selObjs()[0],b=o&&P.bars.find(b=>b.mi===o.mi);if(replay)from=Math.min(E.from||0,P.ticks-1);else if(b)from=b.t+(bar?0:o.t);else if(!o&&E.resume)from=Math.min(E.resume,P.ticks-1);
+  E.from=from;try{PL.play(P,E.S,{from,loop:loopRange(P)})}catch(err){return toast("音を出せませんでした（このブラウザは Web Audio に対応していません）",true)}
   head=el("div",{class:"phead"});raf=requestAnimationFrame(follow);refreshBar()}
 function stopPlay(rewind){if(PL.on){const t=PL.pos();E.resume=rewind?0:t||0;PL.stop()}else if(rewind)E.resume=0;cancelAnimationFrame(raf);if(head){head.remove();head=null}markNow(new Set());refreshBar()}
 PL.onEnd=()=>{E.resume=0;stopPlay(true)};

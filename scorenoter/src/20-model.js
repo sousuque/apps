@@ -229,6 +229,13 @@ function movePitch(S,sel,kind,k,concert){
 }
 /* 記譜音の変化を決める */
 function setAlter(S,sel,a,concert){eachNote(S,sel,(n,o,ix)=>{const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(n,T),c=fromDisp({p:w.p,a},T);n.p=c.p;n.a=c.a})}
+/* 選んだ音の k 度上（下）に音を足す。k は記譜の度数の差か、記譜音から差を決める関数 */
+function addInterval(S,sel,k,concert){
+  const ix=buildIndex(S),add=new Map();for(const s of sel){const o=ix.map.get(s.id);if(!o||!o.e.n)continue;const b=s.n!=null&&o.e.n[s.n]||o.e.n[typeof k==="number"&&k<0?0:o.e.n.length-1],T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(b,T),d=typeof k==="number"?k:k(w),p=w.p+d,q=fromDisp({p,a:Math.abs(d)===7?w.a:keyAlter(p,T.key)},T),m=midiOf(q);if(m>=12&&m<=119)add.set(o.e,(add.get(o.e)||[]).concat(q))}
+  for(const[e,L]of add){e.n.push(...L);sortNotes(e)}return add.size;
+}
+/* 練習番号を付け外しする。直前の番号の次の文字にする */
+function toggleReh(S,mi){const m=S.measures[mi];if(m.reh){delete m.reh;return}let last="";for(let i=0;i<mi;i++)if(/^([A-Y]|\d+)$/.test(S.measures[i].reh||""))last=S.measures[i].reh;m.reh=!last?"A":/\d/.test(last)?String(+last+1):String.fromCharCode(last.charCodeAt(0)+1)}
 function toggleTie(S,sel){let done=0,on=null;eachNote(S,sel,(n,o,ix)=>{const x=ix.seq[o.k][o.i+1];if(!x||!x.e.n||!x.e.n.some(q=>midiOf(q)===midiOf(n))||Math.abs(x.abs-o.abs-o.dur)>1){if(n.t){delete n.t;done++}return}if(on==null)on=!n.t;if(on)n.t=1;else delete n.t;done++});return done}
 function toggleArt(S,ids,a){let on=null;eachEvent(S,ids,e=>{if(e.r&&a!=="fermata")return;const h=(e.ar||[]).includes(a);if(on==null)on=!h;e.ar=(e.ar||[]).filter(x=>x!==a);if(on)e.ar.push(a);if(!e.ar.length)delete e.ar});return on!=null}
 function addSpan(S,type,ids){

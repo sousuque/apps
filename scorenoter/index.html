@@ -402,14 +402,14 @@ body{background:#fff}#home,#ed,.toasts,dialog{display:none!important}#print{disp
 </div>
 
 <div id="ed" class="ed" hidden>
-<header class="abar"><button class="ib only-n" type="button" id="bLeft" aria-label="パートと記号" title="パートと記号"><svg class="i" aria-hidden="true" style="transform:scaleX(-1)"><use href="#i-panel"/></svg></button><button class="brand" type="button" id="brand" title="起動画面に戻る">ScoreNoter</button><input class="dname" id="dname" aria-label="曲名" placeholder="無題" spellcheck="false" autocomplete="off"><span class="sstate" id="sstate" role="status"></span><nav class="menus" id="menus" aria-label="メニュー"></nav><span class="sp"></span><button class="theme" type="button" data-theme-toggle>テーマ：自動</button><button class="btn pri" type="button" id="bExport" title="書き出す（Ctrl+E）">書き出す</button><button class="ib only-n" type="button" id="bRight" aria-label="設定" title="設定"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button></header>
+<header class="abar"><button class="ib only-n" type="button" id="bLeft" aria-label="パートと記号" title="パートと記号"><svg class="i" aria-hidden="true" style="transform:scaleX(-1)"><use href="#i-panel"/></svg></button><button class="brand" type="button" id="brand" title="起動画面に戻る">ScoreNoter</button><input class="dname" id="dname" aria-label="曲名" placeholder="無題" spellcheck="false" autocomplete="off"><span class="sstate" id="sstate" role="status"></span><nav class="menus" id="menus" aria-label="メニュー"></nav><span class="sp"></span><button class="theme" type="button" data-theme-toggle>テーマ：自動</button><button class="btn pri" type="button" id="bExport" title="書き出す" data-cmd="export" data-label="書き出す">書き出す</button><button class="ib only-n" type="button" id="bRight" aria-label="設定" title="設定"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button></header>
 <div class="tbar" id="tbar" role="toolbar" aria-label="道具"></div>
 <aside class="panel" id="pLeft" aria-label="パートと記号"><div class="phd"><h2>Score<small>楽譜</small></h2><div class="r" id="lTools"></div></div><div class="tabs" role="tablist" id="lTabs"><button class="tab" role="tab" type="button" data-t="parts" aria-selected="true">パート</button><button class="tab" role="tab" type="button" data-t="marks" aria-selected="false">記号</button></div><div class="pbody" id="lBody"></div></aside>
 <div class="split" id="sLeft"></div>
 <main class="work" id="work" tabindex="-1" aria-label="楽譜"><div id="pages"></div></main>
 <div class="split" id="sRight"></div>
 <aside class="panel" id="pRight" aria-label="設定"><div class="phd"><h2>Inspector<small>設定</small></h2></div><div class="pbody" id="rBody"></div></aside>
-<footer class="sbar" id="sbar"><span class="zm"><button class="ib sm" type="button" id="zOut" aria-label="縮小" title="縮小（Ctrl+-）"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><button type="button" id="zVal" title="100% にする（Ctrl+1）">100%</button><button class="ib sm" type="button" id="zIn" aria-label="拡大" title="拡大（Ctrl++）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></span><span id="sPos"></span><span id="sSel"></span><span class="sp"></span><span id="sView"></span></footer>
+<footer class="sbar" id="sbar"><span class="zm"><button class="ib sm" type="button" id="zOut" aria-label="縮小" title="縮小" data-cmd="zoomOut" data-label="縮小"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><button type="button" id="zVal" title="100% にする" data-cmd="zoom100" data-label="100% にする">100%</button><button class="ib sm" type="button" id="zIn" aria-label="拡大" title="拡大" data-cmd="zoomIn" data-label="拡大"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></span><span id="sPos"></span><span id="sSel"></span><span class="sp"></span><span id="sView"></span></footer>
 </div>
 
 <div id="print" aria-hidden="true"></div>
@@ -747,6 +747,13 @@ function movePitch(S,sel,kind,k,concert){
 }
 /* 記譜音の変化を決める */
 function setAlter(S,sel,a,concert){eachNote(S,sel,(n,o,ix)=>{const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(n,T),c=fromDisp({p:w.p,a},T);n.p=c.p;n.a=c.a})}
+/* 選んだ音の k 度上（下）に音を足す。k は記譜の度数の差か、記譜音から差を決める関数 */
+function addInterval(S,sel,k,concert){
+  const ix=buildIndex(S),add=new Map();for(const s of sel){const o=ix.map.get(s.id);if(!o||!o.e.n)continue;const b=s.n!=null&&o.e.n[s.n]||o.e.n[typeof k==="number"&&k<0?0:o.e.n.length-1],T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(b,T),d=typeof k==="number"?k:k(w),p=w.p+d,q=fromDisp({p,a:Math.abs(d)===7?w.a:keyAlter(p,T.key)},T),m=midiOf(q);if(m>=12&&m<=119)add.set(o.e,(add.get(o.e)||[]).concat(q))}
+  for(const[e,L]of add){e.n.push(...L);sortNotes(e)}return add.size;
+}
+/* 練習番号を付け外しする。直前の番号の次の文字にする */
+function toggleReh(S,mi){const m=S.measures[mi];if(m.reh){delete m.reh;return}let last="";for(let i=0;i<mi;i++)if(/^([A-Y]|\d+)$/.test(S.measures[i].reh||""))last=S.measures[i].reh;m.reh=!last?"A":/\d/.test(last)?String(+last+1):String.fromCharCode(last.charCodeAt(0)+1)}
 function toggleTie(S,sel){let done=0,on=null;eachNote(S,sel,(n,o,ix)=>{const x=ix.seq[o.k][o.i+1];if(!x||!x.e.n||!x.e.n.some(q=>midiOf(q)===midiOf(n))||Math.abs(x.abs-o.abs-o.dur)>1){if(n.t){delete n.t;done++}return}if(on==null)on=!n.t;if(on)n.t=1;else delete n.t;done++});return done}
 function toggleArt(S,ids,a){let on=null;eachEvent(S,ids,e=>{if(e.r&&a!=="fermata")return;const h=(e.ar||[]).includes(a);if(on==null)on=!h;e.ar=(e.ar||[]).filter(x=>x!==a);if(on)e.ar.push(a);if(!e.ar.length)delete e.ar});return on!=null}
 function addSpan(S,type,ids){
@@ -1295,7 +1302,7 @@ function layoutScore(S,{parts=null,scroll=false,concert=false}={}){
   const toMm=(Y,x)=>Y.X+x*sp;
   const place=(pg,Y,y)=>{Y.page=R.pages.indexOf(pg);Y.Y=y;Y.X=scroll?mar:mar;
     const push=(G,oy)=>{for(const g of G)pg.items.push({x:Y.X,y:oy,s:sp,...g})};push([{ops:Y.B,cls:"bars"}],y);Y.st.forEach((s,i)=>push(s.G,y+Y.ys[i]*sp));
-    Y.st.forEach((s,i)=>{const oy=y+Y.ys[i]*sp;for(let mi=Y.a;mi<=Y.b;mi++)for(const row of P[mi].cells[i].V)for(const q of row){if(!q.box)continue;const f=b=>[toMm(Y,b[0]),oy+b[1]*sp,toMm(Y,b[2]),oy+b[3]*sp];evBox.set(q.id,{page:Y.page,sys:Y.i,st:i,mi,vi:q.vi,x:toMm(Y,q.x),box:f(q.box),heads:q.heads?q.heads.map(h=>({n:h[4],box:f(h)})):null})}});
+    Y.st.forEach((s,i)=>{const oy=y+Y.ys[i]*sp;for(let mi=Y.a;mi<=Y.b;mi++)for(const row of P[mi].cells[i].V)for(const q of row){if(!q.box)continue;const f=b=>[toMm(Y,b[0]),oy+b[1]*sp,toMm(Y,b[2]),oy+b[3]*sp];evBox.set(q.id,{up:!!q.up,page:Y.page,sys:Y.i,st:i,mi,vi:q.vi,x:toMm(Y,q.x),box:f(q.box),heads:q.heads?q.heads.map(h=>({n:h[4],box:f(h)})):null})}});
     R.sys.push({page:Y.page,i:Y.i,a:Y.a,b:Y.b,x0:toMm(Y,Y.ind),x1:toMm(Y,Y.right),y0:y,y1:y+Y.h*sp,ys:Y.ys.map(v=>y+v*sp),top:y-Y.topExt*sp,bot:y+(Y.h+Y.botExt)*sp,bars:Y.bars.map(b=>({mi:b.mi,x0:toMm(Y,b.x0),x1:toMm(Y,b.x1),bx:toMm(Y,b.bx),xe:toMm(Y,b.xe),cap:b.cap,cols:b.cols.map(c=>({t:c.t,x:toMm(Y,c.x)}))}))})};
   if(scroll){const Y=sys[0],pg={w:mar*2+Y.right*sp,h:20+(Y.topExt+Y.h+Y.botExt)*sp,items:[]};R.pages.push(pg);place(pg,Y,10+Y.topExt*sp);R.stats={clefs:P.map(p=>p.cells.map(c=>c.clef))};finish();return R}
   let q=[],pg=null,y=0;const bottom=ph-mar-5,flush=(full)=>{if(!pg)return;const L=q.length?q[q.length-1]:null,left=L?bottom-(L.y+(L.Y.h+L.Y.botExt)*sp):0,add=full&&q.length>1&&left>0?Math.min(left/(q.length-1),sp*4):0;q.forEach((o,i)=>place(pg,o.Y,o.y+add*i));q=[]};
@@ -1625,6 +1632,78 @@ class Player{
 }
 
 /* =========================================================
+   キーの割り当て（画面に依存しない）
+   Flat.io 式と Sibelius 式。両方に同じ操作があるものは COMMON にまとめる。
+   値は "キー キー …"（先頭を画面に出す）。Num は テンキー。
+   ========================================================= */
+const COMMON={
+  input:"N",slur:"S",repeat:"R",play:"Space",esc:"Escape",del:"Delete",backDel:"Backspace",
+  prev:"Left",next:"Right",prevBar:"Ctrl+Left",nextBar:"Ctrl+Right",extPrev:"Shift+Left",extNext:"Shift+Right",extUp:"Shift+Up",extDown:"Shift+Down",headUp:"Alt+Up",headDown:"Alt+Down",
+  diaUp:"Up",diaDown:"Down",octUp:"Ctrl+Up",octDown:"Ctrl+Down",semiUp:"Shift+PageUp",semiDown:"Shift+PageDown",
+  undo:"Ctrl+Z",redo:"Ctrl+Y Ctrl+Shift+Z",copy:"Ctrl+C",cut:"Ctrl+X",paste:"Ctrl+V",delBars:"Ctrl+Backspace",
+  ly:"Ctrl+L",ch:"Ctrl+K",tx:"Ctrl+E",open:"Ctrl+O",save:"Ctrl+S",print:"Ctrl+P",export:"Ctrl+Shift+S",zoomIn:"Ctrl+= Ctrl++ Ctrl+;",zoomOut:"Ctrl+-"
+};
+const KEYMAPS={
+  flat:{...COMMON,
+    dur1:"1",dur2:"2",dur4:"3",dur8:"4",dur16:"5",dur32:"6","na:64 分音符":"7",rest:"8","na:前打音":"9",durUp:"Alt+Shift+Right",durDown:"Alt+Shift+Left",dot:".",tie:",",
+    sharp:"=",flat:"-",natural:"0",sharpLast:"Shift+=",flatLast:"Shift+-",naturalLast:"Shift+0",respell:"J",
+    tu2:"Shift+2",tu3:"Shift+3",tu4:"Shift+4",tu5:"Shift+5",tu6:"Shift+6",tu7:"Shift+7",tu9:"Shift+9",
+    up2:"Alt+2",up3:"Alt+3",up4:"Alt+4",up5:"Alt+5",up6:"Alt+6",up7:"Alt+7",up8:"Alt+8",dn2:"Alt+Shift+2",dn3:"Alt+Shift+3",dn4:"Alt+Shift+4",dn5:"Alt+Shift+5",dn6:"Alt+Shift+6",dn7:"Alt+Shift+7",dn8:"Alt+Shift+8",
+    voiceT:"V",voice1:"Shift+V",flip:"K",staffUp:"Ctrl+Shift+Up",staffDown:"Ctrl+Shift+Down",first:"Home",last:"End",goBar:"Ctrl+G",selPart:"Ctrl+A",selAll:"Ctrl+Shift+A",
+    cresc:"Shift+, <",dim:"Shift+. >","art:trill":"Shift+T",modeNote:"Ctrl+2",modeArt:"Ctrl+3",modeOrn:"Ctrl+4",modeDyn:"Ctrl+5",
+    addBar:"Ctrl+Shift+Enter",brkLine:"Ctrl+Enter",rs:"[",re:"]",resume:"Shift+Space",playStart:"Ctrl+Space",loop:"L",zoom100:"Ctrl+0",fit:"Ctrl+1",full:"Ctrl+Shift+F",panels:"Ctrl+\\",help:"Alt+/ ?",
+    "na:ペダル":"P","na:オッターヴァ":"Ctrl+Shift+8 Ctrl+Shift+9","na:和音記号（ローマ数字）":"Ctrl+Shift+K","na:数字付き低音":"Ctrl+B"},
+  sibelius:{...COMMON,
+    dur1:"Num6",dur2:"Num5",dur4:"Num4",dur8:"Num3",dur16:"Num2",dur32:"Num1",rest:"Num0",dot:"Num.",tie:"NumEnter",natural:"Num7",sharp:"Num8",flat:"Num9","art:accent":"Num/","art:stacc":"Num*","art:tenuto":"Num-",respell:"Enter",brkLine:"Enter",brkPage:"Ctrl+Enter",
+    tu2:"Ctrl+2",tu3:"Ctrl+3",tu4:"Ctrl+4",tu5:"Ctrl+5",tu6:"Ctrl+6",tu7:"Ctrl+7",tu9:"Ctrl+9",
+    up2:"2",up3:"3",up4:"4",up5:"5",up6:"6",up7:"7",up8:"8",up9:"9",dn2:"Shift+2",dn3:"Shift+3",dn4:"Shift+4",dn5:"Shift+5",dn6:"Shift+6",dn7:"Shift+7",dn8:"Shift+8",dn9:"Shift+9",
+    voice0:"Alt+1",voice1:"Alt+2",flip:"X",staffUp:"Ctrl+Alt+Up",staffDown:"Ctrl+Alt+Down",extPrevBar:"Ctrl+Shift+Left",extNextBar:"Ctrl+Shift+Right",goBar:"Ctrl+Alt+G",selAll:"Ctrl+A",
+    cresc:"H",dim:"Shift+H",clef:"Q",key:"K",ts:"T",lines:"L",symbols:"Z",reh:"Ctrl+R",tempo:"Ctrl+Alt+T",addPart:"I",transpose:"Shift+T",
+    endBar:"Ctrl+B",addBar:"Ctrl+Shift+B",addBars:"Alt+B",playFrom:"P",replay:"Ctrl+Space",playStart:"Ctrl+[",mixer:"M",partView:"W",scrollView:"Shift+P",zoom100:"Ctrl+1",fit:"Ctrl+0",full:"Ctrl+U",panels:"Ctrl+Alt+X Ctrl+\\",help:"F1 ?"}
+};
+/* Flat.io 式で、数字キーの役割を切り替えたとき（Ctrl+3〜5） */
+const KEYMODES={
+  modeArt:["art:stacc","art:stiss","art:tenuto","portato","art:marcato","art:accent","art:fermata","art:upbow","art:downbow"],
+  modeOrn:["art:trill","art:mordent","art:prall","art:turn","na:転回ターン","na:トレモロ","na:グリッサンド"],
+  modeDyn:["ppp","pp","p","mp","mf","f","ff","fff","sfz"].map(d=>"dyn:"+d)
+};
+const KEYSETS=[["flat","Flat.io 式"],["sibelius","Sibelius 式"]];
+const keyList=(set,cmd)=>(KEYMAPS[set][cmd]||"").split(" ").filter(Boolean);
+const KEYIDX={};for(const s in KEYMAPS){const m=KEYIDX[s]=new Map();for(const c in KEYMAPS[s])for(const k of keyList(s,c))if(!m.has(k))m.set(k,c)}
+/* 押したキーの書き方の候補（先のものを優先）。数字は段の位置、記号は印字された文字で見る（日本語配列でも使えるように） */
+const KEYNAME={ArrowUp:"Up",ArrowDown:"Down",ArrowLeft:"Left",ArrowRight:"Right"," ":"Space"},UNSHIFT={"_":"-","+":"=","~":"=","<":",",">":".","?":"/"};
+function keyCands(e){
+  const code=e.code||"",pre=s=>(e.ctrlKey||e.metaKey?"Ctrl+":"")+(e.altKey?"Alt+":"")+(s?"Shift+":""),sh=!!e.shiftKey;let k=e.key==="¥"?"\\":e.key;
+  if(code.startsWith("Numpad")){const n=k==="Enter"||/^[\d+\-*/]$/.test(k)?k:k==="."||k===","?".":null;if(n)return[pre(sh)+"Num"+n,pre(sh)+n]}
+  const d=/^Digit(\d)$/.exec(code);if(d)return[pre(sh)+d[1]];
+  if(/^[a-z]$/i.test(k))return[pre(sh)+k.toUpperCase()];if(e.altKey&&/^Key[A-Z]$/.test(code))return[pre(sh)+code[3]];
+  if(k.length>1||k===" ")return[pre(sh)+(KEYNAME[k]||k)];
+  const out=[pre(false)+k];if(sh&&UNSHIFT[k])out.push(pre(true)+UNSHIFT[k]);if(k==="^")out.push(pre(false)+"=");return out;
+}
+/* 押したキー → 操作の名前。音名は "note:C"、和音に足すのは "chord:C" */
+function keyCmd(e,set,mode){
+  for(const c of keyCands(e)){const n=/^(Shift\+)?([A-G])$/.exec(c);if(n)return(n[1]?"chord:":"note:")+n[2];
+    if(set==="flat"&&KEYMODES[mode]&&/^[1-9]$/.test(c))return KEYMODES[mode][c-1]||null;const x=KEYIDX[set].get(c);if(x)return x}
+  return null;
+}
+/* 画面に出す書き方。複数なら、同じ修飾キーと続き番号をまとめる */
+const keyShow=k=>k.replace(/Num(?=.)/,"テンキー ").replace(/Left$/,"←").replace(/Right$/,"→").replace(/Up$/,m=>/PageUp$/.test(k)?m:"↑").replace(/Down$/,m=>/PageDown$/.test(k)?m:"↓").replace("Escape","Esc").replace(/([,.])$/,(m,c)=>c+(c===","?"（カンマ）":"（ピリオド）"));
+function keyJoin(L){
+  L=L.map(keyShow);if(L.length<2)return L[0]||"";const P=/^((?:Ctrl\+|Alt\+|Shift\+|テンキー )*)([\s\S]+)$/,q=L.map(k=>P.exec(k)),same=q.every(m=>m[1]===q[0][1]);if(!same)return L.join(" ・ ");
+  const t=q.map(m=>m[2]),run=t.length>3&&t.every((x,i)=>/^\d$/.test(x)&&(!i||+x===+t[i-1]+1));return q[0][1]+(run?t[0]+"〜"+t[t.length-1]:t.join("・"));
+}
+/* 操作に付いたキー（先頭の 1 つ）。Flat.io 式の切り替え先にあるものは「Ctrl+3 → 1」 */
+function keyFor(set,cmd){const k=keyList(set,cmd)[0];if(k)return keyShow(k);if(set==="flat")for(const m in KEYMODES){const i=KEYMODES[m].indexOf(cmd);if(i>=0)return keyShow(keyList(set,m)[0])+" → "+(i+1)}return""}
+/* 一覧。[見出し, [[説明, 操作の並び か 文字], …]]。その割り当てにない操作の行は出さない */
+const KEYROWS=[["入力",[["入力の入り切り",["input"]],["音を置く ／ 和音に足す","A〜G ／ Shift+A〜G"],["音価（全・2 分・4 分・8 分・16 分・32 分）",["dur1","dur2","dur4","dur8","dur16","dur32"]],["音価を長く・短く",["durUp","durDown"]],["付点",["dot"]],["休符",["rest"]],["次の音の ♯・♭・♮（選択中は変える）",["sharp","flat","natural"]],["直前の音の ♯・♭・♮",["sharpLast","flatLast","naturalLast"]],["タイ",["tie"]],["連符（2〜7・9）",["tu2","tu3","tu4","tu5","tu6","tu7","tu9"]],["上に音程を足す（2 度から）",["up2","up3","up4","up5","up6","up7","up8","up9"]],["下に音程を足す（2 度から）",["dn2","dn3","dn4","dn5","dn6","dn7","dn8","dn9"]],["声部 1・2",["voice0","voice1"]],["声部の切り替え ／ 声部 2",["voiceT","voice1"],"voiceT"]]],
+["編集",[["調に沿って上げる・下げる",["diaUp","diaDown"]],["1 オクターブ上げる・下げる",["octUp","octDown"]],["半音上げる・下げる",["semiUp","semiDown"]],["異名同音に替える",["respell"]],["移調",["transpose"]],["棒の向きを逆にする",["flip"]],["前後の音へ",["prev","next"]],["前後の小節へ",["prevBar","nextBar"]],["パートの最初・最後へ",["first","last"]],["小節番号へ移る",["goBar"]],["上下の段へ",["staffUp","staffDown"]],["和音の中の音を選ぶ",["headUp","headDown"]],["選択を前後に広げる",["extPrev","extNext"]],["選択を小節ごとに広げる",["extPrevBar","extNextBar"]],["選択を上下の段に広げる",["extUp","extDown"]],["今のパートを選択",["selPart"]],["すべてを選択",["selAll"]],["取り消し・やり直し",["undo","redo"]],["切り取り・コピー・貼り付け",["cut","copy","paste"]],["選んだ範囲を後ろにくり返す",["repeat"]],["選んだものを削除",["del","backDel"]]]],
+["記号",[["スラー",["slur"]],["クレッシェンド・デクレッシェンド",["cresc","dim"]],["数字キーの役割：音価・奏法・装飾・強弱",["modeNote","modeArt","modeOrn","modeDyn"]],["トリル",["art:trill"]],["アクセント・スタッカート・テヌート",["art:accent","art:stacc","art:tenuto"]],["歌詞・コードネーム・文字",["ly","ch","tx"]],["音部記号・調号・拍子",["clef","key","ts"]],["線・記号のパレット",["lines","symbols"]],["練習番号",["reh"]],["速度のことば",["tempo"]]]],
+["小節とパート",[["小節を後ろに足す",["addBar"]],["小節を末尾に足す",["endBar"]],["小節をまとめて足す",["addBars"]],["小節を削除",["delBars"]],["反復の開始・終了",["rs","re"]],["改行（小節を選んで）",["brkLine"]],["改ページ（小節を選んで）",["brkPage"]],["パートを追加",["addPart"]],["総譜とパート譜の切り替え",["partView"]],["パートと音量",["mixer"]]]],
+["再生と表示",[["再生・停止",["play"]],["選んだ所から再生",["playFrom"]],["止めた所から再生",["resume"]],["もう一度再生",["replay"]],["先頭へ",["playStart"]],["くり返し再生",["loop"]],["拡大・縮小",["zoomIn","zoomOut"]],["100%",["zoom100"]],["幅に合わせる",["fit"]],["横に流す",["scrollView"]],["全画面",["full"]],["パネルを隠す",["panels"]],["やめる・閉じる",["esc"]],["ショートカット一覧",["help"]]]],
+["ファイル",[["開く・保存",["open","save"]],["書き出し",["export"]],["印刷",["print"]]]]];
+const keyRows=set=>KEYROWS.map(([h,L])=>[h,L.map(([a,c,need])=>{if(typeof c==="string")return[a,c];const q=c.map(x=>keyList(set,x)[0]);return(need?KEYMAPS[set][need]:q[0])?[a,keyJoin(q.filter(Boolean))]:null}).filter(Boolean)]);
+
+/* =========================================================
    画面の共通の部品（スタイルガイドの JS をもとにしたもの）
    ========================================================= */
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -1648,7 +1727,10 @@ $$("[data-theme-toggle]").forEach(b=>b.addEventListener("click",()=>applyTheme(T
 /* ---------- お知らせ ---------- */
 function toast(msg,err){const t=el("div",{class:"toast"+(err?" err":"")},msg);$("#toasts").append(t);setTimeout(()=>t.remove(),err?6000:2600)}
 
-/* ---------- メニュー。項目 = [名前, キー, 関数, {off, on, sub}] か "-" ---------- */
+/* ---------- キーの割り当て。画面の案内は、操作の名前から今のキーを引いて出す ---------- */
+const KB={set:LS.get("keys","flat"),mode:"modeNote"};if(!KEYMAPS[KB.set])KB.set="flat";const kbd=c=>c?keyTxt(keyFor(KB.set,c)):"";
+
+/* ---------- メニュー。項目 = [名前, 操作の名前, 関数, {off, on, sub}] か "-" ---------- */
 let OPEN=null,subT=0;
 function fadeOut(m){m.classList.add("out");m.inert=true;setTimeout(()=>m.remove(),180)}
 function closeSub(){if(!OPEN||!OPEN.sub)return;fadeOut(OPEN.sub);OPEN.parent.setAttribute("aria-expanded","false");OPEN.sub=OPEN.parent=null}
@@ -1657,7 +1739,7 @@ function buildMenu(items){
   const m=el("div",{class:"menu ed",role:"menu"});
   for(const it of items){if(!it)continue;if(it==="-"){m.append(el("div",{class:"msep"}));continue}const[l,k,fn,o={}]=it,b=el("button",{type:"button",class:"mi",role:"on"in o?"menuitemcheckbox":"menuitem","aria-checked":"on"in o?String(!!o.on):null},el("span",null,l));b.disabled=!!o.off;
     if(o.sub){b.subItems=o.sub;b.setAttribute("aria-haspopup","true");b.setAttribute("aria-expanded","false");b.append(el("i",{class:"ar","aria-hidden":"true"}));b.addEventListener("pointerenter",()=>{clearTimeout(subT);subT=setTimeout(()=>openSub(b),80)});b.addEventListener("click",()=>{clearTimeout(subT);openSub(b)})}
-    else{if(k)b.append(el("kbd",null,keyTxt(k)));b.addEventListener("click",()=>{closeMenu();fn&&fn()})}m.append(b)}
+    else{const q=kbd(k);if(q)b.append(el("kbd",null,q));b.addEventListener("click",()=>{closeMenu();fn&&fn()})}m.append(b)}
   return m;
 }
 function openMenu(items,x,y,btn){closeMenu();const m=buildMenu(items);document.body.append(m);m.style.left=clamp(x,4,innerWidth-m.offsetWidth-4)+"px";m.style.top=clamp(y,4,Math.max(4,innerHeight-m.offsetHeight-4))+"px";
@@ -1718,11 +1800,11 @@ function download(blob,name){const a=el("a",{href:URL.createObjectURL(blob),down
 const fileName=s=>(s||"無題").replace(/[\\/:*?"<>|\x00-\x1f]/g,"_").trim().slice(0,80)||"無題";
 
 /* ---------- キーの一覧 ---------- */
-const KEYS=[["入力",[["入力の入り切り","N"],["音を置く ／ 和音に足す","A〜G ／ Shift+A〜G"],["音価（32 分・16 分・8 分・4 分・2 分・全）","2・3・4・5・6・7"],["付点","."],["休符","0"],["次の音の ♯・♭・♮（選択中は変える）","+・-・="],["直前の音とタイでつなぐ","T"],["連符","Ctrl+2〜7"],["声部 1・2","Ctrl+Alt+1・2"]]],
-["編集",[["半音上げる・下げる","↑・↓"],["1 オクターブ上げる・下げる","Shift+↑・↓"],["調に沿って上げる・下げる","Alt+↑・↓"],["異名同音に替える","J"],["前後の音 ／ 小節へ","←・→ ／ Ctrl+←・→"],["選択を広げる","Shift+←・→"],["上下の段へ","Alt+←・→"],["取り消し ／ やり直し","Ctrl+Z ／ Ctrl+Shift+Z"],["コピー・切り取り・貼り付け","Ctrl+C・X・V"],["選んだ範囲を後ろにくり返す","R"],["すべてを選択","Ctrl+A"],["選んだものを削除","Delete"]]],
-["記号",[["スラー","S"],["クレッシェンド ／ デクレッシェンド","< ／ >"],["スタッカート・テヌート・アクセント・マルカート","Shift+S・N・V・O"],["歌詞 ／ コードネーム","Ctrl+L ／ Ctrl+K"],["小節を後ろに足す","Ctrl+B"]]],
-["再生とファイル",[["再生・停止","Space"],["開く ／ 保存","Ctrl+O ／ Ctrl+S"],["書き出し ／ 印刷","Ctrl+E ／ Ctrl+P"],["拡大・縮小","Ctrl+ホイール ／ つまむ"],["幅に合わせる ／ 100%","Ctrl+0 ／ Ctrl+1"],["パネルを隠す","Ctrl+\\"],["やめる・閉じる","Esc"],["ショートカット一覧","?"]]]];
-const keyTable=()=>el("table",{class:"kt"},el("tbody",null,KEYS.map(([h,L])=>[el("tr",null,el("th",{colspan:2},h)),L.map(([a,b])=>el("tr",null,el("td",null,a),el("td",null,keyTxt(b))))])));
+function drawKeys(box){box.replaceChildren(chips(KEYSETS,KB.set,setKeys),el("p",{class:"hint"},KB.set==="flat"?"テンキーの数字も同じ働きをします。":"音価や臨時記号はテンキーで選びます。テンキーのないキーボードには Flat.io 式が向いています。"),el("table",{class:"kt"},el("tbody",null,keyRows(KB.set).map(([h,L])=>[el("tr",null,el("th",{colspan:2},h)),L.map(([a,b])=>el("tr",null,el("td",null,a),el("td",null,keyTxt(b))))]))));return box}
+const keyTable=()=>drawKeys(el("div",{class:"keys"}));
+/* 操作の名前を持つボタンの説明を、今のキーに合わせる */
+const relabel=(r=document)=>$$("[data-cmd]",r).forEach(b=>{b.title=ttl(b.dataset.label,b.dataset.cmd)});
+function setKeys(v){KB.set=v;KB.mode="modeNote";LS.set("keys",v);$$(".keys").forEach(drawKeys);relabel();if(E.S){refreshLeft(true);refresh()}}
 
 /* =========================================================
    編集画面
@@ -1900,9 +1982,10 @@ work.addEventListener("touchmove",e=>{if(pinch&&e.touches.length===2){e.preventD
 /* ---------- 再生 ---------- */
 let head=null,raf=0,nowIds=new Set();
 function loopRange(P){const b=barsOf();if(!E.loop)return null;if(!b||E.input||!E.sel.length)return[0,P.ticks];const k=P.bars.findIndex(x=>x.mi===b[0]);if(k<0)return[0,P.ticks];let j=k;while(j+1<P.bars.length&&P.bars[j].mi!==b[1]&&P.bars[j+1].mi===P.bars[j].mi+1)j++;return[P.bars[k].t,P.bars[j].t+P.bars[j].cap]}
-function play(){
-  if(PL.on)return stopPlay();closeInline(true);const P=perform(E.S);if(!P.notes.length&&!PL.metro)return toast("先に音を入力してください");let from=0;const o=!E.input&&selObjs()[0],b=o&&P.bars.find(b=>b.mi===o.mi);if(b)from=b.t+o.t;else if(!o&&E.resume)from=Math.min(E.resume,P.ticks-1);
-  try{PL.play(P,E.S,{from,loop:loopRange(P)})}catch(err){return toast("音を出せませんでした（このブラウザは Web Audio に対応していません）",true)}
+/* bar：小節の頭から、resume：選択によらず止めた所から、replay：前に始めた所から */
+function play({bar=false,resume=false,replay=false}={}){
+  if(PL.on)return stopPlay();closeInline(true);const P=perform(E.S);if(!P.notes.length&&!PL.metro)return toast("先に音を入力してください");let from=0;const o=!E.input&&!resume&&!replay&&selObjs()[0],b=o&&P.bars.find(b=>b.mi===o.mi);if(replay)from=Math.min(E.from||0,P.ticks-1);else if(b)from=b.t+(bar?0:o.t);else if(!o&&E.resume)from=Math.min(E.resume,P.ticks-1);
+  E.from=from;try{PL.play(P,E.S,{from,loop:loopRange(P)})}catch(err){return toast("音を出せませんでした（このブラウザは Web Audio に対応していません）",true)}
   head=el("div",{class:"phead"});raf=requestAnimationFrame(follow);refreshBar()}
 function stopPlay(rewind){if(PL.on){const t=PL.pos();E.resume=rewind?0:t||0;PL.stop()}else if(rewind)E.resume=0;cancelAnimationFrame(raf);if(head){head.remove();head=null}markNow(new Set());refreshBar()}
 PL.onEnd=()=>{E.resume=0;stopPlay(true)};
@@ -1923,36 +2006,37 @@ function onMidi(e){const[s,m,v]=e.data,c=s&240;if(c===128||c===144&&!v){held.del
    道具の帯・パネル・メニュー・キー・起動画面・保存
    ========================================================= */
 $("#glyphDefs").innerHTML=glyphDefs(Object.keys(GLYPHS));
-const DUR_NAME={1:"全音符",2:"2 分音符",4:"4 分音符",8:"8 分音符",16:"16 分音符",32:"32 分音符"},DUR_KEY={1:7,2:6,4:5,8:4,16:3,32:2};
-const ART_NAME={stacc:["スタッカート","Shift+S","staccA"],tenuto:["テヌート","Shift+N","tenutoA"],accent:["アクセント","Shift+V","accentA"],marcato:["マルカート","Shift+O","marcA"],stiss:["スタッカーティッシモ","","stissA"],fermata:["フェルマータ","","fermataA"],trill:["トリル","","trill"],turn:["ターン","","turn"],prall:["プラルトリラー","","prall"],mordent:["モルデント","","mordent"],upbow:["アップボウ","","upBow"],downbow:["ダウンボウ","","downBow"],arpeggio:["アルペジオ","","arpeggio"],breath:["ブレス","","breath"]};
-const ACC_NAME=[[-2,"ダブルフラット","","dflat"],[-1,"フラット","-","flat"],[0,"ナチュラル","=","natural"],[1,"シャープ","+","sharp"],[2,"ダブルシャープ","","dsharp"]];
-const ttl=(n,k)=>k?`${n}（${keyTxt(k)}）`:n;
+const DUR_NAME={1:"全音符",2:"2 分音符",4:"4 分音符",8:"8 分音符",16:"16 分音符",32:"32 分音符"};
+const ART_NAME={stacc:["スタッカート","","staccA"],tenuto:["テヌート","","tenutoA"],accent:["アクセント","","accentA"],marcato:["マルカート","","marcA"],stiss:["スタッカーティッシモ","","stissA"],fermata:["フェルマータ","","fermataA"],trill:["トリル","","trill"],turn:["ターン","","turn"],prall:["プラルトリラー","","prall"],mordent:["モルデント","","mordent"],upbow:["アップボウ","","upBow"],downbow:["ダウンボウ","","downBow"],arpeggio:["アルペジオ","","arpeggio"],breath:["ブレス","","breath"]};
+const ACC_NAME=[[-2,"ダブルフラット","","dflat"],[-1,"フラット","flat","flat"],[0,"ナチュラル","natural","natural"],[1,"シャープ","sharp","sharp"],[2,"ダブルシャープ","","dsharp"]];
+const ttl=(n,c)=>{const k=kbd(c).replace(/（.*）/,"");return k?`${n}（${k}）`:n};
 const artIcon=a=>["stacc","tenuto","accent","marcato","stiss"].includes(a)?gsvg([["head4",-.59,1.1,1],[ART_NAME[a][2],-GW(ART_NAME[a][2])/2,-.4,1]],[-2.2,-2.4,4.4,4.8]):a==="arpeggio"?`<svg class="g" viewBox="-2.4 -2.4 4.8 4.8" aria-hidden="true"><use href="#g-arpeggio" transform="translate(.25 2) rotate(-90) scale(.004)"/><use href="#g-arpeggio" transform="translate(.25 1) rotate(-90) scale(.004)"/><use href="#g-arpeggio" transform="translate(.25 0) rotate(-90) scale(.004)"/><use href="#g-arpeggio" transform="translate(.25 -1) rotate(-90) scale(.004)"/></svg>`:gico(ART_NAME[a][2],a==="fermata"||a==="turn"||a==="prall"||a==="mordent"?3.8:3.4);
-const tool=(id,label,key,html,fn,at={})=>el("button",{class:"tool",type:"button",id,"aria-label":label,title:ttl(label,key),html,onclick:fn,"aria-pressed":"false",...at});
+const tool=(id,label,key,html,fn,at={})=>el("button",{class:"tool",type:"button",id,"aria-label":label,title:ttl(label,key),"data-cmd":key||null,"data-label":key?label:null,html,onclick:fn,"aria-pressed":"false",...at});
 
 /* ---------- 道具の帯 ---------- */
 (function(){
   const T=$("#tbar"),vs=()=>el("div",{class:"vs"}),svg=n=>`<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-  T.append(tool("tIn","入力","N",svg("pen"),()=>setInput(!E.input)),vs());
-  for(const d of DURS)T.append(tool("tD"+d,DUR_NAME[d],String(DUR_KEY[d]),gsvg([["met"+d,-.75,1.35,.95]],[-2.1,-2.6,4.4,4.8]),()=>setDur(d)));
-  T.append(tool("tDot","付点",".",gsvg([["head4",-1,0,1],["metDot",.7,0,1.3]],[-2.1,-2.3,4.4,4.6]),()=>toggleDot()),tool("tRest","休符","0",gico("rest4",4.4),()=>{if(E.input){E.rest=!E.rest;refreshBar();drawOver()}else doRest()}),
-    tool("tTie","タイ","T",gsvg([["head4",-2.3,.6,1],["head4",1.1,.6,1]],[-2.8,-2.8,5.6,5.6],'<path d="M-1.6 -.4C-.8 -1.6 .9 -1.6 1.7 -.4C.9 -1.2 -.8 -1.2 -1.6 -.4Z"/>'),doTie));
+  T.append(tool("tIn","入力","input",svg("pen"),()=>setInput(!E.input)),vs());
+  for(const d of DURS)T.append(tool("tD"+d,DUR_NAME[d],"dur"+d,gsvg([["met"+d,-.75,1.35,.95]],[-2.1,-2.6,4.4,4.8]),()=>setDur(d)));
+  T.append(tool("tDot","付点","dot",gsvg([["head4",-1,0,1],["metDot",.7,0,1.3]],[-2.1,-2.3,4.4,4.6]),()=>toggleDot()),tool("tRest","休符","rest",gico("rest4",4.4),()=>{if(E.input){E.rest=!E.rest;refreshBar();drawOver()}else doRest()}),
+    tool("tTie","タイ","tie",gsvg([["head4",-2.3,.6,1],["head4",1.1,.6,1]],[-2.8,-2.8,5.6,5.6],'<path d="M-1.6 -.4C-.8 -1.6 .9 -1.6 1.7 -.4C.9 -1.2 -.8 -1.2 -1.6 -.4Z"/>'),doTie));
   const tu=tool("tTu","連符","",gsvg([["tu3",-.6,.8,1.2]],[-2.3,-2.3,4.6,4.6],'<path d="M-2 -.6V-1.3H2V-.6" fill="none" stroke="currentColor" stroke-width=".18" transform="translate(0 -.4)"/>'),null,{"aria-haspopup":"true"});tu.removeAttribute("aria-pressed");T.append(tu,vs());menuButton(tu,tupletMenu);
   for(const[a,n,k,g]of ACC_NAME)T.append(tool("tA"+a,n,k,gico(g,3.9),()=>doAcc(a)));T.append(vs());
-  for(const a of["stacc","tenuto","accent","marcato","fermata"])T.append(tool("tR"+a,ART_NAME[a][0],ART_NAME[a][1],artIcon(a),()=>doArt(a)));T.append(vs());
-  for(const v of[0,1])T.append(tool("tV"+v,"声部 "+(v+1),"Ctrl+Alt+"+(v+1),"",()=>doVoice(v),{class:"tool t2"}));$("#tV0").textContent="声部 1";$("#tV1").textContent="2";
-  const ib=(id,label,key,n,fn,cls="ib",tg)=>el("button",{class:cls,type:"button",id,"aria-label":label,title:ttl(label,key),html:svg(n),onclick:fn,"aria-pressed":tg?"false":null});
-  T.append(el("div",{class:"tr"},el("span",{class:"tm mono",id:"tm"},"0:00"),ib("tStart","先頭へ","","stepb",()=>{const on=PL.on;stopPlay(true);if(!on&&!E.input)setSel([]);if(on){E.sel=[];play()}work.scrollTop=0;work.scrollLeft=0;refresh();markSel()}),ib("tPlay","再生","Space","play",()=>play()),ib("tLoop","くり返し","","loop",()=>{E.loop=!E.loop;if(PL.on){stopPlay();play()}refreshBar()},"ib",true),
+  for(const a of["stacc","tenuto","accent","marcato","fermata"])T.append(tool("tR"+a,ART_NAME[a][0],"art:"+a,artIcon(a),()=>doArt(a)));T.append(vs());
+  for(const v of[0,1])T.append(tool("tV"+v,"声部 "+(v+1),"voice"+v,"",()=>doVoice(v),{class:"tool t2"}));$("#tV0").textContent="声部 1";$("#tV1").textContent="2";
+  const ib=(id,label,key,n,fn,cls="ib",tg)=>el("button",{class:cls,type:"button",id,"aria-label":label,title:ttl(label,key),"data-cmd":key||null,"data-label":key?label:null,html:svg(n),onclick:fn,"aria-pressed":tg?"false":null});
+  T.append(el("div",{class:"tr"},el("span",{class:"tm mono",id:"tm"},"0:00"),ib("tStart","先頭へ","playStart","stepb",()=>toStart()),ib("tPlay","再生","play","play",()=>play()),ib("tLoop","くり返し","loop","loop",()=>toggleLoop(),"ib",true),
     el("button",{class:"ib",type:"button",id:"tMet","aria-label":"メトロノーム",title:"メトロノーム","aria-pressed":"false",html:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l4 18H5zM6.500 16h11M12 16l5-10"/></svg>',onclick:()=>{PL.metro=!PL.metro;refreshBar()}}),el("button",{class:"tool t2",type:"button",id:"tRate",title:"再生の速さ","aria-haspopup":"true"},"100%")));
   menuButton($("#tRate"),()=>[...[50,60,70,80,90,100,110,125,150].map(r=>[r+"%","",()=>{PL.rate=r/100;if(PL.on){stopPlay();const s=E.sel;E.sel=[];play();E.sel=s}refreshBar()},{on:Math.round(PL.rate*100)===r}]),"-",["1 小節の予備拍","",()=>{PL.count=!PL.count},{on:PL.count}]]);
 })();
-function tupletMenu(){const o=!E.input&&selObjs()[0];return[...[3,2,4,5,6,7].map(n=>[n+" 連符","Ctrl+"+n,()=>doTuplet(n)]),"-",["連符をやめる","",()=>{let id;edit("連符をやめる",S=>{id=breakTuplet(S,o.e.id)});if(id)setSel([{id}])},{off:!(o&&o.e.tu)}]]}
+const toStart=()=>{const on=PL.on;stopPlay(true);if(!on&&!E.input)setSel([]);if(on){E.sel=[];play()}work.scrollTop=0;work.scrollLeft=0;refresh();markSel()},toggleLoop=()=>{E.loop=!E.loop;if(PL.on){stopPlay();play()}refreshBar()};
+function tupletMenu(){const o=!E.input&&selObjs()[0];return[...[3,2,4,5,6,7,9].map(n=>[n+" 連符","tu"+n,()=>doTuplet(n)]),"-",["連符をやめる","",()=>{let id;edit("連符をやめる",S=>{id=breakTuplet(S,o.e.id)});if(id)setSel([{id}])},{off:!(o&&o.e.tu)}]]}
 const press=(id,v)=>{const b=$("#"+id);if(b)b.setAttribute("aria-pressed",String(!!v))};
 function refreshBar(){
   if(!E.S)return;const L=selObjs(),e=E.input?null:L.length?L[0].e:null,d=e?(e.mr?0:e.d):E.dur,dt=e?e.dots||0:E.dots;press("tIn",E.input);for(const x of DURS)press("tD"+x,x===d);press("tDot",dt);press("tRest",E.input?E.rest:e&&e.r);press("tTie",e&&e.n&&e.n.some(n=>n.t));
   let al=null;if(E.input)al=E.acc;else if(L.length===1&&e.n&&(e.n.length===1||E.sel[0].n!=null)){const n=e.n[E.sel[0].n||0];if(n)al=toDisp(n,trAt(L[0].pi,L[0].mi)).a}for(const[a]of ACC_NAME)press("tA"+a,a===al);
   const ar=(L[0]&&L[0].e.ar)||[];for(const a of["stacc","tenuto","accent","marcato","fermata"])press("tR"+a,ar.includes(a));const v=E.input?E.cur.vi:L.length?L[0].vi:E.voice;press("tV0",v===0);press("tV1",v===1);
-  press("tLoop",E.loop);press("tMet",PL.metro);const p=$("#tPlay"),on=PL.on;p.innerHTML=`<svg class="i" aria-hidden="true"><use href="#i-${on?"pause":"play"}"/></svg>`;p.setAttribute("aria-label",on?"停止":"再生");p.title=ttl(on?"停止":"再生","Space");$("#tRate").textContent=Math.round(PL.rate*100)+"%";
+  press("tLoop",E.loop);press("tMet",PL.metro);const p=$("#tPlay"),on=PL.on;p.innerHTML=`<svg class="i" aria-hidden="true"><use href="#i-${on?"pause":"play"}"/></svg>`;p.setAttribute("aria-label",on?"停止":"再生");p.dataset.label=on?"停止":"再生";p.title=ttl(p.dataset.label,"play");$("#tRate").textContent=Math.round(PL.rate*100)+"%";
   if(!on){const s=E.resume||0;$("#tm").textContent=s?clock(perform(E.S),s):"0:00"}
 }
 
@@ -1960,11 +2044,12 @@ function refreshBar(){
 function refreshStatus(){
   const L=selObjs(),at=E.ix.at;let p="",s="";if(E.input){const c=E.cur,a=at[Math.min(c.mi,at.length-1)],beat=WHOLE/a.ts.d;p=`${c.mi<at.length?a.num:a.num+1} 小節 ${+(c.t/beat+1).toFixed(2)} 拍`;s=`入力　${E.S.parts[c.pi].name}　声部 ${c.vi+1}`}
   else if(L.length){const o=L[0],a=at[o.mi],b=barsOf();p=b[0]===b[1]?`${a.num} 小節`+(L.length===1&&!o.e.mr?` ${+(o.t/(WHOLE/a.ts.d)+1).toFixed(2)} 拍`:""):`${a.num}〜${at[b[1]].num} 小節`;const nn=L.reduce((t,o)=>t+(o.e.n?o.e.n.length:0),0);s=L.length===1?(o.e.n?(E.sel[0].n!=null&&o.e.n[E.sel[0].n]?[o.e.n[E.sel[0].n]]:o.e.n).map(n=>pitchName(toDisp(n,trAt(o.pi,o.mi)))).join(" "):"休符"):nn?`${nn} 個の音符`:"休符"}
-  else p=`${E.S.measures.length} 小節`;$("#sPos").textContent=p;$("#sSel").textContent=s;$("#sView").textContent=(E.part==null?"総譜":E.S.parts[E.part].name)+(E.S.parts.some(p=>INST[p.inst].tr[1]%12)?"　"+(E.concert?"実音":"移調譜"):"");
+  else p=`${E.S.measures.length} 小節`;$("#sPos").textContent=p;$("#sSel").textContent=s;$("#sView").textContent=(E.part==null?"総譜":E.S.parts[E.part].name)+(E.S.parts.some(p=>INST[p.inst].tr[1]%12)?"　"+(E.concert?"実音":"移調譜"):"")+(KB.mode==="modeNote"?"":"　数字キー："+MODE_NAME[KB.mode][0]);
 }
 
 /* ---------- 左のパネル ---------- */
 let leftKey="";
+const MODE_NAME={modeNote:["音価"],modeArt:["奏法","p-art"],modeOrn:["装飾","p-art"],modeDyn:["強弱","p-dyn"]};
 function refreshLeft(force){
   const S=E.S,key=E.tab+JSON.stringify(S.parts.map(p=>[p.id,p.inst,p.name,p.mute,p.solo]))+E.part+(E.tab==="parts"&&selObjs()[0]?selObjs()[0].pi:"");if(key===leftKey&&!force)return;leftKey=key;$$("#lTabs .tab").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.t===E.tab)));const B=$("#lBody"),st=B.scrollTop;B.replaceChildren(E.tab==="parts"?partsPanel():marksPanel());B.scrollTop=st;
   $("#lTools").replaceChildren(E.tab==="parts"?el("button",{class:"ib sm",type:"button","aria-label":"パートを追加",title:"パートを追加",html:'<svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>',onclick:addPartDlg}):"");
@@ -1990,12 +2075,12 @@ function marksPanel(){
     section("p-clef","音部記号","Clef",pal(Object.entries(CLEFS).map(([k,c])=>t(c.name,gsvg([[c.g,-1.35,c.y-2,1]],[-3.6,-3.9,7.2,7.8]),()=>setClef(k))))),
     section("p-key","調号","Key",el("div",{class:"chips"},[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(k=>ch(KEY_NAMES[k][0],()=>setKey(k),`${k?(k>0?"♯":"♭")+" "+Math.abs(k)+" つ":"調号なし"}（${KEY_NAMES[k].join(" ／ ")}）`))),{open:false}),
     section("p-ts","拍子","Time",el("div",{class:"chips"},[[4,4],[3,4],[2,4],[2,2],[6,8],[3,8],[9,8],[12,8],[5,4],[7,8]].map(([n,d])=>ch(n+"/"+d,()=>setTS({n,d}))),ch("C",()=>setTS({n:4,d:4,sym:"c"}),"4/4 を C で書く"),ch("¢",()=>setTS({n:2,d:2,sym:"cut"}),"2/2 を ¢ で書く"),ch("その他…",tsDialog)),{open:false}),
-    section("p-bar","小節線と反復","Barline",[pal(bl("single","普通の小節線",v=>v(0,.16)),bl("double","複縦線",v=>{v(-.3,.16);v(.3,.16)}),bl("final","終止線",v=>{v(-.4,.16);v(.3,.5)}),t("反復開始",bar(0,(v,d)=>{v(-.8,.5);v(-.1,.16);d(.5)}),()=>barEdit("反復開始",(S,a)=>{S.measures[a].rs=!S.measures[a].rs||undefined})),t("反復終了",bar(0,(v,d)=>{d(-.5);v(.1,.16);v(.8,.5)}),()=>barEdit("反復終了",(S,a,b)=>{const m=S.measures[b];m.re=m.re?undefined:2;delete m.bl})),t("セーニョ",gico("segno",4.6),()=>setMark("segno")),t("コーダ",gico("coda",5.2),()=>setMark("coda"))),
+    section("p-bar","小節線と反復","Barline",[pal(bl("single","普通の小節線",v=>v(0,.16)),bl("double","複縦線",v=>{v(-.3,.16);v(.3,.16)}),bl("final","終止線",v=>{v(-.4,.16);v(.3,.5)}),t(ttl("反復開始","rs"),bar(0,(v,d)=>{v(-.8,.5);v(-.1,.16);d(.5)}),()=>doRepeat(false)),t(ttl("反復終了","re"),bar(0,(v,d)=>{d(-.5);v(.1,.16);v(.8,.5)}),()=>doRepeat(true)),t("セーニョ",gico("segno",4.6),()=>setMark("segno")),t("コーダ",gico("coda",5.2),()=>setMark("coda"))),
       el("div",{class:"chips",style:"margin-top:8px"},ch("1.",()=>setVolta([1]),"1 番かっこ"),ch("2.",()=>setVolta([2]),"2 番かっこ"),ch("To Coda",()=>setMark("tocoda")),ch("Fine",()=>setMark("fine")),Object.entries({dc:"D.C.",dcfine:"D.C. al Fine",dccoda:"D.C. al Coda",ds:"D.S.",dsfine:"D.S. al Fine",dscoda:"D.S. al Coda"}).map(([k,l])=>ch(l,()=>barEdit("ジャンプ",(S,a,b)=>{const m=S.measures[b];m.jump=m.jump===k?undefined:k}))))]),
     section("p-dyn","強弱","Dynamics",[pal(["ppp","pp","p","mp","mf","f","ff","fff","fp","sf","sfz","rfz"].map(d=>{let x=0;const g=[...d].map(c=>{const r=[DYN_G[c],x,0,1];x+=GW(DYN_G[c]);return r}),s=Math.max(3.6,x+.6);return t(d,gsvg(g.map(q=>[q[0],q[1]-x/2,.5,1]),[-s/2,-s/2,s,s]),()=>setDyn(d))}))]),
-    section("p-line","線","Lines",pal(t(ttl("スラー","S"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M-2 .8C-1 -1 1 -1 2 .8C1 -.6 -1 -.6 -2 .8Z"/></svg>',()=>doSpan("slur","スラー")),t(ttl("クレッシェンド","<"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M2-.9L-2 0L2 .9" fill="none" stroke="currentColor" stroke-width=".16"/></svg>',()=>doSpan("cresc","クレッシェンド")),t(ttl("デクレッシェンド",">"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M-2-.9L2 0L-2 .9" fill="none" stroke="currentColor" stroke-width=".16"/></svg>',()=>doSpan("dim","デクレッシェンド")))),
-    section("p-art","奏法と装飾","Articulations",pal(Object.keys(ART_NAME).map(a=>t(ttl(ART_NAME[a][0],ART_NAME[a][1]),artIcon(a),()=>doArt(a))))),
-    section("p-txt","文字","Text",el("div",{class:"acts-l",style:"margin-top:0"},link("歌詞",()=>startText("ly"),"",ttl("歌詞","Ctrl+L")),link("歌詞をまとめて流し込む",pourDialog),link("コードネーム",()=>startText("ch"),"",ttl("コードネーム","Ctrl+K")),link("文字",()=>startText("tx")))));
+    section("p-line","線","Lines",pal(t(ttl("スラー","slur"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M-2 .8C-1 -1 1 -1 2 .8C1 -.6 -1 -.6 -2 .8Z"/></svg>',()=>doSpan("slur","スラー")),t(ttl("クレッシェンド","cresc"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M2-.9L-2 0L2 .9" fill="none" stroke="currentColor" stroke-width=".16"/></svg>',()=>doSpan("cresc","クレッシェンド")),t(ttl("デクレッシェンド","dim"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M-2-.9L2 0L-2 .9" fill="none" stroke="currentColor" stroke-width=".16"/></svg>',()=>doSpan("dim","デクレッシェンド")))),
+    section("p-art","奏法と装飾","Articulations",pal(Object.keys(ART_NAME).map(a=>t(ttl(ART_NAME[a][0],"art:"+a),artIcon(a),()=>doArt(a))))),
+    section("p-txt","文字","Text",el("div",{class:"acts-l",style:"margin-top:0"},link("歌詞",()=>startText("ly"),"",ttl("歌詞","ly")),link("歌詞をまとめて流し込む",pourDialog),link("コードネーム",()=>startText("ch"),"",ttl("コードネーム","ch")),link("文字",()=>startText("tx"),"",ttl("文字","tx")))));
 }
 const setMark=k=>barEdit("記号",(S,a,b)=>{const m=S.measures[k==="fine"||k==="tocoda"?b:a];m.mark=m.mark===k?undefined:k}),setVolta=v=>barEdit("かっこ",(S,a,b)=>{const on=JSON.stringify(S.measures[a].vo)!==JSON.stringify(v);for(let i=a;i<=b;i++)S.measures[i].vo=on?v:undefined;if(v[0]===1&&on&&!S.measures[b].re){S.measures[b].re=2;delete S.measures[b].bl}});
 async function tsDialog(){const a=E.ix.at[(barsOf()||[0])[0]].ts,n=inp(a.n,{type:"number",min:1,max:16,"data-focus":true}),d=chips([2,4,8,16].map(v=>[v,"/ "+v]),a.d);if(await dialog({title:"拍子",body:[field("拍の数",n),field("1 拍の音符",d)],okText:"変更する",cls:"confirm"}))setTS({n:clamp(Math.round(+n.value)||4,1,16),d:d.value})}
@@ -2013,14 +2098,14 @@ function noteSec(L){
     const I=INST[S.parts[o.pi].inst],m=midiOf(e.n[k]);body.push(el("div",{class:"g2"},fl("音名",sel([..."CDEFGAB"].map((c,i)=>[i,c]),mod(w.p,7),v=>put("音の高さ",w=>({p:Math.floor(w.p/7)*7+ +v,a:w.a})))),nf("オクターブ",Math.floor(w.p/7),{min:0,max:9,fn:v=>put("音の高さ",w=>({p:v*7+mod(w.p,7),a:w.a}))})),sub("臨時記号"),chips(ACC_NAME.map(([a,n])=>[a,["♭♭","♭","♮","♯","𝄪"][a+2],n]),w.a,v=>put("臨時記号",w=>({p:w.p,a:v}))),sub("臨時記号の表示"),chips([["","必要なとき"],["show","出す"],["paren","括弧付き"]],e.n[k].ac||"",v=>edit("臨時記号の表示",S=>{const n=buildIndex(S).map.get(e.id).e.n[k];if(v)n.ac=v;else delete n.ac})));
     if(m<I.lo||m>I.hi)body.push(el("p",{class:"hint"},`${plainName(I.name)}の音域の外です。`));if(I.tr[1]&&!E.concert)body.push(el("p",{class:"hint"},`実音は ${pitchName(e.n[k])} です。`))}
   else body.push(el("dl",{class:"kv"},el("dt",null,"選択"),el("dd",null,noted.length?`${noted.length} 個の音符`:"休符"),e.n&&L.length===1?[el("dt",null,"音"),el("dd",null,e.n.map(n=>pitchName(toDisp(n,trAt(o.pi,o.mi)))).join(" "))]:null,L.length===1?[el("dt",null,"長さ"),el("dd",null,e.mr?"小節全体":DUR_NAME[e.d].replace("音符",e.r?"休符":"音符")+["","（付点）","（複付点）"][e.dots||0]+(e.tu?`、${e.tu.n} 連符`:""))]:null));
-  const A=[];if(noted.length)A.push(link("オクターブ上げる",()=>doMove("oct",1),"",ttl("1 オクターブ上げる","Shift+↑")),link("下げる",()=>doMove("oct",-1),"",ttl("1 オクターブ下げる","Shift+↓")),link("異名同音",doRespell,"",ttl("異名同音に替える","J")),link("移調…",transposeDlg));if(L.length===1&&!e.mr)A.push(link("複付点",()=>toggleDot(2)));if(L.length===1&&e.r&&!e.mr)A.push(tgl("休符を隠す",e.hid,v=>edit("休符の表示",S=>{const x=buildIndex(S).map.get(e.id).e;if(v)x.hid=1;else delete x.hid})));
+  const A=[];if(noted.length)A.push(link("オクターブ上げる",()=>doMove("oct",1),"",ttl("1 オクターブ上げる","octUp")),link("下げる",()=>doMove("oct",-1),"",ttl("1 オクターブ下げる","octDown")),link("異名同音",doRespell,"",ttl("異名同音に替える","respell")),link("移調…",transposeDlg));if(L.length===1&&!e.mr)A.push(link("複付点",()=>toggleDot(2)));if(L.length===1&&e.r&&!e.mr)A.push(tgl("休符を隠す",e.hid,v=>edit("休符の表示",S=>{const x=buildIndex(S).map.get(e.id).e;if(v)x.hid=1;else delete x.hid})));
   if(A.length)body.push(el("div",{class:"acts-l"},A));return section("i-note","音","Note",body);
 }
-function markSec(L){const e=L[0].e;return section("i-mark","演奏記号","Marks",[el("div",{class:"mini"},Object.keys(ART_NAME).map(a=>tool(null,ART_NAME[a][0],ART_NAME[a][1],artIcon(a),()=>doArt(a),{"aria-pressed":String(L.some(o=>(o.e.ar||[]).includes(a)))}))),
+function markSec(L){const e=L[0].e;return section("i-mark","演奏記号","Marks",[el("div",{class:"mini"},Object.keys(ART_NAME).map(a=>tool(null,ART_NAME[a][0],"art:"+a,artIcon(a),()=>doArt(a),{"aria-pressed":String(L.some(o=>(o.e.ar||[]).includes(a)))}))),
   sub("強弱"),sel([["","なし"],...DYN_ALL.map(d=>[d,d])],e.dy||"",v=>setDyn(v||null)),sub("線"),el("div",{class:"acts-l",style:"margin-top:4px"},link("スラー",()=>doSpan("slur","スラー")),link("クレッシェンド",()=>doSpan("cresc","クレッシェンド")),link("デクレッシェンド",()=>doSpan("dim","デクレッシェンド")))],{mod:!!(e.dy||e.ar)})}
 function textSec(L){if(L.length!==1)return section("i-text","歌詞とコード","Text",el("div",{class:"acts-l",style:"margin-top:0"},link("歌詞をまとめて流し込む",pourDialog)),{open:false});
   const o=L[0],e=o.e,T=trAt(o.pi,o.mi),up=(l,f)=>edit(l,S=>f(buildIndex(S).map.get(e.id).e));return section("i-text","歌詞とコード","Text",[el("div",{class:"g2"},fl("コードネーム",tf(transposeChord(e.ch||"",T.d,T.c),v=>up("コードネーム",x=>{if(v.trim())x.ch=transposeChord(v.trim(),-T.d,-T.c);else delete x.ch}),{"aria-label":"コードネーム"})),fl("文字",tf(e.tx,v=>up("文字",x=>{if(v.trim())x.tx=v.trim();else delete x.tx}),{"aria-label":"文字"}))),
-    e.n?[0,1,2].map(i=>fl(`歌詞 ${i+1} 番`,tf(((e.ly||[])[i]||{}).t,v=>up("歌詞",x=>{const h=/-$/.test(v)||((x.ly||[])[i]||{}).h;setLyric(x,i,{t:v.replace(/-$/,"").trim(),...(h?{h:1}:{})})}),{"aria-label":`歌詞 ${i+1} 番`}))):null,el("div",{class:"acts-l"},e.n?link("譜面の上で打つ",()=>startText("ly"),"",ttl("歌詞","Ctrl+L")):null,e.n?link("まとめて流し込む",pourDialog):null)],{open:false,mod:!!(e.ch||e.tx||e.ly)})}
+    e.n?[0,1,2].map(i=>fl(`歌詞 ${i+1} 番`,tf(((e.ly||[])[i]||{}).t,v=>up("歌詞",x=>{const h=/-$/.test(v)||((x.ly||[])[i]||{}).h;setLyric(x,i,{t:v.replace(/-$/,"").trim(),...(h?{h:1}:{})})}),{"aria-label":`歌詞 ${i+1} 番`}))):null,el("div",{class:"acts-l"},e.n?link("譜面の上で打つ",()=>startText("ly"),"",ttl("歌詞","ly")):null,e.n?link("まとめて流し込む",pourDialog):null)],{open:false,mod:!!(e.ch||e.tx||e.ly)})}
 function barSec(b,top){
   const S=E.S,[a,z]=b,m=S.measures[a],n=S.measures[z],A=E.ix.at[a],f=curStaff(),P=S.parts[f.pi],up=(l,fn)=>edit(l,S=>fn(S.measures[a],S.measures[z],S)),tv=A.ts.n+"/"+A.ts.d+(A.ts.sym||""),TL=[["4/4",{n:4,d:4}],["3/4",{n:3,d:4}],["2/4",{n:2,d:4}],["2/2",{n:2,d:2}],["6/8",{n:6,d:8}],["9/8",{n:9,d:8}],["12/8",{n:12,d:8}],["3/8",{n:3,d:8}],["5/8",{n:5,d:8}],["7/8",{n:7,d:8}],["5/4",{n:5,d:4}],["6/4",{n:6,d:4}],["4/4c",{n:4,d:4,sym:"c"}],["2/2cut",{n:2,d:2,sym:"cut"}]],tl=TL.map(([k])=>[k,k==="4/4c"?"C（4/4）":k==="2/2cut"?"¢（2/2）":k]);if(!TL.some(x=>x[0]===tv))tl.unshift([tv,`${A.ts.n}/${A.ts.d}`]);tl.push(["x","その他…"]);
   const cap=WHOLE*A.ts.n/A.ts.d,body=[el("div",{class:"g2",style:"gap:14px 16px"},fl("拍子",sel(tl,tv,v=>{if(v==="x"){refreshRight();return tsDialog()}const t=TL.find(x=>x[0]===v);if(t){if(top)E.sel=[];setTS(t[1])}})),fl("調号（実音）",sel([-7,-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6,7].map(k=>[k,`${KEY_NAMES[k][0]} ／ ${KEY_NAMES[k][1]}`]),A.key,v=>edit("調号",S=>setBarAttr(S,a,"key",+v)))),
@@ -2030,7 +2115,7 @@ function barSec(b,top){
   if(top||a===z)body.push(sub("この小節の長さ"),chips([["","拍子のとおり"],...(A.ts.d<=8?Array.from({length:Math.min(4,A.ts.n-1)},(_,i)=>[(i+1)+"",`${i+1} 拍`]):[])],m.len?String(m.len.n*A.ts.d/m.len.d):"",v=>edit("小節の長さ",S=>{const lost=setTimeSig(S,a,A.ts,v?{n:+v,d:A.ts.d}:null);if(lost)toast(`小節線をまたぐ連符 ${lost} 個を休符にしました`)})));
   if(!top)body.push(sub("小節線と反復"),el("div",{class:"g2",style:"gap:14px 16px"},fl("右の小節線",sel([["","普通"],["double","複縦線"],["final","終止線"],["dashed","破線"],["none","なし"]],n.bl||"",v=>up("小節線",(m,n)=>{n.bl=v||undefined;if(v)n.re=undefined}))),fl("反復の回数",sel([["","なし"],...[2,3,4,5,6,7,8,9].map(k=>[k,k+" 回"])],n.re||"",v=>up("反復",(m,n)=>{n.re=+v||undefined;if(v)n.bl=undefined}))),
       fl("かっこの番号",tf(m.vo?m.vo.join(", "):"",v=>{const q=(v.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).match(/\d/g)||[]).map(Number).filter(Boolean);edit("かっこ",S=>{for(let i=a;i<=z;i++)S.measures[i].vo=q.length?uniq(q):undefined})},{"aria-label":"かっこの番号",placeholder:"1, 2"})),fl("記号",sel([["","なし"],["segno","Segno"],["coda","Coda"],["tocoda","To Coda"],["fine","Fine"]],m.mark||"",v=>up("記号",m=>{m.mark=v||undefined}))),fl("ジャンプ",sel([["","なし"],["dc","D.C."],["dcfine","D.C. al Fine"],["dccoda","D.C. al Coda"],["ds","D.S."],["dsfine","D.S. al Fine"],["dscoda","D.S. al Coda"]],n.jump||"",v=>up("ジャンプ",(m,n)=>{n.jump=v||undefined}))),el("div",{style:"align-self:end"},tgl("反復開始",m.rs,v=>up("反復開始",m=>{m.rs=v||undefined})))),
-    sub("この小節の後ろで"),chips([["","自動"],["line","改行"],["page","改ページ"]],n.brk||"",v=>up("改行",(m,n)=>{n.brk=v||undefined})),el("div",{class:"acts-l"},link("前に挿入",()=>insertBars("before")),link("後ろに挿入",()=>insertBars("after"),"",ttl("小節を後ろに足す","Ctrl+B")),link("空にする",clearBars),link("小節を削除",removeBars,"del")));
+    sub("この小節の後ろで"),chips([["","自動"],["line","改行"],["page","改ページ"]],n.brk||"",v=>up("改行",(m,n)=>{n.brk=v||undefined})),el("div",{class:"acts-l"},link("前に挿入",()=>insertBars("before")),link("後ろに挿入",()=>insertBars("after"),"",ttl("小節を後ろに足す","addBar")),link("空にする",clearBars),link("小節を削除",removeBars,"del")));
   return section(top?"i-top":"i-bar",top?"曲の頭":a===z?`小節 ${A.num}`:`小節 ${A.num}〜${E.ix.at[z].num}`,"Measure",body,{open:top||L0()});
 }
 const L0=()=>!!E.bar||E.input;
@@ -2043,15 +2128,15 @@ function pageSec(){const O=E.S.layout,D=LAYOUT0,set=(l,k,v)=>edit(l,S=>{S.layout
 function refresh(){if(!E.S)return;refreshBar();refreshStatus();refreshLeft();refreshRight();const d=$("#dname");if(document.activeElement!==d)d.value=E.S.title;document.title=(E.S.title||"無題")+" — ScoreNoter"}
 
 /* ---------- メニュー ---------- */
-const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","Ctrl+O",openFile],"-",["保存","Ctrl+S",saveFile],["書き出し…","Ctrl+E",exportDialog],["印刷…","Ctrl+P",printScore],"-",["起動画面に戻る","",goHome]]],
-["編集",()=>[["取り消し"+(E.hp?"："+E.hist[E.hp].label:""),"Ctrl+Z",undo,{off:!E.hp}],["やり直し"+(E.hist[E.hp+1]?"："+E.hist[E.hp+1].label:""),"Ctrl+Shift+Z",redo,{off:!E.hist[E.hp+1]}],"-",...clipItems(),"-",["すべてを選択","Ctrl+A",selAll],["移調…","",transposeDlg,{off:!E.sel.length}],["連符","",null,{sub:tupletMenu()}]]],
-["追加",()=>{const o={off:!E.sel.length};return[["入力","N",()=>setInput(!E.input),{on:E.input}],"-",["スラー","S",()=>doSpan("slur","スラー"),o],["クレッシェンド","<",()=>doSpan("cresc","クレッシェンド"),o],["デクレッシェンド",">",()=>doSpan("dim","デクレッシェンド"),o],["タイ","T",doTie,o],"-",["歌詞","Ctrl+L",()=>startText("ly"),o],["歌詞をまとめて流し込む…","",pourDialog,o],["コードネーム","Ctrl+K",()=>startText("ch"),o],["文字","",()=>startText("tx"),o],"-",["小節","",null,{sub:barItems()}],["パート…","",addPartDlg]]}],
-["表示",()=>[["ページ","",()=>setView({view:"page"}),{on:E.view==="page"}],["横に流す","",()=>setView({view:"scroll"}),{on:E.view==="scroll"}],"-",["実音で表示","",()=>setView({concert:!E.concert}),{on:E.concert}],["表示するパート","",null,{sub:[["総譜","",()=>setView({part:null}),{on:E.part==null}],"-",...E.S.parts.map((p,i)=>[p.name,"",()=>setView({part:i,sel:[]}),{on:E.part===i}])]}],"-",["拡大","Ctrl++",()=>setZoom(E.zoom*1.2)],["縮小","Ctrl+-",()=>setZoom(E.zoom/1.2)],["幅に合わせる","Ctrl+0",fitZoom],["100%","Ctrl+1",()=>setZoom(1)],"-",["パネルを隠す","Ctrl+\\",togglePanels,{on:$("#ed").classList.contains("bare")}],["入力した音を鳴らす","",()=>{E.sound=!E.sound;LS.set("sound",E.sound)},{on:E.sound}],["MIDI キーボードを使う","",toggleMidi,{on:!!midi}]]],
-["ヘルプ",()=>[["ショートカット一覧","?",showKeys],["使い方の案内","",tour]]]];
+const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],["書き出し…","export",exportDialog],["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
+["編集",()=>[["取り消し"+(E.hp?"："+E.hist[E.hp].label:""),"undo",undo,{off:!E.hp}],["やり直し"+(E.hist[E.hp+1]?"："+E.hist[E.hp+1].label:""),"redo",redo,{off:!E.hist[E.hp+1]}],"-",...clipItems(),"-",["すべてを選択","selAll",selAll],["移調…","transpose",transposeDlg,{off:!E.sel.length}],["連符","",null,{sub:tupletMenu()}]]],
+["追加",()=>{const o={off:!E.sel.length};return[["入力","input",()=>setInput(!E.input),{on:E.input}],"-",["スラー","slur",()=>doSpan("slur","スラー"),o],["クレッシェンド","cresc",()=>doSpan("cresc","クレッシェンド"),o],["デクレッシェンド","dim",()=>doSpan("dim","デクレッシェンド"),o],["タイ","tie",doTie,o],"-",["歌詞","ly",()=>startText("ly"),o],["歌詞をまとめて流し込む…","",pourDialog,o],["コードネーム","ch",()=>startText("ch"),o],["文字","tx",()=>startText("tx"),o],"-",["小節","",null,{sub:barItems()}],["パート…","addPart",addPartDlg]]}],
+["表示",()=>[["ページ","",()=>setView({view:"page"}),{on:E.view==="page"}],["横に流す","scrollView",()=>setView({view:"scroll"}),{on:E.view==="scroll"}],"-",["実音で表示","",()=>setView({concert:!E.concert}),{on:E.concert}],["表示するパート","",null,{sub:[["総譜","",()=>setView({part:null}),{on:E.part==null}],"-",...E.S.parts.map((p,i)=>[p.name,"",()=>setView({part:i,sel:[]}),{on:E.part===i}])]}],"-",["拡大","zoomIn",()=>setZoom(E.zoom*1.2)],["縮小","zoomOut",()=>setZoom(E.zoom/1.2)],["幅に合わせる","fit",fitZoom],["100%","zoom100",()=>setZoom(1)],"-",["パネルを隠す","panels",togglePanels,{on:$("#ed").classList.contains("bare")}],["入力した音を鳴らす","",()=>{E.sound=!E.sound;LS.set("sound",E.sound)},{on:E.sound}],["MIDI キーボードを使う","",toggleMidi,{on:!!midi}]]],
+["ヘルプ",()=>[["ショートカット一覧","help",showKeys],["キーの割り当て","",null,{sub:KEYSETS.map(([k,l])=>[l,"",()=>setKeys(k),{on:KB.set===k}])}],["使い方の案内","",tour]]]];
 for(const[l,f]of MENUS){const b=el("button",{class:"mb",type:"button","aria-haspopup":"true","aria-expanded":"false"},l);menuButton(b,f);$("#menus").append(b)}
-const clipItems=()=>{const o={off:!E.sel.length};return[["切り取り","Ctrl+X",()=>copy(true),o],["コピー","Ctrl+C",()=>copy(),o],["貼り付け","Ctrl+V",paste,{off:!E.clip}],["後ろにくり返す","R",repeatSel,o],["削除","Delete",del,o]]};
-const barItems=()=>{const o={off:!barsOf()};return[["前に挿入","",()=>insertBars("before"),o],["後ろに挿入","Ctrl+B",()=>insertBars("after"),o],["末尾に追加…","",appendBars],"-",["空にする","",clearBars,o],["小節を削除","",removeBars,o]]};
-const ctxMenu=()=>[...clipItems(),"-",["スラー","S",()=>doSpan("slur","スラー")],["タイ","T",doTie],["連符","",null,{sub:tupletMenu()}],["歌詞","Ctrl+L",()=>startText("ly")],["コードネーム","Ctrl+K",()=>startText("ch")],"-",["小節","",null,{sub:barItems()}],["ここから再生","Space",()=>play()]];
+const clipItems=()=>{const o={off:!E.sel.length};return[["切り取り","cut",()=>copy(true),o],["コピー","copy",()=>copy(),o],["貼り付け","paste",paste,{off:!E.clip}],["後ろにくり返す","repeat",repeatSel,o],["削除","del",del,o]]};
+const barItems=()=>{const o={off:!barsOf()};return[["前に挿入","",()=>insertBars("before"),o],["後ろに挿入","addBar",()=>insertBars("after"),o],["末尾に追加…","addBars",appendBars],"-",["空にする","",clearBars,o],["小節を削除","delBars",removeBars,o]]};
+const ctxMenu=()=>[...clipItems(),"-",["スラー","slur",()=>doSpan("slur","スラー")],["タイ","tie",doTie],["連符","",null,{sub:tupletMenu()}],["歌詞","ly",()=>startText("ly")],["コードネーム","ch",()=>startText("ch")],"-",["小節","",null,{sub:barItems()}],["ここから再生",KB.set==="sibelius"?"playFrom":"play",()=>play()]];
 const togglePanels=()=>$("#ed").classList.toggle("bare");
 $("#bLeft").addEventListener("click",()=>{$("#pRight").classList.remove("show");$("#pLeft").classList.toggle("show")});$("#bRight").addEventListener("click",()=>{$("#pLeft").classList.remove("show");$("#pRight").classList.toggle("show")});work.addEventListener("pointerdown",()=>$$(".panel.show").forEach(p=>p.classList.remove("show")));
 $("#zIn").addEventListener("click",()=>setZoom(E.zoom*1.2));$("#zOut").addEventListener("click",()=>setZoom(E.zoom/1.2));$("#zVal").addEventListener("click",()=>setZoom(1));$("#brand").addEventListener("click",()=>goHome());$("#bExport").addEventListener("click",()=>exportDialog());
@@ -2063,6 +2148,7 @@ $("#ed").addEventListener("click",e=>{const b=e.target.closest("button");if(b&&e
 /* ---------- ダイアログ ---------- */
 async function transposeDlg(){if(!needSel())return;const n=inp(2,{type:"number",min:-24,max:24,"data-focus":true}),q=chips([[1,"半音上"],[2,"全音上"],[3,"短 3 度上"],[5,"完全 4 度上"],[-1,"半音下"],[-2,"全音下"],[-3,"短 3 度下"],[-5,"完全 4 度下"]],2,v=>n.value=v);if(await dialog({title:"移調",body:[field("よく使う幅",q),field("半音の数（下げるときは − ）",n),el("p",{class:"hint"},"選んだ範囲の音とコードネームを動かします。調号は変わりません。")],okText:"移調する"})){const k=clamp(Math.round(+n.value)||0,-24,24);if(k)edit("移調",S=>transposeSel(S,E.sel,k))}}
 const showKeys=()=>dialog({title:"ショートカット",body:keyTable(),okText:"",cancel:"閉じる",cls:"wide"});
+async function gotoBar(){const n=inp(E.ix.at[(barsOf()||[0])[0]].num||1,{type:"number",min:0,"data-focus":true});if(await dialog({title:"小節番号へ移る",body:field("小節番号",n),okText:"移る",cls:"confirm"})){const at=E.ix.at;let mi=at.findIndex(a=>a.num===+n.value);if(mi<0)mi=+n.value<1?0:at.length-1;if(E.input){E.cur={...E.cur,mi,t:0};drawOver();refresh();reveal();return}const f=Math.max(0,staffNo(curStaff()));selectBars(mi,mi,f,f);reveal()}}
 async function newDialog(tpl=0){
   const list=[...TEMPLATES[tpl][1]],t=inp("",{placeholder:"無題","data-focus":true}),c=inp(""),pl=el("div",{class:"plist"}),add=sel([["","楽器を足す…"],...instOpts()],"",v=>{if(v){list.push(v);add.value="";draw()}},"in sm"),draw=()=>pl.replaceChildren(...list.map((k,i)=>el("button",{class:"chip",type:"button",title:"押すと外す","aria-label":INST[k].name+"を外す",onclick:()=>{list.splice(i,1);draw()}},INST[k].name+" ×")));draw();
   const tp=sel(TEMPLATES.map((x,i)=>[i,x[0]]),tpl,v=>{list.splice(0,list.length,...TEMPLATES[v][1]);draw()},"in sm"),key=sel([0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(k=>[k,`${KEY_NAMES[k][0]} メジャー ／ ${KEY_NAMES[k][1].replace("m"," マイナー")}`]),0,null,"in sm"),ts=sel(["4/4","3/4","2/4","2/2","6/8","9/8","12/8","5/4","7/8"].map(x=>[x,x]),"4/4",null,"in sm"),bpm=inp(100,{type:"number",min:20,max:300,class:"in sm"}),bars=inp(32,{type:"number",min:1,max:500,class:"in sm"}),pk=sel([["","なし"],["1","1 拍"],["2","2 拍"],["3","3 拍"]],"",null,"in sm"),er=el("p",{class:"hint"});
@@ -2084,22 +2170,54 @@ async function exportDialog(){
 function printScore(){if(PL.on)stopPlay();const L=layoutScore(E.S,{parts:E.part==null?null:[E.part],concert:E.concert}),p=L.pages[0];$("#print").innerHTML=L.pages.map(g=>pageSVG(g,fam()).replace("<svg ",`<svg width="${g.w}mm" height="${g.h-.1}mm" `)).join("");let s=$("#printCss");if(!s){s=el("style",{id:"printCss"});document.head.append(s)}s.textContent=`@page{size:${p.w}mm ${p.h}mm;margin:0}`;setTimeout(()=>window.print(),50)}
 addEventListener("afterprint",()=>$("#print").replaceChildren());
 
-/* ---------- キー ---------- */
+/* ---------- キー（割り当ては 75-keys.js） ---------- */
+const lastSel=()=>E.input?(E.last&&E.ix.map.has(E.last)?[{id:E.last}]:[]):E.sel;
+/* 音を足す。k は度数の差か、記譜音から差を決める関数 */
+function doInterval(k){const s=lastSel();if(!s.length)return toast(E.input?"先に音を置いてください":"先に音符を選んでください");let n;edit("和音に足す",S=>{n=addInterval(S,s,k,E.concert)});if(!n)return toast("先に音符を選んでください");E.low=k<0?s[0].id:null;setSel(uniq(s.map(x=>x.id)).map(id=>({id})),{keep:true});const o=selObjs()[0];o&&hear(o.e,o.pi)}
+function doAccLast(a){const s=lastSel();if(!s.length)return toast(E.input?"先に音を置いてください":"先に音符か小節を選んでください");if(E.input){const e=E.ix.map.get(E.last).e;if(e.n)s[0].n=E.low===E.last?0:e.n.length-1}edit("臨時記号",S=>setAlter(S,s,a,E.concert));const o=E.ix.map.get(s[0].id);o&&hear(o.e,o.pi)}
+function doNote(s){
+  if(E.input)return putStep(s,false);const o=selObjs();if(o.length!==1||!o[0].e.n){if(!o.length)return toast(`音を置くには、${kbd("input")} を押して入力を始めてください`);setInput(true);return putStep(s,false)}
+  edit("音の高さ",S=>eachNote(S,E.sel,(n,x,ix)=>{const T=dispTr(S.parts[x.pi],ix.at[x.mi].key,E.concert),w=toDisp(n,T),p=w.p+mod(s-mod(w.p,7)+3,7)-3,q=fromDisp({p,a:keyAlter(p,T.key)},T);n.p=q.p;n.a=q.a}));const y=selObjs()[0];y&&hear(y.e,y.pi)}
+const doChord=s=>E.input?putStep(s,true):doInterval(w=>mod(s-mod(w.p,7),7)||7);
+function stepDur(d){const o=!E.input&&selObjs().find(o=>!o.e.mr),i=DURS.indexOf(o?o.e.d:E.dur)+d;if(DURS[i])setDur(DURS[i])}
+function flipStem(){const L=selObjs().filter(o=>o.e.n);if(!L.length)return toast("先に音符を選んでください");const b=E.L.ev.get(L[0].e.id),v=(L[0].e.stem?L[0].e.stem==="up":b&&b.up)?"down":"up";edit("棒の向き",S=>eachEvent(S,L.map(o=>o.e.id),e=>{e.stem=v}))}
+function doRepeat(end){barEdit(end?"反復終了":"反復開始",(S,a,b)=>{if(!end){S.measures[a].rs=!S.measures[a].rs||undefined;return}const m=S.measures[b];m.re=m.re?undefined:2;delete m.bl})}
+const doBreak=k=>barEdit(k==="page"?"改ページ":"改行",(S,a,b)=>{const m=S.measures[b];m.brk=m.brk===k?undefined:k});
+/* 和音の中の音を、上下に選び替える */
+function stepHead(d){const o=selObjs()[0];if(!o||!o.e.n)return toast("先に音符を選んでください");const s=E.sel.find(s=>s.id===o.e.id),n=s.n==null?(d>0?0:o.e.n.length-1):clamp(s.n+d,0,o.e.n.length-1);setSel([{id:o.e.id,n}]);hear({n:[o.e.n[n]]},o.pi)}
+function stepEdge(d){if(E.input){const mi=d<0?0:E.S.measures.length-1;E.cur={...E.cur,mi,t:0};if(d>0)moveCaret(1,{bar:true});drawOver();refresh();return reveal()}const f=curStaff(),q=E.ix.seq[f.pi+"."+f.si+".0"],o=q[d<0?0:q.length-1];setSel([{id:o.e.id}]);reveal()}
+/* 選択を、基準の音から見て反対の端の側で、上下の段に広げる */
+function extendStaff(d){const L=selObjs();if(E.input||!L.length)return;const N=L.map(staffNo),s0=Math.min(...N),s1=Math.max(...N),an=E.ix.map.get(E.anchor),a=an?staffNo(an):s0,z=clamp((s0<a?s0:s1)+d,0,E.L.F.length-1),x=Math.min(a,z),y=Math.max(a,z),B=E.bar,W=L.filter(o=>staffNo(o)===a);
+  if(B)return setSel(eventsIn(B.m0,B.m1,x,y),{bar:{...B,s0:x,s1:y},keep:true});setSel(eventsIn(0,1e9,x,y,Math.min(...W.map(o=>o.abs)),Math.max(...W.map(o=>o.abs+o.dur))),{keep:true})}
+function extendBar(d){const L=selObjs();if(E.input||!L.length)return;const an=E.ix.map.get(E.anchor)||L[0],c=L[0].abs<an.abs?L[0]:L[L.length-1],q=E.ix.seq[c.k],n=q[c.i+d];if(!n)return;const B=q.filter(o=>o.mi===n.mi);extendTo((d>0?B[B.length-1]:B[0]).e.id);reveal()}
+const selPart=()=>{const pi=curStaff().pi,j=E.L.F.findIndex(f=>f.pi===pi);selectBars(0,E.S.measures.length-1,Math.max(0,j),Math.max(0,j)+E.S.parts[E.L.F[Math.max(0,j)].pi].staves-1)};
+/* 左のパネルを開いて、見出し id の所を見せる */
+function openPal(id,focus=true){$("#ed").classList.remove("bare");E.tab=id?"marks":"parts";if(id){secOpen[id]=true;LS.set("sections",secOpen)}refreshLeft(true);if(!$("#pLeft").offsetWidth)$("#pLeft").classList.add("show");const p=id&&$("#pn-"+id),b=$(".tool,.chip",p||$("#lBody"))||$("button",$("#lBody"));if(p)p.parentNode.scrollIntoView({block:"nearest"});if(focus&&b)b.focus()}
+function setMode(m){KB.mode=m;const[n,p]=MODE_NAME[m];if(p)openPal(p,false);refreshStatus();toast("数字キー："+n)}
+function focusTempo(){if(!E.input&&!E.sel.length)selectBars(0,0,0,0);$("#ed").classList.remove("bare");secOpen["i-bar"]=true;refreshRight();if(!$("#pRight").offsetWidth)$("#pRight").classList.add("show");const i=$('[aria-label="速度のことば"]',$("#rBody"));if(i){i.scrollIntoView({block:"nearest"});i.focus();i.select()}}
+const fullScreen=()=>{const p=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();p&&p.catch(()=>{})};
+function escKey(e){if(PL.on)stopPlay();else if(drag){endDrag(e,true);mq=null;drawOver()}else if(E.input){setInput(false);if(E.last&&E.ix.map.has(E.last))setSel([{id:E.last}])}else setSel([])}
+function backKey(){if(!E.input){del();if(KB.set==="flat"&&E.sel.length===1)step(-1);return}moveCaret(-1);const o=E.ix.seq[E.cur.pi+"."+E.cur.si+"."+E.cur.vi]?.find(o=>o.mi===E.cur.mi&&Math.abs(o.t-E.cur.t)<1);if(o&&!o.e.mr){edit("削除",S=>deleteSel(S,[{id:o.e.id}]));drawOver()}}
+let ACTS=null;
+function makeActs(){const ACTS={input:()=>setInput(!E.input),slur:()=>doSpan("slur","スラー"),cresc:()=>doSpan("cresc","クレッシェンド"),dim:()=>doSpan("dim","デクレッシェンド"),repeat:repeatSel,esc:escKey,del,backDel:backKey,
+  play:()=>play({bar:KB.set==="flat"}),playFrom:()=>play(),resume:()=>play({resume:true}),replay:()=>play({replay:true}),playStart:toStart,loop:toggleLoop,
+  prev:()=>step(-1),next:()=>step(1),prevBar:()=>step(-1,{bar:true}),nextBar:()=>step(1,{bar:true}),extPrev:()=>step(-1,{extend:true}),extNext:()=>step(1,{extend:true}),extPrevBar:()=>extendBar(-1),extNextBar:()=>extendBar(1),extUp:()=>extendStaff(-1),extDown:()=>extendStaff(1),
+  staffUp:()=>stepStaff(-1),staffDown:()=>stepStaff(1),headUp:()=>stepHead(1),headDown:()=>stepHead(-1),first:()=>stepEdge(-1),last:()=>stepEdge(1),goBar:gotoBar,selPart,selAll,
+  diaUp:()=>doMove("dia",1),diaDown:()=>doMove("dia",-1),octUp:()=>doMove("oct",1),octDown:()=>doMove("oct",-1),semiUp:()=>doMove("semi",1),semiDown:()=>doMove("semi",-1),
+  respell:()=>KB.set==="sibelius"&&E.bar&&!E.input?doBreak("line"):doRespell(),flip:flipStem,transpose:transposeDlg,
+  undo,redo,copy:()=>copy(),cut:()=>copy(true),paste,delBars:removeBars,addBar:()=>insertBars("after"),endBar:()=>insertBars("end"),addBars:appendBars,brkLine:()=>doBreak("line"),brkPage:()=>doBreak("page"),rs:()=>doRepeat(false),re:()=>doRepeat(true),
+  ly:()=>startText("ly"),ch:()=>startText("ch"),tx:()=>startText("tx"),clef:()=>openPal("p-clef"),key:()=>openPal("p-key"),ts:tsDialog,lines:()=>openPal("p-line"),symbols:()=>openPal("p-art"),reh:()=>barEdit("練習番号",(S,a)=>toggleReh(S,a)),tempo:focusTempo,addPart:addPartDlg,mixer:()=>openPal(null),
+  partView:()=>setView({part:E.part==null?curStaff().pi:null,sel:[]}),scrollView:()=>setView({view:E.view==="scroll"?"page":"scroll"}),
+  open:openFile,save:saveFile,export:exportDialog,print:printScore,zoomIn:()=>setZoom(E.zoom*1.2),zoomOut:()=>setZoom(E.zoom/1.2),zoom100:()=>setZoom(1),fit:fitZoom,full:fullScreen,panels:togglePanels,help:showKeys,
+  rest:doRest,dot:()=>toggleDot(),tie:doTie,durUp:()=>stepDur(-1),durDown:()=>stepDur(1),sharp:()=>doAcc(1),flat:()=>doAcc(-1),natural:()=>doAcc(0),sharpLast:()=>doAccLast(1),flatLast:()=>doAccLast(-1),naturalLast:()=>doAccLast(0),
+  voice0:()=>doVoice(0),voice1:()=>doVoice(1),voiceT:()=>doVoice((E.input?E.cur.vi:E.voice)?0:1),portato:()=>{if(!needSel())return;let r;edit("奏法",S=>{const on=!selIds().every(i=>{const a=(buildIndex(S).map.get(i).e.ar||[]);return a.includes("stacc")&&a.includes("tenuto")});eachEvent(S,selIds(),e=>{if(!e.n)return;r=1;e.ar=(e.ar||[]).filter(x=>x!=="stacc"&&x!=="tenuto");if(on)e.ar.push("stacc","tenuto");if(!e.ar.length)delete e.ar})});if(!r)toast("先に音符を選んでください")}};
+for(const m in MODE_NAME)ACTS[m]=()=>setMode(m);for(const d of DURS)ACTS["dur"+d]=()=>setDur(d);for(let n=2;n<=9;n++){ACTS["tu"+n]=()=>doTuplet(n);ACTS["up"+n]=()=>doInterval(n-1);ACTS["dn"+n]=()=>doInterval(1-n)}return ACTS}
+function runCmd(c,e){const[h,v]=c.split(/:(.*)/);if(h==="note")return doNote(STEP.indexOf(v));if(h==="chord")return doChord(STEP.indexOf(v));if(h==="art")return doArt(v);if(h==="dyn")return setDyn(v);if(h==="na")return toast(`${v}は、まだ使えません`);(ACTS=ACTS||makeActs())[c](e)}
 document.addEventListener("keydown",e=>{
-  if($("#ed").hidden||e.isComposing||e.defaultPrevented||$("dialog[open]"))return;const T=e.target,typing=/^(INPUT|TEXTAREA|SELECT)$/.test(T.tagName)&&T.type!=="range",ctrl=e.ctrlKey||e.metaKey,k=e.key.length===1?e.key.toLowerCase():e.key,act=fn=>{e.preventDefault();fn()};
-  if(ctrl){
-    if(k==="s")return act(saveFile);if(k==="o")return act(openFile);if(k==="e")return act(exportDialog);if(k==="p")return act(printScore);if(e.altKey&&(e.code==="Digit1"||e.code==="Digit2"))return act(()=>doVoice(+e.code.slice(5)-1));if(typing)return;
-    if(k==="z")return act(e.shiftKey?redo:undo);if(k==="y")return act(redo);if(k==="a")return act(selAll);if(k==="c")return act(()=>copy());if(k==="x")return act(()=>copy(true));if(k==="v")return act(paste);if(k==="l")return act(()=>startText("ly"));if(k==="k")return act(()=>startText("ch"));if(k==="b")return act(()=>insertBars("after"));if(k==="\\"||k==="¥")return act(togglePanels);
-    if(k==="0")return act(fitZoom);if(k==="1")return act(()=>setZoom(1));if(/^[2-7]$/.test(k))return act(()=>doTuplet(+k));if(k==="+"||k===";"||k==="=")return act(()=>setZoom(E.zoom*1.2));if(k==="-")return act(()=>setZoom(E.zoom/1.2));
-    if(k==="ArrowRight"||k==="ArrowLeft")return act(()=>step(k==="ArrowRight"?1:-1,{bar:true}));if(k==="ArrowUp"||k==="ArrowDown")return act(()=>doMove("oct",k==="ArrowUp"?1:-1));return}
-  if(typing)return;const B=T.closest&&T.closest("button,[role=tab]");if(B&&(k===" "||k==="Enter"))return;
-  if(k==="Escape")return act(()=>{if(PL.on)stopPlay();else if(drag){endDrag(e,true);mq=null;drawOver()}else if(E.input){setInput(false);if(E.last&&E.ix.map.has(E.last))setSel([{id:E.last}])}else setSel([])});
-  if(k===" ")return act(play);if(k==="?")return act(showKeys);if(k==="Delete"||k==="Backspace")return act(()=>{if(E.input&&k==="Backspace"){moveCaret(-1);const o=E.ix.seq[E.cur.pi+"."+E.cur.si+"."+E.cur.vi]?.find(o=>o.mi===E.cur.mi&&Math.abs(o.t-E.cur.t)<1);if(o&&!o.e.mr){edit("削除",S=>deleteSel(S,[{id:o.e.id}]));drawOver()}}else del()});
-  if(k==="ArrowRight"||k==="ArrowLeft"){const d=k==="ArrowRight"?1:-1;return act(()=>e.altKey?stepStaff(d):step(d,{extend:e.shiftKey}))}if(k==="ArrowUp"||k==="ArrowDown"){const d=k==="ArrowUp"?1:-1;return act(()=>doMove(e.altKey?"dia":e.shiftKey?"oct":"semi",d))}
-  if(e.altKey)return;if(k==="n"&&!e.shiftKey)return act(()=>setInput(!E.input));if(k==="+")return act(()=>doAcc(1));if(k==="-")return act(()=>doAcc(-1));if(k==="=")return act(()=>doAcc(0));if(k==="<")return act(()=>doSpan("cresc","クレッシェンド"));if(k===">")return act(()=>doSpan("dim","デクレッシェンド"));
-  if(e.shiftKey){const a={s:"stacc",n:"tenuto",v:"accent",o:"marcato"}[k];if(a)return act(()=>doArt(a))}
-  if(/^[a-g]$/.test(k)&&(E.input||e.shiftKey===false))return act(()=>{const s=STEP.indexOf(k.toUpperCase());if(E.input)return putStep(s,e.shiftKey);const o=selObjs();if(o.length!==1||!o[0].e.n){if(!o.length)return toast("音を置くには、N を押して入力を始めてください");setInput(true);return putStep(s,false)}edit("音の高さ",S=>eachNote(S,E.sel,(n,x,ix)=>{const T=dispTr(S.parts[x.pi],ix.at[x.mi].key,E.concert),w=toDisp(n,T),p=w.p+mod(s-mod(w.p,7)+3,7)-3,q=fromDisp({p,a:keyAlter(p,T.key)},T);n.p=q.p;n.a=q.a}));const y=selObjs()[0];y&&hear(y.e,y.pi)});
-  if(/^[2-7]$/.test(k))return act(()=>setDur({2:32,3:16,4:8,5:4,6:2,7:1}[k]));if(k==="0")return act(doRest);if(k===".")return act(()=>toggleDot());if(k==="t")return act(doTie);if(k==="s")return act(()=>doSpan("slur","スラー"));if(k==="j")return act(doRespell);if(k==="r")return act(repeatSel);
+  if($("#ed").hidden||e.isComposing||e.defaultPrevented||$("dialog[open]"))return;const T=e.target,typing=/^(INPUT|TEXTAREA|SELECT)$/.test(T.tagName)&&T.type!=="range",c=keyCmd(e,KB.set,KB.mode);
+  if(!c||typing&&!["open","save","export","print"].includes(c))return;const B=T.closest&&T.closest("button,[role=tab]");
+  if(B&&(e.key===" "||e.key==="Enter")&&!e.ctrlKey&&!e.metaKey&&!e.altKey)return;if(B&&c==="esc"&&B.closest(".panel")){e.preventDefault();work.focus({preventScroll:true});return}
+  e.preventDefault();runCmd(c,e);
 });
 
 /* ---------- 保存（IndexedDB） ---------- */
@@ -2157,7 +2275,7 @@ function tour(){
 addEventListener("resize",()=>{if(E.S&&IN)closeInline(true)});
 /* 書体が届いたら、文字の幅を測り直す */
 if(document.fonts)document.fonts.ready.then(()=>{if(E.S&&E.S.layout.font==="gothic")relayout()});
-drawRecent();
+relabel();drawRecent();
 
 </script>
 </body>
