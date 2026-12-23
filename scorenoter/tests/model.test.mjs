@@ -45,7 +45,7 @@ test('移調楽器：実音と記譜音を往復できる', () => {
     const T = M.dispTr({ inst: id }, key, false), w = M.toDisp(n, T); assert.ok(Math.abs(T.key) <= 7); assert.equal(M.midiOf(M.fromDisp(w, T)), M.midiOf(n), id + key);
     assert.equal(M.midiOf(w) - M.midiOf(n), M.INST[id].tr[1]);
   }
-  assert.equal(M.dispTr({ inst: 'clarinet' }, 0).key, 2); assert.equal(M.dispTr({ inst: 'asax' }, 0).key, 3); assert.equal(M.dispTr({ inst: 'horn' }, 0).key, 1); assert.equal(M.dispTr({ inst: 'claA' }, 3).key, 0);
+  assert.equal(M.dispTr({ inst: 'clarinet' }, 0).key, 2); assert.equal(M.dispTr({ inst: 'asax' }, 0).key, 3); assert.equal(M.dispTr({ inst: 'horn' }, 0).key, 1); assert.equal(M.dispTr({ inst: 'claA' }, 3).key, 0); assert.equal(M.dispTr({ inst: 'hornC' }, 2).key, 2);
   // 調に含まれる音は、移調しても調に含まれる
   for (const id in M.INST) for (let key = -7; key <= 7; key++) { const T = M.dispTr({ inst: id }, key, false); for (let p = 28; p < 35; p++) { const w = M.toDisp({ p, a: M.keyAlter(p, key) }, T); assert.equal(w.a, M.keyAlter(w.p, T.key), id + key + p); } }
 });
