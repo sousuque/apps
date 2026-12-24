@@ -281,6 +281,9 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .tl{flex:1;display:flex;min-height:0}
 .tl-heads{width:156px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .tl-corner{height:30px;flex:none;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 10px;font:13px var(--mono);letter-spacing:0;color:var(--acc)}
+.seqtabs{display:flex;align-items:center;gap:14px;min-width:0;flex:1;overflow-x:auto;scrollbar-width:none;font-size:12px}.seqtabs::-webkit-scrollbar{display:none}
+.seqtab{display:inline-flex;align-items:center;gap:4px;flex:none}.seqtab .ul{color:var(--mute);max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.seqtab .ul:hover,.seqtab [aria-selected=true]{color:var(--acc)}
+.seqtabs .ib{flex:none}.seqtabs .ib svg.i{width:14px;height:14px}
 .tl-hbody{flex:1;min-height:0;overflow:hidden;position:relative}
 .tl-hnew{height:28px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 10px}
 .tl-th{position:relative;height:76px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line)}
@@ -472,7 +475,7 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
       <div class="bin-tools"><button class="btn" id="importBtn" type="button"><svg class="i"><use href="#i-plus"/></svg>読み込む</button><small id="binCount"></small></div>
       <div class="bin-filter">
         <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input type="search" id="binQ" placeholder="素材を検索" spellcheck="false" aria-label="素材を検索"></label>
-        <div class="chips" id="binChips"><button type="button" class="chip" data-bt="all" aria-pressed="true">すべて</button><button type="button" class="chip" data-bt="video" aria-pressed="false">動画</button><button type="button" class="chip" data-bt="audio" aria-pressed="false">音声</button><button type="button" class="chip" data-bt="image" aria-pressed="false">画像</button><button type="button" class="chip" data-bu aria-pressed="false">未使用のみ</button><button type="button" class="chip" data-act="newFolder" title="新しいフォルダー" aria-label="新しいフォルダー" style="margin-left:auto"><svg class="i"><use href="#i-folderadd"/></svg></button></div>
+        <div class="chips" id="binChips"><button type="button" class="chip" data-bt="all" aria-pressed="true">すべて</button><button type="button" class="chip" data-bt="video" aria-pressed="false">動画</button><button type="button" class="chip" data-bt="audio" aria-pressed="false">音声</button><button type="button" class="chip" data-bt="image" aria-pressed="false">画像</button><button type="button" class="chip" data-bu aria-pressed="false">未使用のみ</button><button type="button" class="chip" data-act="newFolder" title="新しいフォルダー" aria-label="新しいフォルダー" style="float:right"><svg class="i"><use href="#i-folderadd"/></svg></button></div>
       </div>
       <nav class="crumbs" id="binPath" aria-label="フォルダー" hidden></nav>
       <div class="grid" id="binGrid"></div>
@@ -545,7 +548,7 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
   </section>
   <div class="split row" data-split="th"></div>
   <section class="panel" id="pTimeline" aria-label="タイムライン">
-    <div class="phd"><h2>Timeline<small>タイムライン</small></h2>
+    <div class="phd"><h2>Timeline<small>タイムライン</small></h2><div class="seqtabs" id="seqTabs" role="tablist" aria-label="タイムラインの切り替え"></div>
       <div class="tools">
         <button class="chip sm" type="button" data-tool="select" aria-pressed="true" title="選択ツール (V)" aria-label="選択ツール"><svg class="i"><use href="#i-select"/></svg></button>
         <button class="chip sm" type="button" data-tool="razor" aria-pressed="false" title="レーザーツール (C)" aria-label="レーザーツール"><svg class="i"><use href="#i-razor"/></svg></button>
@@ -733,6 +736,32 @@ function activeAt(t) {
   for (const tr of [...vtracks(), ...tracksOf('subtitle')]) { if (tr.hidden) continue; const c = clipAt(t, tr.id); if (c) out.push(c); }
   return out;
 }
+
+/* ---------- 複数タイムライン ----------
+   開いているタイムラインの中身は、いつも project の直下（tracks・clips・settings など）に置く。ほかは project.seqs = [{ id, name, folder, mark, data }] の data に置き、
+   切り替えるときに入れ替える（開いているものは data を持たない）。タイムラインが 1 つだけの作品は seqs を持たず、今までと同じ形のまま。
+   data の中身は書き換えず、いつも新しいものに替える（計算の結果を data ごとに覚えているため） */
+const PROJ = S.project, SEQ0 = 'main'; // SEQ0 は、はじめからあるタイムラインの ID
+const SEQ_EDIT = ['tracks', 'clips', 'transitions', 'markers'], SEQ_META = ['settings', 'mix', 'inPoint', 'outPoint', 'score']; // SEQ_META は操作の履歴に入れない
+const curSeq = () => PROJ.seq || SEQ0;
+const seqById = id => (PROJ.seqs || []).find(e => e.id === id) || null;
+const seqIds = () => PROJ.seqs?.map(e => e.id) || [SEQ0];
+const seqData = id => seqById(id)?.data || PROJ; // 読むだけ
+const seqName = id => seqById(id)?.name || 'タイムライン 1';
+const pickKeys = (o, ks) => Object.fromEntries(ks.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
+/* タイムライン id の中身で fn を動かす。その間は S.project が差し替わるので、clipById・track・fps・layersAt などが、そのまま id のものを見る。
+   fn の中で待つ（await）ことと、画面を描くことはできない。中身を変えるときは eachSeq を使う */
+function inSeq(id, fn) {
+  const keep = S.project, d = seqById(id)?.data;
+  S.project = d ? { ...PROJ, score: undefined, ...d } : PROJ;
+  try { return fn(); } finally { S.project = keep; }
+}
+// すべてのタイムラインで fn を動かし、変えたものをしまい直す
+function eachSeq(fn) {
+  fn();
+  for (const e of PROJ.seqs || []) if (e.data) inSeq(e.id, () => { fn(); e.data = pickKeys(S.project, [...SEQ_EDIT, ...SEQ_META]); });
+}
+const everyClip = () => seqIds().flatMap(id => seqData(id).clips);
 
 /* ---------- Timecode ---------- */
 function tc(t, f = fps()) {
@@ -1056,7 +1085,7 @@ const TYPE_NAME = { video: '動画', audio: '音声', image: '画像' };
 
 /* ---------- Media bin ---------- */
 const BIN = { q: '', type: 'all', unused: false, dir: '', sel: new Set(), fold: null }; // dir は開いているフォルダー、sel は選んだ素材（いま選んでいるのが S.selMedia）、fold は選んだフォルダー
-const usedMedia = () => new Set(S.project.clips.map(c => c.mediaId).filter(Boolean));
+const usedMedia = () => new Set(everyClip().map(c => c.mediaId).filter(Boolean));
 /* フォルダー：project.folders = [{ id, name, parent }]。素材は folder に ID を持つ。知らない ID なら、いちばん上にあるものとして扱う */
 const folderById = id => (id && (S.project.folders || []).find(d => d.id === id)) || null;
 const folderOf = m => (folderById(m.folder) ? m.folder : '');
@@ -1294,12 +1323,15 @@ async function dropFiles(files) {
    History（元に戻す / やり直し）
    ========================================================= */
 const H = { undo: [], redo: [] };
+const seqJson = new WeakMap(); // data → JSON。開いていないタイムラインは変わらないので、1 度だけ作る
+const dataJson = d => { let s = seqJson.get(d); if (!s) seqJson.set(d, s = JSON.stringify(d)); return s; };
 const snapState = () => {
-  const { clips, tracks, markers, transitions, luts = [], folders } = S.project;
-  return JSON.stringify({ clips, tracks, markers, transitions, luts, ...(folders ? { folders, inFolder: Object.fromEntries(binItems().map(m => [m.id, folderOf(m)])) } : {}) });
+  const { clips, tracks, markers, transitions, luts = [], folders, seqs } = PROJ;
+  const s = JSON.stringify({ clips, tracks, markers, transitions, luts, ...(folders ? { folders, inFolder: Object.fromEntries(binItems().map(m => [m.id, folderOf(m)])) } : {}) });
+  return seqs ? `${s.slice(0, -1)},"seq":${JSON.stringify(curSeq())},"seqs":[${seqs.map(({ data, ...e }) => JSON.stringify(e).slice(0, -1) + (data ? `,"data":${dataJson(data)}}` : '}')).join()}]}` : s;
 };
 function pushUndo(label, before) {
-  H.undo.push({ label, state: before, at: Date.now() });
+  H.undo.push({ label, state: before, at: Date.now(), seq: curSeq() }); // seq は、操作したあとに開いていたタイムライン。やり直すときに、そこへ移る
   if (H.undo.length > 100) { H.undo.shift(); H.cut = true; } // cut は、古いものを捨てた印
   H.redo.length = 0;
   renderHistory();
@@ -1312,40 +1344,52 @@ function edit(label, fn) {
   afterEdit();
   return r;
 }
-function restoreState(state) {
-  const hs = new Map(S.project.tracks.map(t => [t.id, t.h]));
-  const { folders, inFolder = {}, ...st } = JSON.parse(state);
-  Object.assign(S.project, st);
+const seqMeta = new Map(); // タイムラインの ID → 履歴に入れない設定。取り消しで消えたタイムラインを、やり直しで戻すときにも使う
+function restoreState(state, want = null) { // want は、開きたいタイムライン（なければ state のときに開いていたもの）
+  const was = curSeq(), hs = new Map();
+  for (const id of seqIds()) { const d = seqData(id); seqMeta.set(id, pickKeys(d, SEQ_META)); for (const t of d.tracks) hs.set(t.id, t.h); }
+  const { folders, inFolder = {}, seq = SEQ0, seqs, ...st } = JSON.parse(state);
+  Object.assign(PROJ, st);
+  if (seqs) { PROJ.seq = seq; PROJ.seqs = seqs.map(e => (e.data ? { ...e, data: { ...pickKeys(e.data, SEQ_EDIT), ...(seqMeta.get(e.id) || pickKeys(e.data, SEQ_META)) } } : e)); } else { delete PROJ.seq; delete PROJ.seqs; }
+  const pos = viewPos();
+  if (seq !== was) setMeta(seqMeta.get(seq));
+  if (want && want !== seq) swapSeq(want);
+  const moved = curSeq() !== was; // ほかのタイムラインでの操作を取り消したら、そのタイムラインに移る
+  if (moved || want) seqPos.set(was, pos);
   // フォルダーの分け方も戻す。あとから読み込んだ素材は、そのままにする
   if (folders) S.project.folders = folders; else delete S.project.folders;
   for (const m of binItems()) { if (m.id in inFolder) m.folder = inFolder[m.id]; if (!folderOf(m)) delete m.folder; }
-  for (const t of S.project.tracks) if (hs.has(t.id)) { if (hs.get(t.id)) t.h = hs.get(t.id); else delete t.h; }
+  for (const id of seqIds()) for (const t of seqData(id).tracks) if (hs.has(t.id)) { if (hs.get(t.id)) t.h = hs.get(t.id); else delete t.h; }
+  if (moved) showSeq();
   S.sel = new Set([...S.sel].filter(id => clipById(id)));
   for (const id of [...vpool.keys()]) if (!clipById(id)) dropVideo(id);
   afterEdit();
   renderFxBin();
   renderBin();
+  renderSeqTabs();
 }
 // 操作を k 個したところまで、まとめて戻す・やり直す。undo の state は操作の前、redo の state は操作の後
 function jumpHistory(k) {
   const back = k < H.undo.length, from = back ? H.undo : H.redo, to = back ? H.redo : H.undo;
-  let n = Math.min(Math.abs(k - H.undo.length), from.length), state = null;
+  let n = Math.min(Math.abs(k - H.undo.length), from.length), state = null, e;
   if (!n) return;
-  for (; n; n--) { const e = from.pop(); to.push({ ...e, state: state ?? snapState() }); state = e.state; }
-  restoreState(state);
+  for (; n; n--) { e = from.pop(); to.push({ ...e, state: state ?? snapState() }); state = e.state; }
+  restoreState(state, back ? null : e.seq);
   renderHistory();
 }
 function undo() {
   const e = H.undo.at(-1);
   if (!e) { toast('元に戻せる操作はありません'); return; }
+  const at = curSeq();
   jumpHistory(H.undo.length - 1);
-  toast('元に戻す：' + e.label);
+  toast('元に戻す：' + e.label + (at !== curSeq() ? `（${seqName(curSeq())}）` : ''));
 }
 function redo() {
   const e = H.redo.at(-1);
   if (!e) { toast('やり直せる操作はありません'); return; }
+  const at = curSeq();
   jumpHistory(H.undo.length + 1);
-  toast('やり直し：' + e.label);
+  toast('やり直し：' + e.label + (at !== curSeq() ? `（${seqName(curSeq())}）` : ''));
 }
 // 操作履歴の一覧（インスペクターと切り替えて出す）。上が古く、下が新しい
 let histRaf = 0;
@@ -1820,6 +1864,121 @@ function trackSettings(tid) {
 }
 const fmtDb = v => v <= -48 ? '-∞ dB' : (v > 0 ? '+' : '') + (+v).toFixed(1) + ' dB';
 const fmtPan = v => v == 0 ? '中央' : v < 0 ? `左 ${-v}` : `右 ${v}`;
+
+/* ---------- タイムラインの切り替え・追加・削除 ---------- */
+const seqPos = new Map(); // タイムラインの ID → 見ていた所。作品には保存しない
+const viewPos = () => ({ t: S.t, pps: S.pps, x: sc.scrollLeft, y: sc.scrollTop });
+function setMeta(o = {}) { for (const k of SEQ_META) if (o[k] !== undefined) PROJ[k] = o[k]; else delete PROJ[k]; PROJ.inPoint ??= null; PROJ.outPoint ??= null; PROJ.mix ||= { master: 0 }; PROJ.settings ||= defaultProject().settings; }
+// 中身だけを入れ替える
+function swapSeq(id) {
+  const from = seqById(curSeq()), to = seqById(id);
+  if (!to?.data) return false;
+  seqPos.set(from.id, viewPos());
+  from.data = pickKeys(PROJ, [...SEQ_EDIT, ...SEQ_META]);
+  Object.assign(PROJ, pickKeys(to.data, SEQ_EDIT)); setMeta(to.data);
+  delete to.data;
+  PROJ.seq = id;
+  return true;
+}
+// 入れ替えたあとに、画面と音を合わせる
+function showSeq(t) {
+  const p = seqPos.get(curSeq());
+  if (!PROJ.tabs?.includes(curSeq()) && PROJ.seqs) PROJ.tabs = [...(PROJ.tabs || []), curSeq()];
+  S.sel = new Set(); S.selTr = null; S.gap = null; pvBoxes = [];
+  for (const id of [...vpool.keys()]) dropVideo(id);
+  S.t = t ?? p?.t ?? 0;
+  $('#masterVol').value = PROJ.mix.master || 0;
+  updateBuses();
+  layoutPreview();
+  if (p) { S.pps = p.pps; renderTimeline(); sc.scrollLeft = p.x; sc.scrollTop = p.y; } else zoomFit();
+  S.t = q(S.t);
+  renderInspector(); renderBin(); renderSeqTabs(); drawGuides(); updatePlayhead(true); renderStill();
+}
+function openSeq(id, t) {
+  if (REC) { toast('録音を止めてから切り替えてください'); return false; }
+  if (EXJ || drag) return false;
+  if (P.playing) pause();
+  if (id === curSeq()) { showMonitor('program'); if (t != null) seekTo(t); return true; }
+  if (!swapSeq(id)) return false;
+  showMonitor('program');
+  showSeq(t);
+  return true;
+}
+// 待っている間にほかのタイムラインへ移っていたら、元のタイムラインに戻ってから続ける
+const backTo = id => { if (id !== curSeq() && seqById(id)) openSeq(id); };
+function ensureSeqs() { if (!PROJ.seqs) { PROJ.seq = SEQ0; PROJ.seqs = [{ id: SEQ0, name: 'タイムライン 1' }]; PROJ.tabs = [SEQ0]; } }
+const newTracks = () => [{ id: uid(), type: 'video', hidden: false, muted: false, solo: false, locked: false }, { id: uid(), type: 'audio', hidden: false, muted: false, solo: false, locked: false, volume: 0, pan: 0 }];
+function addSeq(name, data) {
+  ensureSeqs();
+  const e = { id: uid(), name, data: { tracks: newTracks(), clips: [], transitions: [], markers: [], settings: { ...PROJ.settings }, mix: { master: 0 }, inPoint: null, outPoint: null, ...data } };
+  PROJ.seqs.push(e);
+  return e;
+}
+function seqNewName(base) { const has = new Set((PROJ.seqs || [{ name: 'タイムライン 1' }]).map(e => e.name)); for (let i = 1; ; i++) if (!has.has(`${base} ${i}`)) return `${base} ${i}`; }
+function newSeqDialog() {
+  if (EXJ) return;
+  const st = PROJ.settings, now = `${st.width}×${st.height}`, list = [[st.width, st.height, `${now}（今のタイムラインと同じ）`], ...RES.filter(r => r[0] !== st.width || r[1] !== st.height)];
+  showDialog(`<h3>新しいタイムライン</h3>
+    <label class="field"><span>名前</span><input class="in" id="sqN" value="${esc(seqNewName('タイムライン'))}" maxlength="80" spellcheck="false"></label>
+    <div class="g2"><label class="field"><span>解像度</span><select class="in" id="sqR">${list.map((r, i) => `<option value="${i}">${r[2]}</option>`).join('')}</select></label>
+      <label class="field"><span>フレームレート</span><select class="in" id="sqF">${[24, 25, 30, 60].map(x => `<option value="${x}"${x === st.fps ? ' selected' : ''}>${x} fps</option>`).join('')}</select></label></div>
+    <p class="hint">素材は、どのタイムラインでも同じものを使えます。解像度・フレームレート・背景色は、タイムラインごとに変えられます。</p>
+    <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="button" id="sqGo">作る</button></div>`);
+  $('#sqN').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('#sqGo').click(); };
+  $('#sqGo').onclick = () => {
+    const name = $('#sqN').value.trim() || seqNewName('タイムライン'), r = list[+$('#sqR').value], f = +$('#sqF').value;
+    dlg.close();
+    let e = null;
+    edit('新しいタイムライン', () => { e = addSeq(name, { settings: { ...PROJ.settings, width: r[0], height: r[1], fps: f } }); });
+    S.settingsTouched = true;
+    openSeq(e.id);
+  };
+  setTimeout(() => $('#sqN')?.select(), 0);
+}
+function renameSeq(id) { askText('タイムラインの名前', '名前', seqName(id), '変更', v => { if (v !== seqName(id)) { edit('タイムラインの名前', () => { ensureSeqs(); seqById(id).name = v; }); renderSeqTabs(); renderBin(); } }); }
+// 中のクリップやトラックに新しい ID を付けた写し
+function cloneSeqData(d) {
+  const j = JSON.parse(JSON.stringify(pickKeys(d, [...SEQ_EDIT, ...SEQ_META.filter(k => k !== 'score')]))), map = new Map(), nid = id => (id ? map.get(id) || (map.set(id, uid()), map.get(id)) : id);
+  for (const t of j.tracks) t.id = nid(t.id);
+  for (const c of j.clips) for (const k of ['id', 'trackId', 'linkId', 'groupId']) c[k] = nid(c[k]);
+  for (const t of j.transitions) for (const k of ['id', 'trackId', 'fromClipId', 'toClipId']) t[k] = nid(t[k]);
+  for (const m of j.markers) m.id = uid();
+  return j;
+}
+function duplicateSeq(id) {
+  let e = null;
+  edit('タイムラインを複製', () => { ensureSeqs(); e = addSeq(`${seqName(id)} のコピー`, cloneSeqData(seqData(id))); if (seqById(id).folder) e.folder = seqById(id).folder; });
+  openSeq(e.id);
+  toast(`「${e.name}」を作りました`);
+}
+function deleteSeq(id) {
+  if (seqIds().length < 2) { toast('最後のタイムラインは削除できません'); return; }
+  if (REC || EXJ) return;
+  if (P.playing) pause();
+  const name = seqName(id), next = (PROJ.tabs || []).filter(x => x !== id).at(-1) || seqIds().find(x => x !== id), gone = id === curSeq();
+  seqMeta.set(id, pickKeys(seqData(id), SEQ_META)); // 取り消したときに、解像度などを戻すため
+  edit('タイムラインを削除', () => { if (gone) swapSeq(next); PROJ.seqs = PROJ.seqs.filter(e => e.id !== id); });
+  PROJ.tabs = (PROJ.tabs || []).filter(x => x !== id);
+  if (gone) showSeq(); else renderSeqTabs();
+  renderBin();
+  toast(`「${name}」を削除しました（元に戻せます）`);
+}
+const seqTabs = $('#seqTabs');
+function renderSeqTabs() {
+  if (PROJ.seqs) { const has = new Set(seqIds()), t = (PROJ.tabs || []).filter(id => has.has(id)); if (!t.includes(curSeq())) t.push(curSeq()); if (JSON.stringify(t) !== JSON.stringify(PROJ.tabs)) PROJ.tabs = t; } else delete PROJ.tabs;
+  const tabs = PROJ.seqs ? PROJ.tabs : [];
+  seqTabs.innerHTML = tabs.map(id => `<span class="seqtab"><button type="button" class="ul" role="tab" data-seq="${esc(id)}" aria-selected="${id === curSeq()}" title="${esc(seqName(id))}（ダブルクリックで名前を変更）">${esc(seqName(id))}</button></span>`).join('') + `<button type="button" class="ib sm" data-act="newSeq" title="新しいタイムライン" aria-label="新しいタイムライン"><svg class="i"><use href="#i-plus"/></svg></button>`;
+  $('[aria-selected=true]', seqTabs)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+seqTabs.addEventListener('click', e => { const b = e.target.closest('[data-seq]'); if (b && b.dataset.seq !== curSeq()) openSeq(b.dataset.seq); });
+seqTabs.addEventListener('dblclick', e => { const b = e.target.closest('[data-seq]'); if (b) renameSeq(b.dataset.seq); });
+seqTabs.addEventListener('wheel', e => { seqTabs.scrollLeft += e.deltaY || e.deltaX; e.preventDefault(); }, { passive: false });
+seqTabs.addEventListener('contextmenu', e => {
+  const b = e.target.closest('[data-seq]'), id = b?.dataset.seq;
+  e.preventDefault();
+  if (!id) return showCtx(e.clientX, e.clientY, [['新しいタイムライン…', 'newSeq', newSeqDialog]]);
+  showCtx(e.clientX, e.clientY, [['名前を変更…', '', () => renameSeq(id)], ['複製', '', () => duplicateSeq(id)], '-', ['削除', '', () => deleteSeq(id), seqIds().length < 2]]);
+});
 
 /* ---------- マーカー ---------- */
 const MCOLORS = [['#3fa66a', '緑'], ['#d0524a', '赤'], ['#9b6bc6', '紫'], ['#e08a2e', 'オレンジ'], ['#e3c23b', '黄'], ['#e8eaed', '白'], ['#3d8fd6', '青'], ['#2fb2a8', 'シアン']];
@@ -2624,7 +2783,7 @@ function countdown() {
 function beginRecording(tid, stream, src, an, muteOthers) {
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(m => MediaRecorder.isTypeSupported(m)) || '';
   const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-  REC = { recorder, stream, src, an, chunks: [], trackId: tid, start: q(S.t), muteOthers, t0: performance.now() };
+  REC = { recorder, stream, src, an, chunks: [], seq: curSeq(), trackId: tid, start: q(S.t), muteOthers, t0: performance.now() };
   const chunks = REC.chunks; // 止めたあとに届く最後の 1 つも残す（REC はそのときもう空）
   recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
   recorder.start(250);
@@ -2675,6 +2834,7 @@ function stopRecording() {
     if (!m.duration || !isFinite(m.duration)) m.duration = real;
     const c = makeClip(m, r.trackId, r.start);
     c.out = Math.min(m.duration, real + 0.5);
+    backTo(r.seq);
     edit('ナレーション録音', () => {
       if (!c.trackId || !track(c.trackId)) c.trackId = addTrack('audio').id;
       S.project.clips.push(c); placeClips([c], 'overwrite'); S.sel = new Set([c.id]);
@@ -3013,8 +3173,10 @@ function useFont(name) { if (name && !fontLoads.has(name)) loadFont(name); }
 document.fonts.addEventListener('loadingdone', () => { if (!P.playing && booted) renderStill(); });
 function usedFonts() {
   const set = new Set();
-  for (const c of S.project.clips) { if (c.kind === 'text') set.add(c.text.font); if (c.kind === 'subtitle') set.add(subStyle(c).font); }
-  for (const t of tracksOf('subtitle')) if (t.subtitleStyle) set.add(t.subtitleStyle.font);
+  for (const id of seqIds()) inSeq(id, () => {
+    for (const c of S.project.clips) { if (c.kind === 'text') set.add(c.text.font); if (c.kind === 'subtitle') set.add(subStyle(c).font); }
+    for (const t of tracksOf('subtitle')) if (t.subtitleStyle) set.add(t.subtitleStyle.font);
+  });
   return [...set].filter(Boolean);
 }
 async function ensureFonts() {
@@ -3613,9 +3775,9 @@ function applyLut(list, id) {
   edit(`写真の色：${l.name}`, () => { for (const c of list2) { ensureMotion(c); c.filters.lut = id; c.filters.lutAmount = 100; } });
 }
 function removeLut(id) {
-  const l = lutById(id), n = S.project.clips.filter(c => c.filters?.lut === id).length;
+  const l = lutById(id), n = everyClip().filter(c => c.filters?.lut === id).length;
   if (!l) return;
-  edit(`写真の色「${l.name}」を外す`, () => { S.project.luts = S.project.luts.filter(x => x.id !== id); for (const c of S.project.clips) if (c.filters?.lut === id) c.filters.lut = ''; });
+  edit(`写真の色「${l.name}」を外す`, () => { PROJ.luts = PROJ.luts.filter(x => x.id !== id); eachSeq(() => { for (const c of S.project.clips) if (c.filters?.lut === id) c.filters.lut = ''; }); });
   toast(n ? `写真の色「${l.name}」を外しました（使っていた ${n} 個のクリップからも外れました）` : `写真の色「${l.name}」を外しました`);
 }
 
@@ -3905,7 +4067,7 @@ function showSpeed() {
 let freezeCount = 0;
 async function freezeFrame() {
   if (P.playing) pause();
-  const t = q(S.t);
+  const t = q(S.t), at = curSeq();
   const cands = selClips().filter(c => isVid(c) && t >= c.start && t < clipEnd(c));
   const c = cands[0] || [...vtracks()].reverse().map(tr => clipAt(t, tr.id)).find(x => x && isVid(x));
   if (!c) { toast('再生ヘッドの位置に動画のクリップがありません'); return; }
@@ -3919,6 +4081,7 @@ async function freezeFrame() {
   const m = await addMedia(new File([blob], `フリーズフレーム ${++freezeCount}.png`, { type: 'image/png' }), mediaById(c.mediaId).folder);
   if (!m || mediaRt.get(m.id).status !== 'ready') return;
   const D = 2;
+  backTo(at);
   edit('フリーズフレーム', () => {
     const rl = new Map();
     splitLinked(c, t, rl, new Set());
@@ -4432,7 +4595,8 @@ function showExport() {
   if (EXJ) return;
   if (seqEnd() <= 0) { toast('タイムラインにクリップがありません'); return; }
   if (P.playing) pause();
-  if (EX.name == null || EX.nameFor !== S.project.name) { EX.name = S.project.name || 'moviedit'; EX.nameFor = S.project.name; }
+  const many = seqIds().length > 1, nameFor = S.project.name + '|' + (many ? curSeq() + seqName(curSeq()) : '');
+  if (EX.name == null || EX.nameFor !== nameFor) { EX.name = (S.project.name || 'moviedit') + (many ? ` ${seqName(curSeq())}` : ''); EX.nameFor = nameFor; }
   renderExportDialog();
 }
 function renderExportDialog() {
@@ -4442,7 +4606,7 @@ function renderExportDialog() {
   const warn = [];
   if (!isWav && pr?.maxSec && dur > pr.maxSec) warn.push(`${pr.name} は長さが ${Math.floor(pr.maxSec / 60)} 分 ${pr.maxSec % 60} 秒までです（今は ${fmtDur(dur)}）。`);
   if (!isWav && pr?.maxMB && st.sizeMB > pr.maxMB) warn.push(`${pr.name} はファイルサイズが ${pr.maxMB} MB までです（見込み ${Math.round(st.sizeMB)} MB）。`);
-  const html = `<h3>書き出し</h3>
+  const html = `<h3>書き出し</h3>${seqIds().length > 1 ? `<p class="hint">開いているタイムライン「${esc(seqName(curSeq()))}」を書き出します。</p>` : ''}
     <div class="field"><span>書き出すもの</span><div class="chips" style="padding-top:6px">
       <button type="button" class="chip" data-exkind="video" aria-pressed="${!isWav}">動画</button>
       <button type="button" class="chip" data-exkind="wav" aria-pressed="${isWav}">音声のみ（WAV）</button></div></div>
@@ -6342,15 +6506,17 @@ function renderInspector() {
   } else {
     const st = S.project.settings;
     const preset = RES.findIndex(r => r[0] === st.width && r[1] === st.height);
-    el.innerHTML = sec('project', 'プロジェクト設定', 'Project',
-      `<label class="field"><span>名前</span><input class="in" id="fName" value="${esc(S.project.name)}" spellcheck="false"></label>
+    const many = seqIds().length > 1;
+    el.innerHTML = sec('project', many ? 'タイムラインの設定' : 'プロジェクト設定', many ? 'Settings' : 'Project',
+      `<label class="field"><span>${many ? 'プロジェクトの名前' : '名前'}</span><input class="in" id="fName" value="${esc(S.project.name)}" spellcheck="false"></label>
+       ${many ? `<div class="field"><span>タイムライン</span><button type="button" class="fontbtn" data-seqname style="font-size:14px" title="名前を変更">${esc(seqName(curSeq()))}</button></div>` : ''}
        <label class="field"><span>解像度</span><select class="in" id="fRes">${RES.map((r, i) => `<option value="${i}"${i === preset ? ' selected' : ''}>${r[2]}</option>`).join('')}<option value="custom"${preset < 0 ? ' selected' : ''}>カスタム</option></select></label>
        <div class="field" id="fCustom" style="display:${preset < 0 ? 'block' : 'none'}"><div class="row2">
          <label class="field" style="margin:0"><span>幅</span><input class="in mono" id="fW" type="number" min="16" max="7680" step="2" value="${st.width}"></label><span style="padding-bottom:8px;color:var(--mute)">×</span>
          <label class="field" style="margin:0"><span>高さ</span><input class="in mono" id="fH" type="number" min="16" max="7680" step="2" value="${st.height}"></label></div></div>
        <label class="field"><span>フレームレート</span><select class="in" id="fFps">${[24, 25, 30, 60].map(f => `<option value="${f}"${f === st.fps ? ' selected' : ''}>${f} fps</option>`).join('')}</select></label>
        <div class="field"><span>背景色</span><div style="display:flex;align-items:center;gap:10px;padding-top:6px"><input type="color" class="swatch" id="fBg" value="${st.background}"><span class="mono" style="font-size:13px">${st.background}</span></div></div>
-       <p class="hint">最初に置いた動画に合わせて自動で設定されます（手で変えた後は自動では変わりません）。</p>`)
+       <p class="hint">${many ? '解像度・フレームレート・背景色は、タイムラインごとに持ちます。' : '最初に置いた動画に合わせて自動で設定されます（手で変えた後は自動では変わりません）。'}</p>`)
       + sec('basic', 'タイムライン', 'Sequence', kv([
         ['長さ', `<span class="mono">${tc(seqEnd())}</span>`],
         ['クリップ数', String(S.project.clips.length)],
@@ -6456,6 +6622,7 @@ function mediaKv(m) {
 function bindProjectFields() {
   const st = S.project.settings;
   const changed = () => { S.settingsTouched = true; layoutPreview(); renderTimeline(); if (!P.playing) renderStill(); };
+  if ($('[data-seqname]')) $('[data-seqname]').onclick = () => renameSeq(curSeq());
   $('#fName').oninput = e => { S.project.name = e.target.value; $('#pname').value = e.target.value; };
   $('#fRes').onchange = e => {
     if (e.target.value === 'custom') { $('#fCustom').style.display = 'block'; return; }
@@ -6511,6 +6678,8 @@ const A = {
   scoreMusic: () => (Link ? scoreDialog() : 0),
   export: showExport,
   newProject: () => newProject(),
+  newSeq: newSeqDialog, renameSeq: () => renameSeq(curSeq()), dupSeq: () => duplicateSeq(curSeq()), delSeq: () => deleteSeq(curSeq()),
+  nextSeq: () => { const t = PROJ.tabs || []; if (t.length > 1) openSeq(t[(t.indexOf(curSeq()) + 1) % t.length]); },
   home: () => showHome(),
   versions: () => Keep.show(),
   openFile: () => $('#projIn').click(),
@@ -6615,7 +6784,7 @@ const MENUS = [
   ['クリップ', [['ソースモニターの素材を挿入', ',', 'insertSource', null, () => srcReady(srcMedia())], ['ソースモニターの素材で上書き', '.', 'overwriteSource', null, () => srcReady(srcMedia())], ['再生ヘッドのコマをソースモニターで開く（マッチフレーム）', 'F', 'matchFrame', null, () => seqEnd() > 0], '-', ['速度・デュレーション…', 'Ctrl+R', 'speed', null, hasSel], ['逆再生 / 元の向きに戻す', '', 'reverse', null, () => selClips().some(isMedia)], ['声に合わせて BGM を下げる…', '', 'duck', null, () => selClips().some(audioClipOf)], ['フリーズフレーム', 'Shift+R', 'freeze', null, () => seqEnd() > 0], ['有効', 'Shift+E', 'toggleEnable', () => hasSel() && selClips().every(c => !c.disabled), hasSel], ['リンク / リンク解除', 'Ctrl+L', 'link', null, hasSel], '-',
     ['グループ化', 'Ctrl+G', 'group', null, () => S.sel.size > 1], ['グループ解除', 'Ctrl+Shift+G', 'ungroup', null, () => selClips().some(c => c.groupId)], '-',
     ['素材ビンで選んだ素材と差し替え', '', 'replace', null, () => S.sel.size === 1], ['オリジナルを編集（元のアプリで直す）', 'Ctrl+E', 'editSource', null, () => !!linkedSel()]]],
-  ['タイムライン', [['編集点を追加', 'Ctrl+K', 'split'], ['すべてのトラックに編集点を追加', 'Ctrl+Shift+K', 'splitAll'], '-',
+  ['タイムライン', [['新しいタイムライン…', '', 'newSeq'], ['タイムラインの名前を変更…', '', 'renameSeq'], ['タイムラインを複製', '', 'dupSeq'], ['タイムラインを削除', '', 'delSeq', null, () => seqIds().length > 1], ['次のタイムラインを開く', '', 'nextSeq', null, () => (PROJ.tabs || []).length > 1], '-', ['編集点を追加', 'Ctrl+K', 'split'], ['すべてのトラックに編集点を追加', 'Ctrl+Shift+K', 'splitAll'], '-',
     ['前の編集点を再生ヘッドまでリップルトリム', 'Q', 'trimPrev'], ['次の編集点を再生ヘッドまでリップルトリム', 'W', 'trimNext'], ['空白をすべて削除', '', 'closeGaps'], '-',
     ['マーカーの位置で分割', '', 'splitMarkers', null, () => S.project.markers.length > 0], ['選んだクリップをマーカーに合わせて並べる', '', 'fitMarkers', null, () => S.project.markers.length > 1 && selClips().filter(c => !isAudioClip(c)).length > 1], '-',
     ['映像トラックを追加', '', 'addTrack'], ['音声トラックを追加', '', 'addAudioTrack'], ['字幕トラックを追加', '', 'addSubTrack'], ['再生ヘッドに字幕を追加', '', 'addSubtitle'], ['自動字幕…', '', 'autoSubs', null, () => seqEnd() > 0], ['トラックを削除', '', 'deleteTrack', null, () => { const c = selClips()[0]; return c ? tracksOf(track(c.trackId).type).length > 1 : vtracks().length > 1; }], '-',
@@ -7045,7 +7214,7 @@ async function gcMedia(keep) {
 }
 
 /* ---------- 保存 ---------- */
-const projectJson = () => JSON.stringify({ ...S.project, settingsTouched: S.settingsTouched });
+const projectJson = () => JSON.stringify({ ...PROJ, settingsTouched: S.settingsTouched });
 function setSaveState(text) {
   const el = $('#saveState');
   if (!el) return;
@@ -7096,6 +7265,7 @@ function resetEditor() {
   H.undo.length = 0; H.redo.length = 0; H.cut = false; renderHistory();
   S.sel = new Set(); S.selTr = null; S.gap = null; S.selMedia = null; S.t = 0;
   Object.assign(BIN, { dir: '', sel: new Set(), fold: null });
+  seqPos.clear(); seqMeta.clear();
   closeSource(); SM.v = SM.a = 'auto';
   CB = null;
 }
@@ -7105,7 +7275,7 @@ function renderAll() {
   $('#masterVol').value = S.project.mix?.master || 0;
   updateBuses();
   layoutPreview();
-  renderBin(); renderFxBin(); renderTimeline(); renderInspector();
+  renderBin(); renderFxBin(); renderSeqTabs(); renderTimeline(); renderInspector();
   zoomFit();
   seekTo(0);
   drawGuides();
@@ -7129,6 +7299,12 @@ async function loadProjectData(data, id, created, fresh = false) {
   S.settingsTouched = !!data.settingsTouched;
   delete data.settingsTouched;
   Object.assign(S.project, defaultProject(), data);
+  // 壊れたタイムラインは外す。開いているものが分からなければ、直下にあるものを足す
+  if (PROJ.seqs) {
+    PROJ.seqs = (Array.isArray(PROJ.seqs) ? PROJ.seqs : []).filter((e, i, l) => e && typeof e.id === 'string' && l.findIndex(x => x?.id === e.id) === i && (e.id === PROJ.seq || (e.data && SEQ_EDIT.every(k => Array.isArray(e.data[k])))));
+    if (!seqById(PROJ.seq)) { PROJ.seq = seqById(PROJ.seq || SEQ0) ? uid() : PROJ.seq || SEQ0; PROJ.seqs.unshift({ id: PROJ.seq, name: 'タイムライン 1' }); }
+    delete seqById(PROJ.seq).data;
+  }
   CUR = id; curCreated = created;
   Keep?.enter(id, { fresh });
   for (const m of S.project.media) mediaRt.set(m.id, { status: 'loading', strip: [] }); // 読み込み終わるまでの仮の状態
@@ -7370,7 +7546,7 @@ async function receiveLut(it) {
     else (S.project.luts ||= []).push({ id: uid(), name: v.name, file, link: it.from });
   });
   renderFxBin();
-  const n = old ? S.project.clips.filter(c => c.filters?.lut === it.media).length : 0;
+  const n = old ? everyClip().filter(c => c.filters?.lut === it.media).length : 0;
   toast(old ? `写真の色「${v.name}」を差し替えました${n ? `（${n} 個のクリップの色が変わります）` : ''}` : `写真の色「${v.name}」を「エフェクト」に入れました。クリップにドラッグすると、同じ色になります`);
   await saveSure();
   return true;
@@ -7381,7 +7557,7 @@ async function receiveItem(it) {
   const cur = CUR, file = it.file, from = it.from, app = Link.NAMES[from.app] || '';
   // 映像に付ける曲は、まだ素材がないうちは合言葉（score）で見分ける
   const old = it.kind === 'update' ? mediaById(it.media) || S.project.media.find(x => x.score === it.media) || null : null;
-  const score = it.kind === 'update' && S.project.score?.key === it.media;
+  const scoreAt = () => (it.kind === 'update' ? seqIds().find(id => seqData(id).score?.key === it.media) : null), score = scoreAt(); // 曲を付けたタイムライン
   // 中身を確かめてから入れ替える。読めなければ今の素材を残す
   const m = { id: uid(), name: file.name, type: guessType(file), duration: 0, width: 0, height: 0, fps: 0, size: file.size, hasAudio: false };
   const rt = await initMedia(m, file, false);
@@ -7400,6 +7576,7 @@ async function receiveItem(it) {
     m.score = it.media;
     S.project.media.push(m);
     renderBin();
+    backTo(score);
     placeScore(m);
     toast(`${app}「${from.docName}」を、映像の ${tc(S.project.score.a)} に置きました`);
   } else if (!old) {
@@ -7416,27 +7593,29 @@ async function receiveItem(it) {
 }
 // 素材 old の中身を、読み込みずみの m に入れ替える。クリップの位置・動き・効果はそのまま
 function swapMedia(old, m, rt, app) {
-  const clips = S.project.clips.filter(c => c.mediaId === old.id), before = old.duration, name = old.name, had = old.hasAudio;
+  const clips = everyClip().filter(c => c.mediaId === old.id), before = old.duration, name = old.name, had = old.hasAudio;
   dropRt(old.id);
   mediaRt.set(old.id, rt); mediaRt.delete(m.id);
   Object.assign(old, { name: m.name, duration: m.duration, width: m.width, height: m.height, fps: m.fps, size: m.size, hasAudio: m.hasAudio, link: m.link, file: m.id, music: m.music });
   for (const c of clips) dropVideo(c.id);
   const over = old.type === 'image' ? [] : clips.filter(c => c.out > old.duration + 1e-3);
   // 映像に付けた曲は、映像の長さまで（後ろにクリップがあれば、その手前まで）伸ばす
-  const sc = old.score && S.project.score?.key === old.score ? S.project.score : null;
-  const grow = sc ? clips.filter(c => Math.abs(c.start - sc.a) < FR() && c.in < FR() && (c.out > before - FR() || Math.abs(c.out - (sc.was ?? sc.b - sc.a)) < FR())) : [];
-  if (over.length || grow.length || name !== old.name) edit('素材の更新', () => {
-    for (const c of clips) if (c.name === name) c.name = old.name;
-    for (const c of over) {
+  const scoreOf = p => (old.score && p.score?.key === old.score ? p.score : null);
+  const grows = (c, s) => s && Math.abs(c.start - s.a) < FR() && c.in < FR() && (c.out > before - FR() || Math.abs(c.out - (s.was ?? s.b - s.a)) < FR());
+  const grow = seqIds().flatMap(id => inSeq(id, () => S.project.clips.filter(c => c.mediaId === old.id && grows(c, scoreOf(S.project)))));
+  if (over.length || grow.length || name !== old.name) edit('素材の更新', () => eachSeq(() => {
+    const own = S.project.clips.filter(c => c.mediaId === old.id), s = scoreOf(S.project), up = own.filter(c => grow.includes(c));
+    for (const c of own) if (c.name === name) c.name = old.name;
+    for (const c of own.filter(c => over.includes(c))) {
       const span = c.out - c.in;
       if (c.in > old.duration - FR()) c.in = Math.max(0, old.duration - span);
       c.out = old.duration;
     }
-    for (const c of grow) {
+    for (const c of up) {
       const next = Math.min(Infinity, ...S.project.clips.filter(x => x.trackId === c.trackId && x.id !== c.id && x.start > c.start).map(x => x.start));
-      c.out = Math.min(old.duration, sc.b - sc.a, next - c.start);
+      c.out = Math.min(old.duration, s.b - s.a, next - c.start);
     }
-  });
+  }));
   const marked = old.marks && clips.find(c => c.id === old.marks.clip), marks = marked ? putBeats(marked, old.marks) : 0;
   let more = '';
   if (marks) more = `。拍のマーカーも ${marks} 個、付け直しました`;
@@ -7544,14 +7723,19 @@ function beatTimes(c, line, every) {
 }
 // 同じ曲から付けたマーカーは入れ替える。手で付けたマーカーは残す
 function putBeats(c, { line, every }) {
-  const m = mediaById(c.mediaId), ts = beatTimes(c, line, every);
-  if (!ts.length) return 0;
-  edit('拍をマーカーにする', () => {
+  const m = mediaById(c.mediaId);
+  let n = 0;
+  // クリップのあるタイムラインに付ける（曲を直して戻したときは、開いていないタイムラインのこともある）
+  edit('拍をマーカーにする', () => eachSeq(() => {
+    if (!S.project.clips.includes(c)) return;
+    const ts = beatTimes(c, line, every);
+    if (!(n = ts.length)) return;
     const keep = S.project.markers.filter(x => x.beat !== m.id), has = new Set(keep.map(x => q(x.time)));
     S.project.markers = [...keep, ...ts.filter(t => !has.has(t)).map(t => ({ id: uid(), time: t, name: '', color: MCOLORS[7][0], beat: m.id }))].sort((a, b) => a.time - b.time);
-  });
+  }));
+  if (!n) return 0;
   m.marks = { clip: c.id, line, every };
-  return ts.length;
+  return n;
 }
 function beatDialog(c) {
   const m = mediaById(c.mediaId), mu = musicOf(m), o = { line: 'bar', every: 1, ...(m.marks || {}) };
