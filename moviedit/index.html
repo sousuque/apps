@@ -283,6 +283,7 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .pn{padding:0 14px 16px}
 .grp[aria-expanded=false]+.pn{display:none}
 .wheels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:10px}.wheels>div{min-width:0;text-align:center;font-size:11px;color:var(--mute)}.wheel{display:block;width:100%;aspect-ratio:1;touch-action:none;cursor:grab;margin-bottom:6px}
+#eqCv{display:block;width:100%;height:132px;margin:12px 0 6px;cursor:grab;touch-action:none}
 #curveCv{display:block;width:100%;aspect-ratio:1;margin:12px 0 6px;cursor:crosshair;touch-action:none}
 #rampCv{display:block;width:100%;height:132px;margin:12px 0 6px;cursor:crosshair;touch-action:none}.rampp .chip{margin:0 4px 4px 0}
 .kv{display:grid;grid-template-columns:7.5em 1fr;row-gap:6px;column-gap:10px;font-size:13px}
@@ -2268,6 +2269,7 @@ function scheduleClips(ac, destFor, tStart, tEnd, whenBase, rate, nodes) {
     const sE = c.start - pre, eE = end + post;
     const fiL = pre > 0 ? pre * 2 : Math.max(fiUser, headD), foL = post > 0 ? post * 2 : Math.max(foUser, tailD);
     const st = keepsPitch(c) ? stretched(c) : null; // 高さを保って伸び縮みさせた音
+    const snd = st || !nrOf(c) ? null : clipSound(c); // ノイズを取った音（まだなければ、元の音）
     // 素材の範囲（0〜長さ）に収まる区間だけ鳴らす
     const tMin = localOf(c, 0), tMax = localOf(c, buf.duration);
     const segA = Math.max(tStart, sE, tMin), segB = Math.min(tEnd, eE, tMax);
@@ -2277,7 +2279,7 @@ function scheduleClips(ac, destFor, tStart, tEnd, whenBase, rate, nodes) {
     const when = whenBase + (segA - tStart) / rate;
     const offset = srcAt(c, segA), dur = hasRamp(c) ? srcAt(c, segB) - offset : (segB - segA) * sp;
     const src = ac.createBufferSource();
-    src.buffer = st ? st.buf : buf;
+    src.buffer = st ? st.buf : snd ? snd.buf : buf;
     src.playbackRate.value = st ? rate : rate * sp;
     if (!st && hasRamp(c)) { // 速さの曲線をそのまま再生の速さにする
       const k = Math.max(2, Math.ceil((segB - segA) * 200)), rc = new Float32Array(k);
@@ -2300,8 +2302,8 @@ function scheduleClips(ac, destFor, tStart, tEnd, whenBase, rate, nodes) {
       for (let i = 0; i < k; i++) pc[i] = clamp(kfVal(c, 'audio.pan', clamp(segA + (segB - segA) * i / (k - 1), c.start, end - 1e-6), c.audio.pan) / 100, -1, 1);
       pn.pan.setValueCurveAtTime(pc, Math.max(0, when), Math.max(0.001, (segB - segA) / rate));
     }
-    src.connect(g); g.connect(pn); pn.connect(destFor(c.trackId));
-    src.start(Math.max(when, ac.currentTime), st ? Math.max(0, spanT(c, st.s0, offset)) : offset, st ? segB - segA : dur);
+    (eqOn(c) ? eqChain(ac, src, c.audio.eq) : src).connect(g); g.connect(pn); pn.connect(destFor(c.trackId));
+    src.start(Math.max(when, ac.currentTime), st ? Math.max(0, spanT(c, st.s0, offset)) : snd ? Math.max(0, offset - snd.s0) : offset, st ? segB - segA : dur);
     nodes?.push({ src, g, id: c.id });
   }
 }
@@ -2392,7 +2394,7 @@ function refreshSeqAudio(id) {
   seqTask('audio', async () => {
    try {
     if (!alive()) return;
-    for (const c of seqData(id).clips) if (inSeq(id, () => isAudioClip(c) && !c.disabled && keepsPitch(c))) { inSeq(id, () => stretched(c)); await stretchRt.get(stretchKey(c).key)?.p; }
+    for (const c of seqData(id).clips) if (inSeq(id, () => isAudioClip(c) && !c.disabled)) await prepSound(c);
     if (!alive()) return;
     const len = seqMedia(id).duration, n = Math.max(1, Math.ceil(len * AUDIO_SR)), out = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: AUDIO_SR });
     for (let a = 0; a < len - 1e-6; a += AUDIO_SEG) {
@@ -2403,7 +2405,7 @@ function refreshSeqAudio(id) {
     }
     Object.assign(r, { abuf: out, peaks: computePeaks(out), audio: 'ready', aDone: key });
     // 高さを保つ音は、元の音が変わったので作り直す
-    for (const k of [...stretchRt.keys()]) if (k.startsWith(id + '|')) stretchRt.delete(k);
+    for (const m of [stretchRt, cleanRt]) for (const k of [...m.keys()]) if (k.startsWith(id + '|')) m.delete(k);
     syncSeqs(); // これを使っている、外側のタイムラインの音も
     drawStrips(); renderBin();
     if (P.playing) syncClock(S.t);
@@ -2914,7 +2916,7 @@ function refreshInspectorForTime() {
     $('#insp').scrollTop = top;
   });
 }
-function stepFrames(n) { if (P.playing) pause(); seekTo(S.t + n / fps()); }
+function stepFrames(n) { if (P.playing) pause(); seekTo(S.t + n / fps()); scrubSound(); }
 
 function updatePlayBtn() {
   const b = $('#playBtn');
@@ -3129,7 +3131,7 @@ function matchFrame() {
   if (!c) { toast('再生ヘッドの位置に、素材のクリップがありません'); return; }
   openSource(c.mediaId, srcAt(c, S.t));
 }
-const srcStep = n => () => { const m = srcMedia(); if (!srcReady(m)) return; srcPause(); srcSeek(SM.t + n / srcFps(m)); };
+const srcStep = n => () => { const m = srcMedia(); if (!srcReady(m)) return; srcPause(); srcSeek(SM.t + n / srcFps(m)); scrubSource(); };
 const SRC_ACTS = {
   togglePlay: () => (SM.playing ? srcPause() : srcPlay(1)), stepBack: srcStep(-1), stepFwd: srcStep(1), stepBack5: srcStep(-5), stepFwd5: srcStep(5),
   shuttleBack: () => (kHeld ? srcStep(-1)() : srcPlay(SM.playing && SM.rate < 0 ? Math.max(SM.rate * 2, -8) : -1)), shuttleStop: srcPause, shuttleFwd: () => (kHeld ? srcStep(1)() : srcPlay(SM.playing && SM.rate > 0 ? Math.min(SM.rate * 2, 8) : 1)),
@@ -3148,7 +3150,7 @@ srcBar.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !srcReady(m)) return;
   const r = srcBar.getBoundingClientRect(), L = srcLen(m), T = ev => (ev.clientX - r.left - 12) / (r.width - 24) * L, near = t => t != null && Math.abs(e.clientX - r.left - 12 - t / L * (r.width - 24)) < 6;
   const side = m.type === 'image' ? null : near(m.mark?.in) ? 'in' : near(m.mark?.out) ? 'out' : null;
-  const go = ev => { if (side) { srcMark(side, T(ev), true); srcSeek(T(ev)); } else srcSeek(T(ev)); };
+  const go = ev => { if (side) { srcMark(side, T(ev), true); srcSeek(T(ev)); } else srcSeek(T(ev)); scrubSource(); };
   try { srcBar.setPointerCapture(e.pointerId); } catch { }
   go(e);
   srcBar.addEventListener('pointermove', go);
@@ -6096,7 +6098,8 @@ function finishExportUi(msg, err = false) {
 
 // 書き出し用の音声: [a, b) をオフラインでミックス（長い動画でもメモリが足りるように区切って作る）
 async function renderAudioSegment(a, b) {
-  const s0 = Math.round(a * AUDIO_SR), s1 = Math.round(b * AUDIO_SR);
+  const pre = a > 0 && S.project.clips.some(c => eqOn(c) && c.start < b && clipEnd(c) > a && isAudioClip(c)) ? Math.min(Math.round(a * AUDIO_SR), AUDIO_SR / 2) : 0; // イコライザーは前の音の影響が残るので、少し前から鳴らして捨てる（つなぎ目で音が跳ばないように）
+  const s0 = Math.round(a * AUDIO_SR) - pre, s1 = Math.round(b * AUDIO_SR);
   const len = Math.max(1, s1 - s0);
   const off = new OfflineAudioContext(2, len, AUDIO_SR);
   const master = off.createGain();
@@ -6111,7 +6114,10 @@ async function renderAudioSegment(a, b) {
     obus.set(t.id, g);
   }
   scheduleClips(off, tid => obus.get(tid) || master, s0 / AUDIO_SR, s1 / AUDIO_SR, 0, 1, null);
-  return off.startRendering();
+  if (!pre) return off.startRendering();
+  const all = await off.startRendering(), out = new AudioBuffer({ numberOfChannels: 2, length: len - pre, sampleRate: AUDIO_SR });
+  for (let c = 0; c < 2; c++) out.copyToChannel(all.getChannelData(c).subarray(pre), c);
+  return out;
 }
 const AUDIO_SEG = 10;
 
@@ -6302,7 +6308,7 @@ const stretchJobs = new Map(), stretchRt = new Map(); // key -> { buf, s0, use, 
 const keepsPitch = c => c.audio?.pitch === 'keep' && (hasRamp(c) || Math.abs((c.speed || 1) - 1) > 1e-3);
 function stretchKey(c) {
   const d = mediaRt.get(c.mediaId)?.abuf?.duration || 0, a = Math.max(0, Math.floor((c.in - 3) / 10) * 10), b = Math.min(d, Math.ceil((c.out + 3) / 10) * 10);
-  return { a, b, key: [c.mediaId, hasRamp(c) ? JSON.stringify(c.ramp) : c.speed, a, b.toFixed(3)].join('|') };
+  return { a, b, key: [c.mediaId, hasRamp(c) ? JSON.stringify(c.ramp) : c.speed, a, b.toFixed(3), ...(nrOf(c) ? ['nr' + nrOf(c)] : [])].join('|') };
 }
 // 伸び縮みさせた音。まだなければ作り始めて null を返す
 function stretched(c) {
@@ -6310,6 +6316,8 @@ function stretched(c) {
   if (!buf) return null;
   const { a, b, key } = stretchKey(c), hit = stretchRt.get(key);
   if (hit) { hit.use = performance.now(); return hit.buf ? hit : null; }
+  const from = nrOf(c) ? cleaned(c) : { buf, s0: 0 }; // ノイズを取った音から作るので、それができるまで待つ
+  if (!from) return null;
   if (!stretchW) {
     stretchW = new Worker(URL.createObjectURL(new Blob([`(${wsolaWorker})()`], { type: 'text/javascript' })));
     stretchW.onmessage = ({ data }) => { stretchJobs.get(data.id)?.(data.res); stretchJobs.delete(data.id); };
@@ -6317,7 +6325,7 @@ function stretched(c) {
   const sr = buf.sampleRate, i0 = Math.round(a * sr), i1 = Math.min(buf.length, Math.round(b * sr)), id = ++stretchId, e = { buf: null, s0: a, use: performance.now() };
   if (i1 - i0 < 64) return null;
   stretchRt.set(key, e);
-  const ch = Array.from({ length: buf.numberOfChannels }, (_, k) => buf.getChannelData(k).slice(i0, i1));
+  const o = Math.round(from.s0 * sr), ch = Array.from({ length: from.buf.numberOfChannels }, (_, k) => from.buf.getChannelData(k).slice(i0 - o, i1 - o));
   e.p = new Promise(res => stretchJobs.set(id, res)).then(r => {
     e.buf = new AudioBuffer({ numberOfChannels: r.length, length: r[0].length, sampleRate: sr });
     r.forEach((d, k) => e.buf.copyToChannel(d, k));
@@ -6339,7 +6347,7 @@ function stretched(c) {
 // 書き出しの前に、必要な音をすべて作っておく
 async function readyStretch() {
   await readySeqs();
-  for (const c of S.project.clips) if (isAudioClip(c) && !c.disabled && keepsPitch(c)) { stretched(c); await stretchRt.get(stretchKey(c).key)?.p; }
+  for (const c of S.project.clips) if (isAudioClip(c) && !c.disabled) await prepSound(c);
 }
 
 /* =========================================================
@@ -6447,6 +6455,200 @@ function wavBlob(buf) {
   const out = new Int16Array(n * nc);
   for (let c = 0; c < nc; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) out[i * nc + c] = clamp(d[i], -1, 1) * 32767; }
   return new Blob([v.buffer, out], { type: 'audio/wav' });
+}
+
+/* =========================================================
+   イコライザー・ノイズ除去・スクラブ音声
+   イコライザーは鳴らすときにかける（clip.audio.eq）。ノイズ除去（clip.audio.nr、0〜100）は、要る範囲の音を先に作っておき、できるまでは元の音で鳴らす
+   ========================================================= */
+const EQ_TYPES = ['lowshelf', 'peaking', 'peaking', 'peaking', 'highshelf'], EQ_F = [100, 300, 1000, 3500, 9000], EQ_NAMES = ['低音', '中低音', '中音', '中高音', '高音'];
+const eqBase = () => ({ hp: 0, lp: 0, bands: EQ_F.map(f => ({ f, g: 0, q: 1 })) });
+const EQ_PRESETS = { voice: ['声をはっきり', { hp: 90, g: [-2, -3, 1, 4, 2] }], muffle: ['こもりを取る', { hp: 70, g: [-3, -5, 0, 3, 4] }], bass: ['低音を強く', { g: [7, 2, 0, 0, 0] }], bright: ['明るく', { g: [0, 0, 0, 2, 6] }], phone: ['電話の声', { hp: 400, lp: 3200, g: [0, 0, 4, 0, 0] }], radio: ['古いラジオ', { hp: 250, lp: 5000, g: [0, 3, 3, 0, 0] }] };
+const eqBand = (e, i) => ({ f: clamp(+e.bands?.[i]?.f || EQ_F[i], 20, 20000), g: clamp(+e.bands?.[i]?.g || 0, -24, 24), q: clamp(+e.bands?.[i]?.q || 1, .1, 12) });
+const eqOn = c => { const e = c.audio?.eq; return !!e && !e.off && (e.hp > 20 || (e.lp > 0 && e.lp < 20000) || EQ_TYPES.some((_, i) => eqBand(e, i).g)); };
+// 効いているものだけを、つなぐ順に [種類, 周波数, 増減, 鋭さ] で並べる
+const eqStages = e => [...(e.hp > 20 ? [['highpass', clamp(e.hp, 20, 20000), 0, Math.SQRT1_2 * 1.0]] : []), ...EQ_TYPES.map((t, i) => { const b = eqBand(e, i); return [t, b.f, b.g, b.q]; }).filter(s => s[2]), ...(e.lp > 0 && e.lp < 20000 ? [['lowpass', clamp(e.lp, 20, 20000), 0, Math.SQRT1_2]] : [])];
+function eqChain(ac, from, e) { // from のあとにつないで、最後のものを返す
+  for (const [type, f, g, q] of eqStages(e)) { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = Math.min(f, ac.sampleRate / 2 - 100); b.gain.value = g; b.Q.value = type === 'highpass' || type === 'lowpass' ? 20 * Math.log10(q) : q; from.connect(b); from = b; }
+  return from;
+}
+// 裏で動かすので、この関数の中から外の変数を使わない
+function cleanWorker() {
+  const N = 2048, H = 512, B = N / 2 + 1, win = new Float32Array(N), rev = new Uint16Array(N), cs = new Float32Array(N / 2), sn = new Float32Array(N / 2);
+  for (let i = 0; i < N; i++) { win[i] = Math.sqrt(.5 - .5 * Math.cos(2 * Math.PI * i / N)); let r = 0; for (let b = 0; b < 11; b++) r |= (i >> b & 1) << 10 - b; rev[i] = r; }
+  for (let i = 0; i < N / 2; i++) { cs[i] = Math.cos(2 * Math.PI * i / N); sn[i] = Math.sin(2 * Math.PI * i / N); }
+  const fft = (re, im) => { // 並べ替えてから、2 つずつ合わせていく
+    for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let s = 2; s <= N; s <<= 1) { const h = s >> 1, k = N / s; for (let i = 0; i < N; i += s) for (let j = 0, t = 0; j < h; j++, t += k) { const a = i + j, b = a + h, c = cs[t], d = -sn[t], x = re[b] * c - im[b] * d, y = re[b] * d + im[b] * c; re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y; } }
+  };
+  onmessage = ({ data: { id, ch, sr, amount } }) => {
+    const n = ch[0].length, F = Math.ceil((n + N) / H), nc = ch.length, re = new Float32Array(N), im = new Float32Array(N), k = amount / 100;
+    // 1 コマの強さ。左右は 1 回の計算でまとめて変換する（左を実部、右を虚部に入れる）
+    const load = f => { const at = f * H - N + H, l = ch[0], r = ch[nc - 1]; for (let i = 0; i < N; i++) { re[i] = (l[at + i] || 0) * win[i]; im[i] = (r[at + i] || 0) * win[i]; } fft(re, im); };
+    const power = P => { for (let b = 0; b < B; b++) { const j = N - b & N - 1; P[b] = (re[b] * re[b] + im[b] * im[b] + re[j] * re[j] + im[j] * im[j]) / 2; } };
+    // 雑音の見積もり：およそ 6 秒ごとに、周波数ごとの静かなときの強さを調べる
+    const W = Math.max(16, Math.round(6 * sr / H)), prof = [], P = new Float32Array(B);
+    for (let f0 = 0; f0 < F; f0 += W) {
+      const m = Math.min(W, F - f0), rows = []; let run = new Float32Array(B);
+      for (let f = 0; f < m; f++) { load(f0 + f); power(P); for (let b = 0; b < B; b++) run[b] = f ? run[b] * .7 + P[b] * .3 : P[b]; if (f > 3) rows.push(run.slice()); }
+      if (rows.length < 8 && prof.length) { prof.push(prof[prof.length - 1]); continue; }
+      const q = new Float32Array(B), col = new Float32Array(rows.length);
+      for (let b = 0; b < B; b++) { for (let i = 0; i < rows.length; i++) col[i] = rows[i][b]; col.sort(); q[b] = col[Math.floor(rows.length * .1)] * 1.75; } // 静かなほうから 1 割の所。平均より小さく出る分を足す
+      prof.push(q);
+    }
+    // 話し続けている所で大きく見積もらないように、全体のまんなかの 2 倍までにし、となりの周波数とならす
+    const mid = new Float32Array(B); for (let b = 0; b < B; b++) { const v = prof.map(p => p[b]).sort((x, y) => x - y); mid[b] = v[v.length - 1 >> 1]; }
+    const noise = prof.map(p => { const c = p.map((v, b) => Math.min(v, mid[b] * 2)); return c.map((v, b) => (c[Math.max(0, b - 1)] + 2 * v + c[Math.min(B - 1, b + 1)]) / 4); });
+    const out = ch.map(() => new Float32Array(n)), low = 10 ** (-(4 + 26 * k) / 20), over = 1 + 1.6 * k, G = new Float32Array(B).fill(1), last = new Float32Array(B), S = new Float32Array(B);
+    for (let f = 0; f < F; f++) {
+      load(f); power(P);
+      const u = Math.min(prof.length - 1, Math.max(0, f / W - .5)), i0 = Math.floor(u), i1 = Math.min(prof.length - 1, i0 + 1), v = u - i0;
+      for (let b = 0; b < B; b++) { const z = (noise[i0][b] * (1 - v) + noise[i1][b] * v) * over + 1e-12, g = P[b] / z, xi = .94 * last[b] / z + .06 * Math.max(0, g - 1); G[b] = Math.max(low, xi / (1 + xi)); last[b] = G[b] * G[b] * P[b]; } // 前のコマの結果も見て、チリチリした音を防ぐ
+      for (let b = 0; b < B; b++) S[b] = (G[Math.max(0, b - 1)] + 2 * G[b] + G[Math.min(B - 1, b + 1)]) / 4;
+      for (let b = 0; b < B; b++) { re[b] *= S[b]; im[b] *= S[b]; const j = N - b & N - 1; if (j !== b) { re[j] *= S[b]; im[j] *= S[b]; } }
+      for (let b = 0; b < N; b++) im[b] = -im[b]; // 逆の変換
+      fft(re, im);
+      const at = f * H - N + H;
+      for (let i = 0; i < N; i++) { const p = at + i; if (p < 0 || p >= n) continue; const w = win[i] / N / 2; out[0][p] += re[i] * w; if (nc > 1) out[nc - 1][p] -= im[i] * w; }
+    }
+    postMessage({ id, res: out }, out.map(o => o.buffer));
+  };
+}
+let cleanW = null, cleanId = 0;
+const cleanJobs = new Map(), cleanRt = new Map(), nrOf = c => clamp(Math.round(+c.audio?.nr || 0), 0, 100); // 範囲と強さ → { buf, s0, use, p }
+function cleanKey(c) { const { a, b } = stretchKey(c); return { a, b, key: [c.mediaId, a, b.toFixed(3), nrOf(c)].join('|') }; }
+// ノイズを取った音。まだなければ作り始めて null を返す
+function cleaned(c) {
+  const buf = mediaRt.get(c.mediaId)?.abuf;
+  if (!buf) return null;
+  const { a, b, key } = cleanKey(c), hit = cleanRt.get(key);
+  if (hit) { hit.use = performance.now(); return hit.buf ? hit : null; }
+  if (!cleanW) { cleanW = new Worker(URL.createObjectURL(new Blob(['(' + cleanWorker + ')()'], { type: 'text/javascript' }))); cleanW.onmessage = ({ data }) => { cleanJobs.get(data.id)?.(data.res); cleanJobs.delete(data.id); }; }
+  const sr = buf.sampleRate, i0 = Math.round(a * sr), i1 = Math.min(buf.length, Math.round(b * sr)), id = ++cleanId, e = { buf: null, s0: i0 / sr, use: performance.now() };
+  if (i1 - i0 < 4096) return null;
+  cleanRt.set(key, e);
+  const ch = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, k) => buf.getChannelData(k).slice(i0, i1));
+  e.p = new Promise(res => cleanJobs.set(id, res)).then(r => {
+    e.buf = new AudioBuffer({ numberOfChannels: r.length, length: r[0].length, sampleRate: sr });
+    r.forEach((d, k) => e.buf.copyToChannel(d, k));
+    const keep = new Set(everyClip().filter(nrOf).map(x => cleanKey(x).key)), all = [...cleanRt].sort((x, y) => y[1].use - x[1].use); // 使っていないものは、合わせて 10 分ぶんを超えたら捨てる
+    let sum = 0;
+    for (const [k, v] of all) { sum += v.buf?.duration || 0; if (sum > 600 && v.buf && !keep.has(k)) cleanRt.delete(k); }
+    if (P.playing) syncClock(S.t);
+    if ($('#aNrState')) renderInspector();
+  });
+  cleanW.postMessage({ id, ch, sr, amount: nrOf(c) }, ch.map(d => d.buffer));
+  return null;
+}
+// クリップの、鳴らす前の音 { buf, s0: 始まりの素材の時刻 }。ノイズを取った音ができていなければ、元の音
+const clipSound = c => (nrOf(c) && cleaned(c)) || { buf: mediaRt.get(c.mediaId)?.abuf, s0: 0 };
+// 音声クリップの、先に作っておく音をすべて作り終える
+async function prepSound(c) {
+  if (nrOf(c)) { cleaned(c); await cleanRt.get(cleanKey(c).key)?.p; }
+  if (keepsPitch(c)) { stretched(c); await stretchRt.get(stretchKey(c).key)?.p; }
+}
+
+/* ---------- イコライザーとノイズ除去の画面 ---------- */
+let eqSel = 2;
+function eqSec(ac) {
+  const a = ac.audio, e = a.eq, b = e && eqBand(e, eqSel), nr = nrOf(ac), making = nr && cleanRt.has(cleanKey(ac).key) && !cleanRt.get(cleanKey(ac).key).buf;
+  return sec('eq', 'イコライザー', 'Equalizer', `
+    <div class="chips rampp">${Object.entries(EQ_PRESETS).map(([k, p]) => `<button type="button" class="chip" data-eqp="${k}">${p[0]}</button>`).join('')}</div>
+    <canvas id="eqCv" tabindex="0" aria-label="イコライザーのグラフ。点をドラッグで音の高さと強さを変え、ダブルクリックで戻す"></canvas>
+    <p class="hint mono" id="eqInfo"></p>
+    ${e ? `<div class="g2"><label class="field"><span>${EQ_NAMES[eqSel]}（Hz）</span><input class="in mono" type="number" data-eq="f" min="20" max="20000" step="10" value="${Math.round(b.f)}"></label><label class="field"><span>強さ（dB）</span><input class="in mono" type="number" data-eq="g" min="-24" max="24" step="0.5" value="${+b.g.toFixed(1)}"></label></div>
+      <div class="g2"><label class="field"><span>幅の狭さ（Q）</span><input class="in mono" type="number" data-eq="q" min="0.1" max="12" step="0.1" value="${+b.q.toFixed(2)}"${eqSel === 0 || eqSel === 4 ? ' disabled' : ''}></label><span></span></div>
+      <div class="g2"><label class="field"><span>これより低い音を切る（Hz）</span><input class="in mono" type="number" data-eq="hp" min="0" max="2000" step="10" value="${Math.round(+e.hp || 0)}"></label><label class="field"><span>これより高い音を切る（Hz）</span><input class="in mono" type="number" data-eq="lp" min="0" max="20000" step="100" value="${Math.round(+e.lp || 0)}"></label></div>
+      <div class="chips"><button type="button" class="chip" data-eqoff aria-pressed="${!!e.off}">一時的に切る</button><button type="button" class="chip" data-eqdel>すべて戻す</button></div>` : ''}
+    <p class="hint">点を上に引くとその高さの音が大きく、下に引くと小さくなります。${e ? '0 の「切る」は、使わないという意味です。' : '形を選ぶか、点を動かして始めます。'}</p>`)
+    + sec('nr', 'ノイズ除去', 'Noise reduction', `
+    <label class="field"><span>強さ <b class="mono" id="aNrV">${nr ? nr + '%' : '切'}</b></span><input type="range" class="sl" id="aNr" min="0" max="100" step="1" value="${nr}" title="ダブルクリックで切"></label>
+    ${making ? '<p class="hint" id="aNrState">音を作っています。できるまでは、元の音で鳴ります。</p>' : ''}
+    <p class="hint">エアコンや風切りのような、ずっと続く音を小さくします。強くしすぎると、声がこもったり、水の中のような音になったりします。30〜60% くらいから試してください。</p>`);
+}
+const eqGeo = (w, h) => ({ X: f => 6 + Math.log(f / 20) / Math.log(1000) * (w - 12), F: x => clamp(20 * 1000 ** ((x - 6) / (w - 12)), 20, 20000), Y: g => h / 2 - g / 24 * (h / 2 - 8), G: y => clamp((h / 2 - y) / (h / 2 - 8) * 24, -24, 24) });
+let eqProbe = null;
+function eqCurve(e, w) { // 横 w 点の、音の大きさの変化（dB）
+  const G = eqGeo(w, 100), fs = Float32Array.from({ length: w }, (_, i) => G.F(i)), sum = new Float32Array(w), mag = new Float32Array(w), ph = new Float32Array(w);
+  eqProbe ||= new OfflineAudioContext(1, 1, 48000);
+  for (const [type, f, g, q] of eqStages(e)) { const b = eqProbe.createBiquadFilter(); b.type = type; b.frequency.value = f; b.gain.value = g; b.Q.value = type === 'highpass' || type === 'lowpass' ? 20 * Math.log10(q) : q; b.getFrequencyResponse(fs, mag, ph); for (let i = 0; i < w; i++) sum[i] += 20 * Math.log10(Math.max(1e-6, mag[i])); }
+  return sum;
+}
+function drawEq(ac) {
+  const cvs = $('#eqCv');
+  if (!cvs || !cvs.clientWidth) return;
+  const w = cvs.clientWidth, h = cvs.clientHeight, dpr = devicePixelRatio || 1, G = eqGeo(w, h), e = ac.audio.eq || eqBase();
+  cvs.width = Math.round(w * dpr); cvs.height = Math.round(h * dpr);
+  const x = cvs.getContext('2d'); x.scale(dpr, dpr);
+  x.font = '10px ' + getComputedStyle(document.body).getPropertyValue('--mono'); x.fillStyle = colors.mute; x.textBaseline = 'bottom'; x.strokeStyle = colors.line; x.lineWidth = 1; x.strokeRect(.5, .5, w - 1, h - 1);
+  for (const [f, l] of [[100, '100'], [1000, '1k'], [10000, '10k']]) { x.globalAlpha = .5; x.fillRect(Math.round(G.X(f)), 1, .5, h - 2); x.globalAlpha = 1; x.fillText(l, G.X(f) + 3, h - 3); }
+  for (const g of [-12, 0, 12]) { x.globalAlpha = g ? .5 : 1; x.fillRect(1, Math.round(G.Y(g)), w - 2, g ? .5 : 1); } x.globalAlpha = 1;
+  const c = eqCurve(e, w); x.strokeStyle = e.off ? colors.mute : colors.acc; x.lineWidth = 1.5; x.beginPath(); for (let i = 0; i < w; i++) { const y = clamp(G.Y(c[i]), 1, h - 1); i ? x.lineTo(i, y) : x.moveTo(i, y); } x.stroke();
+  EQ_TYPES.forEach((_, i) => { const b = eqBand(e, i); x.beginPath(); x.arc(G.X(b.f), G.Y(b.g), 5, 0, 7); x.fillStyle = i === eqSel ? colors.acc : colors.bg; x.fill(); x.strokeStyle = colors.acc; x.lineWidth = 1; x.stroke(); });
+  const b = eqBand(e, eqSel); $('#eqInfo').textContent = EQ_NAMES[eqSel] + '：' + (b.f >= 1000 ? (b.f / 1000).toFixed(1) + ' kHz' : Math.round(b.f) + ' Hz') + '・' + (b.g > 0 ? '+' : '') + b.g.toFixed(1) + ' dB';
+}
+function bindEq(ac) {
+  const root = $('#insp');
+  if (!$('#eqCv')) return;
+  const own = () => { const e = ac.audio.eq ||= eqBase(); if (!Array.isArray(e.bands)) e.bands = []; EQ_TYPES.forEach((_, i) => { e.bands[i] = eqBand(e, i); }); return e; };
+  const tidy = () => { const e = ac.audio.eq; if (e && !e.off && !(e.hp > 20) && !(e.lp > 0) && EQ_TYPES.every((_, i) => { const b = eqBand(e, i); return !b.g && b.f === EQ_F[i] && b.q === 1; })) delete ac.audio.eq; };
+  const done = (label, before) => { tidy(); if (snapState() !== before) pushUndo(label, before); if (P.playing) syncClock(S.t); renderInspector(); };
+  drawEq(ac);
+  for (const b of $$('[data-eqp]', root)) b.onclick = () => edit('イコライザー：' + EQ_PRESETS[b.dataset.eqp][0], () => { const p = EQ_PRESETS[b.dataset.eqp][1]; ac.audio.eq = { hp: p.hp || 0, lp: p.lp || 0, bands: EQ_F.map((f, i) => ({ f, g: p.g[i], q: 1 })) }; });
+  for (const i of $$('[data-eq]', root)) i.onchange = () => { const before = snapState(), k = i.dataset.eq, v = +i.value || 0, e = own(); if (k === 'hp') e.hp = clamp(v, 0, 2000); else if (k === 'lp') e.lp = clamp(v, 0, 20000); else { e.bands[eqSel][k] = v; e.bands[eqSel] = eqBand(e, eqSel); } done('イコライザー', before); };
+  const off = $('[data-eqoff]', root), del = $('[data-eqdel]', root);
+  if (off) off.onclick = () => edit('イコライザーの入切', () => { if (ac.audio.eq.off) delete ac.audio.eq.off; else ac.audio.eq.off = true; });
+  if (del) del.onclick = () => edit('イコライザーを戻す', () => { delete ac.audio.eq; });
+  const cvs = $('#eqCv');
+  cvs.onpointerdown = e => {
+    if (e.button) return;
+    const r = cvs.getBoundingClientRect(), G = eqGeo(r.width, r.height), px = e.clientX - r.left, py = e.clientY - r.top, now = ac.audio.eq || eqBase(), before = snapState();
+    let best = 0, d = Infinity; EQ_TYPES.forEach((_, i) => { const b = eqBand(now, i), k = Math.hypot(G.X(b.f) - px, G.Y(b.g) - py); if (k < d) { d = k; best = i; } });
+    const twice = e.timeStamp - curveTap.t < 400 && Math.hypot(e.clientX - curveTap.x, e.clientY - curveTap.y) < 6; curveTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    eqSel = best; cvs.focus();
+    if (twice) { const q = own(); q.bands[best] = { f: EQ_F[best], g: 0, q: 1 }; done('イコライザー', before); return; }
+    const b0 = eqBand(now, best); let moved = false, last = 0; drawEq(ac);
+    try { cvs.setPointerCapture(e.pointerId); } catch { }
+    cvs.onpointermove = ev => { if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return; moved = true; const q = own(), g = clamp(b0.g - (ev.clientY - e.clientY) / (r.height / 2 - 8) * 24, -24, 24); q.bands[best] = { f: Math.round(G.F(G.X(b0.f) + ev.clientX - e.clientX)), g: Math.abs(g) < .6 ? 0 : Math.round(g * 10) / 10, q: b0.q }; drawEq(ac); if (P.playing && performance.now() - last > 120) { last = performance.now(); syncClock(S.t); } };
+    cvs.onpointerup = cvs.onpointercancel = () => { cvs.onpointermove = cvs.onpointerup = cvs.onpointercancel = null; moved ? done('イコライザー', before) : renderInspector(); };
+  };
+  const nr = $('#aNr'); let nb = null;
+  nr.oninput = () => { nb ??= snapState(); $('#aNrV').textContent = +nr.value ? nr.value + '%' : '切'; };
+  const put = v => { const before = nb ?? snapState(); nb = null; if (v) ac.audio.nr = v; else delete ac.audio.nr; if (v) cleaned(ac); done('ノイズ除去', before); };
+  nr.onchange = () => put(+nr.value); nr.ondblclick = () => put(0);
+}
+
+/* ---------- スクラブ音声 ----------
+   止まっているときに再生ヘッドを動かすと、その位置の音を少しだけ鳴らす。入切は端末の localStorage「moviedit.scrub」に持つ */
+let scrubOn = localStorage.getItem('moviedit.scrub') !== '0', scrubs = [], scrubAt = 0, scrubT = -1;
+function toggleScrub() { scrubOn = !scrubOn; localStorage.setItem('moviedit.scrub', scrubOn ? '1' : '0'); toast(scrubOn ? 'スクラブ音声：オン' : 'スクラブ音声：オフ'); }
+function scrubGrain(play) { // play(つなぎ先, 始まる時刻, 長さ) が、止められるものの並びを返す
+  const now = performance.now();
+  if (!scrubOn || P.playing || SM.playing || REC || EXJ || now - scrubAt < 35) return;
+  resumeAudio();
+  if (actx.state !== 'running') return;
+  scrubAt = now;
+  const len = Math.max(.07, 1.2 / fps()), t = actx.currentTime + .005;
+  for (const s of scrubs) { s.g.gain.cancelScheduledValues(t); s.g.gain.setTargetAtTime(0, t, .004); for (const n of s.n) { try { n.src.stop(t + .03); } catch { } } }
+  const g = actx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + .006); g.gain.setValueAtTime(1, t + len - .012); g.gain.linearRampToValueAtTime(0, t + len);
+  scrubs = [{ g, n: play(g, t, len) }];
+  requestAnimationFrame(drawMeter);
+}
+function scrubSound() {
+  const t = S.t;
+  if (Math.abs(t - scrubT) < 1e-6 || t >= seqEnd()) return;
+  scrubT = t;
+  scrubGrain((g, when, len) => { // トラックの音量・パン・ミュート・ソロを、そのまま通す
+    const n = [], ats = tracksOf('audio'), solo = ats.some(x => x.solo), out = new Map(ats.map(x => { const a = actx.createGain(), p = actx.createStereoPanner(); a.gain.value = !x.muted && (!solo || x.solo) ? dbToGain(x.volume || 0) : 0; p.pan.value = (x.pan || 0) / 100; a.connect(p); p.connect(g); return [x.id, a]; }));
+    g.connect(masterGain);
+    scheduleClips(actx, id => out.get(id) || g, t, t + len, when, 1, n);
+    return n;
+  });
+}
+function scrubSource() { // ソースモニター
+  const m = srcMedia(), buf = m && mediaRt.get(m.id)?.abuf;
+  if (!buf || SM.t >= buf.duration) return;
+  scrubGrain((g, when, len) => { g.connect(srcGain); const src = actx.createBufferSource(); src.buffer = buf; src.connect(g); src.start(when, SM.t, len); return [{ src }]; });
 }
 
 /* =========================================================
@@ -6800,6 +7002,7 @@ const ATTRS = [
   ['grade', 'カラーホイール・トーンカーブ・シャープ', c => !!c.grade, ['grade'], null, fxClip],
   ['mfx', '揺れ・グリッチ・モーションブラー', c => !!c.fx, ['fx'], /^fx\./, maskable],
   ['stab', '手ぶれ補正（同じ素材のクリップだけ）', c => !!c.stab, ['stab'], null, c => isMedia(c) && !isAudioClip(c)],
+  ['eq', 'イコライザー・ノイズ除去', c => !!(c.audio?.eq || nrOf(c)), [], null, c => isAudioClip(c) && !!c.audio],
   ['key', 'クロマキー', c => !!c.key, ['key'], null, c => !isAudioClip(c) && isMedia(c)],
 ];
 const ATTR = k => ATTRS.find(a => a[0] === k), attrFits = (a, d) => !!(a[5] || a[2])(d);
@@ -6812,6 +7015,7 @@ function pasteAttrsTo(src, dst, keys) {
   if (has('speed') && keys.has('speed')) { const len = dst.out - dst.in; dst.speed = src.speed || 1; if (hasRamp(src) && canRamp(dst)) dst.ramp = src.ramp.map(p => ({ ...p, s: p.s + dst.in - src.in })); else delete dst.ramp; dst.out = dst.in + len; if (dst.audio && src.audio) { if (src.audio.pitch) dst.audio.pitch = src.audio.pitch; else delete dst.audio.pitch; } }
   if (has('motion')) { const o = dst.transform.opacity; dst.transform = { ...J(src.transform), opacity: o }; kfs(ATTRS[0][4]); }
   if (has('opacity')) { dst.transform.opacity = src.transform.opacity ?? 100; kfs(ATTRS[1][4]); if (blendOf(src) !== 'source-over') dst.blend = src.blend; else delete dst.blend; }
+  if (has('eq')) for (const k of ['eq', 'nr']) if (src.audio[k]) dst.audio[k] = J(src.audio[k]); else delete dst.audio[k];
   for (const [k, , , own, re, fits] of ATTRS) if (fits && has(k) && (k !== 'stab' || src.stab.media === dst.mediaId)) { for (const o of own) dst[o] = J(src[o]); if (re) kfs(re); }
   if (has('crop')) { dst.crop = J(src.crop); dst.fit = src.fit; dst.blurFill = J(src.blurFill || {}); kfs(ATTRS[2][4]); }
   if (has('filters')) { dst.filters = J(src.filters); kfs(ATTRS[3][4]); }
@@ -6819,7 +7023,7 @@ function pasteAttrsTo(src, dst, keys) {
   if (has('style')) dst.text = { ...J(src.text), content: dst.text.content };
   if (has('sub')) for (const k of SUB_KEYS) setOver(dst, k, getPath(src._sub, k)); // 写した先のトラックの書式と違うところだけを持つ
   if (has('shape')) dst.shape = { ...J(src.shape), type: dst.shape.type, w: dst.shape.w, h: dst.shape.h };
-  if (has('audio')) { dst.audio = { ...J(src.audio), pitch: dst.audio.pitch }; if (!dst.audio.pitch) delete dst.audio.pitch; delete dst.duck; if (src.duck) dst.duck = J(src.duck); kfs(ATTRS[8][4]); const l = clipDur(dst); dst.audio.fadeIn = Math.min(dst.audio.fadeIn || 0, l); dst.audio.fadeOut = Math.min(dst.audio.fadeOut || 0, l - dst.audio.fadeIn); }
+  if (has('audio')) { dst.audio = { ...J(src.audio), pitch: dst.audio.pitch, eq: dst.audio.eq, nr: dst.audio.nr }; for (const k of ['eq', 'nr']) if (dst.audio[k] === undefined) delete dst.audio[k]; if (!dst.audio.pitch) delete dst.audio.pitch; delete dst.duck; if (src.duck) dst.duck = J(src.duck); kfs(ATTRS[8][4]); const l = clipDur(dst); dst.audio.fadeIn = Math.min(dst.audio.fadeIn || 0, l); dst.audio.fadeOut = Math.min(dst.audio.fadeOut || 0, l - dst.audio.fadeIn); }
 }
 let attrKeys = null; // 前に選んだ組み合わせ
 function showPasteAttrs() {
@@ -7403,6 +7607,7 @@ ruler.addEventListener('pointerdown', e => {
     let t = xToTime(ev.clientX);
     if (ev.shiftKey && S.snap) { const s = snapDelta([t], snapPoints()); if (s) t = s.at; }
     seekTo(t, { keepView: true });
+    scrubSound();
   };
   go(e);
   const up = () => { ruler.removeEventListener('pointermove', go); ruler.removeEventListener('pointerup', up); };
@@ -8099,7 +8304,7 @@ lanesEl.addEventListener('contextmenu', e => {
    Inspector
    ========================================================= */
 const RES = [[1920, 1080, '1920×1080（フル HD）'], [1280, 720, '1280×720（HD）'], [3840, 2160, '3840×2160（4K）'], [1080, 1920, '1080×1920（縦）'], [1080, 1080, '1080×1080（正方形）']];
-const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor', 'mask', 'wheels', 'curve', 'key', 'mfx', 'stab']);
+const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor', 'mask', 'wheels', 'curve', 'key', 'mfx', 'stab', 'eq', 'nr']);
 
 function sec(id, title, en, body) {
   const open = openSecs.has(id);
@@ -8148,10 +8353,10 @@ function renderInspector() {
       ['リンク', c.linkId ? `あり${keyOf('link') ? `（${esc(keyOf('link'))} で解除）` : ''}` : 'なし'],
     ]))
       + (isAudioClip(c) ? '' : motionSec(c) + mediaFxSecs(c))
-      + (audioClipOf(c) ? audioSec(audioClipOf(c)) : '')
+      + (audioClipOf(c) ? audioSec(audioClipOf(c)) + eqSec(audioClipOf(c)) : '')
       + (isAudioClip(c) ? rampSec(c) : '')
       + sec('media', '素材', 'Source', mediaKv(m));
-    if (audioClipOf(c)) bindAudio(audioClipOf(c));
+    if (audioClipOf(c)) { bindAudio(audioClipOf(c)); bindEq(audioClipOf(c)); }
     bindRamp(c);
     if (!isAudioClip(c)) { bindGen(c); bindKfRows(c, 'モーション'); bindMotionExtras(c); }
   } else if (sel.length > 1) {
@@ -8374,6 +8579,7 @@ const A = {
     const tr = c ? track(c.trackId) : vtracks()[vtracks().length - 1];
     deleteTrack(tr.id);
   },
+  toggleScrub,
   toggleSnap: () => {
     S.snap = !S.snap;
     $('#snapBtn').setAttribute('aria-pressed', S.snap);
@@ -8459,7 +8665,7 @@ const MENUS = [
     ['映像トラックを追加', '', 'addTrack'], ['音声トラックを追加', '', 'addAudioTrack'], ['字幕トラックを追加', '', 'addSubTrack'], ['再生ヘッドに字幕を追加', '', 'addSubtitle'], ['自動字幕…', '', 'autoSubs', null, () => seqEnd() > 0], ['トラックを削除', '', 'deleteTrack', null, () => { const c = selClips()[0]; return c ? tracksOf(track(c.trackId).type).length > 1 : vtracks().length > 1; }], '-',
     ['ナレーション録音…', 'Ctrl+Alt+R', 'record'], ['Melodix で曲を付ける…', '', 'scoreMusic', null, () => !!Link && seqEnd() > 0], '-',
     ['標準の映像トランジションを適用', 'Ctrl+D', 'trVideo'], ['標準の音声トランジションを適用', 'Ctrl+Shift+D', 'trAudio'], ['映像と音声に標準のトランジションを適用', 'Shift+D', 'trBoth'], '-',
-    ['選択ツール', 'V', 'toolSelect', () => S.tool === 'select'], ['レーザーツール', 'C', 'toolRazor', () => S.tool === 'razor'], ['ローリングツール（ロール編集）', 'N', 'toolRoll', () => S.tool === 'roll'], ['スリップツール', 'Y', 'toolSlip', () => S.tool === 'slip'], ['スライドツール', 'U', 'toolSlide', () => S.tool === 'slide'], ['スナップ', 'S', 'toggleSnap', () => S.snap], '-',
+    ['選択ツール', 'V', 'toolSelect', () => S.tool === 'select'], ['レーザーツール', 'C', 'toolRazor', () => S.tool === 'razor'], ['ローリングツール（ロール編集）', 'N', 'toolRoll', () => S.tool === 'roll'], ['スリップツール', 'Y', 'toolSlip', () => S.tool === 'slip'], ['スライドツール', 'U', 'toolSlide', () => S.tool === 'slide'], ['スナップ', 'S', 'toggleSnap', () => S.snap], ['再生ヘッドを動かすときに音を鳴らす（スクラブ音声）', 'Shift+S', 'toggleScrub', () => scrubOn], '-',
     ['ズームイン', '=', 'zoomIn'], ['ズームアウト', '-', 'zoomOut'], ['全体を表示', '\\', 'zoomFit']]],
   ['マーカー', [['イン点をマーク', 'I', 'markIn'], ['アウト点をマーク', 'O', 'markOut'], ['クリップをマーク', 'X', 'markClip'], '-', ['イン点へ移動', 'Shift+I', 'goIn'], ['アウト点へ移動', 'Shift+O', 'goOut'], '-',
     ['イン点を消去', 'Ctrl+Shift+I', 'clearIn'], ['アウト点を消去', 'Ctrl+Shift+O', 'clearOut'], ['イン点とアウト点を消去', 'Ctrl+Shift+X', 'clearInOut'], '-',
@@ -8929,7 +9135,7 @@ function resetEditor() {
   if (REC) stopRecording();
   stopAudio();
   for (const id of [...vpool.keys()]) dropVideo(id);
-  stretchRt.clear();
+  stretchRt.clear(); cleanRt.clear();
   for (const rt of mediaRt.values()) { try { if (rt.url) URL.revokeObjectURL(rt.url); if (rt.px) URL.revokeObjectURL(rt.px.url); } catch { } }
   mediaRt.clear();
   PX.token++; cancelProxies();
@@ -9018,7 +9224,7 @@ function cleanProject(p) {
       if (c.speed !== undefined && !(c.speed > 0)) c.speed = 1;
       if (c.ramp !== undefined && !(Array.isArray(c.ramp) && c.ramp.every(isObj))) delete c.ramp;
       fix(c, 'transform', { x: st.width / 2, y: st.height / 2 }); fix(c, 'crop', CROP0); fix(c, 'filters', FX0); fix(c, 'blurFill', { blur: 40, darken: 30 }); fix(c, 'duck', {}); fix(c, 'anim', {});
-      if (c.audio !== undefined) { fix(c, 'audio', newAudio()); if (!c.audio) c.audio = newAudio(); }
+      if (c.audio !== undefined) { fix(c, 'audio', newAudio()); if (!c.audio) c.audio = newAudio(); if (c.audio.eq !== undefined && !isObj(c.audio.eq)) delete c.audio.eq; }
       if (c.duck && !isNum(c.duck.volume)) delete c.duck; else if (c.duck?.kf && !Array.isArray(c.duck.kf)) c.duck.kf = null;
       if (c.text && c.kind === 'text') fix(c, 'text', { ...baseTextStyle(), content: '' }); else if (c.text && !str(c.text.content) && c.text.content !== '') c.text.content = '';
       if (c.text?.over !== undefined && !isObj(c.text.over)) delete c.text.over;
