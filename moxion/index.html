@@ -568,6 +568,8 @@ const GRAD={gc:{label:'グラデーションの色',grad:1},gs:{label:'グラデ
 const TEXT={size:{label:'大きさ',n:1,unit:'px',min:1,max:2000},track:{label:'字間',n:1,min:-500,max:2000},lead:{label:'行間',n:1,unit:'%',min:20,max:500},bw:{label:'折り返しの幅',n:1,unit:'px',min:1,max:20000},fill:{label:'塗りの色',color:1},...GRAD,stroke:{label:'線の色',color:1},sw:{label:'線の太さ',n:1,unit:'px',min:0,max:500}};
 const SHAPE={size:{label:'大きさ',n:2,unit:'px',min:0},round:{label:'角丸',n:1,unit:'px',min:0},path:{label:'パス',path:1},fill:{label:'塗りの色',color:1},...GRAD,stroke:{label:'線の色',color:1},sw:{label:'線の太さ',n:1,unit:'px',min:0,max:1000},ts:{label:'線の始まり',n:1,min:0,max:100,def:0,step:1,unit:'%',slider:1},te:{label:'線の終わり',n:1,min:0,max:100,def:100,step:1,unit:'%',slider:1},tf:{label:'線のずれ',n:1,unit:'%'}};
 const MASK={path:{label:'マスクパス',path:1},feather:{label:'ぼかし',n:1,unit:'px',min:0,max:500,def:0,slider:1},op:{label:'マスクの不透明度',short:'不透明度',n:1,unit:'%',min:0,max:100,def:100,slider:1}};
+/* タイムリマップ。値は素材の時刻（秒） */
+const TIME={rm:{label:'タイムリマップ',n:1,unit:'秒',min:0,max:36000,step:.1,dec:5,show:3}};
 const AUDIO={vol:{label:'音量',n:1,unit:'dB',min:-60,max:12,def:0,slider:1}};
 const sl=(label,min,max,def,step=1,unit='')=>({label,n:1,min,max,def,step,unit,slider:1});
 /* 文字ごとの動き */
@@ -611,10 +613,11 @@ function getProp(l,pid){if(!l)return null;const a=pid.split('.');
   if(a[0]==='fx'){const e=l.fx.find(e=>e.id===a[1]);return e?e.p[a[2]]:null}
   return l[a[0]]?l[a[0]][a[1]]||null:null}
 function getDef(l,pid){const a=pid.split('.');if(a[0]==='mask')return MASK[a[2]];if(a[0]==='fx'){const e=l.fx.find(e=>e.id===a[1]);return e&&FX[e.type].p[a[2]]}
-  return{tr:TR,text:TEXT,shape:SHAPE,audio:AUDIO,ta:TA}[a[0]][a[1]]}
+  return{tr:TR,text:TEXT,shape:SHAPE,audio:AUDIO,ta:TA,time:TIME}[a[0]][a[1]]}
 const paintHide=(X,k)=>!X.fillOn&&(k==='fill'||k in GRAD)||(X.fk?k==='fill':k in GRAD);
 /* all は、使っていない塗り方など、隠れている項目も含める */
 function listProps(l,all){const out=[],add=(pid,g,gl)=>{const p=getProp(l,pid);if(p&&p.v)out.push({pid,p,d:getDef(l,pid),g,gl})};
+  if(l.time)add('time.rm','time','時間');
   if(l.text)for(const k in TEXT)if(all||!((k==='stroke'||k==='sw')&&!l.text.strokeOn)&&!(k==='bw'&&!l.text.wrapOn)&&!paintHide(l.text,k))add('text.'+k,'text','テキスト');
   if(l.ta?.on||all&&l.ta)for(const k in TA)add('ta.'+k,'ta','文字ごとの動き');
   if(l.shape)for(const k in SHAPE)if(all||!((k==='stroke'||k==='sw')&&!l.shape.strokeOn)&&!(k[0]==='t'&&!(l.shape.strokeOn&&l.shape.trimOn))&&!paintHide(l.shape,k))add('shape.'+k,'shape','シェイプ');
@@ -647,7 +650,8 @@ const keyAt=(p,t)=>p.k&&p.k.find(k=>k.t===t);
 function putKey(p,t,v){p.k??=[];let k=keyAt(p,t);if(k){k.v=v;return k}k={t,v,o:[...LIN_O],i:[...LIN_I],h:0};p.k.push(k);p.k.sort((a,b)=>a.t-b.t);return k}
 function delKey(p,k,t){const v=ev(p,t);p.k=p.k.filter(x=>x!==k);if(!p.k.length){delete p.k;p.v=v}}
 /* 値を入れる。キーのある項目は、今の時刻にキーを付ける */
-function setVal(l,pid,v,f=S.f){const p=getProp(l,pid),d=getDef(l,pid);if(!p)return;v=v.map(x=>round(clamp(x,d.min??-1e6,d.max??1e6)));if(p.k)putKey(p,f-l.start,v);else p.v=v}
+const lim=(v,d)=>v.map(x=>round(clamp(x,d.min??-1e6,d.max??1e6),d.dec??3));
+function setVal(l,pid,v,f=S.f){const p=getProp(l,pid),d=getDef(l,pid);if(!p)return;v=lim(v,d);if(p.k)putKey(p,f-l.start,v);else p.v=v}
 const val=(l,pid,f=S.f)=>{const p=getProp(l,pid);return p?ev(p,f-l.start):[0]};
 
 /* 行列 [a,b,c,d,e,f]（canvas と同じ並び） */
@@ -921,8 +925,13 @@ function blurSteps(l,f,c,st,R){if(!l.mb||!(c.shut!==0))return null;const hf=(c.s
 function lay(dst,q,l,f,c,st){const w=st.w,hh=st.h,k=evd(l.tr.op,f-l.start,TR.op)[0]/100,M=blurSteps(l,f,c,st,q.rect);if(!M){pass('copy',dst,q.b,{k},quad(q.W,q.rect,w,hh),true);return}
   const a=rt(w,hh,true);for(const m of M)pass('copy',a,q.b,{k:1/M.length},quad(m,q.rect,w,hh),'add');pass('copy',dst,a,{k},FULL,true);rel(a)}
 function placed(l,f,c,st,w,hh,bare){const L=layerBuf(l,f,c,st,bare);const r=rt(w,hh);if(L){lay(r,L,l,f,c,st);rel(L.b)}return r}
+/* 素材の長さと、レイヤーのフレーム f で使う素材の時刻（秒）。タイムリマップがあれば、それで決める */
+const srcLen=l=>{if(l.type==='comp'){const c=compOf(l);return c?c.dur/c.fps:0}return asset(l.asset)?.dur||0};
+const srcT=(l,f,c)=>l.time?clamp(ev(l.time.rm,f-l.start)[0],0,srcLen(l)):(f-l.start)/c.fps;
+/* 1 フレームの間に読む素材の時刻 [始まり, 終わり]。キーで飛ぶところは、飛ぶ前の速さのまま読み終える */
+function srcSpan(l,f,c){const a=srcT(l,f,c),q=srcT(l,f+.999,c),ex=2*q-srcT(l,f+.998,c),z=srcT(l,f+1,c);return[a,Math.abs(z-ex)>.25/c.fps?ex:z]}
 /* 入れ子の中のフレーム。範囲の外は -1 */
-const innerF=(l,f,c,cc)=>{const q=Math.floor((f-l.start)/c.fps*cc.fps+1e-6);return q>=0&&q<cc.dur?q:-1};
+const innerF=(l,f,c,cc)=>{if(l.time)return clamp(Math.floor(srcT(l,f,c)*cc.fps+.035),0,cc.dur-1);const q=Math.floor((f-l.start)/c.fps*cc.fps+1e-6);return q>=0&&q<cc.dur?q:-1};
 function compRT(c,f,st){const gl=G.gl,w=st.w,hh=st.h;let acc=rt(w,hh);if(!st.trans){gl.clearColor(c.bg[0]/255,c.bg[1]/255,c.bg[2]/255,1);gl.clear(gl.COLOR_BUFFER_BIT)}
   const L=active(c,f);for(let i=L.length-1;i>=0;i--){const l=L[i],adj=l.type==='adjust',src=l.matte&&layer(l.matte.src,c);
     if(!src&&!adj&&l.blend==='normal'){const q=layerBuf(l,f,c,st);if(q){lay(acc,q,l,f,c,st);rel(q.b)}continue}
@@ -965,32 +974,59 @@ async function loadAsset(m,blob){const r={blob,ep:++mediaEpoch};
     if(at){r.abuf=await decodeAudio(at);r.peaks=peaksOf(r.abuf);if(m.kind==='audio')m.dur=r.abuf.duration}m.audio=!!at}
   const old=RT.get(m.id);RT.set(m.id,r);if(old)closeRT(old);for(const[k,v]of readers)if(v.aid===m.id)closeReader(k);return r}
 function closeRT(r){try{r.input&&r.input.dispose()}catch(e){}r.bmp&&r.bmp.close()}
-function clearRT(){for(const k of[...readers.keys()])closeReader(k);RT.forEach(closeRT);RT.clear()}
+function clearRT(){WARP.clear();for(const k of[...readers.keys()])closeReader(k);RT.forEach(closeRT);RT.clear()}
 
 /* 動画のコマを時刻で読む。前へ進むときは続きから読み、戻るときだけ読み直す */
 const readers=new Map;
 class Reader{constructor(aid){this.aid=aid;this.r=RT.get(aid);this.sink=new MB.CanvasSink(this.r.vt,{poolSize:4,alpha:this.r.alpha})}
   /* 今のコマの表示時間に入っていれば、次のコマを待たずに返す。次のコマは裏で読み始めておく */
-  async at(t){t=Math.max(t,this.r.first);const c=this.cur;if(!c||!this.np||t<c.timestamp-1e-4||t>c.timestamp+1.5){await this.close();this.it=this.sink.canvases(t);this.cur=(await this.it.next()).value||null;if(!this.cur){this.cur=await this.sink.getCanvas(t);await this.close();this.np=Promise.resolve(null);return this.cur&&this.cur.canvas}this.ahead()}
+  async at(t){t=Math.max(t,this.r.first);const c=this.cur,back=t<(this.last??0)-1e-4&&t>this.last-1.5;this.last=t;
+    /* 逆再生：少し前からまとめて読み、コマを覚えておいて後ろから返す */
+    if(back||this.B){const B=this.B,w=B&&t<=B.end+1e-4&&B.L.findLast(x=>x.timestamp<=t+1e-4);if(w)return w.canvas;this.B=null;if(back)return this.rev(t)}
+    if(!c||!this.np||t<c.timestamp-1e-4||t>c.timestamp+1.5){await this.close();this.it=this.sink.canvases(t);this.cur=(await this.it.next()).value||null;if(!this.cur){this.cur=await this.sink.getCanvas(t);await this.close();this.np=Promise.resolve(null);return this.cur&&this.cur.canvas}this.ahead()}
     while(t>=this.cur.timestamp+(this.cur.duration||0)-1e-4){const n=await this.np;if(!n||n.timestamp>t+1e-4)break;this.cur=n;this.ahead()}return this.cur.canvas}
+  async rev(t){const w=this.r.vt,n=clamp(Math.floor(16e7/(await w.getDisplayWidth()*await w.getDisplayHeight()*4)),4,40),d=this.dur??=this.cur?.duration||1/30,L=[],s=this.sink2??=new MB.CanvasSink(w,{poolSize:0,alpha:this.r.alpha});await this.close();this.cur=null;
+    for await(const x of s.canvases(Math.max(this.r.first,t-d*(n-1)),t+1e-4)){L.push(x);if(L.length>n)L.shift()}if(!L.length){const x=await s.getCanvas(t);return x&&x.canvas}this.B={L,end:t};return L.at(-1).canvas}
   ahead(){const it=this.it;this.np=it?it.next().then(x=>x.value||null,()=>null):Promise.resolve(null)}
   async close(){const it=this.it,np=this.np;this.it=this.np=null;if(it)try{await np;await it.return()}catch(e){}}}
 function closeReader(id){const r=readers.get(id);if(r){readers.delete(id);r.close()}}
 /* このコマを描くのに要る動画 */
-function needs(c,f,pre='',deep=0){const out=[],seen=new Set,add=l=>{if(seen.has(l.id)||f<l.in||f>=l.out)return;if(l.type==='comp'){const cc=compOf(l),ff=cc?innerF(l,f,c,cc):-1;seen.add(l.id);if(ff>=0&&deep<20)out.push(...needs(cc,ff,pre+l.id+'/',deep+1))}else if(l.type==='video'&&RT.get(l.asset)?.vt){seen.add(l.id);out.push([l,(f-l.start)/c.fps,pre+l.id])}};for(const l of active(c,f)){add(l);const m=l.matte&&layer(l.matte.src,c);if(m)add(m)}return out}
+function needs(c,f,pre='',deep=0){const out=[],seen=new Set,add=l=>{if(seen.has(l.id)||f<l.in||f>=l.out)return;if(l.type==='comp'){const cc=compOf(l),ff=cc?innerF(l,f,c,cc):-1;seen.add(l.id);if(ff>=0&&deep<20)out.push(...needs(cc,ff,pre+l.id+'/',deep+1))}else if(l.type==='video'&&RT.get(l.asset)?.vt){seen.add(l.id);out.push([l,srcT(l,f,c),pre+l.id])}};for(const l of active(c,f)){add(l);const m=l.matte&&layer(l.matte.src,c);if(m)add(m)}return out}
 async function fetchMedia(list,set=readers){const m=new Map;for(const[l,t,k]of list){let r=set.get(k);if(!r||r.r!==RT.get(l.asset)){r&&r.close();r=new Reader(l.asset);set.set(k,r)}const v=await r.at(t+1e-3);if(v)m.set(k,v)}return m}
 /* 動画を待つ描画は 1 つずつ */
 let chain=Promise.resolve();const locked=fn=>{const p=chain.then(fn,fn);chain=p.catch(()=>{});return p};
 
 /* 音声の予約。再生と書き出しで同じものを使う */
 function audible(c){const solo=c.layers.some(l=>l.solo);return c.layers.filter(l=>hasAudio(l)&&!l.mute&&(!solo||l.solo)&&(l.type==='comp'?loud(l):RT.get(l.asset)?.abuf))}
+const SR=48000;
 const gainOf=db=>db<=-60?0:10**(db/20);
-function schedule(x,dest,c,f0,f1,t0){const out=[];for(const l of audible(c)){const a=Math.max(l.in,f0),b=Math.min(l.out,f1);if(b<=a)continue;const cc=l.type==='comp'&&compOf(l),buf=cc?null:RT.get(l.asset).abuf,off=(a-l.start)/c.fps;if(off>=(cc?cc.dur/cc.fps:buf.duration)||off<0)continue;
+function schedule(x,dest,c,f0,f1,t0){const out=[];for(const l of audible(c)){const a=Math.max(l.in,f0),b=Math.min(l.out,f1);if(b<=a)continue;const cc=l.type==='comp'&&compOf(l),buf=cc?null:RT.get(l.asset).abuf,off=(a-l.start)/c.fps;if(!l.time&&(off>=(cc?cc.dur/cc.fps:buf.duration)||off<0))continue;
   const g=x.createGain();g.connect(dest);const when=t0+(a-f0)/c.fps,d=(b-a)/c.fps,p=l.audio.vol,db=f=>gainOf(evd(p,f-l.start,AUDIO.vol)[0]);
   if(p.k&&b-a>1){const n=Math.ceil(b-a);g.gain.setValueCurveAtTime(Float32Array.from({length:n+1},(_,i)=>db(a+(b-a)*i/n)),when,d)}else g.gain.value=db(a);
+  const put=(buf,off)=>{const s=x.createBufferSource();s.buffer=buf;s.connect(g);s.start(when,off,d);out.push(s)};
+  /* タイムリマップした音は、prepAudio で作り直したものを使う */
+  if(l.time){const w=WARP.get(warpKey(l,c));if(w)put(w,(a-l.in)/c.fps);else WARP.miss=true;continue}
   /* 入れ子は、中の音をこのレイヤーの音量に通す */
   if(cc){out.push(...schedule(x,g,cc,off*cc.fps,Math.min(cc.dur,(b-l.start)/c.fps*cc.fps),when));continue}
-  const s=x.createBufferSource();s.buffer=buf;s.connect(g);s.start(when,off,d);out.push(s)}return out}
+  put(buf,off)}return out}
+/* ---- タイムリマップした音。素材の時刻に合わせて読み直した音を作り、同じ内容なら使い回す ---- */
+const WARP=new Map;
+/* 音を決める情報。入れ子は、中のレイヤーをすべて含める */
+const soundSig=(c,n=0)=>JSON.stringify([c.fps,c.dur,c.layers.map(l=>[l.solo,l.type,l.mute,l.start,l.in,l.out,l.audio,l.time,l.asset&&RT.get(l.asset)?.ep,l.type==='comp'&&n<20&&compOf(l)?soundSig(compOf(l),n+1):0])]);
+const warpKey=(l,c)=>hash(JSON.stringify([l.time,l.start,l.in,l.out,c.fps,l.type==='comp'?soundSig(compOf(l)):[l.asset,RT.get(l.asset)?.ep]]));
+/* src の音を、レイヤーの l.in〜l.out の各フレームで srcT の時刻を読むように並べ直す。速いところは高く、遅いところは低くなり、止まっているところは無音 */
+function warpAudio(src,l,c){const N=l.out-l.in,step=SR/c.fps,len=Math.max(1,Math.ceil(N*step)),nc=src.numberOfChannels,out=new AudioBuffer({numberOfChannels:nc,length:len,sampleRate:SR}),I=[...Array(nc)].map((_,i)=>src.getChannelData(i)),O=I.map(()=>new Float32Array(len)),R=src.sampleRate,L=src.length;let gain=0;const K=1-Math.exp(-1/(SR*.004));
+  for(let i=0;i<N;i++){const[p0,p1]=srcSpan(l,l.in+i,c).map(x=>x*R),s0=Math.round(i*step),s1=Math.min(len,Math.round((i+1)*step)),n=s1-s0,d=(p1-p0)/n,v=Math.abs(d)*SR/R,G=v<.02?0:Math.min(1,v/.1),taps=Math.min(16,Math.ceil(Math.abs(d)-1e-3));
+    for(let s=0;s<n;s++){gain+=(G-gain)*K;if(gain<1e-4&&!G)continue;const x=p0+d*s;for(let ch=0;ch<nc;ch++){const A=I[ch];let y=0;
+      if(taps>1){for(let k=0;k<taps;k++){const z=x+d*k/taps,j=Math.floor(z),u=z-j;if(j>=0&&j+1<L)y+=A[j]+(A[j+1]-A[j])*u}y/=taps}
+      else{const j=Math.floor(x),u=x-j;if(j>=0&&j<L){const b=A[j];if(u<1e-6)y=b;else{const a=A[j-1]??b,e=A[j+1]??0,g=A[j+2]??e;y=b+.5*u*(e-a+u*(2*a-5*b+4*e-g+u*(3*(b-e)+g-a)))}}}
+      O[ch][s0+s]=y*gain}}}
+  O.forEach((d,i)=>out.copyToChannel(d,i));return out}
+/* 再生と書き出しの前に、リマップした音を用意する */
+async function prepAudio(c,n=0){if(n>20)return;for(const l of audible(c)){const cc=l.type==='comp'&&compOf(l);if(cc)await prepAudio(cc,n+1);if(!l.time)continue;const k=warpKey(l,c);let b=WARP.get(k);if(b){WARP.delete(k);WARP.set(k,b);continue}
+  let src=cc?null:RT.get(l.asset).abuf;if(cc){const x=new OfflineAudioContext(2,Math.max(1,Math.ceil(cc.dur/cc.fps*SR)),SR);schedule(x,x.destination,cc,0,cc.dur,0);src=await x.startRendering()}
+  WARP.set(k,b=warpAudio(src,l,c));let m=0;for(const[q,w]of[...WARP].reverse()){m+=w.length*w.numberOfChannels*4;if(m>3e8&&q!==k)WARP.delete(q)}await wait(0)}}
+const remapped=(c,n=0)=>n<20&&audible(c).some(l=>l.time||l.type==='comp'&&remapped(compOf(l),n+1));
 
 /* ---------- 5 プレビュー ---------- */
 /* フレームの絵を決める情報。同じなら描き直さない */
@@ -1010,8 +1046,10 @@ const stage=(c,s,o={})=>({s,w:Math.max(1,Math.round(c.w*s)),h:Math.max(1,Math.ro
 function shoot(c,f,s,o){renderComp(c,f,stage(c,s,o));return G.cv.transferToImageBitmap()}
 const PV={busy:false,again:false,last:null};
 function showBmp(b){const cv=$('#cv');if(cv.width!==b.width||cv.height!==b.height){cv.width=b.width;cv.height=b.height}const x=cv.getContext('2d');x.clearRect(0,0,cv.width,cv.height);x.drawImage(b,0,0);PV.last=b}
+/* 作品を閉じたときに、読みかけだった動画の知らせ。間違いではない */
+const gone=e=>e?.name==='InputDisposedError';
 async function doPreview(){if(!G.ok||!S.p)return;if(PV.busy){PV.again=true;return}const c=comp(),f=S.f,s=viewScale(),tr=S.trans,key=frameKey(c,f,s,tr);let b=CA.get(key);
-  if(!b){const nd=needs(c,f);try{if(nd.length){PV.busy=true;b=await locked(async()=>{const media=await fetchMedia(nd);return CA.get(key)||shoot(c,f,s,{trans:tr,media})})}else b=shoot(c,f,s,{trans:tr})}catch(e){console.error(e)}PV.busy=false;if(b)CA.put(key,b)}
+  if(!b){const nd=needs(c,f);try{if(nd.length){PV.busy=true;b=await locked(async()=>{const media=await fetchMedia(nd);return CA.get(key)||shoot(c,f,s,{trans:tr,media})})}else b=shoot(c,f,s,{trans:tr})}catch(e){if(!gone(e))console.error(e)}PV.busy=false;if(b)CA.put(key,b)}
   if(b)showBmp(b);if(PV.again){PV.again=false;doPreview()}}
 /* 手を止めている間に、ワークエリアを描きためる */
 let lastInput=0,idling=false;['pointerdown','pointermove','keydown','wheel'].forEach(t=>addEventListener(t,()=>{lastInput=performance.now()},{capture:true,passive:true}));
@@ -1019,17 +1057,18 @@ async function idleLoop(){if(idling)return;idling=true;try{for(;;){await wait(25
     if(CA.n>CA.max*.6){const keep=new Set;for(let f=a;f<b;f++)keep.add(frameKey(c,f,s,tr));for(const[k,v]of CA.m)if(!keep.has(k)&&v!==PV.last)CA.drop(k,v)}
     for(let i=0;i<n;i++){const f=a+(st-a+i)%n,k=frameKey(c,f,s,tr);if(CA.m.has(k))continue;if(CA.n>CA.max*.95)break;const nd=needs(c,f),bmp=await locked(async()=>{if(rev!==S.rev||S.playing)return null;const media=nd.length?await fetchMedia(nd):null;return shoot(c,f,s,{trans:tr,media})});if(!bmp)break;CA.put(k,bmp);did++;
       if(performance.now()-t0>200){t0=performance.now();mark('tl')}await wait(0);if(rev!==S.rev||S.playing||S.drag||EXJ||performance.now()-lastInput<150||comp()!==c)break}
-    if(did)mark('tl')}}catch(e){console.error(e);idling=false;setTimeout(idleLoop,3000)}}
+    if(did)mark('tl')}}catch(e){if(!gone(e))console.error(e);idling=false;setTimeout(idleLoop,3000)}}
 
 /* 再生。音声の時計に合わせ、間に合わないコマは飛ばす */
 let AC=null;const PL={nodes:[],loop:LS.get('loop',true)};
-async function play(){if(!S.p||S.playing)return;const c=comp(),[a,b]=c.work;let f=S.f;if(f<a||f>=b-1)f=a;S.playing=true;S.f=f;syncPlay();AC??=new AudioContext;try{await Promise.race([AC.resume(),wait(400)])}catch(e){}if(!S.playing)return;
+async function play(){if(!S.p||S.playing)return;const c=comp(),[a,b]=c.work;let f=S.f;if(f<a||f>=b-1)f=a;S.playing=true;S.f=f;syncPlay();AC??=new AudioContext;try{await Promise.race([AC.resume(),wait(400)])}catch(e){}if(!S.playing)return;if(remapped(c)){await prepAudio(c);if(!S.playing)return}
   const c0=AC.currentTime,p0=performance.now();PL.audio=AC.state==='running';segment(f);const id=PL.id={};
   const tick=()=>{if(!S.playing||PL.id!==id)return;if(PL.audio&&performance.now()-p0>500&&AC.currentTime===c0){PL.audio=false;segment(S.f)}
     const c=comp(),[a,b]=c.work,t=PL.audio?AC.currentTime-(AC.outputLatency||0)-PL.t0:(performance.now()-PL.p0)/1000;let f=PL.f0+Math.floor(Math.max(0,t)*c.fps+1e-6);
     if(f>=b){if(PL.loop){segment(a);f=a}else{setFrame(b-1,true);stop();return}}
     if(f!==S.f){S.f=f;placePh();syncTime();doPreview();if(S.sel.size)mark('ov')}soon(tick)};tick()}
-function segment(f){PL.nodes.forEach(n=>{try{n.stop()}catch(e){}});PL.f0=f;PL.p0=performance.now()+50;PL.t0=AC.currentTime+.05;PL.nodes=PL.audio?schedule(AC,AC.destination,comp(),f,comp().work[1],PL.t0):[]}
+function segment(f){PL.nodes.forEach(n=>{try{n.stop()}catch(e){}});PL.f0=f;PL.p0=performance.now()+50;PL.t0=AC.currentTime+.05;WARP.miss=false;PL.nodes=PL.audio?schedule(AC,AC.destination,comp(),f,comp().work[1],PL.t0):[];
+  /* 再生中に直したときは、作り直してから鳴らす */if(WARP.miss)prepAudio(comp()).then(()=>{if(S.playing&&PL.f0===f)segment(S.f)})}
 function stop(){if(!S.playing)return;S.playing=false;PL.nodes.forEach(n=>{try{n.stop()}catch(e){}});PL.nodes=[];syncPlay();mark('prev','ov','sync','tl')}
 const toggle=()=>S.playing?stop():play();
 
@@ -1157,7 +1196,7 @@ function kfBtn(ids,pid,where){const L=()=>ids.map(i=>layer(i)).filter(Boolean),b
 /* グラフに出せない項目（パスとグラデーションの色） */
 const noGraph=d=>!!(d.path||d.grad);
 const keyMenu=(ids,pid)=>{const l=layer(ids[0]),p=getProp(l,pid);return[{label:p.k&&keyAt(p,S.f-l.start)?'この時刻のキーを削除':'キーを打つ',run:()=>toggleKey(ids,pid)},{label:'キーをすべて選択',off:!p.k,run(){S.ksel.clear();p.k.forEach(k=>S.ksel.set(k,{lid:l.id,pid}));reselect()}},{label:'グラフで見る',off:!p.k||noGraph(getDef(l,pid)),run(){S.psel=new Set([l.id+'|'+pid]);TL.graph=true;reselect();syncTlBar()}},'-',{label:'キーをすべて削除',off:!p.k,run(){for(const i of ids){const q=getProp(layer(i),pid);if(q&&q.k){q.v=ev(q,S.f-layer(i).start);delete q.k}}S.ksel.clear();commit(getDef(l,pid).label+'のキーを削除')}}]};
-function toggleKey(ids,pid){let del=null,lab='';for(const id of ids){const l=layer(id),p=l&&getProp(l,pid);if(!p||l.lock)continue;lab=getDef(l,pid).label;const t=S.f-l.start,k=keyAt(p,t);del??=!!k;if(del){if(k)delKey(p,k,t)}else if(!k)putKey(p,t,ev(p,t).map(x=>round(x)))}S.ksel.clear();commit(del?lab+'のキーを削除':lab+'にキーを打つ')}
+function toggleKey(ids,pid){let del=null,lab='';for(const id of ids){const l=layer(id),p=l&&getProp(l,pid);if(!p||l.lock)continue;lab=getDef(l,pid).label;const t=S.f-l.start,k=keyAt(p,t);del??=!!k;if(del){if(k)delKey(p,k,t)}else if(!k)putKey(p,t,ev(p,t).map(x=>round(x,getDef(l,pid).dec??3)))}S.ksel.clear();commit(del?lab+'のキーを削除':lab+'にキーを打つ')}
 
 /* 項目 1 行。ids が 2 つ以上なら、そろえて変える */
 function propRow(ids,pid,o={}){const l0=layer(ids[0]),d=getDef(l0,pid),L=()=>ids.map(i=>layer(i)).filter(l=>l&&getProp(l,pid)),label=o.label||d.short||d.label,done=()=>commit(d.label);
@@ -1167,7 +1206,7 @@ function propRow(ids,pid,o={}){const l0=layer(ids[0]),d=getDef(l0,pid),L=()=>ids
     hx.addEventListener('change',()=>{const c=unhex(hx.value);if(c){put(()=>c);done()}hx.blur()});hx.addEventListener('keydown',e=>{if(e.key==='Enter')hx.blur()});const r=h('div',{class:'pr'},kb,h('span',{class:'lb'},label),h('div',{class:'cl'},sw,hx,o.extra));r.sync=()=>{const c=g();sw.firstChild.style.background=css(c);if(document.activeElement!==hx)hx.value=hex(c)};r.sync();return bind('insp',r)}
   if(d.path){const b=h('button',{type:'button',class:'link',onclick(){const on=S.edit&&S.edit.pid===pid;setEdit(on?null:{lid:ids[0],pid});if(!on)setTool('select')}},'頂点を編集');const r=h('div',{class:'pr'},kb,h('span',{class:'lb'},label),h('div',{},b));r.sync=()=>b.setAttribute('aria-pressed',!!(S.edit&&S.edit.pid===pid));r.sync();return bind('insp',r)}
   if(d.slider)return bind('insp',slider({label,min:d.min,max:d.max,step:d.step||1,def:d.def,unit:d.unit,pre:kb,get:()=>get(0),live:v=>put(()=>[v]),done}));
-  const step=o.step||1,F=(i,lab)=>nf({label:lab,title:`${label} ${lab}`.trim(),unit:d.unit,min:d.min,max:d.max,step,get:()=>get(i),live:v=>put(a=>{const b=[...a];if(o.link&&UI.lock&&a.length===2){const k=a[i]?v/a[i]:1;b[1-i]=a[i]?a[1-i]*k:v}b[i]=v;return b}),done});
+  const step=o.step||d.step||1,F=(i,lab)=>nf({label:lab,title:`${label} ${lab}`.trim(),unit:d.unit,min:d.min,max:d.max,step,dec:d.show,get:()=>get(i),live:v=>put(a=>{const b=[...a];if(o.link&&UI.lock&&a.length===2){const k=a[i]?v/a[i]:1;b[1-i]=a[i]?a[1-i]*k:v}b[i]=v;return b}),done});
   const box=d.n===2?h('div',{class:'two'+(o.link?' lk':'')},F(0,o.ax?.[0]||'X'),F(1,o.ax?.[1]||'Y'),o.link):F(0,'');const lb=h('span',{class:'lb',title:label},label);const r=h('div',{class:'pr'},kb,lb,box);
   if(d.n===1){lb.style.cursor='ew-resize';lb.style.touchAction='none';lb.addEventListener('pointerdown',e=>{e.preventDefault();const v0=get(0)??0;grab(lb,e,{cur:'ew-resize',move(dx,_,ev){put(()=>[v0+Math.round(dx/2)*step*(ev.shiftKey?10:1)])},up(m,ok){if(!m)$('input',box).focus();else ok?done():revert()}})})}
   r.sync=()=>$$('.nf',r).forEach(x=>x.sync());return bind('insp',r)}
@@ -1194,7 +1233,7 @@ let inspKey='';
 function renderRight(){tabs($('#tabR'),[['set','設定'],['hist','履歴']],UI.tabR,v=>{UI.tabR=v;inspKey='';renderRight()});const B=$('#bodyR'),c=comp(),s=selected();
   if(UI.tabR==='hist'){inspKey='';binds.insp=[];B.replaceChildren(h('div',{style:'padding-top:10px'},H.list.map((x,i)=>h('button',{type:'button',class:'hi'+(i>H.i?' fut':''),'aria-current':i===H.i?'step':null,onclick(){restore(i);Save.soon()}},h('i',{class:'dot'}),x.label))));$('[aria-current]',B)?.scrollIntoView({block:'nearest'});return}
   /* 形が同じなら作り直さず、値だけ合わせる（入力中の欄を失わないため） */
-  const shape=l=>[l.id,l.type,l.lock,l.text&&[l.text.fillOn,l.text.strokeOn,l.text.align,l.text.italic,l.text.weight,l.text.font,l.text.fk,l.text.vert,l.text.tcy,l.text.wrapOn],l.shape&&[l.shape.kind,l.shape.closed,l.shape.fk,l.shape.fillOn,l.shape.strokeOn],l.masks.map(m=>[m.id,m.name,m.on,m.mode,m.inv]),l.fx.map(e=>[e.id,e.on,e.o]),l.ta&&[l.ta.on,l.ta.unit,l.ta.order,l.ta.ease],l.shape?.trimOn,l.mb,l.comp&&[l.comp,loud(l)],l.mo&&Object.entries(l.mo).map(([k,x])=>k+x.id),l.beat?.map(b=>[b.act,b.name])];
+  const shape=l=>[l.id,l.type,l.lock,l.text&&[l.text.fillOn,l.text.strokeOn,l.text.align,l.text.italic,l.text.weight,l.text.font,l.text.fk,l.text.vert,l.text.tcy,l.text.wrapOn],l.shape&&[l.shape.kind,l.shape.closed,l.shape.fk,l.shape.fillOn,l.shape.strokeOn],l.masks.map(m=>[m.id,m.name,m.on,m.mode,m.inv]),l.fx.map(e=>[e.id,e.on,e.o]),l.ta&&[l.ta.on,l.ta.unit,l.ta.order,l.ta.ease],l.shape?.trimOn,l.mb,!!l.time,l.comp&&[l.comp,loud(l)],l.mo&&Object.entries(l.mo).map(([k,x])=>k+x.id),l.beat?.map(b=>[b.act,b.name])];
   const key=JSON.stringify([c.id,s.map(shape),s.length?0:[c.name,c.w,c.h,c.fps,c.dur,c.bg,c.link?.key],c.layers.map(l=>[l.id,l.name,l.parent,l.matte,l.blend]),ksKey()]);if(key===inspKey)return;inspKey=key;binds.insp=[];const top=B.scrollTop,ids=s.map(l=>l.id);
   if(!s.length){B.replaceChildren(h('div',{class:'accs'},acc('comp','コンポジション','Composition',compInfo(c)),acc('help','はじめに','Start',h('p',{class:'hint',style:'margin:0'},'レイヤーを選ぶと、ここで位置や色を変えられます。左の◆でキーを打つと、時刻ごとの値を覚えて動きます。'),{open:!c.layers.length})));return}
   const out=[],l=s[0],one=s.length===1;const tr=s.every(x=>x.type!=='audio');
@@ -1210,6 +1249,7 @@ function renderRight(){tabs($('#tabR'),[['set','設定'],['hist','履歴']],UI.t
   if(one&&visual(l))A.append(acc('mask','マスク','Mask',maskPanel(l),{open:!!l.masks.length,mod:()=>layer(l.id)?.masks.length}));
   if(one&&visual(l))A.append(acc('fx','エフェクト','Effects',fxPanel(l),{mod:()=>layer(l.id)?.fx.length}));
   if(one&&l.audio&&(l.type!=='comp'||loud(l)))A.append(acc('audio','音声','Audio',[propRow(ids,'audio.vol'),h('p',{class:'hint'},'-60 dB で無音になります。')],{mod:()=>{const v=layer(l.id)?.audio.vol;return v&&(v.k||v.v[0]!==0)}}));
+  if(one&&timeable(l))A.append(acc('time','時間','Time',timePanel(l),{open:!!l.time,mod:()=>layer(l.id)?.time}));
   if(one&&l.asset)A.append(acc('src','素材','Source',srcInfo(l),{open:false}));
   if(one&&l.type==='comp'&&compOf(l)){const q=compOf(l);A.append(acc('nest','中のコンポジション','Nested',[kv({'名前':q.name,'大きさ':`${q.w} × ${q.h} px`,'長さ':(q.dur/q.fps).toFixed(2)+' 秒'}),h('div',{style:'margin-top:10px'},h('button',{type:'button',class:'btn sm',onclick:()=>openNest(layer(l.id))},'中を開く'))]))}
   B.replaceChildren(...out);B.scrollTop=top}
@@ -1303,7 +1343,7 @@ function renderHeads(){TL.rows=buildRows();const key=JSON.stringify([S.cid,TL.ro
   let e=$('.tlempty');if(!comp().layers.length){if(!e)$('#lanes').append(h('p',{class:'empty tlempty'},'レイヤーがありません。上の道具で文字や図形を置くか、素材をここにドロップしてください'))}else e?.remove()}
 function headRow(r){const l=r.l,id=l.id;
   if(r.k==='g'){const o=openState(id),shut=o.shut?.has(r.g);return h('div',{class:'tr g'},h('button',{type:'button',class:'car','aria-expanded':!shut,'aria-label':r.label+'を開閉',onclick(){o.shut??=new Set;shut?o.shut.delete(r.g):o.shut.add(r.g);mark('heads','tl')}},h('i')),h('span',{class:'nm'},r.label))}
-  if(r.k==='p'){const pk=id+'|'+r.pid,g=()=>getProp(layer(id),r.pid),d=r.d,done=()=>commit(d.label);const F=(i,lab)=>nf({label:lab,title:`${d.label} ${lab}`.trim(),min:d.min,max:d.max,step:d.step||1,get:()=>{const x=layer(id);return x&&getProp(x,r.pid)?val(x,r.pid)[i]:null},live:v=>{const x=layer(id);if(x.lock)return;const a=[...val(x,r.pid)];if(r.pid==='tr.scale'&&UI.lock){const k=a[i]?v/a[i]:1;a[1-i]=a[i]?a[1-i]*k:v}a[i]=v;setVal(x,r.pid,a);touch()},done});
+  if(r.k==='p'){const pk=id+'|'+r.pid,g=()=>getProp(layer(id),r.pid),d=r.d,done=()=>commit(d.label);const F=(i,lab)=>nf({label:lab,title:`${d.label} ${lab}`.trim(),min:d.min,max:d.max,step:d.step||1,dec:d.show,get:()=>{const x=layer(id);return x&&getProp(x,r.pid)?val(x,r.pid)[i]:null},live:v=>{const x=layer(id);if(x.lock)return;const a=[...val(x,r.pid)];if(r.pid==='tr.scale'&&UI.lock){const k=a[i]?v/a[i]:1;a[1-i]=a[i]?a[1-i]*k:v}a[i]=v;setVal(x,r.pid,a);touch()},done});
     let vals=null;if(d.color){const sw=h('button',{type:'button',class:'sw',style:'width:16px;height:16px','aria-label':d.label+'を選ぶ'},h('i'));const gv=()=>val(layer(id),r.pid);sw.addEventListener('click',()=>openColor(sw,{get:gv,live:c=>{setVal(layer(id),r.pid,c);touch()},done}));sw.sync=()=>{if(layer(id))sw.firstChild.style.background=css(gv())};bind('heads',sw).sync();vals=sw}else if(d.grad){vals=h('i',{class:'gsw'});vals.sync=()=>{if(layer(id)&&g())vals.style.setProperty('--g',gradCss(val(layer(id),r.pid)))};bind('heads',vals).sync()}else if(!d.path)vals=d.n===2?[F(0,'X'),F(1,'Y')].map(x=>bind('heads',x)):bind('heads',F(0,''));
     const nav=(n,lab,dir)=>h('button',{type:'button',class:'ib','aria-label':lab,title:lab,onclick(){const p=g(),t=S.f-layer(id).start,k=dir<0?p.k?.filter(k=>k.t<t).pop():p.k?.find(k=>k.t>t);if(k)setFrame(k.t+layer(id).start)}},ic(n));
     return h('div',{class:'tr p'+(S.psel.has(pk)?' on':''),onclick(e){if(e.target.closest('button,input'))return;if(!e.shiftKey&&!e.ctrlKey&&!e.metaKey)S.psel.clear();S.psel.has(pk)?S.psel.delete(pk):S.psel.add(pk);if(!S.sel.has(id)){S.sel=new Set([id])}TL.y=null;reselect()},oncontextmenu(e){e.preventDefault();openMenu(keyMenu([id],r.pid),e.clientX,e.clientY)}},r.p.k?h('span',{class:'kn'},nav('left','前のキーへ',-1)):null,kfBtn([id],r.pid,'heads'),r.p.k?h('span',{class:'kn'},nav('right','次のキーへ',1)):null,h('span',{class:'nm',title:d.label},d.label),h('div',{class:'vals'},vals))}
@@ -1340,7 +1380,7 @@ function drawTL(){if(LAY.noB&&innerWidth>720)return;sizeTL();const c=comp(),x=tl
   x.strokeStyle=C.line;line(0,RULER-.5,w,RULER-.5);x.strokeStyle=C.acc;x.fillStyle=C.acc;x.fillRect(wa,0,Math.max(1,wb-wa),1);x.fillRect(wa,0,4,7);x.fillRect(wb-4,0,4,7);
   const cm=cachedFrames();for(let f=0;f<cm.length;){if(!cm[f]){f++;continue}let g=f;while(g<cm.length&&cm[g])g++;const a=fx2(f),b=fx2(g);if(b>0&&a<w)x.fillRect(a,RULER-2,b-a,2);f=g}placePh()}
 function drawBar(x,l,y,rh,c){const a=fx2(l.in),b=fx2(l.out),on=S.sel.has(l.id),bw=Math.max(2,b-a),y0=y+4,hh=rh-9;const dim=!l.on&&l.type!=='audio'||(l.mute&&l.type==='audio')||(c.layers.some(q=>q.solo)&&!l.solo);x.globalAlpha=dim?.4:1;x.fillStyle=on?C.acc:C.ph;x.fillRect(a,y0,bw,hh);x.strokeStyle=on?C.acc:C.line;x.strokeRect(Math.round(a)+.5,y0+.5,Math.round(bw)-1,hh-1);
-  x.save();x.beginPath();x.rect(a,y0,bw,hh);x.clip();const r=l.asset&&RT.get(l.asset);if(r?.peaks&&l.audio){x.fillStyle=on?C.bg:C.mute;x.globalAlpha*=.6;const p=r.peaks,s=Math.max(0,Math.floor(a)),e=Math.min(TL.w,b);for(let q=s;q<e;q+=2){const t0=(xf(q)-l.start)/c.fps*100,t1=Math.max(t0+1,(xf(q+2)-l.start)/c.fps*100);let m=0;for(let i=Math.max(0,t0|0);i<t1&&i<p.length;i++)if(p[i]>m)m=p[i];const z=Math.max(1,m*(hh-4));x.fillRect(q,y0+(hh-z)/2,1,z)}x.globalAlpha=dim?.4:1}
+  x.save();x.beginPath();x.rect(a,y0,bw,hh);x.clip();const r=l.asset&&RT.get(l.asset);if(r?.peaks&&l.audio){x.fillStyle=on?C.bg:C.mute;x.globalAlpha*=.6;const p=r.peaks,s=Math.max(0,Math.floor(a)),e=Math.min(TL.w,b);for(let q=s;q<e;q+=2){let t0=srcT(l,xf(q),c)*100,t1=srcT(l,xf(q+2),c)*100;if(l.time&&Math.abs(t1-t0)<1e-6)continue;if(t1<t0)[t0,t1]=[t1,t0];t1=Math.max(t0+1,t1);let m=0;for(let i=Math.max(0,t0|0);i<t1&&i<p.length;i++)if(p[i]>m)m=p[i];const z=Math.max(1,m*(hh-4));x.fillRect(q,y0+(hh-z)/2,1,z)}x.globalAlpha=dim?.4:1}
   if(l.lock){x.strokeStyle=C.mute;x.globalAlpha=.5;x.beginPath();for(let q=Math.max(a,-20);q<Math.min(b,TL.w)+20;q+=8){x.moveTo(q,y0+hh);x.lineTo(q+hh,y0)}x.stroke();x.globalAlpha=dim?.4:1}
   if(!openState(l.id)){const T=new Set;for(const q of listProps(l))q.p.k?.forEach(k=>T.add(k.t));x.fillStyle=on?C.bg:C.ink;for(const t of T){const q=fx2(t+l.start);if(q>-5&&q<TL.w+5)x.fillRect(Math.round(q)-1,y0+hh-5,3,3)}}
   x.fillStyle=on?C.bg:C.ink;x.font=FONTS1;x.textBaseline='middle';if(bw>60)x.fillText(l.name,Math.max(a,0)+7,y0+hh/2+.5);x.restore();x.globalAlpha=1;x.textBaseline='alphabetic'}
@@ -1366,7 +1406,7 @@ function rowAt(y){const i=Math.floor((y-RULER+$('#heads').scrollTop)/RH());retur
 function hitBar(x,r){const a=fx2(r.l.in),b=fx2(r.l.out);if(x<a-5||x>b+5)return null;const e=Math.min(7,(b-a)/4+2);return x<a+e?'in':x>b-e?'out':'move'}
 const hitKey=(x,r)=>r.p.k?.find(k=>Math.abs(fx2(k.t+r.l.start)-x)<=7);
 L.addEventListener('pointermove',e=>{if(e.buttons)return;const[x,y]=at(e);let c='';if(y<RULER)c=y<9&&(Math.abs(x-fx2(comp().work[0]))<7||Math.abs(x-fx2(comp().work[1]))<7)?'ew-resize':'';else if(!TL.graph){const r=rowAt(y);if(r?.k==='l'&&!r.l.lock){const q=hitBar(x,r);c=q==='move'?'grab':q?'ew-resize':''}}L.style.cursor=c});
-const mediaMax=l=>{if(l.type==='comp'){const c=compOf(l);return c?nestLen(c,comp()):null}const a=asset(l.asset);return a&&a.dur&&(l.type==='video'||l.type==='audio')?Math.max(1,Math.floor(a.dur*comp().fps+1e-6)):null};
+const mediaMax=l=>{if(l.time)return null;if(l.type==='comp'){const c=compOf(l);return c?nestLen(c,comp()):null}const a=asset(l.asset);return a&&a.dur&&(l.type==='video'||l.type==='audio')?Math.max(1,Math.floor(a.dur*comp().fps+1e-6)):null};
 function moveKeys(d0,snap){const it=[...S.ksel].map(([k,x])=>({k,x,l:layer(x.lid),p:getProp(layer(x.lid),x.pid),t:k.t}));return{it,apply(d){for(const q of it){q.k.t=q.t+d}for(const q of it)q.p.k.sort((a,b)=>a.t-b.t)},end(){/* 同じ時刻に重なったら、動かした方を残す */for(const p of new Set(it.map(q=>q.p)))p.k=p.k.filter(k=>S.ksel.has(k)||!p.k.some(z=>z!==k&&z.t===k.t&&S.ksel.has(z)))}}}
 L.addEventListener('pointerdown',e=>{if(e.button===1){e.preventDefault();const x0=TL.x;grab(L,{button:0,pointerId:e.pointerId,clientX:e.clientX,clientY:e.clientY},{cur:'grabbing',move(dx){TL.x=Math.max(0,x0-dx/TL.z);TL.fit=false;syncScroll();mark('tl')}});return}if(e.button)return;document.activeElement?.blur?.();const[x,y]=at(e),c=comp(),add=e.shiftKey||e.ctrlKey||e.metaKey;
   if(y<RULER){if(y<9)for(const i of[0,1])if(Math.abs(x-fx2(c.work[i]))<7){const v0=c.work[i];grab(L,e,{cur:'ew-resize',move(dx){let f=v0+dx/TL.z;f=Math.round(f+snapD([f],0,snapPts(new Set)));c.work[i]=i?clamp(f,c.work[0]+1,c.dur):clamp(f,0,c.work[1]-1);mark('tl')},up(m,ok){TL.snapX=null;ok?m&&commit('ワークエリア'):revert()}});return}
@@ -1383,7 +1423,7 @@ function marquee(e,x,y,add){if(!add){S.ksel.clear();S.psel.clear()}const base=ne
     else TL.rows.forEach((r,i)=>{const m=RULER+i*rh-top+rh/2;if(m<b||m>b+hh||r.l.lock)return;if(r.k==='p')r.p.k?.forEach(k=>{const q=fx2(k.t+r.l.start);if(q>=a&&q<=a+w){S.ksel.set(k,{lid:r.l.id,pid:r.pid});ids.add(r.l.id)}});else if(r.k==='l'&&fx2(r.l.out)>a&&fx2(r.l.in)<a+w)ids.add(r.l.id)});if(!TL.graph)S.sel=ids;mark('tl')},up(m){TL.box=null;if(!m&&!add&&!TL.graph)S.sel.clear();if(S.edit&&!S.sel.has(S.edit.lid))S.edit=null;reselect()}})}
 function graphDown(e,x,y,add){const gp=graphProps();if(!gp.length||!TL.y)return;
   for(const g of gp)for(const k of g.p.k)if(S.ksel.has(k))for(let i=0;i<k.v.length;i++)for(const w of['o','i']){const s=handlePos(g,k,w,i);if(s&&Math.hypot(s.x-x,s.y-y)<8){if(g.l.lock)return;const dt=s.b.t-s.a.t;grab(L,e,{move(dx,dy,ev){const q=w==='o'?s.a.o:s.b.i,tx=clamp((xf(s.x+dx)-g.l.start-s.a.t)/dt,0,1);if(Math.abs(s.dv)>1e-6&&!ev.shiftKey)q[1]=round(clamp((yg(s.y+dy)-s.a.v[i])/s.dv,-3,4));q[0]=round(tx);touch()},up(m,ok){if(m)ok?commit('緩急'):revert()}});return}}
-  for(const g of gp)for(const k of g.p.k)for(let i=0;i<k.v.length;i++)if(Math.abs(fx2(k.t+g.l.start)-x)<7&&Math.abs(gy(k.v[i])-y)<7){if(g.l.lock)return;pickKey(k,g.l,g.pid,add);if(!S.ksel.has(k))return;const mv=moveKeys(),v0=mv.it.map(q=>[...q.k.v]),y0=yg(y),pts=snapPts(new Set,S.ksel);grab(L,e,{move(dx,dy,ev){const h=ev.shiftKey&&Math.abs(dx)>Math.abs(dy),v=ev.shiftKey&&!h;mv.apply(v?0:Math.round(snapD(mv.it.map(q=>q.t+q.l.start),dx/TL.z,pts)));mv.it.forEach((q,n)=>{const d=getDef(q.l,q.x.pid);q.k.v=v0[n].map((z,j)=>j===i||(q.x.pid==='tr.scale'&&UI.lock&&v0[n][0]===v0[n][1])?round(clamp(z+(h?0:yg(y+dy)-y0),d.min??-1e6,d.max??1e6)):z)});touch()},up(m,ok){TL.snapX=null;if(!m)return;if(!ok)return revert();mv.end();commit('キーを変更')}});return}
+  for(const g of gp)for(const k of g.p.k)for(let i=0;i<k.v.length;i++)if(Math.abs(fx2(k.t+g.l.start)-x)<7&&Math.abs(gy(k.v[i])-y)<7){if(g.l.lock)return;pickKey(k,g.l,g.pid,add);if(!S.ksel.has(k))return;const mv=moveKeys(),v0=mv.it.map(q=>[...q.k.v]),y0=yg(y),pts=snapPts(new Set,S.ksel);grab(L,e,{move(dx,dy,ev){const h=ev.shiftKey&&Math.abs(dx)>Math.abs(dy),v=ev.shiftKey&&!h;mv.apply(v?0:Math.round(snapD(mv.it.map(q=>q.t+q.l.start),dx/TL.z,pts)));mv.it.forEach((q,n)=>{const d=getDef(q.l,q.x.pid);q.k.v=v0[n].map((z,j)=>j===i||(q.x.pid==='tr.scale'&&UI.lock&&v0[n][0]===v0[n][1])?round(clamp(z+(h?0:yg(y+dy)-y0),d.min??-1e6,d.max??1e6),d.dec??3):z)});touch()},up(m,ok){TL.snapX=null;if(!m)return;if(!ok)return revert();mv.end();commit('キーを変更')}});return}
   marquee(e,x,y,add)}
 L.addEventListener('dblclick',e=>{const[x,y]=at(e);if(y<RULER||TL.graph)return;const r=rowAt(y);if(r?.k==='p'){const k=hitKey(x,r);if(k)setFrame(k.t+r.l.start)}else if(r?.l.type==='comp'&&hitBar(x,r)&&!r.l.lock)openNest(r.l)});
 L.addEventListener('contextmenu',e=>{e.preventDefault();const[x,y]=at(e);if(y<RULER){openMenu([M('workIn'),M('workOut'),M('workAll')],e.clientX,e.clientY);return}if(TL.graph){for(const g of graphProps())for(const k of g.p.k)if(k.v.some(v=>Math.abs(fx2(k.t+g.l.start)-x)<7&&Math.abs(gy(v)-y)<7)&&!S.ksel.has(k))pickKey(k,g.l,g.pid);if(S.ksel.size)openMenu(easeMenu(),e.clientX,e.clientY);return}const r=rowAt(y);if(!r||r.l.lock)return;const k=r.k==='p'&&hitKey(x,r);if(k){if(!S.ksel.has(k))pickKey(k,r.l,r.pid);openMenu(easeMenu(),e.clientX,e.clientY)}else{if(!S.sel.has(r.l.id))select(r.l.id);openMenu(layerMenu(),e.clientX,e.clientY)}});
@@ -1601,7 +1641,24 @@ async function precomp(){const c=comp(),ids=new Set(selected().filter(l=>!l.lock
 function openNest(l){const c=comp(),cc=compOf(l);if(cc)openComp(cc.id,Math.max(0,innerF(l,clamp(S.f,l.in,l.out-1),c,cc)))}
 /* 今のコンポジションを置いているところ */
 const host=()=>{const id=S.cid;for(const c of S.p.comps){const l=c.layers.find(l=>l.comp===id);if(l)return{c,l}}return null};
-function openHost(){const q=host(),c=comp();if(!q)return;const f=q.l.start+Math.round(S.f/c.fps*q.c.fps);openComp(q.c.id,f);select(q.l.id)}
+function openHost(){const q=host(),c=comp();if(!q)return;let f=q.l.start+Math.round(S.f/c.fps*q.c.fps);if(q.l.time){let d=1/0;for(let k=q.l.in;k<q.l.out;k++){const z=Math.abs(innerF(q.l,k,q.c,c)-S.f);if(z<d){d=z;f=k}}}openComp(q.c.id,f);select(q.l.id)}
+
+/* ---------- タイムリマップの操作 ---------- */
+const timeable=l=>(l.type==='video'||l.type==='audio'||l.type==='comp')&&srcLen(l)>0;
+const rmKey=(t,v,h=0)=>({t,v:[round(v,5)],o:[...LIN_O],i:[...LIN_I],h}),showRm=l=>S.open.set(l.id,{mode:'set',set:new Set(['time.rm'])});
+/* 使い始めは、今と同じ見た目になる 2 つのキー */
+function remapOn(l,c){if(l.time)return;const n=Math.max(1,Math.floor(srcLen(l)*c.fps+1e-6));l.time={rm:{v:[0],k:[rmKey(0,0),rmKey(n,Math.min(srcLen(l),n/c.fps))]}};showRm(l)}
+function remapOff(l){delete l.time;const n=mediaMax(l);l.in=clamp(l.in,l.start,Math.max(l.start,l.start+(n||1)-1));if(n)l.out=clamp(l.out,l.in+1,l.start+n)}
+/* 見えている範囲を逆向きにする。緩急も裏返す */
+function reverseTime(l,c){remapOn(l,c);const p=l.time.rm,a=l.in-l.start,b=l.out-1-l.start;if(!p.k||b<=a)return;cutKey(p.k,a,p.v);cutKey(p.k,b,p.v);const K=p.k.filter(k=>k.t>=a&&k.t<=b),R=[];
+  for(let i=K.length-1;i>=0;i--){const k=K[i],q=K[i-1],n={...rmKey(a+b-k.t,k.v[0]),o:q&&!q.h?[1-k.i[0],1-k.i[1]]:[...LIN_O],i:!k.h&&K[i+1]?[1-k.o[0],1-k.o[1]]:[...LIN_I]};R.push(n);if(q?.h){n.h=1;if(n.t+1<a+b-q.t)R.push(rmKey(n.t+1,q.v[0],1))}}p.k=R;p.v=[...R[0].v]}
+/* 見えている始まりから、素材を pct % の速さで流す。帯の長さも合わせる */
+function speedTime(l,c,pct){const s0=srcT(l,l.in,c),n=srcLen(l),z=srcSpan(l,l.out-1,c)[1],s1=z>s0?Math.min(z,n):n,k=pct/100,a=l.in-l.start,m=Math.max(1,Math.round((n-s0)*c.fps/k));if(!l.time)showRm(l);l.time={rm:{v:[round(s0,5)],k:[rmKey(a,s0),rmKey(a+m,Math.min(n,s0+m*k/c.fps))]}};l.out=l.in+Math.max(1,Math.round((s1-s0)*c.fps/k))}
+const SPEEDS=[25,50,100,200,400],eachTime=(fn,label)=>{const c=comp();each(l=>fn(l,c),label,timeable)};
+const timePanel=l=>{const id=l.id;return[h('div',{class:'chips',style:'margin-bottom:6px'},tgl('タイムリマップを使う',()=>!!layer(id).time,v=>edit(id,x=>v?remapOn(x,comp()):remapOff(x),v?'タイムリマップ':'タイムリマップを切る'))),l.time?propRow([id],'time.rm',{label:'素材の時刻'}):null,l.time?h('p',{class:'hint',style:'margin:0 0 8px'},'この時刻に見せる、素材の時刻です。キーの間隔を詰めると速く、広げると遅くなります。'):null,
+  h('div',{class:'chips',style:'margin:4px 0'},h('button',{type:'button',class:'chip',title:'いま見えているコマで、ずっと止める',onclick:()=>run('freeze')},'このコマで止める'),h('button',{type:'button',class:'chip',title:tip('見えている範囲を逆向きに流す','Ctrl+Alt+R'),onclick:()=>run('reverse')},'逆再生')),
+  plain('速さ',h('div',{class:'chips'},SPEEDS.map(v=>h('button',{type:'button',class:'chip',onclick:()=>eachTime((x,c)=>speedTime(x,c,v),`速さ ${v} %`)},v+'%'))))]};
+const timeMenu=()=>[M('remap'),M('freeze'),M('reverse'),'-',...SPEEDS.map(v=>({label:`速さ ${v} %`,run:()=>eachTime((x,c)=>speedTime(x,c,v),`速さ ${v} %`)}))];
 
 /* ---------- 10 命令とキー ---------- */
 function addLayer(type,o={},label){const c=comp(),l=newLayer(type,o,c),i=c.layers.findIndex(x=>S.sel.has(x.id));c.layers.splice(i<0?0:i,0,l);S.sel=new Set([l.id]);S.ksel.clear();S.psel.clear();S.edit=null;if(l.text)needFont(l.text);commit(label||l.name+'を追加');return l}
@@ -1636,6 +1693,7 @@ const CMD={
   undo:['取り消し','Ctrl+Z',()=>undo(-1),()=>H.i>0],redo:['やり直し','Ctrl+Shift+Z',()=>undo(1),()=>H.i<H.list.length-1],cut:['切り取り','Ctrl+X',()=>copy(true),()=>one()||S.ksel.size],copy:['コピー','Ctrl+C',()=>copy(),()=>one()||S.ksel.size],paste:['貼り付け','Ctrl+V',paste,()=>CLIP],dup:['複製','Ctrl+D',()=>{if(!one())return;const c=comp();insertCopies(selected(),c.layers.findIndex(l=>S.sel.has(l.id)));commit('複製')},one],split:['再生位置で分割','Ctrl+Shift+D',split,one],del:['削除','Delete',delSel,()=>one()||S.ksel.size],all:['すべてを選択','Ctrl+A',()=>select(comp().layers.filter(l=>!l.lock).map(l=>l.id))],none:['選択を解除','Ctrl+Shift+A',()=>select([])],
   compNew:['新規コンポジション…','',()=>compDialog()],compSet:['コンポジション設定…','Ctrl+K',()=>compDialog(comp())],compDup:['コンポジションを複製','',()=>{const c=clone(comp());c.id=uid();c.name+=' のコピー';delete c.link;c.layers.forEach(l=>{delete l.src});const map=new Map;c.layers.forEach(l=>{const o=l.id;freshIds(l);map.set(o,l.id)});c.layers.forEach(l=>{l.parent=map.get(l.parent)||null;if(l.matte)l.matte.src=map.get(l.matte.src)});S.p.comps.push(c);commit('コンポジションを複製');openComp(c.id)}],compDel:['コンポジションを削除','',()=>{const id=S.cid,i=S.p.comps.findIndex(c=>c.id===id);let n=0;S.p.comps.splice(i,1);for(const c of S.p.comps){const g=new Set(c.layers.filter(l=>l.comp===id).map(l=>l.id));n+=g.size;if(g.size)dropLayers(g,c)}S.cid=null;S.sel.clear();fixSel();S.p.active=S.cid;commit('コンポジションを削除');fitView();if(n)toast(`ほかのコンポジションに置いていた ${n} 個のレイヤーも外しました`)},()=>S.p.comps.length>1],
   precomp:['1 つのコンポジションにまとめる…','Ctrl+Shift+C',precomp,()=>one()],nestOpen:['コンポジションの中を開く','',()=>{const l=selected().find(l=>l.type==='comp');if(l)openNest(l)},()=>selected().some(l=>l.type==='comp')],
+  remap:['タイムリマップを使う','Ctrl+Alt+T',()=>{const v=!selected().filter(timeable).every(l=>l.time);eachTime((l,c)=>v?remapOn(l,c):remapOff(l),v?'タイムリマップ':'タイムリマップを切る')},()=>selected().some(timeable),()=>{const s=selected().filter(timeable);return s.length>0&&s.every(l=>l.time)}],freeze:['このコマで止める','',()=>eachTime((l,c)=>{const v=srcT(l,clamp(S.f,l.in,l.out-1),c);l.time={rm:P(round(v,5))};showRm(l)},'このコマで止める'),()=>selected().some(timeable)],reverse:['逆再生','Ctrl+Alt+R',()=>eachTime(reverseTime,'逆再生'),()=>selected().some(timeable)],
   mblur:['モーションブラー','',()=>{const v=!selected().every(l=>l.mb);each(l=>{if(v)l.mb=true;else delete l.mb},v?'モーションブラー':'モーションブラーを切る',l=>visual(l))},()=>selected().some(visual),()=>one()&&selected().every(l=>l.mb)],moveOff:['付けた動きを外す','',()=>each(l=>{for(const k in l.mo)unmove(l,k)},'付けた動きを外す',l=>l.mo),()=>selected().some(l=>l.mo)],
   workIn:['ワークエリアの開始','B',()=>{const w=comp().work;w[0]=Math.min(S.f,w[1]-1);commit('ワークエリア')}],workOut:['ワークエリアの終了','N',()=>{const w=comp().work;w[1]=Math.max(S.f+1,w[0]+1);commit('ワークエリア')}],workAll:['ワークエリアを全体に','',()=>{comp().work=[0,comp().dur];commit('ワークエリア')}],
   nText:['テキスト','',()=>{addLayer('text');focusText()}],nVText:['縦書きテキスト','',()=>{addLayer('text',{text:{vert:true}});focusText()}],nRect:['長方形','',()=>addLayer('shape',{shape:{kind:'rect'}})],nEll:['楕円形','',()=>addLayer('shape',{shape:{kind:'ellipse',size:P(300,300)}})],nNull:['ヌル','Ctrl+Alt+Shift+Y',()=>addLayer('null')],nAdj:['調整レイヤー','Ctrl+Alt+Y',()=>addLayer('adjust')],
@@ -1654,10 +1712,10 @@ const pan=k=>{LAY[k]=!LAY[k];LS.set('layout',LAY);applyLayout();onResize()};
 function run(id){const c=CMD[id];if(c[3]&&!c[3]())return;c[2]()}
 const M=id=>{const[label,key,,ok,on]=CMD[id];return{label,key,run:()=>run(id),off:ok?!ok():false,...(on?{on:on()}:{})}};
 const setEach=(k,v,label)=>()=>each(l=>{l[k]=v},label);
-function layerMenu(){const s=selected(),l=s[0];return[M('cut'),M('copy'),M('dup'),M('split'),'-',Link&&l&&l.type!=='audio'?M('beat'):null,Link&&l&&linkedSel()?M('editSrc'):null,l?.type==='comp'?M('nestOpen'):null,M('precomp'),l&&visual(l)?{label:'ブレンドモード',sub:BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))}:null,l&&visual(l)?{label:'エフェクトを追加',sub:Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}:null,l&&visual(l)?{label:'マスクを追加',sub:[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')},{label:'ペンで描く',run(){S.target='mask';setTool('pen')}}]}:null,'-',M('front'),M('back'),M('centre'),M('lock'),'-',M('del')]}
+function layerMenu(){const s=selected(),l=s[0];return[M('cut'),M('copy'),M('dup'),M('split'),'-',Link&&l&&l.type!=='audio'?M('beat'):null,Link&&l&&linkedSel()?M('editSrc'):null,l?.type==='comp'?M('nestOpen'):null,s.some(timeable)?{label:'時間',sub:timeMenu()}:null,M('precomp'),l&&visual(l)?{label:'ブレンドモード',sub:BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))}:null,l&&visual(l)?{label:'エフェクトを追加',sub:Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}:null,l&&visual(l)?{label:'マスクを追加',sub:[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')},{label:'ペンで描く',run(){S.target='mask';setTool('pen')}}]}:null,'-',M('front'),M('back'),M('centre'),M('lock'),'-',M('del')]}
 const MENUS={ファイル:()=>[M('goHome'),'-',M('open'),M('import'),'-',M('save'),M('saveAs'),...(Keep?[M('versions')]:[]),'-',M('export'),M('still'),...(Link?[M('toMoviedit')]:[])],編集:()=>[M('undo'),M('redo'),'-',M('cut'),M('copy'),M('paste'),M('dup'),M('split'),M('del'),'-',M('all'),M('none'),...(Link?['-',M('editSrc')]:[])],
   コンポジション:()=>[M('compNew'),M('compSet'),M('compDup'),M('compDel'),'-',{label:'ほかのコンポジションを置く',off:!S.p.comps.some(c=>!nests(c.id,S.cid)),sub:S.p.comps.filter(c=>!nests(c.id,S.cid)).map(c=>({label:c.name,run:()=>addComp(c.id)}))},M('precomp'),M('nestOpen'),'-',M('workIn'),M('workOut'),M('workAll')],
-  レイヤー:()=>{const s=selected(),l=s.find(visual);return[{label:'新規',sub:newMenu()},'-',M('vis'),M('solo'),M('lock'),M('unlock'),'-',M('front'),M('back'),M('centre'),M('fitIn'),M('fitOut'),'-',M('mIn'),M('mOut'),M('tIn'),M('tOut'),'-',{label:'ブレンドモード',off:!l,sub:l&&BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))},{label:'トラックマット',off:!(l&&s.length===1),sub:l&&s.length===1&&matteOpts(l).map(([v,n])=>({label:n,on:(l.matte?.src||'')===v,run:()=>edit(l.id,x=>setMatte(x,v),'トラックマット')}))},{label:'マスクを追加',off:!l,sub:l&&[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')}]},{label:'エフェクトを追加',off:!l,sub:l&&Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}]},
+  レイヤー:()=>{const s=selected(),l=s.find(visual);return[{label:'新規',sub:newMenu()},'-',M('vis'),M('solo'),M('lock'),M('unlock'),'-',M('front'),M('back'),M('centre'),M('fitIn'),M('fitOut'),'-',M('mIn'),M('mOut'),M('tIn'),M('tOut'),{label:'時間',off:!s.some(timeable),sub:s.some(timeable)?timeMenu():null},'-',{label:'ブレンドモード',off:!l,sub:l&&BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))},{label:'トラックマット',off:!(l&&s.length===1),sub:l&&s.length===1&&matteOpts(l).map(([v,n])=>({label:n,on:(l.matte?.src||'')===v,run:()=>edit(l.id,x=>setMatte(x,v),'トラックマット')}))},{label:'マスクを追加',off:!l,sub:l&&[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')}]},{label:'エフェクトを追加',off:!l,sub:l&&Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}]},
   アニメーション:()=>[...Object.keys(TR).map(k=>M('k_'+k)),'-',{label:'イージング',off:!S.ksel.size,sub:S.ksel.size?easeMenu().slice(0,7):null},'-',...moveMenu(),'-',...(Link?[M('beat')]:[]),M('mblur'),'-',M('kPrev'),M('kNext'),M('onlyKeys')],
   表示:()=>[M('zin'),M('zout'),M('fit'),M('z100'),'-',{label:'プレビューの画質',sub:[['auto','自動'],['1','フル'],['0.5','1/2'],['0.25','1/4']].map(([v,n])=>({label:n,on:String(V.res)===v,run:()=>setRes(v)}))},{label:'キャッシュの上限',sub:[512,1024,2048].map(n=>({label:n<1024?n+' MB':n/1024+' GB',on:CA.max===n*1048576,run(){CA.max=n*1048576;LS.set('cache',n)}}))},'-',M('safe'),M('grid'),M('trans'),M('snap'),'-',M('graph'),M('panL'),M('panR'),M('panB')],ヘルプ:()=>[M('guide'),M('tour'),M('keys')]};
 function buildMenus(){for(const k in MENUS){const b=h('button',{type:'button',class:'mb','aria-haspopup':'true','aria-expanded':false},k),op=()=>{const r=b.getBoundingClientRect();openMenu(MENUS[k](),r.left,r.bottom+2,b)};b.addEventListener('click',()=>OPEN&&OPEN.btn===b?closeMenu():op());b.addEventListener('pointerenter',()=>{if(OPEN&&OPEN.btn&&OPEN.btn!==b)op()});$('#menus').append(b)}}
@@ -1674,7 +1732,7 @@ addEventListener('keydown',e=>{if(e.isComposing||$('dialog[open]')||$('#ed').hid
   const id=KEYMAP.get(c);if(id){e.preventDefault();if(c==='Space'&&e.repeat)return;run(id)}});
 /* 押したボタンに残ったフォーカスで Space が二度効かないようにする */
 $('#ed').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail>0&&document.activeElement===b)b.blur()});
-function keysDialog(){const G={再生:['play','prev','next','prev10','next10','home','end','kPrev','kNext','toIn','toOut','workIn','workOut'],道具:TOOLS.filter(t=>t&&t[0]!=='ellipse').map(t=>'t_'+t[0]),編集:['undo','redo','cut','copy','paste','dup','split','del','all','none','front','back','centre','lock','unlock','mIn','mOut','tIn','tOut','nAdj','nNull','precomp'],アニメーション:[...Object.keys(TR).flatMap(k=>['s_'+k]),'onlyKeys',...Object.keys(TR).map(k=>'k_'+k),'graph'],表示:['fit','z100','zin','zout','tzin','tzout'],ファイル:['import','open','save','saveAs','export','compSet']};
+function keysDialog(){const G={再生:['play','prev','next','prev10','next10','home','end','kPrev','kNext','toIn','toOut','workIn','workOut'],道具:TOOLS.filter(t=>t&&t[0]!=='ellipse').map(t=>'t_'+t[0]),編集:['undo','redo','cut','copy','paste','dup','split','del','all','none','front','back','centre','lock','unlock','mIn','mOut','tIn','tOut','nAdj','nNull','precomp','remap','reverse'],アニメーション:[...Object.keys(TR).flatMap(k=>['s_'+k]),'onlyKeys',...Object.keys(TR).map(k=>'k_'+k),'graph'],表示:['fit','z100','zin','zout','tzin','tzout'],ファイル:['import','open','save','saveAs','export','compSet']};
   const extra={アニメーション:[['イーズ','F9'],['イーズイン ／ イーズアウト','Shift+F9 ／ Ctrl+Shift+F9']],編集:[['1px ／ 10px 動かす','矢印 ／ Shift+矢印']],道具:[['ペンを終える ／ やめる','Enter ／ Esc'],['頂点の角と曲線を切り替える','Alt+クリック']],表示:[['作業面の拡大・縮小','Ctrl+ホイール'],['表示を動かす','中ボタンのドラッグ ／ ホイール']]};
   dialog({title:'ショートカット',id:'dKeys',body:h('table',{class:'kt'},h('tbody',{},Object.entries(G).map(([g,ids])=>[h('tr',{},h('th',{colspan:2},g)),...ids.map(i=>h('tr',{},h('td',{},CMD[i][0].replace('…','').replace('ツール','')),h('td',{},keyText(CMD[i][1])))),...(extra[g]||[]).map(([a,b])=>h('tr',{},h('td',{},a),h('td',{},keyText(b))))]))),acts:[{label:'閉じる',v:''}]})}
 
@@ -1752,7 +1810,7 @@ const nums=v=>Array.isArray(v)&&v.every(Number.isFinite),okN=n=>v=>nums(v)&&v.le
 function okProp(p,ok,def){if(!p||!ok(p.v))return def;if(p.k!=null){p.k=(Array.isArray(p.k)?p.k:[]).filter(k=>k&&Number.isFinite(k.t)&&ok(k.v)).sort((a,b)=>a.t-b.t);for(const k of p.k){if(!okN(2)(k.o))k.o=[...LIN_O];if(!okN(2)(k.i))k.i=[...LIN_I]}if(!p.k.length)delete p.k}return p}
 function checkPaint(X){if(!X)return;if(X.fk!=null&&!Object.hasOwn(GDEF,X.fk))delete X.fk;if(X.fk||X.gc){const d=GDEF[X.fk||'lin'];X.gc=okProp(X.gc,okGrad,P(0,255,255,255,100,100,0,0,0,100));X.gs=okProp(X.gs,okN(2),P(...d[0]));X.ge=okProp(X.ge,okN(2),P(...d[1]))}}
 /* 開いた作品の形を確かめる。足りないところは初期値で補う */
-function checkProject(p){if(!p||p.app!=='moxion'||!Array.isArray(p.comps)||!p.comps.length)throw new Error('format');if(p.format>1)throw new Error('newer');p.assets=(p.assets||[]).filter(a=>a&&a.id&&Object.hasOwn(KINDS,a.kind));for(const c of p.comps){c.w=clamp(c.w|0||1920,16,4096);c.h=clamp(c.h|0||1080,16,4096);c.fps=+c.fps||30;c.dur=Math.max(1,c.dur|0);c.bg??=[0,0,0];c.work??=[0,c.dur];c.layers=(c.layers||[]).filter(l=>l&&l.id&&TYPES[l.type]&&l.tr);for(const l of c.layers){l.masks??=[];l.fx=(l.fx||[]).filter(e=>FX[e.type]);if(!(l.blend in BLEND_ID))l.blend='normal';if(l.parent&&!layer(l.parent,c))l.parent=null;if(l.matte&&!layer(l.matte.src,c))l.matte=null;if(l.ta){if(l.type!=='text')delete l.ta;else{const d=newTa();for(const k in d)l.ta[k]??=d[k]}}checkPaint(l.text);checkPaint(l.shape);if(l.text){const T=l.text;if(T.vert!=null)T.vert=!!T.vert;if(T.tcy!=null&&![0,2,3].includes(T.tcy))delete T.tcy;if(T.bw!=null||T.wrapOn)T.bw=okProp(T.bw,okN(1),P(400))}if(l.shape?.trimOn){l.shape.ts??=P(0);l.shape.te??=P(100);l.shape.tf??=P(0)}}}
+function checkProject(p){if(!p||p.app!=='moxion'||!Array.isArray(p.comps)||!p.comps.length)throw new Error('format');if(p.format>1)throw new Error('newer');p.assets=(p.assets||[]).filter(a=>a&&a.id&&Object.hasOwn(KINDS,a.kind));for(const c of p.comps){c.w=clamp(c.w|0||1920,16,4096);c.h=clamp(c.h|0||1080,16,4096);c.fps=+c.fps||30;c.dur=Math.max(1,c.dur|0);c.bg??=[0,0,0];c.work??=[0,c.dur];c.layers=(c.layers||[]).filter(l=>l&&l.id&&TYPES[l.type]&&l.tr);for(const l of c.layers){l.masks??=[];l.fx=(l.fx||[]).filter(e=>FX[e.type]);if(!(l.blend in BLEND_ID))l.blend='normal';if(l.parent&&!layer(l.parent,c))l.parent=null;if(l.matte&&!layer(l.matte.src,c))l.matte=null;if(l.ta){if(l.type!=='text')delete l.ta;else{const d=newTa();for(const k in d)l.ta[k]??=d[k]}}checkPaint(l.text);checkPaint(l.shape);if(l.time!=null){const p=['video','audio','comp'].includes(l.type)?okProp(l.time?.rm,okN(1),null):null;if(p)l.time={rm:p};else delete l.time}if(l.text){const T=l.text;if(T.vert!=null)T.vert=!!T.vert;if(T.tcy!=null&&![0,2,3].includes(T.tcy))delete T.tcy;if(T.bw!=null||T.wrapOn)T.bw=okProp(T.bw,okN(1),P(400))}if(l.shape?.trimOn){l.shape.ts??=P(0);l.shape.te??=P(100);l.shape.tf??=P(0)}}}
   /* 入れ子：相手がないものと、自分の中に戻ってくるものは外す */
   const ids=new Map(p.comps.map(c=>[c.id,c])),into=(id,to,n=0)=>id===to||n<50&&!!ids.get(id)?.layers.some(l=>l.type==='comp'&&into(l.comp,to,n+1));for(const c of p.comps){const bad=new Set(c.layers.filter(l=>l.type==='comp'&&(!ids.has(l.comp)||into(l.comp,c.id))).map(l=>l.id));if(bad.size){for(const l of c.layers){if(bad.has(l.parent))l.parent=null;if(l.matte&&bad.has(l.matte.src))l.matte=null}c.layers=c.layers.filter(l=>!bad.has(l.id))}}return p}
 async function openFile(f){let p;try{const z=await unzip(f);p=checkProject(JSON.parse(await z.get('project.json').text()));p.id=uid();p.updated=Date.now();const map=new Map;for(const a of p.assets){const b=a.file&&z.get(a.file),o=a.id;a.id=uid();map.set(o,a.id);delete a.file;if(b){a.blob=new File([b],a.name,{type:a.mime||''});await DB.put('assets',{id:a.id,blob:a.blob,t:Date.now(),music:okMusic(a.music)}).catch(()=>{})}}for(const c of p.comps)for(const l of c.layers){if(l.asset)l.asset=map.get(l.asset);for(const e of l.fx)if(e.type==='lut')e.o.src=map.get(e.o.src)||''}}catch(e){console.warn(e);toast(e.message==='newer'?'新しい版の Moxion で作られた作品です（ページを読み込み直してください）':'作品ファイルを開けませんでした（ファイルを確認してください）',true);return}if(S.p)await Save.now();await openProject(p,undefined,true);Save.soon()}
@@ -1773,7 +1831,7 @@ const startKeep=()=>Keep?.init({app:'moxion',toast,
   swept:sweep,taken(){Link?.drain()}});
 
 /* ---------- 12 書き出し ---------- */
-let EXJ=null;const SR=48000;
+let EXJ=null;
 const FORMATS={mp4:{label:'MP4',ext:'mp4',mime:'video/mp4'},webm:{label:'WebM',ext:'webm',mime:'video/webm',alpha:1},gif:{label:'GIF',ext:'gif',mime:'image/gif',alpha:1},png:{label:'連番 PNG',ext:'zip',mime:'application/zip',alpha:1}};
 const even=v=>Math.max(2,Math.round(v/2)*2);
 const kbps=(w,hh,f,q)=>Math.round(clamp(w*hh*f*{low:.06,mid:.12,high:.22}[q],2e5,8e7));
@@ -1783,7 +1841,7 @@ async function codecs(w,hh,rate){await mbReady;const o={mp4:null,webm:null,alpha
 async function frames(c,o,job,each){const cv=new OffscreenCanvas(o.w,o.h),x=cv.getContext('2d',{willReadFrequently:o.fmt==='gif'}),set=new Map,n=o.n,t0=performance.now();try{for(let i=0;i<n;i++){if(job.stop)throw new Error('stop');const f=Math.min(o.b-1,o.a+Math.floor(i*c.fps/o.fps+1e-6)),nd=needs(c,f),media=nd.length?await fetchMedia(nd,set):null;renderComp(c,f,{s:o.w/c.w,w:o.w,h:o.h,trans:o.trans,hq:true,media});const b=G.cv.transferToImageBitmap();x.clearRect(0,0,o.w,o.h);x.drawImage(b,0,0);b.close();await each(cv,x,i);job.tick(i+1,n,t0);if(i%4===3)await wait(0)}}finally{for(const r of set.values())r.close()}}
 async function exportVideo(c,o,job){const cd=await codecs(o.w,o.h,o.rate),k=cd[o.fmt];if(!k)throw new Error('codec');const out=new MB.Output({format:o.fmt==='mp4'?new MB.Mp4OutputFormat({fastStart:'in-memory'}):new MB.WebMOutputFormat,target:new MB.BufferTarget});let vs=null,as=null,au=null;const src=new OffscreenCanvas(o.w,o.h),sx=src.getContext('2d',{alpha:o.trans});
   try{vs=new MB.CanvasSource(src,{codec:o.trans?'vp9':k.v,bitrate:o.rate,keyFrameInterval:2,latencyMode:'quality',alpha:o.trans?'keep':'discard'});out.addVideoTrack(vs,{frameRate:o.fps});const dur=o.n/o.fps;
-    if(o.audio&&k.a&&audible(c).some(l=>l.in<o.b&&l.out>o.a)){const x=new OfflineAudioContext(2,Math.ceil(dur*SR),SR);schedule(x,x.destination,c,o.a,o.b,0);au=await x.startRendering();as=new MB.AudioBufferSource({codec:k.a,bitrate:192000});out.addAudioTrack(as)}
+    if(o.audio&&k.a&&audible(c).some(l=>l.in<o.b&&l.out>o.a)){await prepAudio(c);const x=new OfflineAudioContext(2,Math.ceil(dur*SR),SR);schedule(x,x.destination,c,o.a,o.b,0);au=await x.startRendering();as=new MB.AudioBufferSource({codec:k.a,bitrate:192000});out.addAudioTrack(as)}
     await out.start();let at=0;const push=async t=>{while(as&&at<au.length&&at/SR<t){const n=Math.min(SR,au.length-at),b=new AudioBuffer({numberOfChannels:2,length:n,sampleRate:SR});for(const ch of[0,1])b.copyToChannel(au.getChannelData(ch).subarray(at,at+n),ch);at+=n;await as.add(b)}};
     await frames(c,o,job,async(cv,x,i)=>{sx.clearRect(0,0,o.w,o.h);sx.drawImage(cv,0,0);await vs.add(i/o.fps,1/o.fps);await push(i/o.fps+1.5)});await push(1e9);await out.finalize();return new Blob([out.target.buffer],{type:FORMATS[o.fmt].mime})}catch(e){try{await out.cancel()}catch(x){}throw e}}
 async function exportPng(c,o,job){const z=new Zip,d=String(o.n).length;await frames(c,o,job,async(cv,x,i)=>{await z.add(`${o.name}_${String(i+1).padStart(Math.max(4,d),'0')}.png`,await cv.convertToBlob({type:'image/png'}))});return z.blob('application/zip')}
@@ -1853,7 +1911,11 @@ function pulseKeys(orig,hits,act,amt,atk,len,d){const A=ACTS[act],lim=v=>v.map(x
     kf.v=lim(A.peak(ev(orig,f),x.a,n,amt));ks.o=[...LIN_O];kf.i=[...LIN_I];ks.h=kf.h=0;kf.o=[.1,.5];ke.i=[.4,1];delete ks.so;delete kf.si;delete kf.so;delete ke.si;end=e});
   return{v:v0,k:K,n:H.length}}
 /* 曲の中の音を、コンポジションのフレームに直す */
-function songHits(a,sl,c,q){const L=RT.get(a.id)?.music?.lines.find(x=>x.id===q.line);if(!L)return null;const out=[];L.t.forEach((ms,i)=>{if(i%q.every)return;const f=Math.round(sl.start+ms/1000*c.fps);if(f>=sl.in&&f<sl.out)out.push({f,v:q.vel?L.v[i]/100:1})});return out}
+function songHits(a,sl,c,q){const L=RT.get(a.id)?.music?.lines.find(x=>x.id===q.line);if(!L)return null;const out=[];if(sl.time)return warpHits(L,sl,c,q);L.t.forEach((ms,i)=>{if(i%q.every)return;const f=Math.round(sl.start+ms/1000*c.fps);if(f>=sl.in&&f<sl.out)out.push({f,v:q.vel?L.v[i]/100:1})});return out}
+/* タイムリマップした曲では、その音が実際に鳴る時刻を探す。くり返しや逆再生で何度も鳴れば、その数だけ返す */
+function warpHits(L,sl,c,q){const E=L.t.map((ms,i)=>({s:ms/1000,i})).filter(x=>x.i%q.every===0).sort((a,b)=>a.s-b.s),out=[],low=s=>{let a=0,b=E.length;while(a<b){const m=a+b>>1;if(E[m].s<s)a=m+1;else b=m}return a};
+  for(let f=sl.in;f<sl.out;f++){const[p,z]=srcSpan(sl,f,c),d=1e-7,[a,b]=z>p?[p-d,z-d]:[z+d,p+d];if(Math.abs(z-p)<1e-6)continue;for(let k=low(a);k<E.length&&E[k].s<b;k++){const g=Math.round(f+(E[k].s-p)/(z-p));if(g<sl.out)out.push({f:g,v:q.vel?L.v[E[k].i]/100:1})}}
+  return out.sort((a,b)=>a.f-b.f)}
 function unbeat(l,act,fps=comp().fps){const b=l.beat?.find(x=>x.act===act);if(!b)return;if(act==='glow')l.fx=l.fx.filter(e=>!e.beat);else{const p=getProp(l,ACTS[act].pid(l)),o=origOf(b,fps);p.v=o.v;if(o.k)p.k=o.k;else delete p.k}l.beat=l.beat.filter(x=>x!==b);if(!l.beat.length)delete l.beat}
 /* 覚えておいた元の値。フレームレートが変わっていたら、キーの時刻を直す */
 const origOf=(b,fps=comp().fps)=>{const o=clone(b.orig),r=fps/(b.fps||fps);if(o.k&&r!==1)o.k.forEach(k=>k.t=Math.round(k.t*r));return o};
@@ -1908,7 +1970,7 @@ async function receiveItem(it){if(it.scene)return receiveScene(it);const pid=S.p
 function putAsset(old,m){const base=s=>s.replace(/\.[^.]+$/,'');S.p.assets[S.p.assets.indexOf(old)]=m;
   for(const c of S.p.comps)for(const l of c.layers)for(const e of l.fx)if(e.type==='lut'&&e.o.src===old.id)e.o.src=m.id;
   for(const c of S.p.comps)for(const l of c.layers)if(l.asset===old.id){l.asset=m.id;if(l.name===base(old.name))l.name=base(m.name);if(m.audio&&(l.type==='audio'||l.type==='video'))l.audio??={vol:P(0)};
-    /* 中心を軸にしていたら、新しい大きさの中心に合わせる */const ap=l.tr.ap;if(m.w&&!ap.k&&ap.v[0]===old.w/2&&ap.v[1]===old.h/2)ap.v=[m.w/2,m.h/2];if(m.dur&&(l.type==='audio'||l.type==='video')){const end=d=>l.start+Math.max(1,Math.floor(d*c.fps+1e-6)),full=l.out>=end(old.dur);l.out=Math.max(l.in+1,full?end(m.dur):Math.min(l.out,end(m.dur)))}}}
+    /* 中心を軸にしていたら、新しい大きさの中心に合わせる */const ap=l.tr.ap;if(m.w&&!ap.k&&ap.v[0]===old.w/2&&ap.v[1]===old.h/2)ap.v=[m.w/2,m.h/2];if(m.dur&&!l.time&&(l.type==='audio'||l.type==='video')){const end=d=>l.start+Math.max(1,Math.floor(d*c.fps+1e-6)),full=l.out>=end(old.dur);l.out=Math.max(l.in+1,full?end(m.dur):Math.min(l.out,end(m.dur)))}}}
 async function swapAsset(old,m,n){stop();putAsset(old,m);inspKey='';commit('素材の更新');const k=m.link.key,b=RT.get(m.id).music?beatCount(k):0;
   if(b)await askRedo(k,n,m.link.docName,b);else toast(`${n}「${m.link.docName}」の内容に差し替えました`)}
 /* ---------- atelia のアートボードと ScoreNoter の楽譜を、レイヤーに分けて受け取る ----------

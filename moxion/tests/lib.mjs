@@ -247,7 +247,7 @@ export async function kit(p) {
   });
 }
 // 起動画面まで開き、道具を置く
-export const ready = async (open, url = '/moxion/', size) => { const p = await open(url, size); await p.until(() => G.ok && !$('#home').hidden); await kit(p); return p; };
+export const ready = async (open, url = '/moxion/', size) => { const p = await open(url, size); await p.until(() => G.ok && !$('#home').hidden && $('#rcs').children.length > 0); await kit(p); return p; }; // 最近の作品が並ぶのは、起動の一番最後（ほかのアプリとの受け渡しの用意が済んだあと）
 // 保存してから開き直す
 export const reopen = async p => {
   const id = await p.ev(async () => { Save.dirty = true; await Save.now(); return S.p.id; });
