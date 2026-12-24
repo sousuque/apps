@@ -14,7 +14,7 @@
 
 キーの割り当ては Flat.io 式（初期値）と Sibelius 式から選べます（ヘルプ > キーの割り当て）。
 
-はじめて使う人は、[はじめての楽譜作り](https://apps.sousuque.com/scorenoter/guide.html)（ヘルプ > はじめてのガイド）を見てください。
+はじめて使う人は、[はじめての楽譜作り](https://apps.sousuque.com/scorenoter/guide.html)（起動画面か、ヘルプ > はじめてのガイド）を見てください。
 
 ## できること
 
