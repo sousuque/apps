@@ -68,18 +68,19 @@ export const tour = () => {
     await go('履歴', () => { toggleHistory(true); return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }); await go('履歴を閉じる', () => toggleHistory(false));
     await go('マーカーの一覧', () => showMarkers());
     for (const m of S.project.markers.slice()) await go('マーカー', () => editMarker(m.id));
-    await go('書き出し', () => showExport()); await go('字幕の書き出し', () => showSubExport()); await go('新しいタイムライン', () => newSeqDialog());
-    for (const t of S.project.tracks.slice()) await go('トラックの音量', () => trackSettings(t.id));
+    await go('書き出し', () => showExport()); await go('字幕の書き出し', () => showSubExport()); for (const f of ['edl', 'fcpxml', 'otio']) await go('ほかの編集ソフトへ', () => { XF.fmt = f; showExchange(); }); await go('新しいタイムライン', () => newSeqDialog());
+    const one = (l, key) => l.filter((x, i) => l.findIndex(y => key(y) === key(x)) === i); // 種類ごとに 1 つずつ
+    for (const t of one(S.project.tracks, t => t.type)) await go('トラックの音量', () => trackSettings(t.id));
     await go('ダッキング', () => { S.sel = new Set(S.project.clips.filter(isAudioClip).slice(-1).map(c => c.id)); showDuck(); });
     await go('効果の貼り付け', () => { S.sel = new Set(S.project.clips.map(c => c.id)); copySel(); showPasteAttrs(); });
     await go('拍をマーカーに', () => beatDialog(musicClip())); await go('自動字幕', () => showAutoSubs()); await go('プロキシ', () => proxyDialog()); await go('曲を付ける', () => scoreDialog());
     for (const c of S.project.clips.slice(0, 2)) await go('速度', () => { S.sel = new Set([c.id]); showSpeed(); });
     await go('見つからない素材', () => askRelink(S.project.media));
-    for (const el of $$('.clip', lanesEl).slice(0, 12)) await go('右クリック', () => { const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.x + 4, clientY: r.y + 4 })); });
-    for (const el of $$('.tl-th', headsEl)) await go('見出しの右クリック', () => { const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.x + 4, clientY: r.y + 4 })); });
+    for (const el of one($$('.clip', lanesEl), e => clipById(e.dataset.id)?.kind + isAudioClip(clipById(e.dataset.id)))) await go('右クリック', () => { const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.x + 4, clientY: r.y + 4 })); });
+    for (const el of one($$('.tl-th', headsEl), e => track(e.dataset.track)?.type)) await go('見出しの右クリック', () => { const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.x + 4, clientY: r.y + 4 })); });
     for (const el of $$('#binGrid .card')) await go('素材の右クリック', () => { const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.x + 4, clientY: r.y + 4 })); });
     closeCtx();
-    for (const id of seqIds()) await go('ほかのタイムライン', () => { openSeq(id); for (const c of S.project.clips) { S.sel = new Set([c.id]); renderInspector(); } });
+    for (const id of seqIds()) await go('ほかのタイムライン', () => { openSeq(id); for (const c of one(S.project.clips, c => c.kind + isAudioClip(c))) { S.sel = new Set([c.id]); renderInspector(); } });
     return [...new Set(hit)];
   };
   // いくつかの組をまとめて入れ替えて開く。素材の読み込みは省く
@@ -108,10 +109,10 @@ const half = part => async (R, open) => {
     const p = await ready(open);
     await p.ev(setup); await p.ev(tour);
     const n = await p.ev(() => __groups.length), bad = [], stuck = [];
-    // 離れた所の 8 組ずつ。見つかったら、1 組ずつ調べ直す
-    const step = Math.ceil(n / 8), one = async l => { const r = await p.ev(l => __try(l), l), nm = await p.ev(l => l.map(i => __groups[i][0]).join('、'), l); if (r.err) stuck.push(`${nm} ${r.err}`); return r.hit.length ? `${nm}（${r.hit.join('・')}）` : ''; };
+    // 離れた所の 16 組ずつ。見つかったら、1 組ずつ調べ直す
+    const K = 16, step = Math.ceil(n / K), one = async l => { const r = await p.ev(l => __try(l), l), nm = await p.ev(l => l.map(i => __groups[i][0]).join('、'), l); if (r.err) stuck.push(`${nm} ${r.err}`); return r.hit.length ? `${nm}（${r.hit.join('・')}）` : ''; };
     for (let i = part; i < step; i += 2) {
-      const l = Array.from({ length: 8 }, (_, k) => i + k * step).filter(x => x < n);
+      const l = Array.from({ length: K }, (_, k) => i + k * step).filter(x => x < n);
       if (await one(l)) for (const x of l) { const h = await one([x]); if (h) bad.push(h); }
       if (bad.length > 60) break;
     }

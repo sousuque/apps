@@ -1,0 +1,67 @@
+// EDL・FCPXML・OpenTimelineIO。書いたファイルを別の読み方で読み直し、クリップの並びが元と同じかを確かめる（ほかの編集ソフトでは確かめていない）
+import { ready } from './lib.mjs';
+const setup = async () => {
+  await T.fresh(); S.project.name = 'A & B <1>'; const v = await T.add(await T.video({ name: '映像 & "a"', sec: 4 })), w = await T.add(await T.video({ name: 'b', sec: 4, hue: 120 })), im = await T.add(await T.image('#888', 'pic')), tn = await T.add(T.wav(T.tone(6), 'bgm')), dup = await T.add(await T.image('#444', 'pic'));
+  addClip(v, 0); addClip(w, null); { const [a, b] = clipsOn('v1'); for (const c of [a, ...partners(a)]) { c.in = .5; c.out = 3; } for (const c of [b, ...partners(b)]) { c.start = 2.5; c.in = 1; } putTransition('v1', a, b, 'wipeLeft', 1); }
+  addClip(im, 6.5, 'v1'); addClip(dup, 1, addTrack('video').id); const o = selClips()[0]; ensureMotion(o); Object.assign(o.transform, { x: 480, y: 90, scale: 50, rotation: 30, opacity: 80, flipH: true }); o.out = 2; o.crop.left = 10;
+  addClip(tn, 0, addTrack('audio').id); { const c = selClips()[0]; c.speed = 2; c.audio.volume = -6; } addClip(v, 9, 'v1'); { const c = clipsOn('v1').at(-1); for (const x of [c, ...partners(c)]) x.speed = .5; partners(c)[0].audio.volume = -3; }
+  addGen('text', { preset: 'title', content: '題<b>名</b>\n2 & 行' }, null, 12); addGen('censor', { mode: 'mosaic' }, null, 0); S.project.markers.push({ id: 'm', time: 3, name: 'ここ', color: '#d0524a' }); afterEdit();
+  // 元のクリップを [トラック, 始まり, 長さ, 素材の始まり, 名前, 速さ] にする（コマの数）
+  T.want = () => S.project.tracks.filter(t => t.type !== 'subtitle').flatMap(t => clipsOn(t.id).filter(isMedia).map(c => [trackNo(t), frOf(c.start), frOf(clipEnd(c)) - frOf(c.start), mediaById(c.mediaId).type === 'image' ? 0 : frOf(c.in), clipLabel(c), c.speed]));
+};
+// FCPXML 1.7 の DTD（Apple）の、使っている要素の並び順と属性
+const DTD = {
+  fcpxml: ['resources library', 'version'], resources: ['(asset|effect|format|media)*', ''], format: ['', 'id name width height frameDuration'], asset: ['', 'id name src start duration hasVideo format hasAudio audioSources audioChannels audioRate'], effect: ['', 'id name uid'], media: ['sequence', 'id name'], library: ['event*', ''], event: ['project*', 'name'], project: ['sequence', 'name'],
+  sequence: ['spine', 'format duration tcStart tcFormat audioLayout audioRate'], spine: ['(asset-clip|ref-clip|video|title|gap|transition)*', ''], gap: ['ANCHOR* marker*', 'name offset start duration'], transition: ['', 'name offset duration'],
+  'asset-clip': ['timeMap? adjust-crop? adjust-conform? adjust-transform? adjust-blend? adjust-volume? ANCHOR* marker*', 'ref lane offset name start duration enabled srcEnable audioRole'], 'ref-clip': ['timeMap? adjust-crop? adjust-conform? adjust-transform? adjust-blend? adjust-volume? ANCHOR* marker*', 'ref lane offset name start duration enabled srcEnable'],
+  video: ['adjust-crop? adjust-conform? adjust-transform? adjust-blend? ANCHOR* marker*', 'ref lane offset name start duration enabled'], title: ['text* text-style-def* adjust-crop? adjust-conform? adjust-transform? adjust-blend? ANCHOR* marker*', 'ref lane offset name start duration enabled'],
+  text: ['text-style*', ''], 'text-style-def': ['text-style', 'id'], 'text-style': ['', 'ref font fontSize fontColor bold italic alignment'], timeMap: ['timept*', ''], timept: ['', 'time value interp'], 'adjust-crop': ['trim-rect', 'mode'], 'trim-rect': ['', 'left top right bottom'], 'adjust-conform': ['', 'type'], 'adjust-transform': ['', 'position scale rotation'], 'adjust-blend': ['', 'amount'], 'adjust-volume': ['', 'amount'], marker: ['', 'start duration value'],
+};
+// 並び順の決まりを正規表現にして、すべての要素を調べる。クリップを、元と同じ形に戻す
+const readFcp = async ({ text, DTD }) => {
+  const doc = new DOMParser().parseFromString(text, 'application/xml'), bad = [], ids = new Set(); if (doc.querySelector('parsererror')) return { bad: ['XML ' + doc.querySelector('parsererror').textContent.slice(0, 200)] };
+  const re = m => new RegExp('^' + m.replace(/ANCHOR/g, '(asset-clip|ref-clip|video|title)').replace(/([a-z][A-Za-z-]*)/g, '(?:$1,)').replace(/ /g, '') + '$');
+  for (const e of doc.querySelectorAll('*')) { const d = DTD[e.nodeName]; if (!d) { bad.push('知らない要素 ' + e.nodeName); continue; } const kids = [...e.children].map(x => x.nodeName + ',').join(''); if (!re(d[0]).test(kids)) bad.push(e.nodeName + ' の並び ' + kids); for (const a of e.attributes) if (!d[1].split(' ').includes(a.name)) bad.push(e.nodeName + ' の属性 ' + a.name); if (e.id) { if (ids.has(e.id)) bad.push('同じ id ' + e.id); ids.add(e.id); } }
+  for (const e of doc.querySelectorAll('[ref],[format]')) for (const k of ['ref', 'format']) if (e.hasAttribute(k) && !ids.has(e.getAttribute(k))) bad.push('つながらない ' + k);
+  const F = fps(), T = s => { const m = /^(-?\d+)(?:\/(\d+))?s$/.exec(s ?? '0s'); if (!m) bad.push('時刻 ' + s); return Math.round(+m[1] / +(m[2] || 1) * F * 1000) / 1000; }, out = [], tr = [], marks = [], titles = [], A = (e, k) => e.getAttribute(k), byId = id => doc.getElementById(id) || [...doc.querySelectorAll('resources > *')].find(x => x.id === id);
+  const walk = (e, abs, host) => { // abs は、この要素のタイムライン上の始まり
+    const st = T(A(e, 'start')), lane = +(A(e, 'lane') || 0), tm = [...e.children].find(x => x.nodeName === 'timeMap'), sp = tm ? T(A(tm.lastElementChild, 'value')) / T(A(tm.lastElementChild, 'time')) : 1, name = A(e, 'name'), dur = T(A(e, 'duration')), en = A(e, 'srcEnable') || 'all';
+    if (['asset-clip', 'ref-clip', 'video'].includes(e.nodeName)) { const has = e.nodeName === 'ref-clip' || A(byId(A(e, 'ref')), 'hasAudio') === '1', row = [abs, dur, Math.round(st * sp), name, +sp.toFixed(2)]; if (en !== 'audio') out.push(['V' + (lane + 1), ...row]); if (en === 'audio') out.push(['A' + -lane, ...row]); else if (en === 'all' && has && e.nodeName !== 'video') out.push(['A?', ...row]); }
+    if (e.nodeName === 'title') titles.push([abs, dur, e.querySelector('text').textContent]);
+    for (const x of e.children) { if (x.nodeName === 'marker') marks.push([abs + T(A(x, 'start')) - st, A(x, 'value')]); else if (x.hasAttribute('offset')) walk(x, abs + T(A(x, 'offset')) - st, e); }
+  };
+  let at = 0; for (const e of doc.querySelector('project > sequence > spine').children) { if (e.nodeName === 'transition') { tr.push([T(A(e, 'offset')), T(A(e, 'duration'))]); continue; } if (T(A(e, 'offset')) !== at) bad.push('主の並びに、すき間か重なり ' + at); walk(e, T(A(e, 'offset'))); at = T(A(e, 'offset')) + T(A(e, 'duration')); }
+  const one = s => doc.querySelector(s);
+  return { bad, out, tr, marks, titles, src: [...doc.querySelectorAll('asset')].map(a => A(a, 'src')), pos: [...doc.querySelectorAll('adjust-transform')].map(x => [A(x, 'position'), A(x, 'scale'), A(x, 'rotation')]), vol: [...doc.querySelectorAll('adjust-volume')].map(x => A(x, 'amount')), crop: one('trim-rect') && A(one('trim-rect'), 'left'), blend: one('adjust-blend') && A(one('adjust-blend'), 'amount'), media: doc.querySelectorAll('media').length, end: at, total: T(A(one('project > sequence'), 'duration')) };
+};
+const sort = l => l.map(x => JSON.stringify(x)).sort();
+export default {
+  async FCPXML(R, open) {
+    const p = await ready(open); await p.ev(setup); const make = () => p.ev(() => makeFcpxml(mediaNames())), x = await p.ev(readFcp, { text: await make(), DTD }), want = await p.ev(() => T.want());
+    R.eq('DTD の並び順・属性・つながりに合う', x.bad, []); // 映像と音声の組は 1 つにまとまるので、音声の行はトラックの名前を見ない
+    const norm = l => sort(l.map(([t, ...r]) => [t[0] === 'A' ? 'A' : t, ...r])); R.eq('クリップの並び・範囲・速さが、元と同じ', norm(x.out), norm(want));
+    R.eq('トランジション・マーカー・テキスト', [x.tr, x.marks, x.titles], [[[60, 30]], [[90, 'ここ']], [[360, 150, '題名\n2 & 行']]]); R.is('主の並びが、終わりまで埋まる', x.end === x.total, [x.end, x.total]);
+    R.eq('位置・大きさ・回転・反転（高さを 100 とし、上が正、反時計回りが正）', x.pos[0], ['44.4444 25', '-0.5 0.5', '-30']); R.eq('不透明度・クロップ・音量', [x.blend, x.crop, x.vol.sort()], ['0.8', '17.7778', ['-3dB', '-6dB']]);
+    R.is('同じ名前の素材は、番号で分ける', x.src.some(s => s === 'file:///pic.png') && x.src.some(s => s === 'file:///pic%20(2).png'), x.src);
+    await p.ev(() => { XF.dir = 'C:\\動画 素材\\'; }); R.is('素材の置き場所を書ける（Windows）', (await make()).includes('src="file:///C:/' + encodeURIComponent('動画 素材') + '/pic.png"')); await p.ev(() => { XF.dir = '/Users/me/Movies'; }); R.is('素材の置き場所を書ける（Mac）', (await make()).includes('src="file:///Users/me/Movies/pic.png"')); await p.ev(() => { XF.dir = ''; });
+    // 複合クリップ・トラックの非表示・V1 が空
+    await p.ev(() => { S.sel = new Set([...clipsOn('v1').slice(0, 2), ...clipsOn('a1').slice(0, 2)].map(c => c.id)); makeCompound('中身'); }); const y = await p.ev(readFcp, { text: await make(), DTD }); R.is('複合クリップは、複合クリップのまま渡す', !y.bad.length && y.media === 1 && y.out.some(o => o[4] === '中身' && o[2] === 165), y);
+    await p.ev(() => { S.project.clips = S.project.clips.filter(c => c.trackId !== vtracks()[0].id); vtracks()[1].hidden = true; }); const z = await p.ev(readFcp, { text: await make(), DTD }); R.eq('V1 が空でも、決まりに合う', z.bad, []); R.is('非表示のトラックは、切った状態で渡す', (await make()).includes('enabled="0"'));
+  },
+
+  async EDLとOTIO(R, open) {
+    const p = await ready(open); await p.ev(setup);
+    const edl = await p.ev(() => { XF.track = 'v1'; return makeEdl(mediaNames()); }), rows = edl.split('\r\n').filter(l => /^\d{3}  /.test(l)).map(l => { const m = /^(\d{3})  (\S+)\s+(\S+)\s+([CD])\s+(\d{3})?\s*(\S+) (\S+) (\S+) (\S+)$/.exec(l), f = s => s.split(':').reduce((a, v, i) => a + v * [108000, 1800, 30, 1][i], 0); return m ? [m[1], m[2], m[3], m[4] + (m[5] || ''), ...[6, 7, 8, 9].map(i => f(m[i]))] : 'x ' + l; });
+    const V = rows.filter(r => r[2] === 'V').map(r => r.slice(3)); R.eq('EDL：映像の並び（ワイプはディゾルブになる）', V, [['C', 15, 75, 0, 60], ['C', 75, 75, 60, 60], ['D030', 15, 120, 60, 165], ['C', 0, 150, 195, 345], ['C', 0, 120, 270, 510]].map((r, i) => i === 3 ? ['C', 0, 75, 195, 270] : r));
+    R.is('EDL：音声・速さ・名前・マーカー', rows.some(r => r[2] === 'A2' && r[4] === 0 && r[5] === 180 && r[7] === 90) && /M2   AX       060\.0/.test(edl) && /M2   AX       015\.0/.test(edl) && edl.includes('* FROM CLIP NAME: 映像 & _a_.mp4') && edl.includes('* TO CLIP NAME: b.mp4') && edl.includes('* LOC: 00:00:03:00 RED ここ') && edl.startsWith('TITLE: A & B <1>\r\nFCM: NON-DROP FRAME'), edl);
+    const o = await p.ev(() => { const j = JSON.parse(makeOtio(mediaNames())), out = [], tr = [], bad = []; const all = (x, f) => { if (x && typeof x === 'object') { f(x); Object.values(x).forEach(v => all(v, f)); } }; all(j.tracks, x => { if (x.OTIO_SCHEMA && !/^(Stack|Track|Clip|Gap|Transition|RationalTime|TimeRange|ExternalReference|LinearTimeWarp|Marker)\.[12]$/.test(x.OTIO_SCHEMA)) bad.push(x.OTIO_SCHEMA); if (x.OTIO_SCHEMA === 'RationalTime.1' && (x.rate !== 30 || !Number.isInteger(x.value))) bad.push('時刻'); });
+      const n = { Video: 0, Audio: 0 }; for (const t of j.tracks.children) { const nm = (t.kind === 'Video' ? 'V' : 'A') + ++n[t.kind]; let at = 0; for (const c of t.children) { if (c.OTIO_SCHEMA === 'Transition.1') { tr.push([nm, at - c.in_offset.value, c.in_offset.value + c.out_offset.value]); continue; } const d = c.source_range.duration.value; if (c.OTIO_SCHEMA === 'Clip.2') out.push([nm, at, d, c.source_range.start_time.value, c.name, c.effects[0]?.time_scalar ?? 1]); at += d; } } return { out, tr, bad, marks: j.tracks.markers.map(m => [m.marked_range.start_time.value, m.name, m.color]), url: [...new Set(j.tracks.children.flatMap(t => t.children).map(c => c.media_references?.DEFAULT_MEDIA.target_url).filter(Boolean))], name: j.name }; });
+    R.eq('OTIO：クリップの並び・範囲・速さが、元と同じ', sort(o.out), sort(await p.ev(() => T.want()))); R.eq('OTIO：形・マーカー・トランジション', [o.bad, o.marks, o.tr.filter(t => t[0] === 'V1'), o.name], [[], [[90, 'ここ', 'RED']], [['V1', 60, 30]], 'A & B <1>']); R.is('OTIO：素材の名前', o.url.includes('pic%20(2).png') && o.url.includes('bgm.wav'), o.url);
+    // 画面：失われるものの一覧と、素材ごとの ZIP
+    await p.ev(() => { edit('t', () => setRamp(clipsOn('v1')[0], [{ s: .5, v: 1 }, { s: 3, v: 2 }])); clipsOn('v1')[1].grade = { sharp: 50 }; showExchange(); }); const loss = () => p.ev(() => $('#xfLoss').textContent); let l = await loss(); R.is('FCPXML で失われるもの', ['速度ランプ', 'モザイク', '効果', 'トランジションの種類'].every(k => l.includes(k)) && !l.includes('複合クリップ'), l); await p.shot('exchange');
+    await p.click('[data-xf="edl"]'); l = await loss(); R.is('EDL で失われるもの', ['ほかの映像トラック', 'テキスト', '音量', '解像度'].every(k => l.includes(k)) && await p.ev(() => !!$('#xfT')), l); await p.click('[data-xf="otio"]'); l = await loss(); R.is('OpenTimelineIO で失われるもの', ['テキスト', '位置・大きさ', '音量'].every(k => l.includes(k)), l);
+    await p.click('[data-xz="1"]'); await p.click('#xfGo'); await p.until(() => __made.length && !EXJ); const z = await p.ev(async () => { const m = await readZip(__made[0]), j = JSON.parse(await [...m].find(([n]) => n.endsWith('.otio'))[1].text()); return [__made[0].name, [...m.keys()].sort(), j.tracks.children[0].children.find(c => c.media_references).media_references.DEFAULT_MEDIA.target_url]; });
+    R.eq('素材も一緒に ZIP に入り、その場所を指す', z, ['A & B _1_.zip', ['A & B _1_.otio', 'media/b.mp4', 'media/bgm.wav', 'media/pic (2).png', 'media/pic.png', 'media/映像 & _a_.mp4'].sort(), 'media/' + encodeURIComponent('映像 & _a_.mp4')]);
+    await p.ev(async () => { XF.zip = false; S.project.clips = [S.project.clips.find(c => c.trackId === 'v1' && isMedia(c))]; delete S.project.clips[0].ramp; S.project.transitions = []; seekTo(1); await freezeFrame(); XF.fmt = 'fcpxml'; showExchange(); }); R.is('ブラウザの中で作った素材があると知らせる', await p.ev(() => dlg.textContent.includes('元のファイルがありません'))); await p.ev(() => dlg.close());
+  },
+};
