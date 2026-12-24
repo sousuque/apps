@@ -197,7 +197,7 @@ export const save = async (p, name, js) => { const f = path.join(OUT, name), b =
 export const menu = async (p, ...names) => {
   const hit = (sel, t) => p.ev((sel, t) => { const b = $$(sel).filter(x => !x.closest('.out')).find(x => (x.querySelector('span')?.textContent || x.textContent) === t); if (!b) return null; if (b.disabled) return 'off'; b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + Math.min(40, r.width / 2), r.top + r.height / 2]; }, sel, t);
   for (const [i, t] of names.entries()) {
-    const q = await hit(i ? '.menu .mi' : '#menus .mb', t);
+    const q = await hit(i > 1 ? '.menu.sub .mi' : i ? '.menu .mi' : '#menus .mb', t);
     if (q === 'off') { await p.key('Escape'); await p.key('Escape'); return false; }
     if (!q) throw new Error(`メニューに「${t}」がありません`);
     await p.click(...q); await wait(120);
