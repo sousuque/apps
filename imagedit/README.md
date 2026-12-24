@@ -6,6 +6,8 @@
 
 https://apps.sousuque.com/imagedit/ を開き、写真を選ぶかドラッグ＆ドロップする（Chrome / Edge / Android の Chrome）。WebGL2 が必要。`index.html` を直接ブラウザで開いても動く。
 
+初めての人向けのガイドは `guide/index.html`（画面写真と練習用の画像は `guide/img/`）。アプリの「ヘルプ」から別のタブで開く。画面や操作を変えたら、ガイドの説明と画面写真も直す。
+
 ## 対応形式
 
 | 形式 | 備考 |
