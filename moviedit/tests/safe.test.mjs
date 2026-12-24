@@ -26,7 +26,8 @@ export const setup = async () => {
   S.project.inPoint = 0; S.project.outPoint = 2; S.project.score = { key: 'k', a: 0, b: 2, was: 1 };
   clipsOn('a1')[0].groupId = clipsOn('v1')[0].groupId = 'grp';
   const n = clipsOn('v1')[0]; edit('t', () => setRamp(n, [{ s: 0, v: 1 }, { s: 2, v: 2 }]));
-  window.__more?.(); // 新しい項目を足すときは、ここに足す
+  // 新しい項目を足したら、ここにも足す
+  n.blend = 'screen'; n.masks = [{ id: 'k1', form: 'rect', x: 0, y: 0, w: 50, h: 40, r: 0, feather: 5, expand: 1, opacity: 90, invert: false, off: false }, { id: 'k2', form: 'path', x: 0, y: 0, w: 50, h: 40, r: 0, feather: 5, expand: 0, opacity: 100, smooth: true, pts: [[0, -.5], [.5, .5], [-.5, .5]] }]; n.keyframes['masks.0.x'] = [{ s: 0, v: 1, ease: 'linear' }];
   let e = null; edit('t', () => { e = addSeq('下', cloneSeqData(PROJ)); });
   edit('t', () => { S.project.clips.push(makeClip(seqMedia(e.id), addTrack('video').id, 0)); });
   await flushSave();
@@ -51,7 +52,7 @@ export const tour = () => {
     const look = where => { if (document.querySelector('[data-xss]') || window.__xss) { hit.push(where); for (const e of $$('[data-xss]')) e.replaceWith(''); window.__xss = 0; } };
     const go = async (where, fn) => { try { await fn(); } catch { } look(where); if (dlg.open) dlg.close(); };
     await go('開く', () => { }); await go('タイムライン', () => renderTimeline());
-    for (const c of S.project.clips.slice()) await go('クリップの設定', () => { S.selTr = null; S.sel = new Set([c.id]); subScope = 'clip'; renderInspector(); subScope = 'track'; renderInspector(); });
+    for (const c of S.project.clips.slice()) await go('クリップの設定', () => { S.selTr = null; S.sel = new Set([c.id]); maskSel = { id: c.id, i: 0 }; subScope = 'clip'; renderInspector(); updateSelOverlay(); subScope = 'track'; renderInspector(); });
     await go('いくつか選ぶ', () => { S.sel = new Set(S.project.clips.map(c => c.id)); renderInspector(); });
     await go('字幕をいくつか選ぶ', () => { S.sel = new Set(S.project.clips.filter(c => c.kind === 'subtitle').map(c => c.id)); renderInspector(); });
     for (const t of S.project.transitions.slice()) await go('トランジションの設定', () => { S.selTr = t.id; renderInspector(); });
