@@ -51,12 +51,13 @@ export default {
   async スクラブ音声(R, open) {
     const p = await ready(open); await p.ev(setup);
     await p.ev(async () => { const m = await T.add(T.wav(T.mixTone(6, [440], .5), 'tone')); addClip(m, 0); zoomFit(); seekTo(1); resumeAudio(); await __wait(200); T.peak = async ms => { let m = 0; const d = new Float32Array(1024), t0 = performance.now(); while (performance.now() - t0 < ms) { meters[0].getFloatTimeDomainData(d); for (const v of d) m = Math.max(m, Math.abs(v)); await __wait(8); } return +m.toFixed(2); }; });
-    R.eq('はじめは入っている', await p.ev(() => scrubOn), true); await p.key('Right'); R.is('1 コマ進めると、その位置の音が鳴る', (await p.ev(() => T.peak(150))) > .3); R.is('すぐに止まる', (await p.ev(async () => { await __wait(250); return T.peak(150); })) < .01);
+    const heard = async ms => { await p.ev(ms => { window.__pk = T.peak(ms); }, ms); await p.key('Right'); return p.ev(() => window.__pk); }; // 音は 0.07 秒ほどで終わるので、測り始めてからキーを押す
+    R.eq('はじめは入っている', await p.ev(() => scrubOn), true); R.is('1 コマ進めると、その位置の音が鳴る', (await heard(400)) > .3); R.is('すぐに止まる', (await p.ev(async () => { await __wait(250); return T.peak(150); })) < .01);
     const r = await p.box('#ruler'); await p.drag([r.x + 100, r.y + 10], [r.x + 400, r.y + 10], { steps: 12, hold: async () => { } }); R.is('ルーラーのドラッグでも鳴る', (await p.ev(() => T.peak(60))) > .1 || await p.ev(() => scrubs.length > 0)); await p.ev(() => __wait(300));
-    await p.ev(() => { track('a1').muted = true; seekTo(2); }); await p.key('Right'); R.is('ミュートしたトラックは鳴らない', (await p.ev(() => T.peak(120))) < .01); await p.ev(() => { track('a1').muted = false; });
-    await p.key('Shift+S'); R.eq('Shift+S で切れる', await p.ev(() => [scrubOn, localStorage.getItem('moviedit.scrub')]), [false, '0']); await p.key('Right'); R.is('切ると鳴らない', (await p.ev(() => T.peak(120))) < .01); await p.key('Shift+S');
+    await p.ev(async () => { track('a1').muted = true; seekTo(2); await __wait(200); }); R.is('ミュートしたトラックは鳴らない', (await heard(400)) < .01); await p.ev(() => { track('a1').muted = false; });
+    await p.key('Shift+S'); R.eq('Shift+S で切れる', await p.ev(() => [scrubOn, localStorage.getItem('moviedit.scrub')]), [false, '0']); R.is('切ると鳴らない', (await heard(400)) < .01); await p.key('Shift+S');
     // ソースモニター
-    await p.ev(async () => { openSource(S.project.media[0].id); await __wait(400); }); await p.key('Right'); R.is('ソースモニターでも鳴る', (await p.ev(() => T.peak(150))) > .3); await p.ev(() => showMonitor('program'));
+    await p.ev(async () => { openSource(S.project.media[0].id); await __wait(400); }); R.is('ソースモニターでも鳴る', (await heard(400)) > .3); await p.ev(() => showMonitor('program'));
     R.is('再生のじゃまをしない', await p.ev(async () => { seekTo(1); play(1); await __wait(300); const n = scrubs.length; scrubSound(); const ok = P.playing; pause(); return ok && scrubs.length === n; }));
   },
 };
