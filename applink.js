@@ -110,7 +110,7 @@ async function edit({ app, doc, sub, opts, back, key, extra }) {
 /* ---------- 送る側 ---------- */
 let ses = null, timer = 0, busy = false;
 let dest = 'moviedit'; // 送り先のアプリ。文は moviedit 向けに書き、ほかのアプリでは用語を置き換える
-const WORDS = { moxion: [['moviedit', 'Moxion'], ['素材ビン', '素材'], ['プロジェクト', '作品']] };
+const WORDS = { moxion: [['moviedit', 'Moxion'], ['素材ビン', '素材'], ['プロジェクト', '作品'], ['the media bin', 'the assets']] };
 const L = (s, ...a) => {
   let i = 0, t = cfg.tr ? cfg.tr(s) : s;
   for (const [x, y] of WORDS[dest] || []) t = t.replaceAll(x, y);
@@ -153,13 +153,13 @@ async function make(d, req, item) {
   d.lock = true; d.job = job; busy = true;
   d.show_([para(L('moviedit に渡す素材を作っています')), el('div', { class: 'alk-p' }, bar), note], stop);
   try {
-    const r = await cfg.render(req, { signal: job.signal, tick: p => { bar.style.width = p * 100 + '%'; note.textContent = Math.floor(p * 100) + '%'; } });
+    const r = await cfg.render({ ...req, to: dest }, { signal: job.signal, tick: p => { bar.style.width = p * 100 + '%'; note.textContent = Math.floor(p * 100) + '%'; } });
     if (job.signal.aborted) throw new Error('stop');
     await cfg.save?.();
     const cur = cfg.current(), it = {
       id: uid(), at: Date.now(), to: dest, ...item,
       from: { app: cfg.app, doc: cur.doc, docName: cur.name, sub: r.sub ?? null, opts: req.opts },
-      file: new File([r.blob], r.name, { type: r.blob.type }),
+      ...(r.scene ? { scene: r.scene, files: r.files } : { file: new File([r.blob], r.name, { type: r.blob.type }) }),
       ...(r.music ? { music: r.music } : {}),
     };
     await put(it);
@@ -206,7 +206,8 @@ async function send(to = 'moviedit') {
   const d = sheet(L('moviedit に送る')), last = names();
   d.show_(para(L('準備中…'), true));
   let F;
-  try { F = await cfg.options(last); } catch (e) { console.error(e); F = []; }
+  const scene = !!cfg.scene?.(to); // レイヤーに分けて送るか
+  try { F = await cfg.options(last, to); } catch (e) { console.error(e); F = []; }
   if (!d.open) return;
   const opts = {};
   const form = () => {
@@ -229,13 +230,13 @@ async function send(to = 'moviedit') {
       }
       return el('div', { class: 'field' }, el('span', {}, f.label), el('div', {}, c));
     });
-    d.show_([...rows, para(L('素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。', NAMES[cfg.app]), true), ...(cfg.note ? [para(cfg.note(to), true)] : [])], btn(L('キャンセル'), () => d.close()), btn(L('送る'), go, true));
+    d.show_([...rows, para(L(scene ? '文字や図形をレイヤーに分けたコンポジションにして渡します。あとから Moxion で「{} で直す」を選ぶと、ここに戻って直せます。' : '素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。', NAMES[cfg.app]), true), ...(cfg.note ? [para(cfg.note(to), true)] : [])], btn(L('キャンセル'), () => d.close()), btn(L('送る'), go, true));
   };
   const go = async () => {
     try { localStorage.setItem(cfg.app + '.link', JSON.stringify(opts)); } catch { }
     result(d, await make(d, { sub: null, opts: { ...opts } }, { kind: 'media' }), null, {
-      took: n => L('moviedit の「{}」の素材ビンに入りました。', n),
-      wait: () => L('送りました。moviedit でプロジェクトを開くか作ると、素材ビンに入ります。'),
+      took: n => L(scene ? 'Moxion の「{}」に、コンポジションとして入りました。' : 'moviedit の「{}」の素材ビンに入りました。', n),
+      wait: () => L(scene ? '送りました。Moxion で作品を開くか作ると、コンポジションとして入ります。' : '送りました。moviedit でプロジェクトを開くか作ると、素材ビンに入ります。'),
     }, form);
   };
   form();
@@ -283,12 +284,12 @@ async function back() {
   if (why) { cfg.toast(why); return; }
   const { it } = ses;
   dest = backTo(it);
-  const d = sheet(L('moviedit に戻す'));
+  const d = sheet(L('moviedit に戻す')), scene = !!cfg.scene?.(dest);
   const go = async () => {
     const r = await make(d, { sub: it.sub, opts: it.opts || {} }, { kind: 'update', project: it.back.project, media: it.back.media });
     result(d, r, { project: it.back.project }, {
-      took: n => (it.key ? L('moviedit の「{}」に曲を入れました。', n) : L('moviedit の「{}」の素材を差し替えました。', n)),
-      wait: () => (it.key ? L('できました。moviedit で「{}」を開くと、曲が入ります。', it.back.name) : L('できました。moviedit で「{}」を開くと差し替わります。', it.back.name)),
+      took: n => (scene ? L('Moxion の「{}」に、変更を反映しました。', n) : it.key ? L('moviedit の「{}」に曲を入れました。', n) : L('moviedit の「{}」の素材を差し替えました。', n)),
+      wait: () => (scene ? L('できました。Moxion で「{}」を開くと、変更が反映されます。', it.back.name) : it.key ? L('できました。moviedit で「{}」を開くと、曲が入ります。', it.back.name) : L('できました。moviedit で「{}」を開くと差し替わります。', it.back.name)),
     }, go);
     if (r.state === 'took' && navigator.userActivation?.isActive) winOf(r.tab)?.focus();
   };
@@ -306,7 +307,8 @@ function music(m) {
 
 /* ---------- 使い始める ----------
    共通   app, current() → { doc, name, home?, key? } か null, toast(文, 失敗か)
-   送る側 slot, check(), options(前回), render({ sub, opts }, { signal, tick }) → { blob, name, sub?, music? }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先)
+   送る側 slot, check(), options(前回, 送り先), scene(送り先) → レイヤーに分けて送るか,
+          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先)
    受け側 canTake(もの), receive(もの), changed() */
 function init(c) {
   cfg = c;

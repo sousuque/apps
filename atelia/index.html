@@ -1641,6 +1641,16 @@ const I18N=EN?{
 "切り替える":"Switch",
 "保存できなかったため、言語を切り替えませんでした":"Couldn't save, so the language wasn't changed",
 "moviedit に送る…":"Send to moviedit…",
+"Moxion に送る…":"Send to Moxion…",
+"文字や図形をレイヤーに分けたコンポジションにして渡します。あとから Moxion で「{} で直す」を選ぶと、ここに戻って直せます。":"Sends a composition split into text and shape layers. Choose “{} で直す” in Moxion later to come back here and edit it.",
+"Moxion の「{}」に、コンポジションとして入りました。":"Added to “{}” in Moxion as a composition.",
+"送りました。Moxion で作品を開くか作ると、コンポジションとして入ります。":"Sent. Open or create a project in Moxion to add it as a composition.",
+"Moxion の「{}」に、変更を反映しました。":"Applied the changes to “{}” in Moxion.",
+"できました。Moxion で「{}」を開くと、変更が反映されます。":"Done. Open “{}” in Moxion to apply the changes.",
+"影や光彩の付いたもの":"Items with shadows or glows",
+"見た目のまま（画像にする）":"Keep the look (rasterize)",
+"影を外して文字や図形のまま":"Drop effects, keep as text and shapes",
+"アートボードが大きすぎます":"The artboard is too large",
 "背景":"Background",
 "背景つき":"With background",
 "透明":"Transparent",
@@ -4014,7 +4024,7 @@ function openKeymap(){
 }
 CMDS.keymap={label:'ショートカットの設定…',key:'Mod+Alt+Shift+K',run:()=>openKeymap()};
 const MENUS=[
-  ['ファイル',['newDoc','open','home','-','save','saveAs','saveTemplate','-','placeImage','export','toMoviedit','copyPng']],
+  ['ファイル',['newDoc','open','home','-','save','saveAs','saveTemplate','-','placeImage','export','toMoviedit','toMoxion','copyPng']],
   ['編集',['undo','redo','-','cut','copy','paste','pasteInPlace','dup','del','-',['変形',['distort','perspective','-','resetWarp']]]],
   ['オブジェクト',['group','ungroup','-',['重ね順',['front','forward','backward','back']],['整列',['alignL','alignC','alignR','-','alignT','alignM','alignB','-','distH','distV']],['反転',['flipH','flipV']],'lock','hide','-','makeMask','releaseMask','-',['パス',['toPath','outlineStroke','offsetPath','simplify']],['パスファインダー',['pfUnite','pfMinus','pfIntersect','pfExclude','pfDivide']],['シンボル',['makeSymbol','editSymbol','detachSymbol']],['グラフ',['chartData','chartExpand']],'-','saveStyle','addArtboard']],
   ['書式',['addText',['組み方向',['textH','textV']],'-','bold','italic','underline','-','sizeUp','sizeDown','-','tAlignL','tAlignC','tAlignR','-','outlineText','-','loadFont','localFonts']],
@@ -5189,26 +5199,135 @@ async function doExport(st){
 }
 
 
-/* ---------- moviedit との受け渡し（../applink.js） ---------- */
+/* ---------- Moxion に渡すレイヤー ----------
+   アートボードの中身を、Moxion のテキスト・シェイプ・画像・ヌルに分ける。同じ見た目にできないものは画像にする。
+   返す layers は手前から順。座標はアートボードの左上が原点で、k 倍したもの */
+const MX_BLEND={multiply:'multiply',screen:'screen',overlay:'overlay',darken:'darken',lighten:'lighten','color-dodge':'dodge','color-burn':'burn','hard-light':'hard','soft-light':'soft',difference:'diff',exclusion:'excl',hue:'hue',saturation:'sat',color:'color',luminosity:'lum'};
+const MX_MAX=4096;
+const hasAdjust=n=>n.type==='adjust'&&n.visible||!!n.children&&n.children.some(hasAdjust);
+/* 文字の上下の基準の差。atelia は middle、Moxion は書体の上下の中央で置く */
+function middleGap(t){
+  mctx.save();mctx.font=fontStr(t);mctx.textBaseline='alphabetic';const a=mctx.measureText('A');mctx.textBaseline='middle';const b=mctx.measureText('A');mctx.restore();
+  return a.actualBoundingBoxAscent-b.actualBoundingBoxAscent-(a.fontBoundingBoxAscent-a.fontBoundingBoxDescent)/2;
+}
+/* 1 色の塗りと、実線 1 本までなら {fill, stroke, alpha}。それ以外は null */
+function plainPaint(n){
+  const F=(n.fills||[]).filter(p=>p.visible),L=(n.strokes||[]).filter(p=>p.visible),st=L[0];
+  if(F.length>1||L.length>1||F[0]&&F[0].type!=='solid')return null;
+  if(st&&((st.type||'solid')!=='solid'||st.style||(st.dash||'solid')!=='solid'||hasVar(n,st)||(st.start||'none')!=='none'||(st.end||'none')!=='none'))return null;
+  const fa=F[0]?F[0].alpha??1:1,sa=st?st.alpha??1:1;if(F[0]&&st&&(fa<1||sa<1))return null;
+  return{fill:F[0]?F[0].color:null,stroke:st||null,alpha:F[0]?fa:sa};
+}
+/* 文字・図形のまま渡せる形にする。渡せなければ null */
+function vectorLayer(n,k){
+  if(n.label||n.adj&&Object.keys(n.adj).length)return null;
+  const p=plainPaint(n);if(!p)return null;const st=p.stroke,rgb=h=>{const c=hexToRgb(h);return[c.r,c.g,c.b]},col=()=>({fill:p.fill?rgb(p.fill):null,stroke:st?rgb(st.color):null});
+  const out=(lx,ly,o)=>{const q=toDoc(n,lx,ly);return Object.assign({x:q.x,y:q.y,rot:n.rotation||0,flip:[!!n.flipX,!!n.flipY],alpha:p.alpha},o)};
+  if(n.type==='text'){
+    const t=n.text;if(n.sub||t.vertical||t.underline||t.strike||!p.fill||Object.values(S.doc.assets).some(a=>a.type==='font'&&a.family===t.font))return null;
+    const L=layoutText(n),sp=t.size*t.tracking/1000,ax={left:0,center:.5,right:1}[t.align]||0;
+    return out(ax*(n.w-sp),L.lines.length*L.lh/2+middleGap(t),{kind:'text',text:Object.assign({s:L.lines.join('\n'),font:t.font,weight:t.weight,italic:!!t.italic,align:t.align||'left',size:t.size*k,track:t.tracking,lead:t.lineHeight*100,sw:st?st.width*(st.align==='center'?.5:1)*k:0,web:WEBFONTS[t.font]||null},col())});
+  }
+  const sw=st?st.width:0,al=st?st.align||'center':'center',join=st?st.join||'miter':'miter';
+  const box=(kind,o)=>out(n.w/2,n.h/2,{kind:'shape',shape:Object.assign({kind,sw:sw*k,join,cap:st?st.cap||'butt':'butt'},col(),o)});
+  if(n.type==='rect'){
+    const r=(n.radius||[0,0,0,0]).map(v=>Math.max(0,Math.min(v||0,n.w/2,n.h/2)));
+    if(r.every(v=>v===r[0])){
+      const d=al==='inside'?-sw:al==='outside'?sw:0;
+      if(d&&(d>0&&!r[0]&&join!=='miter'||n.w+d<=0||n.h+d<=0))return null;
+      return box('rect',{w:(n.w+d)*k,h:(n.h+d)*k,round:r[0]?Math.max(0,r[0]+d/2)*k:0});
+    }
+    if(al!=='center')return null;
+    const w=n.w,h=n.h,c=.5522847498,V=[];/* 角ごとに丸みの違う長方形はパスにする */
+    [[0,0,r[0],0,1,1,0],[w,0,r[1],-1,0,0,1],[w,h,r[2],0,-1,-1,0],[0,h,r[3],1,0,0,-1]].forEach(([x,y,q,ix,iy,ox,oy])=>{
+      if(!q){V.push([x,y,0,0,0,0]);return}
+      V.push([x+ix*q,y+iy*q,0,0,-ix*q*c,-iy*q*c],[x+ox*q,y+oy*q,-ox*q*c,-oy*q*c,0,0]);
+    });
+    return box('path',{closed:true,path:V.flatMap(a=>[a[0]-w/2,a[1]-h/2,...a.slice(2)]).map(v=>v*k)});
+  }
+  if(n.type==='ellipse'){
+    if(al!=='center'&&Math.abs(n.w-n.h)>.01)return null;
+    const d=al==='inside'?-sw:al==='outside'?sw:0;return n.w+d<=0||n.h+d<=0?null:box('ellipse',{w:(n.w+d)*k,h:(n.h+d)*k});
+  }
+  if(al!=='center')return null;
+  const path=(P,closed,rule)=>box('path',{closed,rule,path:P.flatMap(a=>[a.x-n.w/2,a.y-n.h/2,a.ix-a.x,a.iy-a.y,a.ox-a.x,a.oy-a.y]).map(v=>v*k)});
+  if(n.type==='polygon'||n.type==='star')return path(polyPts(n).map(q=>mkAnc(q.x,q.y)),true,'nonzero');
+  if(n.type==='line')return st?Object.assign(path([mkAnc(0,0),mkAnc(n.w,0)],false,'nonzero')):null;
+  if(n.type==='path'){
+    const sub=parseD(n.d).filter(x=>x.pts.length>1);if(sub.length!==1||sub[0].pts.length>400)return null;
+    scaleSub(sub,n.w/n.vb[0],n.h/n.vb[1]);return path(sub[0].pts,sub[0].closed,pathRule(n));
+  }
+  return null;
+}
+/* 加工していない画像は、元の画像のまま渡す */
+const plainImage=n=>n.type==='image'&&!n.quad&&!(n.adj&&Object.keys(n.adj).length)&&!(n.fills||[]).some(p=>p.visible)&&!(n.strokes||[]).some(p=>p.visible)&&!(n.radius||[]).some(v=>v>0)&&Math.abs(n.ix)<.01&&Math.abs(n.iy)<.01&&Math.abs(n.iw-n.w)<.01&&Math.abs(n.ih-n.h)<.01&&S.doc.assets[n.asset];
+function moxionPlan(ab,dropFx){
+  const k=Math.min(1,MX_MAX/Math.max(ab.w,ab.h)),layers=[],o={editor:false};
+  const put=(n,L,op,parent)=>{const{alpha=1,...r}=L;layers.push({id:n.id,name:nameOf(n),blend:MX_BLEND[n.blend]||'normal',op:Math.round(op*alpha*1e4)/100,parent,...r,x:(r.x-ab.x)*k-(parent?parent.x:0),y:(r.y-ab.y)*k-(parent?parent.y:0),parent:parent?parent.id:null})};
+  const nameOf=n=>n.name===TYPE_NAMES[n.type]&&n.type==='text'?(n.text.content.trim().split('\n')[0].slice(0,24)||n.name):n.name;
+  /* 画像にする。あとで拡大しても荒れにくいよう 2 倍で描く */
+  const raster=(n,op,parent)=>{const b=exportBounds([n]),q=maxScale(b.w,b.h,k*2),c=document.createElement('canvas');c.width=Math.max(1,Math.round(b.w*q));c.height=Math.max(1,Math.round(b.h*q));
+    const x=c.getContext('2d');x.imageSmoothingQuality='high';x.scale(c.width/b.w,c.height/b.h);x.translate(-b.x,-b.y);drawNode(x,Object.assign({},n,{opacity:1,blend:'source-over'}),o);
+    put(n,{kind:'image',canvas:c,w:b.w*k,h:b.h*k,x:b.x+b.w/2,y:b.y+b.h/2,rot:0,flip:[false,false]},op,parent)};
+  const visit=(n,op,parent)=>{
+    if(!n.visible)return;op*=n.opacity;
+    if(n.type==='group'){
+      if(!n.children.some(c=>c.visible))return;
+      if(n.mask||warpOf(n)||hasFx(n)&&!dropFx||hasAdjust(n)||n.children.some(hasRoad)){raster(n,op,parent);return}
+      if(n.children.filter(c=>c.visible).length<2){[...n.children].reverse().forEach(c=>visit(c,op,parent));return}
+      const b=bounds(n),x=(b.x+b.w/2-ab.x)*k,y=(b.y+b.h/2-ab.y)*k;
+      layers.push({id:n.id,name:nameOf(n),kind:'null',blend:'normal',op:100,x:x-(parent?parent.x:0),y:y-(parent?parent.y:0),rot:0,flip:[false,false],parent:parent?parent.id:null});
+      [...n.children].reverse().forEach(c=>visit(c,op,{id:n.id,x,y}));return;
+    }
+    if(n.type==='text'&&!n.text.content.trim())return;
+    if(!hasFx(n)||dropFx){
+      if(plainImage(n)){put(n,{kind:'image',asset:n.asset,w:n.w*k,h:n.h*k,x:n.x+n.w/2,y:n.y+n.h/2,rot:n.rotation||0,flip:[!!n.flipX,!!n.flipY]},op,parent);return}
+      const v=vectorLayer(n,k);if(v){put(n,v,op,parent);return}
+    }
+    if(['rect','ellipse','polygon','star','path','line'].includes(n.type)&&!n.label&&![...n.fills,...n.strokes].some(p=>p.visible))return;
+    raster(n,op,parent);
+  };
+  /* 調整レイヤーは下のすべてに効くので、そこから下（背景も）は 1 枚の画像にする */
+  const A=ab.children,at=A.findLastIndex(n=>n.type==='adjust'&&n.visible),F=ab.fills.filter(p=>p.visible),solidBg=F.length===1&&F[0].type==='solid'&&(F[0].alpha??1)===1;
+  for(let i=A.length-1;i>at;i--)visit(A[i],1,null);
+  if(at>=0||F.length&&!solidBg){const c=renderArtboardCanvas(Object.assign({},ab,{children:A.slice(0,at+1)}),k,false,null);layers.push({id:ab.id+':bg',name:tr('背景'),kind:'image',canvas:c,blend:'normal',op:100,x:ab.w*k/2,y:ab.h*k/2,w:ab.w*k,h:ab.h*k,rot:0,flip:[false,false],parent:null})}
+  const bg=solidBg?hexToRgb(F[0].color):{r:255,g:255,b:255};
+  return{name:artboards().length>1?ab.name:S.doc.name,w:Math.max(16,Math.round(ab.w*k)),h:Math.max(16,Math.round(ab.h*k)),bg:[bg.r,bg.g,bg.b],layers};
+}
+/* 画像をファイルにして、中身で見分ける名前（pic）を付ける */
+async function moxionScene(ab,dropFx,tick){
+  if(Math.min(ab.w,ab.h)*Math.min(1,MX_MAX/Math.max(ab.w,ab.h))<1)throw Link.fail(tr('アートボードが大きすぎます'));
+  const scene=await renderWarm(()=>moxionPlan(ab,dropFx)),files={},hash=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-1',await b.arrayBuffer()))].slice(0,10).map(v=>v.toString(16).padStart(2,'0')).join('');
+  let i=0;for(const l of scene.layers){tick(.2+.7*(++i/scene.layers.length));if(l.kind!=='image')continue;
+    const b=l.canvas?await new Promise((res,rej)=>l.canvas.toBlob(x=>x?res(x):rej(new Error('canvas')),'image/png')):await(await fetch(assetData(S.doc.assets[l.asset]))).blob();
+    l.pic=await hash(b);l.made=!!l.canvas;files[l.pic]=new File([b],safeName(l.name)+(b.type==='image/jpeg'?'.jpg':b.type==='image/webp'?'.webp':b.type==='image/svg+xml'?'.svg':'.png'),{type:b.type});delete l.canvas;delete l.asset}
+  return{scene,files};
+}
+
+/* ---------- moviedit・Moxion との受け渡し（../applink.js） ---------- */
 const Link=window.AppLink?.ok?window.AppLink:null;
 function startLink(){
   if(!Link)return;
   CMDS.toMoviedit={label:'moviedit に送る…',key:'',run:()=>{exitSymbol(true);Link.send()}};
+  CMDS.toMoxion={label:'Moxion に送る…',key:'',run:()=>{exitSymbol(true);Link.send('moxion')}};
   Link.init({app:'atelia',slot:'#docName',toast,tr,
     current:()=>S.doc?{doc:S.doc.id,name:S.doc.name}:null,
     check:()=>{exitSymbol(true);finishTextEdit();endCrop();return artboards().length?'':'書き出すものがありません'},
     /* 自動保存の途中なら、終わってから保存し直す */
     async save(){for(let i=0;i<50&&S.saving;i++)await new Promise(r=>setTimeout(r,100));S.dirty=true;await autosave()},
     async open(it){if(S.doc?.id===it.doc)return true;const r=await dbGet(it.doc);if(!r)return false;await flushSave();loadDoc(r.doc);return true},
-    options:last=>{const abs=artboards(),cab=currentArtboard()||abs[0];return[
-      ...(abs.length>1?[{k:'ab',label:'アートボード',v:cab.id,list:abs.map(a=>[a.id,a.name])}]:[]),
+    scene:to=>to==='moxion',
+    options:(last,to)=>{const abs=artboards(),cab=currentArtboard()||abs[0],pick=abs.length>1?[{k:'ab',label:'アートボード',v:cab.id,list:abs.map(a=>[a.id,a.name])}]:[];
+      if(to==='moxion'){let fx=false;walk(abs,n=>{if(n.type!=='artboard'&&hasFx(n))fx=true});return[...pick,...(fx?[{k:'fx',label:'影や光彩の付いたもの',v:last.fx??'keep',list:[['keep','見た目のまま（画像にする）'],['drop','影を外して文字や図形のまま']]}]:[])]}
+      return[...pick,
       {k:'transparent',label:'背景',v:last.transparent??false,list:[[false,'背景つき'],[true,'透明']]},
       {k:'scale',label:'倍率',v:last.scale??1,list:[[1,'1 倍'],[2,'2 倍']]}]},
     async render(q,job){
       const ab=artboards().find(a=>a.id===(q.sub||q.opts.ab))||(q.sub?null:currentArtboard()||artboards()[0]);
       if(!ab)throw Link.fail(tr('元の作品がこの端末に見つかりませんでした'));
-      await imagesReady();job.tick(.3);
-      const c=await renderWarm(()=>renderArtboardCanvas(ab,q.opts.scale===2?2:1,q.opts.transparent===true,null));job.tick(.8);
+      await imagesReady();
+      if(q.to==='moxion')return{...await moxionScene(ab,q.opts.fx==='drop',job.tick),sub:ab.id};
+      job.tick(.3);const c=await renderWarm(()=>renderArtboardCanvas(ab,q.opts.scale===2?2:1,q.opts.transparent===true,null));job.tick(.8);
       const blob=await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('canvas')),'image/png'));
       return{blob,sub:ab.id,name:(artboards().length>1?`${safeName(S.doc.name)}-${safeName(ab.name)}`:safeName(S.doc.name))+'.png'};
     }});

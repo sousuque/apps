@@ -449,7 +449,19 @@ Melodix の「Moxion に送る…」で届いた曲は、拍と音符の時刻�
 
 ### 10.6 ほかのアプリから届く素材
 
-Melodix から届いた曲を受け取る。作品を開いていれば素材に入り、開いていなければ起動画面に出す。「オリジナルを編集」（Ctrl+E。素材の右クリックと、レイヤーの「素材」の「Melodix で直す」も同じ）で元の作品を開き、「Moxion に戻す」で入れ替える。曲の時刻は履歴を重くしないよう作品の JSON には入れず、IndexedDB の `assets` に素材と並べて置く。`.moxion` には入れる。
+Melodix から届いた曲と、atelia から届いたアートボードを受け取る。作品を開いていればすぐに入り、開いていなければ起動画面に出す。「オリジナルを編集」（Ctrl+E。素材の右クリックと、レイヤーの「素材」の「Melodix で直す」も同じ）で元の作品を開き、「Moxion に戻す」で入れ替える。曲の時刻は履歴を重くしないよう作品の JSON には入れず、IndexedDB の `assets` に素材と並べて置く。`.moxion` には入れる。
+
+### 10.7 atelia のアートボード
+
+atelia の「Moxion に送る…」で届いたものは、アートボードの大きさと背景色のコンポジションになり、文字・図形・画像がレイヤーに、グループがヌルになる。まだ何もない作品なら、はじめのコンポジションをそのまま使う。
+
+- 「atelia で直す」は、コンポジションの設定と右クリック、または Ctrl+E。直して戻すと、**atelia で変わったところだけ**を反映する
+  - 位置・大きさ・回転・不透明度は、変わった分を足す（掛ける）。Moxion で動かした分も、付けたキーも残る。「曲に合わせた動き」の元の値にも同じだけ反映する
+  - 文字・書体・色などは、atelia で変わった項目だけを入れ替える。Moxion でキーを打った項目はそのままにして知らせる
+  - 足したものは元の重なりの位置に入れる。消したものは消す。ただし、キー・効果・マスクの付いたレイヤーは消さずに非表示にする
+  - Moxion で消したレイヤーは、戻しても復活しない
+- レイヤーは届いたときの形を `layer.src = { id, d }` に、コンポジションは相手を `comp.link` に持つ。複製したコンポジションはつながりを切る
+- 届いた図形だけが、角の形 `shape.join`・線端 `shape.cap`・塗りの決まり `shape.rule` を持つ。一覧にない Google Fonts は、太さの一覧を `text.web` に持つ
 
 ---
 
@@ -489,7 +501,7 @@ Melodix から届いた曲を受け取る。作品を開いていれば素材に
 
 ```js
 project = { app:'moxion', format:1, id, name, created, updated, active, comps:[comp], assets:[asset] }
-comp    = { id, name, w, h, fps, dur, bg:[r,g,b], work:[in,out], layers:[layer] }   // 先頭が手前
+comp    = { id, name, w, h, fps, dur, bg:[r,g,b], work:[in,out], layers:[layer], link? }   // 先頭が手前
 asset   = { id, kind:'image'|'video'|'audio', name, mime, size, w, h, dur, audio,
             link?:{ app, doc, docName, sub, opts, key } }   // ほかのアプリから届いた素材。key は入れ替えても変わらない
 layer   = { id, type:'text'|'shape'|'image'|'video'|'audio'|'null'|'adjust',
