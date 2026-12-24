@@ -5,7 +5,8 @@ const load = p => p.ev(async () => {
   // 左右交互のディレイは、輪の中の計算の順番がブラウザの中で毎回変わり、同じ版でもわずかに違う音になる。切ったもので 1 標本ずつ比べ、入れたものは大きさだけを比べる
   for (const k of ['fx', 'demo']) { L[k + ' ディレイなし'] = JSON.parse(JSON.stringify(L[k])); for (const t of L[k + ' ディレイなし'].tracks) t.fx.delay.on = false; }
   L['fx ディレイなし'].master.fx.comp.on = L['fx ディレイなし'].master.fx.eq.on = false; // マスターの EQ とコンプも、同じ版で 0.003 ほど違う（トラックのものは同じになる）
-  window.X = { L, bank, wave: {}, async take(k, o = {}) { const p = JSON.parse(JSON.stringify(L[k])), t = performance.now(), b = await Engine.render(p, bank, { from: k.startsWith('demo') ? 1920 * 7 : 0, to: k.startsWith('demo') ? 1920 * 11 : Core.songEnd(p), tail: 1.5, ...o }); X.wave[k] = b; return performance.now() - t; } };
+  // 今の版は、開くときと同じように足りない値を補ってから鳴らす
+  window.X = { L, bank, wave: {}, async take(k, o = {}) { let p = JSON.parse(JSON.stringify(L[k])); if (window.__e) p = __e('normal')(p); const t = performance.now(), b = await Engine.render(p, bank, { from: k.startsWith('demo') ? 1920 * 7 : 0, to: k.startsWith('demo') ? 1920 * 11 : Core.songEnd(p), tail: 1.5, ...o }); X.wave[k] = b; return performance.now() - t; } };
 });
 const send = (p, k) => p.ev(k => { const b = X.wave[k], o = []; for (let c = 0; c < 2; c++) { const d = b.getChannelData(c), u = new Uint8Array(d.buffer, d.byteOffset, d.byteLength); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); o.push(btoa(s)); } return o; }, k);
 const f32 = s => { const b = Buffer.from(s, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };

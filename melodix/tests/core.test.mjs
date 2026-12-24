@@ -203,3 +203,37 @@ test("音声の伸縮：長さ・テンポに付いていく・高さが変わ�
   const sr = 44100, x = Float32Array.from({ length: sr }, (_, i) => Math.sin(2 * Math.PI * 440 * i / sr) * .5);
   for (const R of [.6, 1.7]) { const y = C.stretch([x], sr, R)[0]; near(y.length, sr * R, 2); let z = 0, a = 0; const s = Math.round(y.length * .2), e = Math.round(y.length * .8); for (let i = s; i < e; i++) { if (y[i - 1] < 0 && y[i] >= 0) z++; a = Math.max(a, Math.abs(y[i])); } near(z / ((e - s) / sr), 440, 6); near(a, .5, .06); }
 });
+
+/* ---------- 送りとバス ---------- */
+const TR = (id, o = {}) => ({ id, name: id, type: "midi", clips: [clip()], vol: 0, mute: false, solo: false, ...o }), BUS = (id, kind, o = {}) => ({ id, name: id, kind, vol: 0, mute: false, solo: false, ...o }), to = (id, o = {}) => ({ to: id, amt: 0, ...o });
+/* 開いている道を "a>B a~R" の形で並べる（> が出力、~ が送り） */
+const openWays = (p, R = C.routes(p)) => C.nodesOf(p).flatMap(x => [...(R.out(x) ? [x.id + ">" + (x.out || "")] : []), ...(x.sends || []).filter(q => R.send(x, q)).map(q => x.id + "~" + q.to)]).join(" ");
+const MIXED = () => ({ tracks: [TR("a", { out: "B", sends: [to("R")] }), TR("b", { out: "B" }), TR("c", { sends: [to("R"), to("Q", { tap: "pre" })] })], buses: [BUS("B", "bus", { sends: [to("Q")] }), BUS("R", "ret"), BUS("Q", "ret")] });
+test("バス：何もなければ、開く道は今までのミュートとソロと同じ", () => {
+  const p = { tracks: [TR("a"), TR("b", { mute: true }), TR("c")] }; assert.equal(openWays(p), "a> c>"); p.tracks[2].solo = true; assert.equal(openWays(p), "c>"); p.tracks[1].solo = true; assert.equal(openWays(p), "c>"); p.tracks[2].mute = true; assert.equal(openWays(p), "");
+});
+test("バス：ソロとミュート", () => {
+  const p = MIXED(), on = (...ids) => { for (const x of C.nodesOf(p)) x.solo = ids.includes(x.id); return openWays(p); };
+  assert.equal(on(), "a>B a~R b>B c> c~R c~Q B> B~Q R> Q>");
+  assert.equal(on("a"), "a>B a~R B> B~Q R> Q>"); /* a と、その先だけ */
+  assert.equal(on("B"), "a>B a~R b>B B> B~Q R> Q>"); /* まとめたトラックの送りも鳴る */
+  assert.equal(on("R"), "a~R c~R R>"); /* かかった音だけ */
+  assert.equal(on("Q"), "a>B b>B c~Q B~Q Q>"); /* Q に送る B を鳴らすために、B への道は開く。B の出力は閉じる */
+  on(); p.tracks[0].mute = true; assert.equal(openWays(p), "b>B c> c~R c~Q B> B~Q R> Q>"); p.tracks[0].mute = false; p.buses[0].mute = true; assert.equal(openWays(p), "a>B a~R b>B c> c~R c~Q R> Q>");
+  assert.deepEqual([...C.heard(p)].sort(), ["Q", "R", "a", "c"]); p.tracks[0].sends[0].amt = -60; assert.deepEqual([...C.heard(p)].sort(), ["Q", "R", "c"]);
+});
+test("バス：トラック別の書き出しで、どの道もちょうど 1 回だけ入る", () => {
+  for (const grouped of [false, true]) for (const f of [() => { }, p => { p.tracks[0].solo = true; }, p => { p.buses[1].solo = true; }, p => { p.tracks[1].mute = true; }, p => { p.buses[1].out = "B"; p.buses[0].sends = []; }, p => { p.buses.push(BUS("T", "bus")); p.buses[0].out = "T"; }]) {
+    const p = MIXED(); f(p); const base = C.routes(p), N = C.nodesOf(p);
+    /* トラック → マスターまでの通り道を全部並べ、書き出し 1 本ごとの通り道を足したものと比べる */
+    const paths = R => { const by = new Map(N.map(x => [x.id, x])), out = [], go = (x, w) => { if (R.out(x)) x.out ? go(by.get(x.out), w + x.id + ">") : out.push(w + x.id + ">"); for (const q of x.sends || []) if (R.send(x, q)) go(by.get(q.to), w + x.id + "~"); }; for (const t of p.tracks) go(t, ""); return out.sort(); };
+    const L = C.stemList(p, grouped); assert.deepEqual(L.flatMap(x => paths(C.stemRoutes(p, x.id))).sort(), paths(base), grouped + " " + L.map(x => x.id));
+  }
+  const p = MIXED(); assert.deepEqual(C.stemList(p, false).map(x => x.id), ["a", "b", "c", "R", "Q"]); assert.deepEqual(C.stemList(p, true).map(x => x.id), ["c", "B", "R", "Q"]);
+});
+test("バス：輪になるつなぎ方を見分け、ファイルにあれば外す。消すとその先につなぎ直す", () => {
+  const p = MIXED(); assert.ok(C.reaches(p, "B", "Q")); assert.ok(!C.reaches(p, "Q", "B")); p.buses[2].out = "B"; assert.ok(C.reaches(p, "Q", "B")); C.tidyBuses(p); assert.ok(!(p.buses[2].out && p.buses[0].sends)); /* どちらか一方だけが残る */
+  const q = MIXED(); q.tracks[0].auto = { "s:R": [[0, 0]], "s:zz": [[0, 0]] }; q.tracks[1].out = "R"; q.tracks[2].sends.push(to("B"), to("R"), to("なし")); C.tidyBuses(q); assert.ok(!q.tracks[1].out); assert.equal(q.tracks[2].sends.length, 2); assert.deepEqual(Object.keys(q.tracks[0].auto), ["s:R"]);
+  q.buses[0].out = "T"; q.buses.push(BUS("T", "bus")); C.removeBus(q, "B"); assert.equal(q.tracks[0].out, "T"); C.removeBus(q, "R"); assert.ok(!q.tracks[0].sends && !q.tracks[0].auto); C.removeBus(q, "T"); C.removeBus(q, "Q"); assert.ok(!q.buses && !q.tracks[0].out && !q.tracks[2].sends);
+  const self = { tracks: [TR("a")], buses: [BUS("B", "bus", { out: "B" }), BUS("R", "ret", { sends: [to("R")] })] }; C.tidyBuses(self); assert.ok(!self.buses[0].out && !self.buses[1].sends);
+});

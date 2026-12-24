@@ -17,11 +17,11 @@ try {
       if (want.length ? !want.some(w => f.includes(w) || name.includes(w)) : mod.manual) continue;
       R.group = `${f.replace('.mjs', '')} / ${name}`; console.log('■', R.group);
       const pages = [], open = async (u, o) => { const p = await B.open(u, o); pages.push(p); return p; };
-      try { await fn(R, open, B); for (const p of pages) R.eq('コンソールにエラーが出ない', p.errors, []); } catch (e) { R.is('最後まで動く', false, e.stack || String(e)); for (const [i, p] of pages.entries()) { try { console.log('  画面：', await p.shot(`fail-${i}`)); } catch { } if (p.errors.length) console.log('  ', p.errors.slice(0, 5).join('\n   ')); } }
+      try { await fn(R, open, B); for (const p of pages) R.eq('コンソールにエラーが出ない', p.errors, []); } catch (e) { R.is('最後まで動く', false, String(e.stack || e).split('\n').slice(0, 4).join('\n').slice(0, 600)); for (const [i, p] of pages.entries()) { try { console.log('  画面：', await p.shot(`fail-${i}`)); } catch { } if (p.errors.length) console.log('  ', p.errors.slice(0, 5).join('\n   ')); } }
       for (const p of pages) try { await p.close(); } catch { }
     }
   }
 } finally { await B.stop(); }
 console.log(`\n${R.ok} 件が通り、${R.ng} 件が違いました（${Math.round((Date.now() - t0) / 1000)} 秒）`);
-if (R.ng) console.log(R.bad.map(b => '  NG ' + b).join('\n'));
+if (R.ng) console.log(R.bad.map(b => '  NG ' + b.split('\n')[0]).join('\n'));
 process.exit(R.ng ? 1 : 0);
