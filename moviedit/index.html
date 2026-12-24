@@ -201,6 +201,7 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .fl{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;padding:10px 0;border-bottom:1px solid var(--line);font-size:20px;text-align:left;transition:color .3s}
 .fl:hover,.fl[aria-pressed=true]{color:var(--acc)}
 .fl small{font-family:inherit}
+.rst{font-size:11px;color:var(--acc);margin-left:4px}
 .pv-sel{position:absolute;display:none;border:1px solid var(--acc);pointer-events:none}
 .pv-guide{position:absolute;pointer-events:none}
 .kfrow{display:flex;align-items:flex-end;gap:6px;margin-bottom:16px;min-width:0}
@@ -1474,7 +1475,7 @@ function copySel() {
   if (!list.length) return false;
   const base = Math.min(...list.map(c => c.start));
   CB = {
-    items: list.map(c => { const tr = track(c.trackId); return { clip: JSON.parse(JSON.stringify(c)), dt: c.start - base, type: tr.type, ti: tracksOf(tr.type).indexOf(tr) }; }),
+    items: list.map(c => { const tr = track(c.trackId); return { clip: JSON.parse(JSON.stringify(c)), dt: c.start - base, type: tr.type, ti: tracksOf(tr.type).indexOf(tr), ...(c.kind === 'subtitle' ? { sub: JSON.parse(JSON.stringify(subStyle(c))) } : {}) }; }),
     span: Math.max(...list.map(clipEnd)) - base,
   };
   return true;
@@ -2213,6 +2214,23 @@ function presetStyle(key) {
   return s;
 }
 function defaultSubStyle() { const s = presetStyle('subtitle'); s.marginBottom = Math.round(60 * hk()); return s; }
+// 字幕 1 つの書式。トラックの書式に、その字幕だけの違い（text.over = { 'stroke.width': 4, … }）を重ねる
+const SUB_KEYS = ['font', 'size', 'letterSpacing', 'bold', 'italic', 'align', 'lineHeight', 'color', 'stroke.color', 'stroke.width', 'shadow.color', 'shadow.opacity', 'shadow.blur', 'shadow.dist', 'box.on', 'box.color', 'box.opacity', 'box.pad', 'box.radius', 'marginBottom'];
+const subBase = c => track(c.trackId)?.subtitleStyle || defaultSubStyle();
+const overKeys = c => SUB_KEYS.filter(k => c.text?.over && Object.hasOwn(c.text.over, k)); // 作品ファイルから来た知らない名前は使わない
+function subStyle(c) {
+  const base = subBase(c), ks = overKeys(c);
+  if (!ks.length) return base;
+  const s = JSON.parse(JSON.stringify(base));
+  for (const k of ks) setPath(s, k, c.text.over[k]);
+  return s;
+}
+// トラックの書式と同じ値にしたら、その項目はトラックに合わせる
+function setOver(c, k, v) {
+  const o = { ...(c.text.over || {}) };
+  if (v === undefined || JSON.stringify(v) === JSON.stringify(getPath(subBase(c), k))) delete o[k]; else o[k] = v;
+  if (Object.keys(o).length) c.text.over = o; else delete c.text.over;
+}
 
 function makeGenClip(kind, opt = {}, trackId, start) {
   const { width: W, height: H } = S.project.settings;
@@ -2410,7 +2428,7 @@ function drawGen(x, c, t) {
     x.translate(-px, -py);
   };
   if (c.kind === 'text' || c.kind === 'subtitle') {
-    const style = sub ? (track(c.trackId)?.subtitleStyle || defaultSubStyle()) : c.text;
+    const style = sub ? subStyle(c) : c.text;
     useFont(style.font);
     const limit = a.chars == null ? null : Math.floor(countChars(c.text.content) * a.chars);
     const L = textLayout(x, style, c.text.content, sub ? W * 0.9 : Infinity, limit);
@@ -2485,7 +2503,7 @@ function useFont(name) { if (name && !fontLoads.has(name)) loadFont(name); }
 document.fonts.addEventListener('loadingdone', () => { if (!P.playing && booted) renderStill(); });
 function usedFonts() {
   const set = new Set();
-  for (const c of S.project.clips) if (c.kind === 'text') set.add(c.text.font);
+  for (const c of S.project.clips) { if (c.kind === 'text') set.add(c.text.font); if (c.kind === 'subtitle') set.add(subStyle(c).font); }
   for (const t of tracksOf('subtitle')) if (t.subtitleStyle) set.add(t.subtitleStyle.font);
   return [...set].filter(Boolean);
 }
@@ -2708,6 +2726,38 @@ function posFields(c) {
     <div class="row" style="gap:8px"><button class="btn" type="button" data-center="x">左右の中央へ</button><button class="btn" type="button" data-center="y">上下の中央へ</button></div>
     <p class="hint">プレビュー上でドラッグしても動かせます（中央に吸着します）。原点は左上、位置は要素の中心です。</p>`;
 }
+// 字幕の書式。トラックのすべての字幕か、選んだ字幕だけかを切り替えて直す
+let subScope = 'track';
+function subStyleSec(list) {
+  const c = list[0], tr = track(c.trackId), many = list.length > 1, one = many || subScope === 'clip', st = one ? subStyle(c) : tr.subtitleStyle || defaultSubStyle();
+  const own = many ? `選んだ ${list.length} 個だけ` : 'この字幕だけ';
+  return sec('substyle', one ? (many ? '選んだ字幕の書式' : 'この字幕の書式') : `${esc(trackName(tr))} の書式`, one ? 'Caption style' : 'Track style', `
+    ${many ? '' : `<div class="field"><span>書式を変える範囲</span><div class="chips" style="padding-top:6px">${[['track', 'トラックのすべて'], ['clip', own]].map(([v, l]) => `<button type="button" class="chip" data-subscope="${v}" aria-pressed="${subScope === v}">${l}</button>`).join('')}</div></div>`}
+    <p class="hint" style="margin-bottom:12px" data-subhint></p>
+    <div data-target="${one ? 'over' : 'track'}">${styleFields('', st)}${decoFields('', st)}${fNum('marginBottom', '下からの位置（px）', st.marginBottom ?? 60, 0, 5000)}</div>
+    <p class="hint">${one ? '変えた項目だけが、トラックの書式と別になります。' : 'このトラックのすべての字幕に効きます。'}</p>`);
+}
+function bindSubStyle(list) {
+  for (const b of $$('[data-subscope]', $('#insp'))) b.onclick = () => { subScope = b.dataset.subscope; renderInspector(); };
+  markOver(list);
+}
+// トラックと違う項目の数と、1 つずつ戻すボタンを出す（入力の途中でも、欄を作り直さずに直せるようにする）
+function markOver(list) {
+  const root = $('#insp'), h = $('[data-subhint]', root), n = list.reduce((s, x) => s + overKeys(x).length, 0), one = !!$('[data-target="over"]', root);
+  if (!h) return;
+  h.innerHTML = n ? `${one ? `トラックと違う書式が ${n} 個あります。` : `この字幕だけの書式が ${n} 個あり、そこはトラックの書式を変えても変わりません。`}<button class="link" type="button" data-subreset style="color:var(--acc)">トラックの書式に戻す</button>` : '';
+  h.hidden = !n;
+  if (n) $('[data-subreset]', h).onclick = () => edit('字幕の書式をトラックに合わせる', () => { for (const x of list) delete x.text.over; });
+  $$('.rst', root).forEach(x => x.remove());
+  if (one) for (const k of new Set(list.flatMap(overKeys))) {
+    const el = $$('[data-target="over"] [data-k],[data-target="over"] [data-font]', root).find(x => (x.dataset.k || x.dataset.font) === k), box = el?.closest('.field');
+    if (!box) continue;
+    const t = document.createElement('button');
+    t.type = 'button'; t.className = 'link rst'; t.textContent = el.dataset.t === 'toggle' ? `${el.textContent}を戻す` : '戻す'; t.title = 'この項目をトラックの書式に戻す';
+    t.onclick = e => { e.preventDefault(); edit('字幕の書式をトラックに合わせる', () => { for (const x of list) setOver(x, k); }); };
+    box.firstElementChild.append(' ', t);
+  }
+}
 function genInspector(c) {
   if (c.kind === 'text') return sec('gtext', 'テキスト', 'Text', `<label class="field"><span>内容（&lt;b&gt;太字&lt;/b&gt; &lt;i&gt;斜体&lt;/i&gt; も使えます）</span><textarea class="in ta" data-k="text.content" data-t="str" rows="3" id="gContent" spellcheck="false">${esc(c.text.content)}</textarea></label>` + styleFields('text', c.text))
     + sec('gdeco', '色と装飾', 'Style', decoFields('text', c.text))
@@ -2715,10 +2765,11 @@ function genInspector(c) {
     + sec('ganim', 'アニメーション', 'Animation', animFields(c))
     + sec('gpreset', 'プリセット', 'Preset', `<div class="chips">${Object.entries(TEXT_PRESETS).map(([k, p]) => `<button type="button" class="chip" data-preset="${k}">${p.label}</button>`).join('')}</div><p class="hint">文字の内容はそのままで、書式と位置を切り替えます。</p>`);
   if (c.kind === 'subtitle') {
-    const tr = track(c.trackId), st = tr.subtitleStyle || (tr.subtitleStyle = defaultSubStyle());
+    const tr = track(c.trackId);
+    tr.subtitleStyle ||= defaultSubStyle();
     return sec('gtext', '字幕', 'Subtitle', `<label class="field"><span>内容</span><textarea class="in ta" data-k="text.content" data-t="str" rows="3" id="gContent" spellcheck="false">${esc(c.text.content)}</textarea></label>
       <p class="hint">長い字幕は画面の幅の 90% で自動で折り返します。</p>`)
-      + sec('substyle', `${esc(trackName(tr))} の書式`, 'Track style', `<div data-target="track">${styleFields('', st)}${decoFields('', st)}${fNum('marginBottom', '下からの位置（px）', st.marginBottom ?? 60, 0, 5000)}</div><p class="hint">このトラックのすべての字幕に効きます。</p>`)
+      + subStyleSec([c])
       + sec('ganim', 'アニメーション', 'Animation', animFields(c));
   }
   if (c.kind === 'shape') {
@@ -2738,14 +2789,15 @@ function genInspector(c) {
     + sec('ganim', 'アニメーション', 'Animation', animFields(c));
   return '';
 }
-function bindGen(c) {
+function bindGen(c, list = [c]) {
   const root = $('#insp');
   let before = null;
   const start = () => { if (!before) before = snapState(); };
   const label = { text: 'テキストの編集', subtitle: '字幕の編集', shape: '図形の編集', color: 'カラーの編集', censor: 'モザイクの編集' }[c.kind] || 'クリップの編集';
   const commit = () => { if (before && before !== snapState()) pushUndo(label, before); before = null; renderTimeline(); };
   const live = () => { if (!P.playing) renderStill(); scheduleTimeline(); };
-  const targetOf = el => el.closest('[data-target="track"]') ? track(c.trackId).subtitleStyle : c;
+  const scope = el => el.closest('[data-target]')?.dataset.target, targetOf = el => (scope(el) === 'track' ? track(c.trackId).subtitleStyle : scope(el) === 'over' ? subStyle(c) : c);
+  const put = (el, k, v) => { if (scope(el) === 'over') for (const x of list) setOver(x, k, v); else setPath(targetOf(el), k, v); };
   const val = el => el.dataset.t === 'num' ? (+el.value || 0) : el.value;
   for (const el of $$('[data-k]', root)) {
     const k = el.dataset.k;
@@ -2753,8 +2805,7 @@ function bindGen(c) {
     if (el.tagName === 'BUTTON') {
       el.onclick = () => {
         start();
-        const tgt = targetOf(el);
-        setPath(tgt, k, el.dataset.t === 'toggle' ? !getPath(tgt, k) : el.dataset.v);
+        put(el, k, el.dataset.t === 'toggle' ? !getPath(targetOf(el), k) : el.dataset.v);
         commit(); live(); renderInspector();
       };
       continue;
@@ -2763,19 +2814,19 @@ function bindGen(c) {
     el.addEventListener('pointerdown', start);
     el.addEventListener('input', () => {
       start();
-      setPath(targetOf(el), k, val(el));
+      put(el, k, val(el));
       if (el.type === 'color') el.nextElementSibling.textContent = el.value;
       live();
     });
     el.addEventListener('change', () => {
       if (k === 'shape.type' || k === 'fit' || k.startsWith('anim.')) { commit(); renderInspector(); return; }
       commit();
+      if (scope(el) === 'over') markOver(list);
     });
   }
   for (const b of $$('[data-font]', root)) b.onclick = () => {
-    const tgt = b.closest('[data-target="track"]') ? track(c.trackId).subtitleStyle : c;
     const k = b.dataset.font;
-    pickFont(getPath(tgt, k), name => { const bf = snapState(); setPath(tgt, k, name); loadFont(name).then(() => { if (!P.playing) renderStill(); }); pushUndo('フォントの変更', bf); renderInspector(); renderStill(); });
+    pickFont(getPath(targetOf(b), k), name => { const bf = snapState(); put(b, k, name); loadFont(name).then(() => { if (!P.playing) renderStill(); }); pushUndo('フォントの変更', bf); renderInspector(); renderStill(); });
   };
   for (const b of $$('[data-center]', root)) b.onclick = () => {
     const { width: W, height: H } = S.project.settings;
@@ -4400,6 +4451,7 @@ const ATTRS = [
   ['shape', '図形の見た目', c => c.shape, ['shape'], null],
   ['speed', '速度', c => isMedia(c), [], null],
   ['audio', '音量・パン・フェード', c => isAudioClip(c) && c.audio, [], /^audio\./],
+  ['sub', '字幕の書式', c => c.kind === 'subtitle' && c.text, [], null],
 ];
 function pasteAttrsTo(src, dst, keys) {
   const J = v => JSON.parse(JSON.stringify(v)), sp = (dst.speed || 1) / (src.speed || 1);
@@ -4414,13 +4466,14 @@ function pasteAttrsTo(src, dst, keys) {
   if (has('filters')) { dst.filters = J(src.filters); kfs(ATTRS[3][4]); }
   if (has('anim')) dst.anim = J(src.anim);
   if (has('style')) dst.text = { ...J(src.text), content: dst.text.content };
+  if (has('sub')) for (const k of SUB_KEYS) setOver(dst, k, getPath(src._sub, k)); // 写した先のトラックの書式と違うところだけを持つ
   if (has('shape')) dst.shape = { ...J(src.shape), type: dst.shape.type, w: dst.shape.w, h: dst.shape.h };
   if (has('audio')) { dst.audio = { ...J(src.audio), pitch: dst.audio.pitch }; if (!dst.audio.pitch) delete dst.audio.pitch; delete dst.duck; if (src.duck) dst.duck = J(src.duck); kfs(ATTRS[8][4]); const l = clipDur(dst); dst.audio.fadeIn = Math.min(dst.audio.fadeIn || 0, l); dst.audio.fadeOut = Math.min(dst.audio.fadeOut || 0, l - dst.audio.fadeIn); }
 }
 let attrKeys = null; // 前に選んだ組み合わせ
 function showPasteAttrs() {
   if (!CB) { toast('先に、設定を写したいクリップをコピーしてください'); return; }
-  const srcs = CB.items.map(i => ({ ...i.clip, _au: i.type === 'audio' })), as = c => (c._au ? 'a' : 'v');
+  const srcs = CB.items.map(i => ({ ...i.clip, _au: i.type === 'audio', _sub: i.sub })), as = c => (c._au ? 'a' : 'v');
   const list = editable([...new Set(selClips().flatMap(c => [c, ...partners(c)]))]);
   if (!list.length) { toast('設定を写す先のクリップを選んでください'); return; }
   const pickSrc = dst => srcs.find(s => as(s) === (isAudioClip(dst) ? 'a' : 'v') && (isMedia(s) ? isMedia(dst) : true)) || null;
@@ -4773,7 +4826,7 @@ function renderTimeline() {
       const label = clipLabel(c);
       const body = c.kind === 'color' ? `<div class="body" style="background:${esc(c.color)}"></div>` : `<div class="body"><span class="tx">${esc(c.kind === 'text' ? stripTags(c.text.content).replace(/\n/g, ' ') : c.kind === 'shape' ? '' : '')}</span></div>`;
       return `<div class="${cls}" data-id="${c.id}" style="left:${c.start * S.pps}px;width:${Math.max(2, clipDur(c) * S.pps)}px" title="${esc(label)}">
-        <div class="band">${icon(ic)}<span>${esc(label)}</span></div>${body}${kfMarks(c)}</div>`;
+        <div class="band">${icon(ic)}<span>${esc(label)}</span>${overKeys(c).length ? icon('text') : ''}</div>${body}${kfMarks(c)}</div>`;
     }
     const m = mediaById(c.mediaId), au = isAudioClip(c);
     const cls = ['clip', au && 'au', S.sel.has(c.id) && 'sel', c.disabled && 'off', S.dragIds?.has(c.id) && 'drag', c.audio?.muted && au && 'off'].filter(Boolean).join(' ');
@@ -5646,6 +5699,7 @@ function renderInspector() {
       ['状態', c.disabled ? '無効（表示されません）' : '有効'],
     ])) + genInspector(c);
     bindGen(c);
+    if (c.kind === 'subtitle') bindSubStyle([c]);
     bindKfRows(c, c.kind === 'censor' ? 'モザイクの範囲' : 'モーション');
     bindMotionExtras(c);
     return;
@@ -5676,6 +5730,7 @@ function renderInspector() {
     ]) + `<p class="hint">Ctrl+G でグループ化、Shift+E で有効 / 無効を切り替えられます。</p>`)
       + (sel.some(isAudioClip) ? sec('audio', '音声', 'Audio', normRow(null) + `<p class="hint">選んでいる音声クリップすべての音量をそろえます。</p>`) : '');
     if (sel.some(isAudioClip)) bindNorm(sel.filter(isAudioClip));
+    if (sel.every(c => c.kind === 'subtitle')) { el.insertAdjacentHTML('beforeend', subStyleSec(sel)); bindGen(sel[0], sel); bindSubStyle(sel); }
   } else if (S.selMedia && mediaById(S.selMedia)) {
     el.innerHTML = sec('media', '素材', 'Source', mediaKv(mediaById(S.selMedia)));
   } else {

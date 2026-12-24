@@ -474,7 +474,10 @@ Imagedit の「moviedit に送る…」で「写真の色」を選ぶと、色�
 ### 6.6 字幕ファイル（SRT / VTT）
 
 - **読み込み**: SRT / VTT ファイルを開くと、新しい字幕トラックを作り、字幕 1 件ごとに 1 つの字幕クリップとして配置する
-  - 書式は字幕トラック単位で持ち（既定は「字幕風」プリセット）、トラック内の全クリップに一括で効く。クリップごとの上書きは未作成（§15）
+  - 書式は字幕トラック単位で持ち（既定は「字幕風」プリセット）、トラック内の全クリップに一括で効く
+  - **字幕 1 つごとの書式**: インスペクターの「書式を変える範囲」で「この字幕だけ」を選ぶと、その字幕だけの書式にできる（フォント・大きさ・色・縁取り・影・背景ボックス・揃え・下からの位置など、トラックと同じ項目）。変えた項目だけを字幕が持ち（`text.over`）、変えていない項目はトラックの書式に付いていく。項目ごとの「戻す」と、まとめて「トラックの書式に戻す」がある。書式を持つ字幕は、クリップの帯の右端に文字の印が付く
+  - 字幕を 2 つ以上選ぶと、選んだ字幕の書式をまとめて変えられる。「効果だけを貼り付け」（`Ctrl+Alt+V`）の「字幕の書式」で、ほかの字幕に写せる（トラックの書式が違っても、見た目が同じになるように写す）
+  - SRT / VTT には文字だけを書き出す（書式は出ない）
   - 字幕トラックの上で `Ctrl+K` などの分割・トリミング・移動は通常のクリップと同じように使える
   - 字幕トラックは新規作成もでき、手で字幕を打ち込める
   - 文字コードは UTF-8 を基本とし、Shift_JIS も自動判別して読める
@@ -688,7 +691,8 @@ project = {
     blurFill: { blur, darken },
     filters: { brightness, contrast, saturate, hue, temperature, blur, vignette, vignetteSize, grayscale, sepia, invert },
     audio: { volume, fadeIn, fadeOut, muted, pan, gain },   // gain はノーマライズの補正値（dB）
-    text: { content, font, size, bold, italic, color, stroke, shadow, box, align, lineHeight, letterSpacing },
+    text: { content, over,   // over は字幕だけ。トラックの書式と違うところ { 'stroke.width': 4, … }
+            font, size, bold, italic, color, stroke, shadow, box, align, lineHeight, letterSpacing },
     shape: { type, fill, fillOpacity, stroke, strokeWidth, radius, lineCap },
     color: "#000000",
     censor: { mode: "mosaic"|"blur"|"fill", form: "rect"|"ellipse", strength, x, y, w, h },
@@ -728,7 +732,6 @@ project = {
 
 **第 1 回: 編集と作業**（設計は §16）
 
-- 字幕 1 つごとの書式（§6.6）
 - モザイク・ぼかしの「角のぼかし」（§6.8）
 - 操作履歴の一覧、ショートカットの変更、素材ビンのフォルダー
 - ロール編集、スライド編集、ソースモニター
@@ -829,7 +832,7 @@ project.tabs = [ID]             // タイムラインのタブ
 
 ### 16.4 作る順番
 
-1. トラックの名前・並べ替え・高さ（済）→ 字幕 1 つごとの書式 → 角のぼかし
+1. トラックの名前・並べ替え・高さ→ 字幕 1 つごとの書式（ここまで済）→ 角のぼかし
 2. 操作履歴の一覧 → ショートカットの変更（新しいツールのキーを足す前に）→ 素材ビンのフォルダー
 3. 時刻の変換をまとめる → ロール編集・スライド編集
 4. コマの一覧を先に作る形に直す → ソースモニター
