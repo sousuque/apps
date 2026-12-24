@@ -1878,7 +1878,17 @@ const I18N=EN?{
 "{}「{}」：「{}」を開くと差し替わります":"{} “{}”: open “{}” to update it",
 "{}「{}」（差し替え先の作品がありません）":"{} “{}” (its design is no longer here)",
 "新しい作品にする":"Make a new design",
-"受け取らない":"Discard"
+"受け取らない":"Discard",
+"スキュー":"Skew",
+"スキュー {}":"Skew {}",
+"スキューを解除":"Remove skew",
+"横の比率":"H. scale",
+"横の比率を変更":"Change horizontal scale",
+"傾けるオブジェクトを選んでください":"Select something to skew",
+"これ以上は傾けられません":"Can't skew any further",
+"横の傾き（マイナスで上が右へ倒れる）":"Horizontal skew (negative leans the top to the right)",
+"縦の傾き（プラスで右が下がる）":"Vertical skew (positive lowers the right side)",
+"枠の辺のつまみをドラッグして傾ける。Shift で 15° ごと、Alt で中心を基準に。Enter で終了":"Drag the handle on a side to skew. Shift for 15° steps, Alt to skew from the center. Enter to finish",
 }:{};
 function tr(s){
   if(!EN||typeof s!=='string')return s;
@@ -2052,17 +2062,68 @@ function migrate(doc){
 function center(n){return{x:n.x+n.w/2,y:n.y+n.h/2}}
 function toDoc(n,lx,ly){
   const c=center(n),a=n.rotation*D2R,cs=Math.cos(a),sn=Math.sin(a);
+  if(isSkewed(n)){const L=linOf(n),x=lx-n.w/2,y=ly-n.h/2;return{x:c.x+L[0]*x+L[2]*y,y:c.y+L[1]*x+L[3]*y}}
   const x=(lx-n.w/2)*(n.flipX?-1:1),y=(ly-n.h/2)*(n.flipY?-1:1);
   return{x:c.x+x*cs-y*sn,y:c.y+x*sn+y*cs};
 }
 function toLocal(n,p){
   const c=center(n),a=-n.rotation*D2R,cs=Math.cos(a),sn=Math.sin(a);
   const dx=p.x-c.x,dy=p.y-c.y;
+  if(isSkewed(n)){const L=linOf(n),k=L[0]*L[3]-L[1]*L[2]||1e-12;return{x:(L[3]*dx-L[2]*dy)/k+n.w/2,y:(L[0]*dy-L[1]*dx)/k+n.h/2}}
   let x=dx*cs-dy*sn,y=dx*sn+dy*cs;
   if(n.flipX)x=-x;if(n.flipY)y=-y;
   return{x:x+n.w/2,y:y+n.h/2};
 }
 function corners(n){return[toDoc(n,0,0),toDoc(n,n.w,0),toDoc(n,n.w,n.h),toDoc(n,0,n.h)]}
+/* ---------- スキュー ----------
+   skewX・skewY（度。向きは SVG・CSS と同じ）と stretch（横の倍率。回転した文字を傾けたときだけ使う）を持つものの行列は
+   「回転 × スキュー × 反転 × 横の倍率」。どれもないものは、今までどおり回転と反転だけで計算する */
+const isSkewed=n=>!!(n.skewX||n.skewY||n.stretch);
+const SKEW_MAX=80;
+function linOf(n){
+  const a=(n.rotation||0)*D2R,cs=Math.cos(a),sn=Math.sin(a),tx=Math.tan((n.skewX||0)*D2R),ty=Math.tan((n.skewY||0)*D2R),fx=(n.flipX?-1:1)*(n.stretch||1),fy=n.flipY?-1:1;
+  return[(cs-sn*ty)*fx,(sn+cs*ty)*fx,(cs*tx-sn)*fy,(sn*tx+cs)*fy];
+}
+/* 回転・反転・スキューだけを写し取る */
+function xfOf(n){const o={rotation:n.rotation,flipX:n.flipX,flipY:n.flipY};for(const k of['skewX','skewY','stretch'])if(n[k])o[k]=n[k];return o}
+function putSkew(n,k,v){if(Math.abs(v)<1e-7)delete n[k];else n[k]=v}
+const linPt=(A,o,p)=>({x:o.x+A[0]*(p.x-o.x)+A[2]*(p.y-o.y),y:o.y+A[1]*(p.x-o.x)+A[3]*(p.y-o.y)});
+/* 線形の変形 A（[a,b,c,d]、裏返さないもの）を、点 o を中心に n へかける。結果は、回転・スキュー・大きさに分け直して持つ */
+function affineAbout(n,A,o){
+  const f=p=>linPt(A,o,p);
+  if(n.type==='connector'){for(const e of[n.from,n.to])Object.assign(e,f(e));n.bx=null;return}
+  if(n.type==='adjust'||n.type==='artboard')return;
+  if(n.type==='group'){mapPersp(n,f);n.children.forEach(k=>affineAbout(k,A,o));return}
+  if(n.type==='line'){const[a,b]=lineEnds(n);setLine(n,f(a),f(b));return}
+  const c=f(center(n)),L=linOf(n),sx=n.flipX?-1:1,sy=n.flipY?-1:1;
+  const B=[(A[0]*L[0]+A[2]*L[1])*sx,(A[1]*L[0]+A[3]*L[1])*sx,(A[0]*L[2]+A[2]*L[3])*sy,(A[1]*L[2]+A[3]*L[3])*sy];
+  const a=(n.rotation||0)*D2R,cs=Math.cos(a),sn=Math.sin(a),P=[cs*B[0]+sn*B[1],-sn*B[0]+cs*B[1],cs*B[2]+sn*B[3],-sn*B[2]+cs*B[3]],eps=1e-9*(Math.abs(P[0])+Math.abs(P[3]));
+  const solid_=n.type==='text'||n.type==='table';/* 縦横を別々に伸ばせないもの */
+  let kw,kh,st=1;
+  if(P[0]>0&&P[3]>0&&(solid_?Math.abs(P[0]-P[3])<=eps*1e3:Math.abs(P[1])<=eps||Math.abs(P[2])<=eps)){
+    /* 今の回転のままで表せる */
+    kw=P[0];kh=P[3];putSkew(n,'skewX',Math.atan(P[2]/P[3])/D2R);putSkew(n,'skewY',Math.atan(P[1]/P[0])/D2R);
+  }else{
+    kw=Math.hypot(B[0],B[1]);kh=(B[0]*B[3]-B[1]*B[2])/kw;
+    n.rotation=normAng(Math.atan2(B[1],B[0])/D2R);putSkew(n,'skewX',Math.atan2(B[0]*B[2]+B[1]*B[3],kw*kh)/D2R);delete n.skewY;
+  }
+  if(solid_){
+    st=kw/kh;if(Math.abs(st-1)<1e-6)delete n.stretch;else n.stretch=st;
+    kw=kh;
+    if(n.type==='table'){n.table.size=Math.max(1,n.table.size*kh);n.w*=kh;n.h*=kh}
+    else{
+      n.text.size=Math.max(1,n.text.size*kh);
+      if(isPathText(n)){n.text.offset=(n.text.offset||0)*kh;scaleSub(n.sub,kh,kh);n.w*=kh;n.h*=kh}
+      else if(n.text.autoW)applyLayout(n);
+      else{if(n.text.vertical)n.h*=kh;else n.w*=kh;applyLayout(n)}
+    }
+  }else{
+    n.w=Math.max(.5,n.w*kw);n.h=Math.max(.5,n.h*kh);
+    if(n.type==='image'){n.ix*=kw;n.iy*=kh;n.iw*=kw;n.ih*=kh}
+  }
+  n.x=c.x-n.w/2;n.y=c.y-n.h/2;
+  if(isPathText(n))fitPathText(n);
+}
 function ptsBounds(pts){let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const p of pts){if(p.x<x0)x0=p.x;if(p.y<y0)y0=p.y;if(p.x>x1)x1=p.x;if(p.y>y1)y1=p.y}return{x:x0,y:y0,w:x1-x0,h:y1-y0}}
 function unionB(list){list=list.filter(Boolean);if(!list.length)return null;let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const b of list){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.h)}return{x:x0,y:y0,w:x1-x0,h:y1-y0}}
 function bounds(n){
@@ -2073,7 +2134,7 @@ function flatBounds(n){
   if(n.type==='adjust'){const ab=artboardOf(n);return ab?{x:ab.x,y:ab.y,w:ab.w,h:ab.h}:{x:0,y:0,w:0,h:0}}
   if(n.type==='group'&&n.mask&&n.children.length)return bounds(n.children[0]);
   if(n.type==='group')return unionB(n.children.map(bounds))||{x:0,y:0,w:0,h:0};
-  if(n.type==='artboard'||!n.rotation)return{x:n.x,y:n.y,w:n.w,h:n.h};
+  if(n.type==='artboard'||!n.rotation&&!isSkewed(n))return{x:n.x,y:n.y,w:n.w,h:n.h};
   return ptsBounds(corners(n));
 }
 const bcenter=b=>({x:b.x+b.w/2,y:b.y+b.h/2});
@@ -2086,7 +2147,7 @@ function lineEnds(n){return[toDoc(n,0,0),toDoc(n,n.w,0)]}
 function setLine(n,a,b){
   const dx=b.x-a.x,dy=b.y-a.y;
   n.w=Math.max(Math.hypot(dx,dy),0.01);n.h=0;
-  n.rotation=Math.atan2(dy,dx)/D2R;n.flipX=n.flipY=false;
+  n.rotation=Math.atan2(dy,dx)/D2R;n.flipX=n.flipY=false;delete n.skewX;delete n.skewY;delete n.stretch;
   n.x=(a.x+b.x)/2-n.w/2;n.y=(a.y+b.y)/2;
 }
 function translate(n,dx,dy){
@@ -2109,6 +2170,8 @@ function scaleAbout(n,sx,sy,o){
   if(n.type==='line'){const[a,b]=lineEnds(n);const f=p=>({x:o.x+(p.x-o.x)*sx,y:o.y+(p.y-o.y)*sy});setLine(n,f(a),f(b));return}
   const c=center(n),nc={x:o.x+(c.x-o.x)*sx,y:o.y+(c.y-o.y)*sy};
   const a=((n.rotation%180)+180)%180;let kw,kh;
+  /* 傾いたものと、回転した図形を縦横ちがう比率で伸ばすときは、スキューを使って正しい形にする */
+  if(isSkewed(n)||n.type!=='text'&&n.type!=='table'&&Math.abs(Math.abs(sx)-Math.abs(sy))>1e-9&&Math.min(a%90,90-a%90)>=1){affineAbout(n,[Math.abs(sx),0,0,Math.abs(sy)],o);return}
   if(a<1||a>179){kw=sx;kh=sy}else if(Math.abs(a-90)<1){kw=sy;kh=sx}else{kw=kh=Math.sqrt(Math.abs(sx*sy))}
   kw=Math.abs(kw);kh=Math.abs(kh);
   if(isPathText(n)){
@@ -2136,6 +2199,7 @@ function flipAround(n,axis,c){
   const nc=axis==='h'?{x:2*c.x-cc.x,y:cc.y}:{x:cc.x,y:2*c.y-cc.y};
   n.x=nc.x-n.w/2;n.y=nc.y-n.h/2;n.rotation=normAng(-n.rotation);
   if(axis==='h')n.flipX=!n.flipX;else n.flipY=!n.flipY;
+  if(n.skewX)n.skewX=-n.skewX;if(n.skewY)n.skewY=-n.skewY;
 }
 
 /* ---------- 縦書き ---------- */
@@ -2282,8 +2346,8 @@ function svgVText(X,raw,M){
   if(Array.isArray(d.strokes))n.strokes=d.strokes.filter(k=>k).map(k=>mkStroke(color(k.color),num(k.width,1,0,1000)*D.sy,{alpha:num(k.alpha,1,0,1),align:['inside','center','outside'].includes(k.align)?k.align:'outside',visible:k.visible!==false}));
   n.w=num(d.w,100,1,1e5);n.h=num(d.h,100,1,1e5);
   const c=mPt(M,n.w/2,n.h/2);
-  n.h*=D.sy;const L=layoutText(n);n.w=L.w;n.h=L.h;
-  Object.assign(n,{x:c.x-n.w/2,y:c.y-n.h/2,rotation:D.rotation,flipX:D.flipX,flipY:D.flipY,name:n.text.content.replace(/\s+/g,' ').slice(0,20)});
+  n.h*=D.sy;const L=layoutText(n);n.w=L.w;n.h=L.h;if(D.skewX&&Math.abs(D.sx/D.sy-1)>1e-3)n.stretch=D.sx/D.sy;
+  Object.assign(n,{x:c.x-n.w/2,y:c.y-n.h/2,...xfOf(D),name:n.text.content.replace(/\s+/g,' ').slice(0,20)});
   return n;
 }
 /* レイアウトの結果に箱を合わせる。横書きの枠は幅、縦書きの枠は高さを保つ */
@@ -2457,6 +2521,7 @@ function checkerPattern(c,z){
 function applyT(c,n){
   const cx=n.x+n.w/2,cy=n.y+n.h/2;
   c.translate(cx,cy);
+  if(isSkewed(n)){const L=linOf(n);c.transform(L[0],L[1],L[2],L[3],0,0);c.translate(-n.w/2,-n.h/2);return}
   if(n.rotation)c.rotate(n.rotation*D2R);
   if(n.flipX||n.flipY)c.scale(n.flipX?-1:1,n.flipY?-1:1);
   c.translate(-n.w/2,-n.h/2);
@@ -2687,7 +2752,7 @@ function dragDynamic(){
     case 'move':return drag.moved?drag.ids:null;
     case 'resize':case 'rotate':case 'lineend':case 'anc-move':case 'anc-handle':
       return drag.n?[drag.n.id]:drag.orig?drag.orig.map(q=>q.id):S.sel;
-    case 'mresize':return drag.orig.map(q=>q.id);
+    case 'mresize':case 'skew':return drag.orig.map(q=>q.id);
     case 'paint':return S.paint&&S.paint.n?[S.paint.n.id]:null;
   }
   return null;
@@ -2858,7 +2923,8 @@ function drawOverlay(c,w,h){
         if(!f.locked&&!isMoving())for(const p of[a,b])drawHandle(c,p,true);
       }else{
         polyPath(c,f.pts.map(p=>d2s(p.x,p.y)));c.stroke();
-        if(!f.locked&&!isMoving()){
+        if(S.skewing&&!f.locked&&!isMoving())drawSkewHandles(c,f);
+        else if(!f.locked&&!isMoving()){
           const H=handlePts(f);
           if(H.rot){c.beginPath();c.moveTo(H._tm.x,H._tm.y);c.lineTo(H.rot.x,H.rot.y);c.stroke();c.beginPath();c.arc(H.rot.x,H.rot.y,4.5,0,Math.PI*2);c.fillStyle=C.bg;c.fill();c.stroke()}
           for(const k of['nw','n','ne','e','se','s','sw','w'])if(H[k])drawHandle(c,H[k]);
@@ -2887,7 +2953,7 @@ function drawHandle(c,p,round){
   if(round){c.beginPath();c.arc(p.x,p.y,r+.5,0,Math.PI*2);c.fill();c.stroke();return}
   c.fillRect(Math.round(p.x-r)+.5,Math.round(p.y-r)+.5,r*2,r*2);c.strokeRect(Math.round(p.x-r)+.5,Math.round(p.y-r)+.5,r*2,r*2);
 }
-function isMoving(){return drag&&(drag.mode==='move'&&drag.moved||drag.mode==='rotate')}
+function isMoving(){return drag&&(drag.mode==='move'&&drag.moved||drag.mode==='rotate'||drag.mode==='skew')}
 
 /* ---------- 定規 ---------- */
 function currentArtboard(){
@@ -3044,7 +3110,8 @@ function handleCursor(h,f){
   if(h==='p1'||h==='p2')return 'crosshair';
   const v={n:[0,-1],s:[0,1],e:[1,0],w:[-1,0],ne:[1,-1],nw:[-1,-1],se:[1,1],sw:[-1,1]}[h];
   let x=v[0],y=v[1];
-  if(f.single){const n=f.n;if(n.flipX)x=-x;if(n.flipY)y=-y;const a=n.rotation*D2R;[x,y]=[x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)]}
+  if(f.single&&isSkewed(f.n)){const L=linOf(f.n);[x,y]=[L[0]*x+L[2]*y,L[1]*x+L[3]*y]}
+  else if(f.single){const n=f.n;if(n.flipX)x=-x;if(n.flipY)y=-y;const a=n.rotation*D2R;[x,y]=[x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)]}
   let ang=Math.atan2(y,x)/D2R;ang=((ang%180)+180)%180;
   return['ew-resize','nwse-resize','ns-resize','nesw-resize'][Math.round(ang/45)%4];
 }
@@ -3109,6 +3176,7 @@ function select(ids){
   if(S.warp&&!(ids.length===1&&ids[0]===S.warp.id))endWarp();
   S.sel=[...new Set(ids)].filter(id=>IDX.has(id));
   /* 変形した中身を直し終えたら、変形した表示に戻す */
+  if(!S.sel.length)S.skewing=false;
   if(!S.sel.length&&S.entered){let g=N(S.entered);while(g&&!g.persp)g=parentOf(g);if(g)S.entered=null}
   if(S.entered){const g=N(S.entered);if(!g||!S.sel.every(id=>isDesc(N(id),S.entered)))S.entered=null}
   if(S.cropping&&!S.sel.includes(S.cropping))endCrop();
@@ -3188,13 +3256,14 @@ function downSelect(e,sp,dp){
     const n=warpTarget(),i=n?hitCorner(sp,n):null;
     if(i!=null){startWarpDrag(n,i,dp,'distort',true);return}
   }
+  if(S.tool==='select'&&(S.skewing||e.ctrlKey||e.metaKey)){const h=hitSkew(sp);if(h){startSkew(h,dp);return}}
   if(S.tool==='select'){const pt=hitPtHandle(sp);if(pt){drag={mode:'tstart',n:pt,moved:false};return}}
   if(S.tool==='select'){const ch=hitConnHandle(sp);if(ch){startConnDrag(ch,dp);return}}
   if(S.tool==='select'){const gi=hitGuide(sp);if(gi>=0){drag={mode:'guide',idx:gi};return}}
   const f=selFrame();
   if(f&&!f.locked&&f.kind!=='conn'){
     const h=hitHandle(sp,f);
-    if(h){
+    if(h&&!S.skewing){
       if(h==='rot')startRotate(dp,f);
       else if(h==='p1'||h==='p2')drag={mode:'lineend',n:f.n,which:h,o:clone(f.n),T:snapTargets(exclSet(S.sel))};
       else startResize(h,f);
@@ -3259,7 +3328,7 @@ function startResize(h,f){
 function doResize(d,dp,e){
   const o=d.o,n=d.n,hx=HX[d.h],hy=HY[d.h],alt=e.altKey;
   let p=dp;SNAPLINES=[];
-  if(!o.rotation&&!o.flipX&&!o.flipY)p=snapPt(dp,d.T,hx!==.5,hy!==.5);
+  if(!o.rotation&&!o.flipX&&!o.flipY&&!isSkewed(o))p=snapPt(dp,d.T,hx!==.5,hy!==.5);
   const l=toLocal(o,p);
   let W=o.w,H=o.h;
   if(hx!==.5)W=alt?Math.abs(l.x-o.w/2)*2:(hx===1?l.x:o.w-l.x);
@@ -3323,6 +3392,37 @@ function doRotate(d,dp,e){
   }
   requestRender();renderPropsSoon();
 }
+/* 枠の辺の中ほどにあるつまみを引いて傾ける。反対側の辺は動かさない（Alt で中心を基準にする） */
+function skewFrame(){const f=selFrame();return f&&f.kind==='box'&&!f.locked&&!selNodes().some(n=>n.type==='artboard')?f:null}
+function skewPts(f){const P=f.pts,m=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});return{n:m(P[0],P[1]),e:m(P[1],P[2]),s:m(P[2],P[3]),w:m(P[3],P[0])}}
+function hitSkew(sp){
+  const f=skewFrame();if(!f)return null;const P=skewPts(f),r=S.touch?14:8;
+  return ['n','e','s','w'].find(k=>dist(sp,d2s(P[k].x,P[k].y))<=r)||null;
+}
+function startSkew(h,dp){
+  const f=skewFrame(),P=skewPts(f),ns=selNodes().filter(n=>n.type!=='adjust');
+  drag={mode:'skew',h,start:dp,moved:false,orig:ns.map(n=>({id:n.id,data:clone(n)})),pts:f.pts.map(p=>({...p})),at:P};
+}
+function doSkew(d,dp,e){
+  if(!d.moved){if(Math.hypot(dp.x-d.start.x,dp.y-d.start.y)*S.view.z<2)return;d.moved=true}
+  const vert=d.h==='n'||d.h==='s',Q=d.pts,un=(a,b)=>{const l=dist(a,b)||1;return{x:(b.x-a.x)/l,y:(b.y-a.y)/l,l}};
+  /* u は動かす辺の向き、v はもう一方の辺。v を u の向きにずらす */
+  const u=vert?un(Q[0],Q[1]):un(Q[0],Q[3]),v=vert?un(Q[0],Q[3]):un(Q[0],Q[1]),sg=d.h==='n'||d.h==='w'?-1:1;
+  let k=((dp.x-d.start.x)*u.x+(dp.y-d.start.y)*u.y)*sg/v.l*(e.altKey?2:1),ang=Math.atan(k)/D2R;
+  if(e.shiftKey)ang=Math.round(ang/15)*15;
+  ang=clamp(ang,-SKEW_MAX,SKEW_MAX);k=Math.tan(ang*D2R);
+  const D=u.x*v.y-u.y*v.x;if(Math.abs(D)<1e-6)return;
+  /* A·u = u、A·v = v + k·u */
+  const w=[v.x+k*u.x,v.y+k*u.y],A=[(u.x*v.y-w[0]*u.y)/D,(u.y*v.y-w[1]*u.y)/D,(-u.x*v.x+w[0]*u.x)/D,(-u.y*v.x+w[1]*u.x)/D];
+  const opp={n:'s',s:'n',e:'w',w:'e'}[d.h],o=e.altKey?{x:(d.at[d.h].x+d.at[opp].x)/2,y:(d.at[d.h].y+d.at[opp].y)/2}:d.at[opp];
+  for(const it of d.orig){const fresh=clone(it.data);replaceNode(it.id,fresh);reindex();if(Math.abs(ang)>1e-6)affineAbout(fresh,A,o)}
+  reindex();badgeAt(fmtNum(ang,1)+'°');requestRender();renderPropsSoon();
+}
+function startSkewMode(){if(!skewFrame()){toast('傾けるオブジェクトを選んでください',true);return}endWarp();if(S.cropping)endCrop();if(S.tool!=='select')setTool('select');S.skewing=true;requestRender();updateCtx()}
+function endSkewMode(){if(!S.skewing)return false;S.skewing=false;requestRender();updateCtx();return true}
+const skewables=()=>{const out=[];const scan=n=>{if(n.children&&n.type!=='artboard')n.children.forEach(scan);else if(isSkewed(n)&&!n.locked)out.push(n)};selNodes().forEach(scan);return out};
+function resetSkew(){const ns=skewables();if(!ns.length)return;ns.forEach(n=>{delete n.skewX;delete n.skewY;delete n.stretch});commit('スキューを解除')}
+function drawSkewHandles(c,f){const P=skewPts(f);for(const k in P){const p=d2s(P[k].x,P[k].y),r=S.touch?7:5.5;c.beginPath();c.moveTo(p.x,p.y-r);c.lineTo(p.x+r,p.y);c.lineTo(p.x,p.y+r);c.lineTo(p.x-r,p.y);c.closePath();c.fillStyle=C.bg;c.fill();c.stroke()}}
 function constrain45(from,p){const a=Math.atan2(p.y-from.y,p.x-from.x),st=Math.round(a/(Math.PI/4))*(Math.PI/4),L=Math.hypot(p.x-from.x,p.y-from.y);return{x:from.x+Math.cos(st)*L,y:from.y+Math.sin(st)*L}}
 function doLineEnd(d,dp,e){
   const[a,b]=lineEnds(d.o);const fixed=d.which==='p1'?b:a;
@@ -3424,6 +3524,7 @@ function onMove(e){
     case 'warp':doWarp(drag,dp,e);break;
     case 'mresize':doMResize(drag,dp,e);break;
     case 'rotate':doRotate(drag,dp,e);break;
+    case 'skew':doSkew(drag,dp,e);break;
     case 'lineend':doLineEnd(drag,dp,e);break;
     case 'create':doCreate(drag,dp,e);break;
     case 'textbox':drag.b=dp;MARQUEE=normRect(drag.a,dp);requestRender();break;
@@ -3462,6 +3563,7 @@ function onUp(e){
       break;
     case 'resize':case 'mresize':commit('サイズを変更');break;
     case 'rotate':commit('回転');break;
+    case 'skew':if(d.moved)commit('スキュー');break;
     case 'warp':if(d.direct&&d.moved)commit(WARP_NAMES[d.kind]);else renderProps();break;
     case 'lineend':commit('線を編集');break;
     case 'create':endCreate(d);break;
@@ -3495,7 +3597,7 @@ function cancelDrag(){
   const m=drag.mode;drag=null;SNAPLINES=[];BADGE=null;MARQUEE=null;ZOOMBOX=null;
   if(m==='paint')S.paint=null;
   if(m==='warp')S.warp=null;
-  if(['warp','move','resize','mresize','rotate','lineend','create','guide','crop-resize','crop-move','paint','pen-h','anc-move','anc-handle','wt','bucket','tstart','conn-new','conn-end','conn-bend'].includes(m)){const sel=[...S.sel];restore(S.hi);S.sel=sel.filter(id=>IDX.has(id));afterSel()}
+  if(['warp','move','resize','mresize','rotate','skew','lineend','create','guide','crop-resize','crop-move','paint','pen-h','anc-move','anc-handle','wt','bucket','tstart','conn-new','conn-end','conn-bend'].includes(m)){const sel=[...S.sel];restore(S.hi);S.sel=sel.filter(id=>IDX.has(id));afterSel()}
   requestRender();
 }
 function zoomStepAt(dir,sx,sy){
@@ -3513,7 +3615,8 @@ function updateHover(sp,dp,e){
     if(t==='select'&&hitConnHandle(sp)){cur='pointer';setHover(null)}
     else if(t==='select'&&hitPtHandle(sp)){cur='ew-resize';setHover(null)}
     else if(S.warp&&N(S.warp.id)&&hitCorner(sp,N(S.warp.id))!=null){cur='crosshair';setHover(null)}
-    else if(h&&!S.warp){cur=handleCursor(h,f);setHover(null)}
+    else if(t==='select'&&(S.skewing||e.ctrlKey||e.metaKey)&&hitSkew(sp)){cur=handleCursor({n:'e',s:'e',e:'n',w:'n'}[hitSkew(sp)],f);setHover(null)}
+    else if(h&&!S.warp&&!S.skewing){cur=handleCursor(h,f);setHover(null)}
     else if(S.cropping&&N(S.cropping)&&hitBox(N(S.cropping),dp)){cur='move';setHover(null)}
     else if(t==='select'&&hitGuide(sp)>=0){cur=S.doc.guides[hitGuide(sp)].axis==='x'?'ew-resize':'ns-resize';setHover(null)}
     else{const lab=hitLabel(sp);const n=lab||(t==='artboard'?artboardAt(dp):pickAt(dp,e.ctrlKey||e.metaKey));setHover(n?n.id:null)}
@@ -3634,7 +3737,7 @@ function positionTextEdit(){
   const col=fill?(fill.type==='solid'?fill.color:fill.stops[0].color):C.ink;
   Object.assign(ta.style,{left:p.x+'px',top:p.y+'px',width:Math.max(4,(n.w+(v?room:extra))*z+2)+'px',height:Math.max(4,(n.h+(v?extra:0))*z+2)+'px',writingMode:v?'vertical-rl':'horizontal-tb',
     font:fontStr(t,z),lineHeight:t.size*t.lineHeight*z+'px',letterSpacing:t.size*t.tracking/1000*z+'px',textAlign:t.align,color:col,
-    whiteSpace:t.autoW?'pre':'pre-wrap',transform:`rotate(${n.rotation}deg) scale(${n.flipX?-1:1},${n.flipY?-1:1})`,
+    whiteSpace:t.autoW?'pre':'pre-wrap',transform:isSkewed(n)?`matrix(${linOf(n).join()},0,0)`:`rotate(${n.rotation}deg) scale(${n.flipX?-1:1},${n.flipY?-1:1})`,
     textDecoration:[t.underline?'underline':'',t.strike?'line-through':''].join(' ').trim()||'none'});
 }
 ta.addEventListener('input',()=>{const n=N(S.editing);if(!n)return;if(isPathText(n)&&/\n/.test(ta.value))ta.value=ta.value.replace(/\n/g,' ');n.text.content=ta.value;fitText(n);positionTextEdit();renderPropsSoon()});
@@ -3750,6 +3853,7 @@ function buildToolbar(){
 function setTool(t){
   if(S.editing)finishTextEdit();
   if(S.warp&&t!=='select')endWarp();
+  S.skewing=false;
   if(S.pen&&t!=='pen')penFinish();
   S.penHint=null;S.paintHover=null;S.wtHover=null;S.connHover=null;
   if(S.cropping&&t!=='crop')endCrop();
@@ -3772,6 +3876,7 @@ function updateCtx(){
   if(S.editing){name='テキスト';hint='テキストを編集中。Esc または枠の外をクリックで確定'}
   else if(S.cropping){name='切り抜き';hint='枠の端をドラッグで範囲を調整、内側をドラッグで画像を動かす。Enter で確定';opts.append(el('button',{class:'btn sm',type:'button',onclick:()=>endCrop()},'完了'))}
   else if(S.warp){name=WARP_NAMES[S.warp.kind];hint=tr(S.warp.kind==='persp'?'角をドラッグすると、対になる角が対称に動きます。':'角を自由にドラッグ。Shift で水平・垂直に限定。')+(EN?' ':'')+tr('Enter で確定、Esc で取り消し');opts.append(el('button',{class:'btn sm',type:'button',onclick:()=>endWarp()},'完了'))}
+  else if(S.skewing){name='スキュー';hint='枠の辺のつまみをドラッグして傾ける。Shift で 15° ごと、Alt で中心を基準に。Enter で終了';opts.append(el('button',{class:'btn sm',type:'button',onclick:endSkewMode},'完了'))}
   else if(S.entered&&S.tool==='select'){hint='グループの中を編集中。Esc でグループに戻る'}
   if(S.tool==='bucket'){
     const sw=swatchEl({type:'solid',color:S.lastFill,alpha:1});sw.title='塗りの色';
@@ -3827,6 +3932,7 @@ function escapeAct(){
   if(drag){cancelDrag();return}
   if(closeFloating())return;
   if(S.warp){endWarp(false);return}
+  if(endSkewMode())return;
   if(S.editing){finishTextEdit();return}
   if(S.cropping){endCrop();return}
   if(penActive()){penFinish();return}
@@ -3916,6 +4022,7 @@ function addArtboard(){
 }
 function enterKey(){
   if(S.warp){endWarp();return}
+  if(endSkewMode())return;
   if(S.cropping){endCrop();return}
   if(penActive()){penFinish();return}
   const ns=selNodes();
@@ -4158,6 +4265,8 @@ const CMDS={
   releaseMask:{label:'クリッピングマスクを解除',key:'Mod+Alt+7',run:releaseMask,en:()=>selNodes().some(n=>n.type==='group'&&n.mask)},
   distort:{label:'自由な形に',run:()=>startWarp('distort'),en:()=>!!warpTarget()},
   perspective:{label:'遠近法',run:()=>startWarp('persp'),en:()=>!!warpTarget()},
+  skew:{label:'スキュー',run:startSkewMode,en:()=>!!skewFrame()},
+  resetSkew:{label:'スキューを解除',run:resetSkew,en:()=>skewables().length>0},
   resetWarp:{label:'変形をリセット',run:resetWarp,en:()=>{const n=warpTarget();return!!n&&!!warpOf(n)}},
   replaceContents:{label:'コンテンツを置き換え…',run:replaceContents,en:()=>S.sel.length===1&&!!frameImageChild(selNodes()[0])},
   frameImage:{label:'画像フレームに配置…',run:frameImage,en:()=>S.sel.length===1&&FRAMEABLE.includes(selNodes()[0].type)},
@@ -4241,7 +4350,7 @@ function openKeymap(){
 CMDS.keymap={label:'ショートカットの設定…',key:'Mod+Alt+Shift+K',run:()=>openKeymap()};
 const MENUS=[
   ['ファイル',['newDoc','open','home','-','save','saveAs','versions','saveTemplate','-','placeImage','export','toMoviedit','toMoxion','copyPng']],
-  ['編集',['undo','redo','-','cut','copy','paste','pasteInPlace','dup','del','-','find','swapColors','brand','-',['変形',['distort','perspective','-','resetWarp']]]],
+  ['編集',['undo','redo','-','cut','copy','paste','pasteInPlace','dup','del','-','find','swapColors','brand','-',['変形',['skew','distort','perspective','-','resetSkew','resetWarp']]]],
   ['オブジェクト',['group','ungroup','-',['重ね順',['front','forward','backward','back']],['整列',['alignL','alignC','alignR','-','alignT','alignM','alignB','-','distH','distV']],['反転',['flipH','flipV']],'lock','hide','-','makeMask','releaseMask','-',['パス',['toPath','outlineStroke','offsetPath','simplify']],['パスファインダー',['pfUnite','pfMinus','pfIntersect','pfExclude','pfDivide']],['シンボル',['makeSymbol','editSymbol','detachSymbol']],['グラフ・表',['chartData','chartExpand']],['QR コード',['makeQr','editQr']],'-','saveStyle','addArtboard','variants']],
   ['書式',['addText',['組み方向',['textH','textV']],'-','bold','italic','underline','-','sizeUp','sizeDown','-','tAlignL','tAlignC','tAlignR','-','outlineText','-','loadFont','localFonts']],
   ['選択',['selAll','deselect','-','selChildren','selParent','-','pselInvert','pselFeather','pselClear']],
@@ -4569,6 +4678,8 @@ function objectProps(ns){
   out.push(effectSection(ns));
   return out;
 }
+/* 2 列の欄いっぱいに広げる */
+const full=f=>{f.style.gridColumn='1/-1';return f};
 function transformGroup(ns){
   const ab=artboardOf(parentOf(ns[0]));const ox=ab?ab.x:0,oy=ab?ab.y:0;
   const g=grp('Transform');
@@ -4605,7 +4716,11 @@ function transformGroup(ns){
       lenField('X',n.x-ox,(v,f)=>{n.x=v+ox;done('移動',f)}),
       lenField('Y',n.y-oy,(v,f)=>{n.y=v+oy;done('移動',f)}),
       fw,fh,
-      numField({label:'回転',value:normAng(n.rotation),unit:'°',digits:1,onChange:(v,f)=>{n.rotation=normAng(v);done('回転',f)}})));
+      n.type==='artboard'?null:full(numField({label:'回転',value:normAng(n.rotation),unit:'°',digits:1,onChange:(v,f)=>{n.rotation=normAng(v);done('回転',f)}})),
+      n.stretch?numField({label:'横の比率',value:n.stretch*100,unit:'%',min:5,max:2000,digits:0,key:'stretch',onChange:(v,f)=>{if(Math.abs(v-100)<.5)delete n.stretch;else n.stretch=v/100;done('横の比率を変更',f)}}):null,n.stretch?el('span'):null,
+      ...(n.type==='artboard'?[]:['X','Y'].map(k=>numField({label:T`スキュー ${k}`,title:k==='X'?'横の傾き（マイナスで上が右へ倒れる）':'縦の傾き（プラスで右が下がる）',value:n['skew'+k]||0,unit:'°',min:-SKEW_MAX,max:SKEW_MAX,digits:1,key:'skew'+k,onChange:(v,f)=>{
+        const o=Math.tan((n[k==='X'?'skewY':'skewX']||0)*D2R)*Math.tan(v*D2R);if(o>.95){if(f){toast('これ以上は傾けられません',true);renderProps()}return}
+        putSkew(n,'skew'+k,v);done('スキュー',f)}})))));
     g.append(el('div',{class:'irow',style:{marginTop:'6px'}},
       n.type!=='text'?ibtn('link','縦横比を固定',()=>{n.lockAspect=!n.lockAspect;commit(n.lockAspect?'縦横比を固定':'縦横比の固定を解除')},!!n.lockAspect):null,
       ibtn('flipH','左右反転',()=>flipSel('h')),ibtn('flipV','上下反転',()=>flipSel('v'))));
@@ -5476,7 +5591,7 @@ function plainPaint(n){
 }
 /* 文字・図形のまま渡せる形にする。渡せなければ null */
 function vectorLayer(n,k){
-  if(n.label||n.adj&&Object.keys(n.adj).length)return null;
+  if(n.label||isSkewed(n)||n.adj&&Object.keys(n.adj).length)return null;
   const p=plainPaint(n);if(!p)return null;const st=p.stroke,rgb=h=>{const c=hexToRgb(h);return[c.r,c.g,c.b]},col=()=>({fill:p.fill?rgb(p.fill):null,stroke:st?rgb(st.color):null});
   const out=(lx,ly,o)=>{const q=toDoc(n,lx,ly);return Object.assign({x:q.x,y:q.y,rot:n.rotation||0,flip:[!!n.flipX,!!n.flipY],alpha:p.alpha},o)};
   if(n.type==='text'){
@@ -5516,7 +5631,7 @@ function vectorLayer(n,k){
   return null;
 }
 /* 加工していない画像は、元の画像のまま渡す */
-const plainImage=n=>n.type==='image'&&!n.quad&&!(n.adj&&Object.keys(n.adj).length)&&!(n.fills||[]).some(p=>p.visible)&&!(n.strokes||[]).some(p=>p.visible)&&!(n.radius||[]).some(v=>v>0)&&Math.abs(n.ix)<.01&&Math.abs(n.iy)<.01&&Math.abs(n.iw-n.w)<.01&&Math.abs(n.ih-n.h)<.01&&S.doc.assets[n.asset];
+const plainImage=n=>n.type==='image'&&!n.quad&&!isSkewed(n)&&!(n.adj&&Object.keys(n.adj).length)&&!(n.fills||[]).some(p=>p.visible)&&!(n.strokes||[]).some(p=>p.visible)&&!(n.radius||[]).some(v=>v>0)&&Math.abs(n.ix)<.01&&Math.abs(n.iy)<.01&&Math.abs(n.iw-n.w)<.01&&Math.abs(n.ih-n.h)<.01&&S.doc.assets[n.asset];
 function moxionPlan(ab,dropFx){
   const k=Math.min(1,MX_MAX/Math.max(ab.w,ab.h)),layers=[],o={editor:false};
   const put=(n,L,op,parent)=>{const{alpha=1,...r}=L;layers.push({id:n.id,name:nameOf(n),blend:MX_BLEND[n.blend]||'normal',op:Math.round(op*alpha*1e4)/100,parent,...r,x:(r.x-ab.x)*k-(parent?parent.x:0),y:(r.y-ab.y)*k-(parent?parent.y:0),parent:parent?parent.id:null})};
@@ -5947,7 +6062,7 @@ const xe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const nf_=v=>+(+v||0).toFixed(3);
 function buildSVG(items,box,opt={}){
   const defs=[],fonts=new Set();let idn=0;const id=p=>`${p}${++idn}`;
-  const tf=n=>{let t=`translate(${nf_(n.x+n.w/2)} ${nf_(n.y+n.h/2)})`;if(n.rotation)t+=` rotate(${nf_(n.rotation)})`;if(n.flipX||n.flipY)t+=` scale(${n.flipX?-1:1} ${n.flipY?-1:1})`;return t+` translate(${nf_(-n.w/2)} ${nf_(-n.h/2)})`};
+  const tf=n=>{let t=`translate(${nf_(n.x+n.w/2)} ${nf_(n.y+n.h/2)})`;if(isSkewed(n))return t+` matrix(${linOf(n).map(v=>+v.toFixed(6)).join(' ')} 0 0) translate(${nf_(-n.w/2)} ${nf_(-n.h/2)})`;if(n.rotation)t+=` rotate(${nf_(n.rotation)})`;if(n.flipX||n.flipY)t+=` scale(${n.flipX?-1:1} ${n.flipY?-1:1})`;return t+` translate(${nf_(-n.w/2)} ${nf_(-n.h/2)})`};
   const stops=p=>[...p.stops].sort((a,b)=>a.pos-b.pos).map(s=>`<stop offset="${nf_(s.pos)}" stop-color="${s.color}" stop-opacity="${nf_(s.alpha)}"/>`).join('');
   const paint=(p,w,h)=>{
     if(p.type==='solid')return `fill="${p.color}"${p.alpha<1?` fill-opacity="${nf_(p.alpha)}"`:''}`;
@@ -6417,7 +6532,7 @@ function replaceContents(){
       const a=await loadImageAsset(f);S.doc.assets[a.id]=a;imgOf(a.id);
       const b=bounds(g.children[0]),sc=Math.max(b.w/a.w,b.h/a.h),w=a.w*sc,h=a.h*sc;
       Object.assign(im,{asset:a.id,name:(f.name||tr('画像')).replace(/\.[^.]+$/,''),x:b.x+(b.w-w)/2,y:b.y+(b.h-h)/2,w,h,ix:0,iy:0,iw:w,ih:h,rotation:0,flipX:false,flipY:false});
-      delete im.quad;
+      for(const k of['quad','skewX','skewY','stretch'])delete im[k];
       commit('コンテンツを置き換え');
     }catch(err){toast(err.message||'画像を読み込めませんでした',true)}
   });
@@ -7271,6 +7386,7 @@ function assetCanvas(id,maxPx){
 }
 function copyCanvas(src){const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(src,0,0);return c}
 function imgMatrix(n,W,H){
+  if(isSkewed(n))return new DOMMatrix().translate(n.x+n.w/2,n.y+n.h/2).multiply(new DOMMatrix([...linOf(n),0,0])).translate(-n.w/2,-n.h/2).translate(n.ix,n.iy).scale(n.iw/W,n.ih/H);
   return new DOMMatrix().translate(n.x+n.w/2,n.y+n.h/2).rotate(n.rotation||0).scale(n.flipX?-1:1,n.flipY?-1:1).translate(-n.w/2,-n.h/2).translate(n.ix,n.iy).scale(n.iw/W,n.ih/H);
 }
 function finishPixel(n,work,label){
@@ -9626,7 +9742,7 @@ function pathFromDocLoops(loops,err){
 function pathFromLocalLoops(src,loops,err){
   const sub=loops.map(l=>fitPolyline(l,true,err)).filter(Boolean);
   if(!sub.length)return null;
-  const n=mkNode('path',{x:src.x,y:src.y,w:Math.max(src.w,.01),h:Math.max(src.h,.01),rotation:src.rotation,flipX:src.flipX,flipY:src.flipY,rule:'nonzero',sub});
+  const n=mkNode('path',{x:src.x,y:src.y,w:Math.max(src.w,.01),h:Math.max(src.h,.01),...xfOf(src),rule:'nonzero',sub});
   n.vb=[n.w,n.h];normalizePath(n);return n;
 }
 function placeReplacing(target,fresh,removeIds){
@@ -10373,7 +10489,7 @@ function instanceGroup(n){
   const kids=cloneNodes(sym.children),sx=n.w/sym.w,sy=n.h/sym.h,c=center(n);
   for(const k of kids){
     scaleAbout(k,sx,sy,{x:sym.x,y:sym.y});translate(k,n.x-sym.x,n.y-sym.y);scaleStyles(k,Math.sqrt(sx*sy));
-    if(n.flipX)flipAround(k,'h',c);if(n.flipY)flipAround(k,'v',c);if(n.rotation)rotateAround(k,n.rotation,c);
+    if(n.flipX)flipAround(k,'h',c);if(n.flipY)flipAround(k,'v',c);if(isSkewed(n))affineAbout(k,linOf({...n,rotation:0,flipX:false,flipY:false}),c);if(n.rotation)rotateAround(k,n.rotation,c);
   }
   return mkNode('group',{name:n.name,children:kids,opacity:n.opacity,blend:n.blend,effects:clone(n.effects||[]),visible:n.visible,locked:n.locked});
 }
@@ -10491,22 +10607,22 @@ function parseTransform(s){
   }
   return M;
 }
-/* 傾き（skew）がなければ、拡大率・回転・反転に分ける */
+/* 拡大率・回転・反転・スキュー（横）に分ける。M = 回転 × スキュー × 反転 × 拡大 */
 function decompose(M){
   const[a,b,c,d]=M,sx=Math.hypot(a,b),det=a*d-b*c;
   if(sx<1e-9||Math.abs(det)<1e-12)return null;
-  const sy=det/sx;
-  if(Math.abs(a*c+b*d)>1e-6*sx*Math.hypot(c,d))return null;
+  const sy=det/sx,dot=a*c+b*d,skewX=Math.abs(dot)>1e-6*sx*Math.hypot(c,d)?Math.atan(dot/det)/D2R:0;
+  if(Math.abs(skewX)>89)return null;
   let rot=Math.atan2(b,a)/D2R,flipX=false,flipY=sy<0;
   /* 左右反転は「上下反転して 180° 回転」とも書けるので、回転の小さいほうを使う */
   if(flipY&&Math.abs(rot)>90){flipX=true;flipY=false;rot=rot>0?rot-180:rot+180}
-  return{sx,sy:Math.abs(sy),rotation:Math.abs(rot)<1e-7?0:rot,flipX,flipY};
+  return{sx,sy:Math.abs(sy),rotation:Math.abs(rot)<1e-7?0:rot,flipX,flipY,...(skewX?{skewX}:{})};
 }
 /* 左上 (x,y)、大きさ w×h の箱を M で写した先に置くための位置と大きさ */
 function boxUnder(M,x,y,w,h){
   const D=decompose(M);if(!D)return null;
   const c=mPt(M,x+w/2,y+h/2),W=w*D.sx,H=h*D.sy;
-  return{x:c.x-W/2,y:c.y-H/2,w:W,h:H,rotation:D.rotation,flipX:D.flipX,flipY:D.flipY};
+  return{x:c.x-W/2,y:c.y-H/2,w:W,h:H,...xfOf(D)};
 }
 const SVG_INHERIT=['fill','fill-opacity','fill-rule','stroke','stroke-opacity','stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray','font-family','font-size','font-weight','font-style','letter-spacing','text-anchor','dominant-baseline','visibility','color','text-decoration','clip-rule','white-space'];
 const SVG_OWN=['display','opacity','mix-blend-mode','clip-path','mask','filter','stop-color','stop-opacity','marker-start','marker-end'];
@@ -10676,14 +10792,16 @@ function svgTextNode(X,str,st,M){
   const w=st['font-weight'],weight=w==='bold'?700:w==='normal'||!w?400:clamp(Math.round(parseFloat(w)/100)*100||400,100,900);
   Object.assign(n.text,{content:str,font:svgFontName(st['font-family']),size:fsU*D.sy,weight,italic:/italic|oblique/.test(st['font-style']||''),lineHeight:1,tracking:Math.round(svgLen(st['letter-spacing'],fsU,0)/fsU*1000)||0,align:{middle:'center',end:'right'}[st['text-anchor']]||'left',underline:/underline/.test(st['text-decoration']||''),strike:/line-through/.test(st['text-decoration']||'')});
   const L=layoutText(n);n.w=L.w;n.h=L.h;
+  /* 傾いた文字は、縦横の比率のちがいも残す */
+  if(D.skewX&&Math.abs(D.sx/D.sy-1)>1e-3)n.stretch=D.sx/D.sy;
   return{n,D,fsU};
 }
 /* (x,y) を基準の点にして置く */
 function placeSvgText(r,M,x,y,st){
-  const{n,D}=r,wU=n.w/D.sx,k={left:0,center:.5,right:1}[n.text.align];
+  const{n,D}=r,wU=n.w*(n.stretch||1)/D.sx,k={left:0,center:.5,right:1}[n.text.align];
   const central=/central|middle/.test(st['dominant-baseline']||'');
   const c=mPt(M,x-wU*k+wU/2,central?y:y-r.fsU*.35);
-  Object.assign(n,{x:c.x-n.w/2,y:c.y-n.h/2,rotation:D.rotation,flipX:D.flipX,flipY:D.flipY});
+  Object.assign(n,{x:c.x-n.w/2,y:c.y-n.h/2,...xfOf(D)});
 }
 function svgText(X,e,st,M){
   const chunks=[];let cur=null;
@@ -10728,7 +10846,7 @@ async function svgImage(X,e,st,M){
 }
 
 /* ---------- 構造 ---------- */
-const sameGeom=(a,b)=>a.type===b.type&&['x','y','w','h','rotation'].every(k=>Math.abs(a[k]-b[k])<.01)&&a.flipX===b.flipX&&a.flipY===b.flipY&&(a.type!=='path'||a.d===b.d)&&(a.type!=='text'||a.text.content===b.text.content);
+const sameGeom=(a,b)=>a.type===b.type&&['x','y','w','h','rotation'].every(k=>Math.abs(a[k]-b[k])<.01)&&a.flipX===b.flipX&&a.flipY===b.flipY&&['skewX','skewY','stretch'].every(k=>Math.abs((a[k]||0)-(b[k]||0))<.01)&&(a.type!=='path'||a.d===b.d)&&(a.type!=='text'||a.text.content===b.text.content);
 /* 同じ形の「塗りだけ」と「線だけ」が並んでいたら 1 つにまとめる（atelia が書き出した SVG など） */
 function mergeTwins(list){
   const out=[];
@@ -11008,7 +11126,7 @@ function pathUnder(p){
 function startPathText(hit){
   const src=hit.n,m=clone(src);ensurePath(m);
   if(!m.sub||!m.sub[hit.si])return;
-  const n=mkNode('text',{name:'パス上文字',x:m.x,y:m.y,w:m.w,h:m.h,rotation:m.rotation,flipX:m.flipX,flipY:m.flipY,sub:[m.sub[hit.si]],opacity:m.opacity,blend:m.blend});
+  const n=mkNode('text',{name:'パス上文字',x:m.x,y:m.y,w:m.w,h:m.h,...xfOf(m),sub:[m.sub[hit.si]],opacity:m.opacity,blend:m.blend});
   Object.assign(n.text,{size:Math.max(8,Math.round(32/S.view.z)),start:Math.round(hit.frac*1e4)/1e4,offset:0,flip:false});
   const arr=siblingsOf(src);arr.splice(arr.indexOf(src),1,n);reindex();
   fitPathText(n);setTool('select');select([n.id]);startTextEdit(n,true);
@@ -11416,7 +11534,7 @@ function regrad(f,n,b){
 }
 function outlinePath(n,sub,name,line=true){
   const bb=subBounds(sub),fills=n.fills.map(f=>regrad(f,n,bb));
-  const p=mkNode('path',{name,x:n.x,y:n.y,w:n.w,h:n.h,rotation:n.rotation,flipX:n.flipX,flipY:n.flipY,vb:[n.w,n.h],rule:'nonzero',sub});
+  const p=mkNode('path',{name,x:n.x,y:n.y,w:n.w,h:n.h,...xfOf(n),vb:[n.w,n.h],rule:'nonzero',sub});
   normalizePath(p);
   p.fills=fills;
   /* 文字の線は塗りの下に描かれる。中央の線は、外側に半分の太さと同じ見た目 */
@@ -11988,7 +12106,7 @@ function primsGroup(n,list){
   for(const p of list){
     if(p.d){
       const sub=parseD(p.d);if(!sub.length)continue;
-      const k=mkNode('path',{x:n.x,y:n.y,w:n.w,h:n.h,rotation:n.rotation,flipX:n.flipX,flipY:n.flipY,vb:[n.w,n.h],rule:'nonzero',sub});normalizePath(k);
+      const k=mkNode('path',{x:n.x,y:n.y,w:n.w,h:n.h,...xfOf(n),vb:[n.w,n.h],rule:'nonzero',sub});normalizePath(k);
       k.fills=p.fill?[solid(p.fill,p.alpha??1)]:[];k.strokes=p.stroke?[mkStroke(p.stroke,p.sw,{join:'round'})]:[];
       kids.push(k);
     }else{
@@ -11996,7 +12114,7 @@ function primsGroup(n,list){
       Object.assign(k.text,{content:p.t,font:p.font||PRIM_FONT,size:p.size,weight:p.weight,align:p.align,lineHeight:1.2});k.fills=[solid(p.color)];
       const L=layoutText(k);k.w=L.w;k.h=L.h;
       const c=toDoc(n,p.x+({left:.5,center:0,right:-.5}[p.align])*k.w,p.y);
-      Object.assign(k,{x:c.x-k.w/2,y:c.y-k.h/2,rotation:n.rotation});
+      Object.assign(k,{x:c.x-k.w/2,y:c.y-k.h/2},isSkewed(n)?{...xfOf(n),flipX:false,flipY:false}:{rotation:n.rotation});
       kids.push(k);
     }
   }
@@ -12334,7 +12452,7 @@ function sizeVariant(src,W,H,name){
   };
   const px=place(X,'x','w',W0,W,ux,rx),py=place(Y,'y','h',H0,H,uy,ry),sx=W/W0,sy=H/H0;
   for(const i of items){
-    const{n,r,fx,fy}=i,plain=!n.rotation&&!n.label&&!warpOf(n)&&(n.type==='rect'||n.type==='image');
+    const{n,r,fx,fy}=i,plain=!n.rotation&&!isSkewed(n)&&!n.label&&!warpOf(n)&&(n.type==='rect'||n.type==='image');
     if(fx&&fy&&!plain){const s=Math.max(W/W0,H/H0),c={x:src.x+r.x+r.w/2,y:src.y+r.y+r.h/2};scaleAbout(n,s,s,c);scaleStyles(n,s);translate(n,(r.x+r.w/2)*(sx-1),(r.y+r.h/2)*(sy-1));continue}
     scaleStyles(n,k);
     if(plain&&(fx||fy)){
