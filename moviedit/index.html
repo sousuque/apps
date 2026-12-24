@@ -3205,7 +3205,9 @@ const ctmp = document.createElement('canvas'), ctmpx = ctmp.getContext('2d');
 function censorRect(c, t) {
   return { x: kfVal(c, 'censor.x', t, c.censor.x), y: kfVal(c, 'censor.y', t, c.censor.y), w: Math.max(2, kfVal(c, 'censor.w', t, c.censor.w)), h: Math.max(2, kfVal(c, 'censor.h', t, c.censor.h)) };
 }
+const cmask = document.createElement('canvas'), cmx = cmask.getContext('2d'), cfx = document.createElement('canvas'), cfxx = cfx.getContext('2d');
 function drawCensor(x, c, t) {
+  if (c.censor.feather > 0) return drawCensorSoft(x, c, t);
   const r = censorRect(c, t), cz = c.censor;
   const m = x.getTransform(), k = Math.hypot(m.a, m.b);
   // キャンバス上の画素の位置
@@ -3238,6 +3240,53 @@ function drawCensor(x, c, t) {
   }
   x.restore();
   return { id: c.id, x: r.x - r.w / 2, y: r.y - r.h / 2, w: r.w, h: r.h };
+}
+
+// 角のぼかしつき。決めた範囲の中はすべて隠し、その外側へ向かって feather（px）の幅で薄くする（中のものが透けて見えないように）
+function drawCensorSoft(x, c, t) {
+  const r = censorRect(c, t), cz = c.censor, box = { id: c.id, x: r.x - r.w / 2, y: r.y - r.h / 2, w: r.w, h: r.h };
+  const m = x.getTransform(), k = Math.hypot(m.a, m.b), cvs = x.canvas, F = cz.feather * k;
+  const dx = m.a * box.x + m.e, dy = m.d * box.y + m.f, dw = r.w * k, dh = r.h * k;
+  const X0 = clamp(Math.floor(dx - F), 0, cvs.width), Y0 = clamp(Math.floor(dy - F), 0, cvs.height), X1 = clamp(Math.ceil(dx + dw + F), 0, cvs.width), Y1 = clamp(Math.ceil(dy + dh + F), 0, cvs.height), w = X1 - X0, h = Y1 - Y0;
+  if (w < 1 || h < 1) return box;
+  const fit = (cv, g) => { if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } else { g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.filter = 'none'; g.clearRect(0, 0, w, h); } };
+  fit(cfx, cfxx); fit(cmask, cmx);
+  // 隠したあとの絵を、広げた範囲で作る
+  if (cz.mode === 'fill') { cfxx.fillStyle = cz.color || '#000000'; cfxx.fillRect(0, 0, w, h); }
+  else if (cz.mode === 'blur') {
+    // 端の外の絵も使ってぼかす
+    const pad = Math.ceil(cz.strength * k * 2), bx = clamp(X0 - pad, 0, cvs.width), by = clamp(Y0 - pad, 0, cvs.height), bw = clamp(X1 + pad, 0, cvs.width) - bx, bh = clamp(Y1 + pad, 0, cvs.height) - by;
+    ctmp.width = bw; ctmp.height = bh;
+    ctmpx.drawImage(cvs, bx, by, bw, bh, 0, 0, bw, bh);
+    cfxx.filter = `blur(${Math.max(1, cz.strength * k)}px)`;
+    cfxx.drawImage(ctmp, bx - X0, by - Y0);
+    cfxx.filter = 'none';
+  } else {
+    // ます目は、範囲の左上から数える（ぼかしの幅を変えても、中のます目が動かないように）
+    const block = Math.max(2, cz.strength * k), nx = Math.max(1, Math.round(dw / block)), ny = Math.max(1, Math.round(dh / block)), bw = dw / nx, bh = dh / ny, ex = Math.ceil(F / bw), ey = Math.ceil(F / bh), tw = nx + ex * 2, th = ny + ey * 2, ox = dx - ex * bw, oy = dy - ey * bh;
+    ctmp.width = tw; ctmp.height = th;
+    ctmpx.imageSmoothingEnabled = true;
+    ctmpx.drawImage(cvs, X0, Y0, w, h, 0, 0, tw, th); // 画面の端にかかるます目が、透けないように下に敷く
+    ctmpx.drawImage(cvs, ox, oy, tw * bw, th * bh, 0, 0, tw, th);
+    cfxx.imageSmoothingEnabled = false;
+    cfxx.drawImage(ctmp, 0, 0, tw, th, ox - X0, oy - Y0, tw * bw, th * bh);
+  }
+  // 広げた形をぼかして型にする。元の縁では、ほぼ 100% になる
+  cmx.filter = `blur(${F / 6}px)`;
+  cmx.fillStyle = '#000';
+  cmx.beginPath();
+  if (cz.form === 'ellipse') cmx.ellipse(dx + dw / 2 - X0, dy + dh / 2 - Y0, dw / 2 + F / 2, dh / 2 + F / 2, 0, 0, Math.PI * 2);
+  else cmx.rect(dx - F / 2 - X0, dy - F / 2 - Y0, dw + F, dh + F);
+  cmx.fill();
+  cmx.filter = 'none';
+  cfxx.globalCompositeOperation = 'destination-in';
+  cfxx.drawImage(cmask, 0, 0);
+  cfxx.globalCompositeOperation = 'source-over';
+  x.save();
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.drawImage(cfx, X0, Y0);
+  x.restore();
+  return box;
 }
 
 // 1 つのクリップを描く（再生・停止中・書き出しで共通）
@@ -3501,10 +3550,11 @@ function censorSec(c) {
     ${fChips('censor.mode', '種類', CENSOR_MODES, cz.mode)}
     ${fChips('censor.form', '形', [['rect', '四角'], ['ellipse', '楕円']], cz.form)}
     ${cz.mode === 'fill' ? fColor('censor.color', '色', cz.color || '#000000') : fNum('censor.strength', cz.mode === 'mosaic' ? '粗さ（px）' : 'ぼかしの量', cz.strength, 1, 400)}
+    ${fNum('censor.feather', '角のぼかし（px）', cz.feather || 0, 0, 500)}
     <div class="g2">${kfRow(c, 'censor.x', '中心 X', propGet(c, 'censor.x', t), -20000, 20000, 1, 'px')}${kfRow(c, 'censor.y', '中心 Y', propGet(c, 'censor.y', t), -20000, 20000, 1, 'px')}</div>
     <div class="g2">${kfRow(c, 'censor.w', '幅', propGet(c, 'censor.w', t), 2, 20000, 1, 'px')}${kfRow(c, 'censor.h', '高さ', propGet(c, 'censor.h', t), 2, 20000, 1, 'px')}</div>
     ${kfEaseRow(c, props)}
-    <p class="hint">このクリップより下のトラックの映像を隠します。範囲はプレビュー上でドラッグ（四隅で大きさ）。動く対象は、位置と大きさにキーフレームを打って追いかけます。</p>`);
+    <p class="hint">このクリップより下のトラックの映像を隠します。範囲はプレビュー上でドラッグ（四隅で大きさ）。動く対象は、位置と大きさにキーフレームを打って追いかけます。「角のぼかし」は、範囲の外側へ向かって少しずつ薄くします（範囲の中は隠れたままです）。</p>`);
 }
 function bindMotionExtras(c) {
   for (const b of $$('[data-align]', $('#insp'))) b.onclick = () => alignSel(b.dataset.align);
