@@ -246,6 +246,13 @@ textarea.in.ta:focus{border-color:var(--acc)}
 
 /* ===== Inspector ===== */
 .insp{flex:1;overflow:auto}
+.insp[hidden]{display:none}
+.hlist{padding:6px 0 12px}
+.hs{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;padding:5px 14px;text-align:left;font-size:13px;transition:color .3s}
+.hs span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hs small{flex:none;font-size:11px;letter-spacing:0}
+.hs:hover{color:var(--acc)}.hs.next{color:var(--mute);opacity:.6}
+.hs[aria-current]{background:var(--acc);color:var(--bg)}.hs[aria-current] small{color:inherit}
 .sec{border-bottom:1px solid var(--line)}
 .grp{display:flex;align-items:baseline;gap:12px;width:100%;padding:14px;font-size:13px;font-weight:500;letter-spacing:.12em;text-align:left;transition:color .3s}
 .grp span{margin-right:auto}
@@ -490,8 +497,9 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
   </section>
   <div class="split col" data-split="rw"></div>
   <section class="panel" id="pInspector" aria-label="インスペクター">
-    <div class="phd"><h2>Inspector<small>インスペクター</small></h2></div>
+    <div class="phd"><h2>Inspector<small>インスペクター</small></h2><div class="tools"><button class="chip" type="button" id="histBtn" data-act="toggleHistory" aria-pressed="false" title="操作の履歴を一覧で見て、好きなところまで戻す">履歴</button></div></div>
     <div class="insp" id="insp"></div>
+    <div class="insp" id="hist" hidden></div>
   </section>
   <div class="split row" data-split="th"></div>
   <section class="panel" id="pTimeline" aria-label="タイムライン">
@@ -1090,9 +1098,10 @@ async function dropFiles(files) {
 const H = { undo: [], redo: [] };
 const snapState = () => JSON.stringify({ clips: S.project.clips, tracks: S.project.tracks, markers: S.project.markers, transitions: S.project.transitions, luts: S.project.luts || [] });
 function pushUndo(label, before) {
-  H.undo.push({ label, state: before });
-  if (H.undo.length > 100) H.undo.shift();
+  H.undo.push({ label, state: before, at: Date.now() });
+  if (H.undo.length > 100) { H.undo.shift(); H.cut = true; } // cut は、古いものを捨てた印
   H.redo.length = 0;
+  renderHistory();
 }
 // 編集をひとまとめにして履歴に積む
 function edit(label, fn) {
@@ -1111,19 +1120,44 @@ function restoreState(state) {
   afterEdit();
   renderFxBin();
 }
+// 操作を k 個したところまで、まとめて戻す・やり直す。undo の state は操作の前、redo の state は操作の後
+function jumpHistory(k) {
+  const back = k < H.undo.length, from = back ? H.undo : H.redo, to = back ? H.redo : H.undo;
+  let n = Math.min(Math.abs(k - H.undo.length), from.length), state = null;
+  if (!n) return;
+  for (; n; n--) { const e = from.pop(); to.push({ ...e, state: state ?? snapState() }); state = e.state; }
+  restoreState(state);
+  renderHistory();
+}
 function undo() {
-  const e = H.undo.pop();
+  const e = H.undo.at(-1);
   if (!e) { toast('元に戻せる操作はありません'); return; }
-  H.redo.push({ label: e.label, state: snapState() });
-  restoreState(e.state);
+  jumpHistory(H.undo.length - 1);
   toast('元に戻す：' + e.label);
 }
 function redo() {
-  const e = H.redo.pop();
+  const e = H.redo.at(-1);
   if (!e) { toast('やり直せる操作はありません'); return; }
-  H.undo.push({ label: e.label, state: snapState() });
-  restoreState(e.state);
+  jumpHistory(H.undo.length + 1);
   toast('やり直し：' + e.label);
+}
+// 操作履歴の一覧（インスペクターと切り替えて出す）。上が古く、下が新しい
+let histRaf = 0;
+function renderHistory() {
+  if ($('#hist').hidden || histRaf) return;
+  histRaf = requestAnimationFrame(() => {
+    histRaf = 0;
+    const now = H.undo.length, list = [{ label: H.cut ? 'これより前の状態' : '開いたとき' }, ...H.undo, ...[...H.redo].reverse()], clock = t => (t ? new Date(t).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+    $('#hist').innerHTML = `<div class="hlist">${list.map((e, i) => `<button type="button" class="hs${i > now ? ' next' : ''}" data-hi="${i}"${i === now ? ' aria-current="step"' : ''}><span>${esc(e.label)}</span><small class="mono">${clock(e.at)}</small></button>`).join('')}</div>
+      <p class="hint" style="padding:0 14px 14px">選ぶと、その操作をしたところまで戻ります。戻したあとに編集すると、薄い文字の操作は消えます。100 件まで残り、プロジェクトを閉じると消えます（日をまたいで戻すときは、「ファイル」の「版の履歴」）。</p>`;
+    $('#hist [aria-current]').scrollIntoView({ block: 'nearest' });
+  });
+}
+$('#hist').addEventListener('click', e => { const b = e.target.closest('[data-hi]'); if (b && !drag && !EXJ) jumpHistory(+b.dataset.hi); });
+function toggleHistory(on = $('#hist').hidden) {
+  $('#hist').hidden = !on; $('#insp').hidden = on;
+  $('#histBtn').setAttribute('aria-pressed', on);
+  renderHistory();
 }
 function afterEdit() {
   S.gap = null;
@@ -5927,7 +5961,7 @@ $('#pname').oninput = e => { S.project.name = e.target.value; const f = $('#fNam
    ========================================================= */
 const A = {
   import: () => $('#fileIn').click(),
-  undo, redo,
+  undo, redo, toggleHistory: () => toggleHistory(),
   cut: cutSel,
   copy: () => { if (copySel()) toast(`${CB.items.length} 個のクリップをコピーしました`); },
   paste: () => paste(false),
@@ -6044,7 +6078,7 @@ mv.ondblclick = () => { mv.value = 0; mv.oninput(); };
 const hasSel = () => S.sel.size > 0;
 const MENUS = [
   ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
-  ['編集', [['元に戻す', 'Ctrl+Z', 'undo', null, () => H.undo.length > 0], ['やり直し', 'Ctrl+Shift+Z', 'redo', null, () => H.redo.length > 0], '-',
+  ['編集', [['元に戻す', 'Ctrl+Z', 'undo', null, () => H.undo.length > 0], ['やり直し', 'Ctrl+Shift+Z', 'redo', null, () => H.redo.length > 0], ['操作履歴の一覧', '', 'toggleHistory', () => !$('#hist').hidden], '-',
     ['切り取り', 'Ctrl+X', 'cut', null, hasSel], ['コピー', 'Ctrl+C', 'copy', null, hasSel], ['貼り付け', 'Ctrl+V', 'paste', null, () => !!CB], ['挿入して貼り付け', 'Ctrl+Shift+V', 'pasteInsert', null, () => !!CB], ['効果だけを貼り付け…', 'Ctrl+Alt+V', 'pasteAttrs', null, () => !!CB && hasSel()],
     ['消去', 'Delete', 'delete', null, () => hasSel() || !!S.gap], ['リップル削除', 'Shift+Delete', 'rippleDelete', null, () => hasSel() || !!S.gap], '-',
     ['すべてを選択', 'Ctrl+A', 'selectAll'], ['すべてを選択解除', 'Ctrl+Shift+A', 'deselect']]],
@@ -6520,7 +6554,7 @@ function resetEditor() {
   for (const rt of mediaRt.values()) { try { if (rt.url) URL.revokeObjectURL(rt.url); } catch { } }
   mediaRt.clear();
   clearLuts();
-  H.undo.length = 0; H.redo.length = 0;
+  H.undo.length = 0; H.redo.length = 0; H.cut = false; renderHistory();
   S.sel = new Set(); S.selTr = null; S.gap = null; S.selMedia = null; S.t = 0;
   CB = null;
 }
