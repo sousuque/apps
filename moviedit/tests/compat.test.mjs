@@ -43,6 +43,17 @@ export const build2 = async () => {
   edit('t', () => { PROJ.folders = [{ id: 'fd', name: '撮影', parent: '' }]; mediaById(a).folder = 'fd'; }); openSeq('main'); afterEdit(); await readyStretch(); await flushSave();
   return CUR;
 };
+// モザイク・ぼかしにトランジションを付けた作品。印（censorHold）のない以前の作品は、切り替わる間も今までの見た目のまま
+export const build3 = async () => {
+  await T.fresh(); S.project.name = '互換 3';
+  const a = await T.add(await T.video({ name: 'a', hue: 20, sec: 5 })), im = await T.add(await T.image('#3060c0', 'im', 320, 180)); addClip(a, 0); addClip(im, null, 'v1'); clipsOn('v1')[1].out = 6;
+  const tid = addTrack('video').id, put = (kind, opt, t, len, o) => { const c = addGen(kind, opt, tid, t); c.out = c.in + len; if (o) Object.assign(c.censor, { w: 300, h: 200, ...o }); return c; };
+  const z1 = put('censor', { mode: 'mosaic' }, 0, 2), z2 = put('censor', { mode: 'blur' }, 2, 2, { feather: 20 }), z3 = put('censor', { mode: 'fill' }, 4, 2, { form: 'ellipse', color: '#c02040' }), tx = put('text', { preset: 'title', content: '題名' }, 6, 1.5), z4 = put('censor', { mode: 'mosaic' }, 7.5, 2, { form: 'ellipse' });
+  putTransition(tid, null, z1, 'crossfade', .9, false); putTransition(tid, z1, z2, 'zoom', 1.2, false); putTransition(tid, z2, z3, 'crossfade', 1, false); putTransition(tid, z3, tx, 'wipeLeft', 1, false); putTransition(tid, tx, z4, 'blur', 1, false); putTransition(tid, z4, null, 'fadeBlack', 1, false);
+  addGen('text', { preset: 'telop', content: 'しるし' }, null, 0); addClip(await T.add(T.wav(T.tone(9, 330, .3), 'tone')), 0); afterEdit(); await flushSave();
+  return CUR;
+};
+const TS3 = [.2, .7, 1.6, 2, 2.4, 3.7, 4.1, 4.4, 5.7, 6.3, 7.2, 7.7, 8.8, 9.3];
 const TS = [0, .4, 1.5, 2.6, 3.7, 4.1, 4.9, 5.7, 6.2, 7.3, 8.5, 9.6];
 // 速さ：同じ絵を続けて描く時間・書き出し・タイムラインの描画
 const speedOf = async TS => {
@@ -65,9 +76,9 @@ const snap = async (TS, who, key) => {
   let lit = 0; for (let k = 0; k < px.length; k += 97) if (px[k] > 20 && px[k] < 250) lit++;
   return { dp, da, lit, sum: au.reduce((s, v) => s + Math.abs(v), 0) };
 };
-async function same(R, open, base, build, seqs, speed) {
+async function same(R, open, base, build, seqs, speed, TS0 = TS) {
   const p = await open(`/${base}/moviedit/`), at = async u => { await p.goto(u); await p.until(READY); await kit(p); };
-  const each = async who => { const out = []; for (const s of seqs) { if (s != null) await p.ev(async i => { openSeq(seqIds()[i]); await readyStretch(); }, s); out.push(await p.ev(snap, TS, who, s ?? '')); if (s != null) await p.shot(`compat-${base}-${who}-${s}`); } return out; };
+  const each = async who => { const out = []; for (const s of seqs) { if (s != null) await p.ev(async i => { openSeq(seqIds()[i]); await readyStretch(); }, s); out.push(await p.ev(snap, TS0, who, s ?? '')); if (s != null) await p.shot(`compat-${base}-${who}-${s}`); } return out; };
   await p.until(() => storageOk && !$('#home').hidden); await kit(p);
   const id = await p.ev(build); await at(`/${base}/moviedit/?project=${id}`); const A = await each('base');
   const J = await p.ev(async () => { if (S.project.seqs) openSeq(seqIds()[0]); await flushSave(); return projectJson(); }); await at(`/moviedit/?project=${id}`); R.eq('開いただけでは中身を変えない', JSON.parse(await p.ev(() => projectJson())), JSON.parse(J)); const B = await each('now');
@@ -88,4 +99,5 @@ async function same(R, open, base, build, seqs, speed) {
 export default {
   以前の作品が同じ見た目と音で開く: (R, open) => same(R, open, '__base', build, [null], true),
   第1回の機能を使った作品が同じ見た目と音で開く: (R, open) => same(R, open, '__base2', build2, [0, 1, 2], false),
+  モザイクにトランジションを付けた作品が同じ見た目で開く: (R, open) => same(R, open, '__base2', build3, [null], false, TS3),
 };

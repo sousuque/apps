@@ -5915,8 +5915,27 @@ function srcFor(c, t) {
   const max = m?.type === 'video' ? Math.max(0, m.duration - 1e-3) : Infinity;
   return clamp(srcAt(c, t), 0, max);
 }
+/* モザイク・ぼかしのトランジション。モザイクは下の絵にかけるものなので、前と後ろを別の絵に描いて混ぜると、かける相手がなくて何も隠せない。
+   そこで、となりのクリップだけを混ぜて描き、その上からかける。自分の範囲の間は、どの種類でも 100% で隠し、編集点の向こう側では、かかり具合を少しずつ変える。
+   project.censorHold のある作品（2026-12-25 から新しく作ったもの）だけで使う。以前の作品は、見た目を変えないために、今までどおりに描く */
+const isCensor = c => c?.kind === 'censor';
+function drawCensorTrans(x, t, L, srcOf) {
+  const { r0, r1, cut } = trRegion(L.tr), ramp = v => easeP(clamp(v, 0, 1), L.tr.ease || 'linear'), rest = { ...L, a: isCensor(L.a) ? null : L.a, b: isCensor(L.b) ? null : L.b };
+  let box = rest.a || rest.b ? drawTransition(x, t, rest, srcOf) : null;
+  for (const c of [L.a, L.b]) {
+    if (!isCensor(c)) continue;
+    const own = t >= c.start - EPS && t < clipEnd(c) - EPS, w = own ? 1 : c === L.b ? ramp((t - r0) / (cut - r0)) : 1 - ramp((t - cut) / (r1 - cut));
+    if (w <= 0) continue;
+    x.save(); x.globalAlpha *= w;
+    const b = drawCensor(x, c, clamp(t, c.start, clipEnd(c) - 1e-3));
+    x.restore();
+    if (own) box = b;
+  }
+  return box;
+}
 const LCS = []; // 入れ子の深さごとの下書き
 function drawTransition(x, t, L, srcOf) {
+  if (PROJ.censorHold && (isCensor(L.a) || isCensor(L.b))) return drawCensorTrans(x, t, L, srcOf);
   const cw = x.canvas.width, ch = x.canvas.height, m = x.getTransform();
   const LC = LCS[nestDepth] ||= [0, 1, 2].map(() => document.createElement('canvas'));
   const g = LC.map(c => {
@@ -6141,7 +6160,7 @@ function trInspector(tr) {
     ${au ? '<p class="hint" style="margin-bottom:12px">音声のクロスフェード</p>' : `<label class="field"><span>種類</span><select class="in" id="trType">${TR_TYPES.map(([v, l]) => `<option value="${v}"${v === tr.type ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}
     <div class="g2"><label class="field"><span>長さ（秒）</span><input class="in mono" id="trDur" type="number" min="0.1" max="5" step="0.1" value="${tr.duration.toFixed(2)}"></label>
       ${au ? '<span></span>' : `<label class="field"><span>イージング</span><select class="in" id="trEase">${TR_EASES.map(([v, l]) => `<option value="${v}"${v === (tr.ease || 'linear') ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}</div>
-    <p class="hint">最大 ${trMaxDur(r.a, r.b).toFixed(2)} 秒（前後のクリップの長さで決まります）。境目の前後は、クリップの外側の素材を使って重ねます。素材が足りないときは端のコマで止まります。タイムライン上の帯の端をドラッグしても長さを変えられます。</p>
+    <p class="hint">最大 ${trMaxDur(r.a, r.b).toFixed(2)} 秒（前後のクリップの長さで決まります）。境目の前後は、クリップの外側の素材を使って重ねます。素材が足りないときは端のコマで止まります。タイムライン上の帯の端をドラッグしても長さを変えられます。</p>${PROJ.censorHold && (isCensor(r.a) || isCensor(r.b)) ? '<p class="hint" style="margin-top:8px">モザイク・ぼかしは、切り替わる間も 100% 隠します。どの種類を選んでも同じです。</p>' : ''}
     <div class="row" style="margin-top:12px"><button class="btn del" type="button" id="trDel">削除</button></div>`);
 }
 function bindTr(tr) {
@@ -10106,7 +10125,7 @@ async function newProject() {
   if (CUR) await flushSave();
   resetEditor();
   for (const k of Object.keys(S.project)) delete S.project[k];
-  Object.assign(S.project, defaultProject());
+  Object.assign(S.project, defaultProject(), { censorHold: true }); // 新しい作品だけの印。defaultProject に入れると、開いた以前の作品にも付いてしまう
   S.settingsTouched = false;
   CUR = uid(); curCreated = Date.now(); lastSavedJson = ''; loadingProject = false;
   Keep?.enter(CUR, { fresh: true });
@@ -10120,7 +10139,7 @@ async function newProject() {
 const words = s => new Set(s.split(' '));
 const CK = {
   num: words('version start in out speed x y scale rotation opacity anchorX anchorY top right bottom left blur darken brightness contrast saturate hue temperature vignette vignetteSize grayscale sepia invert lutAmount volume fadeIn fadeOut pan gain size lineHeight letterSpacing width height dist pad radius w h fillOpacity strokeWidth strength feather duration time fps master a b was dur s v db marginBottom inPoint outPoint bpm r expand opacity seed amount rot split lines angle tol soft shade spill choke sharp sharpR smooth limit nr f q'),
-  bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy invert off'),
+  bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy invert off censorHold'),
   id: words('id trackId mediaId linkId groupId fromClipId toClipId folder parent seq lut file beat clip line key score from media'),
   text: words('name content docName font'), color: words('color background fill stroke'), skip: words('opts doc sub data pack mime'),
   okId: /^[\w.:-]{1,100}$/, okText: /^[^<>"'&`\x00-\x1f]*$/, hex: /^#[0-9a-f]{3,8}$/i,
