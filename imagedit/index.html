@@ -1516,6 +1516,7 @@ function outInfo(geo, cropMode) {
 async function openFile(file, opt) {
   if (!file) return;
   if (!GLOK) { toast("このブラウザでは WebGL2 が使えないため編集できません。", true); return; }
+  if (S && S.key && saveTimer) await saveNow();   // 直前の補正を残してから、次の写真に移る
   document.body.classList.add("editing");
   setBusy("読み込み中…");
   try {
@@ -1611,6 +1612,8 @@ async function loadSource(src, quiet) {
   syncUI(); setMode("edit", true);
   fitView(); requestRender();
 }
+// 0.3 秒より長いシャッター速度は、カメラの表示に合わせて秒で書く
+const shutter = t => t > 0.26 ? Math.round(t * 10) / 10 + "s" : "1/" + Math.round(1 / t);
 function exifLine(i) {
   if (!i) return "";
   const a = [];
@@ -1618,7 +1621,7 @@ function exifLine(i) {
   if (i.lens) a.push(i.lens);
   if (i.focal) a.push(Math.round(i.focal) + "mm");
   if (i.fnumber) a.push("f/" + (Math.round(i.fnumber * 10) / 10));
-  if (i.exposure) a.push(i.exposure >= 1 ? i.exposure + "s" : "1/" + Math.round(1 / i.exposure));
+  if (i.exposure) a.push(shutter(i.exposure));
   if (i.iso) a.push("ISO " + i.iso);
   if (i.date) a.push(i.date.replace(/^(\d+):(\d+):(\d+)/, "$1.$2.$3").slice(0, 16));
   return a.join(" · ");
@@ -2427,7 +2430,8 @@ function commit(label) {
 function goHistory(i) {
   if (i < 0 || i >= hist.length) return;
   const geoBefore = JSON.stringify(P.geo);
-  hi = i; P = clone(hist[i].p); syncUI(); scheduleSave();
+  presetBase = null;   // プリセットの下見は終わりにする
+  hi = i; P = clone(hist[i].p); if (UI.mode === "crop") cropStart = clone(P.geo); syncUI(); scheduleSave();
   if (JSON.stringify(P.geo) !== geoBefore) fitView();
   requestRender();
 }
@@ -2438,7 +2442,11 @@ function renderHistory() {
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 $("#histList").addEventListener("click", e => { const b = e.target.closest("button"); if (b) goHistory(+b.dataset.i); });
-const undo = () => goHistory(hi - 1), redo = () => goHistory(hi + 1);
+// 切り抜きの途中では、まず今回の切り抜きだけを戻す
+const undo = () => {
+  if (S && UI.mode === "crop" && JSON.stringify(P.geo) !== JSON.stringify(hist[hi].p.geo)) { P.geo = clone(hist[hi].p.geo); syncUI(); fitView(); requestRender(); return; }
+  goHistory(hi - 1);
+}, redo = () => goHistory(hi + 1);
 $("#undo").addEventListener("click", undo); $("#redo").addEventListener("click", redo);
 $("#undoM").addEventListener("click", undo); $("#redoM").addEventListener("click", redo);
 
@@ -2578,20 +2586,29 @@ function applyAspect() {
   if (a) g.crop = maxRect(g, a, c.x + c.w / 2, c.y + c.h / 2);
   syncUI(); requestRender();
 }
-chipGroup("#aspChips", v => { P.geo.aspect = v; applyAspect(); });
+// 今の切り抜きが縦長なら、縦長のまま比率を変える
+chipGroup("#aspChips", v => { const g = P.geo, fr = frame(g), c = cropPx(g, fr), d = c.h - c.w; g.portrait = Math.abs(d) > 1 ? d > 0 : fr.Ho > fr.Wo; g.aspect = v; applyAspect(); });
 $("#swapAsp").addEventListener("click", () => { P.geo.portrait = !P.geo.portrait; if (P.geo.aspect === "free") { const g = P.geo, fr = frame(g), c = cropPx(g, fr); g.crop = maxRect(g, c.h / c.w, c.x + c.w / 2, c.y + c.h / 2); syncUI(); requestRender(); } else applyAspect(); });
 function refitCrop() {
   const g = P.geo, fr = frame(g);
   const plain = !g.angle && !perspH(g.persp, fr.Wo, fr.Ho) && g.aspect === "free";
   g.crop = plain ? { x: 0, y: 0, w: 1, h: 1 } : maxRect(g, aspectValue(g) || fr.Wo / fr.Ho, fr.Wo / 2, fr.Ho / 2);
 }
+// 見た目のとおりに回す。反転しているときは、元の写真の側では逆に回る。切り抜き・縦横比・遠近も一緒に回す
 function rotate(d) {
-  const g = P.geo; g.rot = (g.rot + d + 4) % 4; g.persp.quad = null;
-  refitCrop(); syncUI(); fitView(); requestRender();
+  const g = P.geo, c = g.crop, p = g.persp, cw = d > 0, pt = ([x, y]) => cw ? [1 - y, x] : [y, 1 - x];
+  g.rot = (g.rot + (g.flipH !== g.flipV ? -d : d) + 4) % 4;
+  g.crop = cw ? { x: 1 - c.y - c.h, y: c.x, w: c.h, h: c.w } : { x: c.y, y: 1 - c.x - c.w, w: c.h, h: c.w };
+  if (g.aspect !== "free") g.portrait = !g.portrait;
+  [p.v, p.h] = cw ? [p.h, -p.v] : [-p.h, p.v]; p.asp = -p.asp;
+  if (p.quad) { const q = p.quad.map(pt); p.quad = cw ? [q[3], q[0], q[1], q[2]] : [q[1], q[2], q[3], q[0]]; }
+  if (!cropValid(g, cropPx(g, frame(g)))) refitCrop();
+  syncUI(); fitView(); requestRender();
 }
+const flipQuad = (p, h) => { if (p.quad) { const q = p.quad.map(([x, y]) => h ? [1 - x, y] : [x, 1 - y]); p.quad = h ? [q[1], q[0], q[3], q[2]] : [q[3], q[2], q[1], q[0]]; } };
 $("#rotL").addEventListener("click", () => rotate(-1)); $("#rotR").addEventListener("click", () => rotate(1));
-$("#flipH").addEventListener("click", () => { const g = P.geo; g.flipH = !g.flipH; g.angle = -g.angle; g.persp.h = -g.persp.h; g.persp.quad = null; g.crop.x = 1 - g.crop.x - g.crop.w; if (!cropValid(g, cropPx(g, frame(g)))) refitCrop(); syncUI(); requestRender(); });
-$("#flipV").addEventListener("click", () => { const g = P.geo; g.flipV = !g.flipV; g.angle = -g.angle; g.persp.v = -g.persp.v; g.persp.quad = null; g.crop.y = 1 - g.crop.y - g.crop.h; if (!cropValid(g, cropPx(g, frame(g)))) refitCrop(); syncUI(); requestRender(); });
+$("#flipH").addEventListener("click", () => { const g = P.geo; g.flipH = !g.flipH; g.angle = -g.angle; g.persp.h = -g.persp.h; flipQuad(g.persp, true); g.crop.x = 1 - g.crop.x - g.crop.w; if (!cropValid(g, cropPx(g, frame(g)))) refitCrop(); syncUI(); requestRender(); });
+$("#flipV").addEventListener("click", () => { const g = P.geo; g.flipV = !g.flipV; g.angle = -g.angle; g.persp.v = -g.persp.v; flipQuad(g.persp, false); g.crop.y = 1 - g.crop.y - g.crop.h; if (!cropValid(g, cropPx(g, frame(g)))) refitCrop(); syncUI(); requestRender(); });
 $("#perspReset").addEventListener("click", () => { P.geo.persp = clone(DEF.geo.persp); refitCrop(); syncUI(); requestRender(); commit("遠近をリセット"); });
 // 4 点で補正
 function setQuad(q) {
@@ -2713,7 +2730,7 @@ function drawOverlay() {
     drag = null;
   };
   ov.addEventListener("pointerup", end); ov.addEventListener("pointercancel", end);
-  ov.addEventListener("toolcancel", () => { drag = null; UI.lineDraw = null; });
+  ov.addEventListener("toolcancel", () => { if (drag && drag.last) P.geo.crop = drag.last; drag = null; UI.lineDraw = null; requestDraw(); });
 })();
 
 /* =========================================================
@@ -2834,7 +2851,7 @@ $("#healDone").addEventListener("click", () => setMode("edit"));
     drag = null; drawSpots();
   };
   ov.addEventListener("pointerup", end); ov.addEventListener("pointercancel", () => { drag = null; });
-  ov.addEventListener("toolcancel", () => { drag = null; });
+  ov.addEventListener("toolcancel", () => { if (drag && drag.moved && !drag.create) { Object.assign(P.spots[drag.i], { x: drag.x, y: drag.y, sx: drag.sx, sy: drag.sy }); requestRender(); } drag = null; });
   ov.addEventListener("pointerleave", () => { UI.hover = null; if (UI.mode === "heal") drawSpots(); });
 })();
 
@@ -2992,13 +3009,14 @@ function drawMaskOverlay() {
     const m = maskCur();
     if (drag.brush) commit("ブラシで塗る");
     else if (drag.lin) { const l = m.lin; if (drag.create && Math.hypot((l.x1 - l.x0) * S.W, (l.y1 - l.y0) * S.H) < 4) { const L = Math.max(S.W, S.H) * 0.15; l.y1 = l.y0 + L / S.H; } commit(drag.create ? "線形マスクを置く" : "線形マスクを動かす"); }
-    else if (drag.rad) commit(drag.rad === "new" ? "円形マスクを置く" : "円形マスクを動かす");
+    else if (drag.rad) { const q = m.radc; if (drag.rad === "new" && Math.max(q.rx, q.ry) < 0.012) q.rx = q.ry = 0.15; commit(drag.rad === "new" ? "円形マスクを置く" : "円形マスクを動かす"); }
     drag = null; syncUI(); drawMaskOverlay(); requestRender();
   };
   ov.addEventListener("pointerup", end);
   ov.addEventListener("pointercancel", end);
   ov.addEventListener("toolcancel", () => {
     if (drag && drag.brush) { const m = P.masks[drag.i]; m.strokes.pop(); S.brKey[drag.i] = null; requestRender(); }
+    else if (drag) { const m = maskCur(); if (drag.lin) m.lin = drag.create ? null : drag.l0; else m.radc = drag.rad === "new" ? null : drag.r0; requestRender(); }
     drag = null;
   });
   ov.addEventListener("pointerleave", () => { UI.hover = null; if (UI.mode === "mask") drawMaskOverlay(); });
@@ -3080,8 +3098,9 @@ $("#clipBtn").addEventListener("click", () => setClip(!UI.clip));
 addEventListener("keydown", e => {
   const tag = (e.target.tagName || "").toLowerCase(), typing = tag === "input" && e.target.type !== "range" || tag === "textarea";
   const mod = e.ctrlKey || e.metaKey;
+  if (document.querySelector("dialog[open]")) return;   // 前に出ている画面のキーが、後ろの写真に届かないようにする
   if (mod && e.key.toLowerCase() === "o") { e.preventDefault(); $("#file").click(); return; }
-  if (!S || $("#exportDlg").open) return;
+  if (!S) return;
   if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
   if (mod && e.key.toLowerCase() === "e") { e.preventDefault(); openExport(); return; }
@@ -3098,7 +3117,7 @@ addEventListener("keydown", e => {
   else if (k === "m") setMode(UI.mode === "mask" ? "edit" : "mask");
   else if (k === "o" && UI.mode === "mask") { UI.maskOverlay = !UI.maskOverlay; maskUI(); requestRender(); }
   else if ((k === "delete" || k === "backspace") && UI.mode === "mask") { e.preventDefault(); maskDelete(); }
-  else if (k === "escape") { if (UI.pick) setPick(false); else if (UI.maskPick) setMaskPick(false); else if (UI.quad) setQuad(null); else if (UI.mode === "crop") { P.geo = cropStart; setMode("edit", true); requestRender(); } else if (UI.mode !== "edit") setMode("edit"); }
+  else if (k === "escape") { if (UI.pick) setPick(false); else if (UI.maskPick) setMaskPick(false); else if (UI.quad) setQuad(null); else if (UI.mode === "crop") { P.geo = cropStart; setMode("edit", true); requestRender(); commit("切り抜きをやめる"); } else if (UI.mode !== "edit") setMode("edit"); }
   else if (k === "enter" && UI.mode === "crop") setMode("edit");
 });
 addEventListener("keyup", e => {
@@ -3200,9 +3219,9 @@ async function withExif(blob, info, w, h) {
   if (info.make) e.push([0x10f, asc(info.make)]); if (info.model) e.push([0x110, asc(info.model)]);
   e.push([0x112, { t: 3, v: [1] }]); e.push([0x131, asc("Imagedit")]);
   if (info.date) e.push([0x132, asc(info.date)]);
-  if (info.exposure) x.push([0x829a, { t: 5, v: info.exposure >= 1 ? [[Math.round(info.exposure * 10), 10]] : [[1, Math.round(1 / info.exposure)]] }]);
+  if (info.exposure) x.push([0x829a, { t: 5, v: info.exposure > 0.26 ? [[Math.round(info.exposure * 1000), 1000]] : [[1, Math.round(1 / info.exposure)]] }]);
   if (info.fnumber) x.push([0x829d, { t: 5, v: [[Math.round(info.fnumber * 10), 10]] }]);
-  if (info.iso) x.push([0x8827, { t: 3, v: [info.iso] }]);
+  if (info.iso) x.push([0x8827, { t: 3, v: [Math.min(65535, info.iso)] }]);
   if (info.date) x.push([0x9003, asc(info.date)]);
   if (info.focal) x.push([0x920a, { t: 5, v: [[Math.round(info.focal * 10), 10]] }]);
   x.push([0xa002, { t: 4, v: [w] }]); x.push([0xa003, { t: 4, v: [h] }]);
@@ -3249,7 +3268,7 @@ function wmExif(i) {
   if (i.lens) a.push(i.lens);
   if (i.focal) a.push(Math.round(i.focal) + "mm");
   if (i.fnumber) a.push("f/" + (Math.round(i.fnumber * 10) / 10));
-  if (i.exposure) a.push(i.exposure >= 1 ? i.exposure + "s" : "1/" + Math.round(1 / i.exposure));
+  if (i.exposure) a.push(shutter(i.exposure));
   if (i.iso) a.push("ISO " + i.iso);
   return a.join("  ·  ");
 }
@@ -3448,15 +3467,17 @@ async function runBatch() {
    開く（ボタン・ドロップ・貼り付け・URL）
    ========================================================= */
 $$("[data-open]").forEach(b => b.addEventListener("click", () => $("#file").click()));
-$("#file").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; openFile(f); });
+// 書き出しなどの画面を開いている間に写真を替えると、処理の途中で中身が入れ替わってしまう
+function userOpen(f) { if (!f) return; if (document.querySelector("dialog[open]")) toast("開いている画面を閉じてから、写真を開いてください", true); else openFile(f); }
+$("#file").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; userOpen(f); });
 const drop = $("#drop");
 addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
 addEventListener("dragleave", e => { if (!e.relatedTarget) drop.classList.remove("over"); });
-addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); userOpen(e.dataTransfer.files[0]); });
 addEventListener("paste", e => {
   if (/input|textarea/i.test(document.activeElement.tagName) && document.activeElement.type !== "range") return;
   const it = [...(e.clipboardData || {}).items || []].find(i => i.kind === "file");
-  if (it) { e.preventDefault(); openFile(it.getAsFile()); }
+  if (it) { e.preventDefault(); userOpen(it.getAsFile()); }
 });
 /* =========================================================
    自動保存（IndexedDB）
@@ -3540,15 +3561,15 @@ async function saveThumb(key, tries) {
 let saveTimer = 0;
 function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); }
 async function saveNow() {
-  clearTimeout(saveTimer);
+  clearTimeout(saveTimer); saveTimer = 0;
   if (!S || !S.key) return;
-  const from = Math.max(0, hist.length - 60);
-  await idbPut("edits", S.key, { name: S.name, t: Date.now(), hi: hi - from, hist: hist.slice(from) });
+  const from = Math.max(0, hist.length - 60), key = S.key;
+  await idbPut("edits", key, { name: S.name, t: Date.now(), hi: hi - from, hist: hist.slice(from) });
   // 古い写真の記録は 100 件まで
-  const idx = ((await idbGet("kv", "editKeys")) || []).filter(k => k !== S.key); idx.push(S.key);
+  const idx = ((await idbGet("kv", "editKeys")) || []).filter(k => k !== key); idx.push(key);
   while (idx.length > 100) idbDel("edits", idx.shift());
   idbPut("kv", "editKeys", idx);
-  saveThumb(S.key);
+  saveThumb(key);
 }
 addEventListener("pagehide", () => { if (saveTimer) saveNow(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden && saveTimer) saveNow(); });
