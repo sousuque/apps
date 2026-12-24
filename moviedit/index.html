@@ -48,7 +48,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stro
 .menu>button{color:var(--mute);padding:2px 0}
 .menu>button:hover,.menu.open>button{color:var(--acc)}
 /* メニュー: 上から下へすっと開き、ゆっくり止まる（閉じるときは少し早く） */
-.dd{position:absolute;top:calc(100% + 12px);left:-14px;min-width:280px;background:var(--bg);border:1px solid var(--line);padding:6px 0;z-index:60;
+.dd{position:absolute;top:calc(100% + 12px);left:-14px;min-width:280px;max-height:calc(100vh - 56px);overflow:hidden auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;background:var(--bg);border:1px solid var(--line);padding:6px 0;z-index:60;
   visibility:hidden;opacity:0;transform:translateY(-6px);clip-path:inset(0 0 100% 0);pointer-events:none;
   transition:clip-path .3s var(--ease),transform .3s var(--ease),opacity .2s,visibility 0s .3s}
 .menu.open .dd{visibility:visible;opacity:1;transform:none;clip-path:inset(0);pointer-events:auto;
@@ -448,7 +448,7 @@ html{touch-action:manipulation;overscroll-behavior:none}/* なぞったときに
   .menus{display:none;position:fixed;inset:48px 0 auto;max-height:calc(100% - 48px);overflow:auto;flex-direction:column;gap:0;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line);font-size:14px}
   .menuopen .menus{display:flex}
   .menu>button{display:block;width:100%;padding:10px 16px;text-align:left}
-  .dd,.menu.open .dd{position:static;display:none;border:0;padding:0 0 8px 8px;transform:none;clip-path:none;transition:none;min-width:0}.menu.open .dd{display:block}
+  .dd,.menu.open .dd{position:static;display:none;border:0;padding:0 0 8px 8px;transform:none;clip-path:none;transition:none;min-width:0;max-height:none;overflow:visible}.menu.open .dd{display:block}
   .app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(150px,42%) 40px minmax(0,1fr)}
   .split{display:none}
   #pPreview{grid-area:1/1}#pMedia,#pInspector,#pTimeline{grid-area:3/1}
@@ -3292,7 +3292,7 @@ new ResizeObserver(() => { if (SM.on) { layoutSource(); drawSrcBar(); } }).obser
 srcBar.addEventListener('pointerdown', e => {
   const m = srcMedia();
   if (e.button !== 0 || !srcReady(m)) return;
-  const r = srcBar.getBoundingClientRect(), L = srcLen(m), T = ev => (ev.clientX - r.left - 12) / (r.width - 24) * L, near = t => t != null && Math.abs(e.clientX - r.left - 12 - t / L * (r.width - 24)) < 6;
+  const r = srcBar.getBoundingClientRect(), L = srcLen(m), T = ev => (ev.clientX - r.left - 12) / (r.width - 24) * L, near = t => t != null && Math.abs(e.clientX - r.left - 12 - t / L * (r.width - 24)) < (byTouch(e) ? 20 : 6);
   const side = m.type === 'image' ? null : near(m.mark?.in) ? 'in' : near(m.mark?.out) ? 'out' : null;
   const go = ev => { if (side) { srcMark(side, T(ev), true); srcSeek(T(ev)); } else srcSeek(T(ev)); scrubSource(); };
   try { srcBar.setPointerCapture(e.pointerId); } catch { }
@@ -5238,12 +5238,12 @@ function bindRamp(c) {
   if ($('#rpS')) $('#rpS').onchange = e => { const t = parseTc(e.target.value, rampSel.s); if (t == null) return renderInspector(); change('点の位置', (p, ps) => { const i = ps.indexOf(p); p.s = clamp(t, ps[i - 1] ? ps[i - 1].s + FR() : c.in, ps[i + 1] ? ps[i + 1].s - FR() : c.out); }); };
   drawRampGraph(c);
   const at = e => { const r = cvs.getBoundingClientRect(), G = rampGeo(c, r.width, r.height); return { G, x: e.clientX - r.left, y: e.clientY - r.top }; };
-  const hit = e => { const { G, x, y } = at(e); let best = null, d = 11; for (const p of rampPts(c)) { const k = Math.hypot(G.X(p.s) - x, G.Y(p.v) - y); if (k < d) { d = k; best = p; } } return best; };
+  const hit = e => { const { G, x, y } = at(e); let best = null, d = byTouch(e) ? 22 : 11; for (const p of rampPts(c)) { const k = Math.hypot(G.X(p.s) - x, G.Y(p.v) - y); if (k < d) { d = k; best = p; } } return best; };
   cvs.onpointerdown = e => {
     if (e.button !== 0) return;
     const p0 = hit(e);
     // 描き直しで canvas が替わるので、ダブルクリックは時間と場所で見分ける
-    const twice = e.timeStamp - rampTap.t < 400 && Math.hypot(e.clientX - rampTap.x, e.clientY - rampTap.y) < 6;
+    const twice = e.timeStamp - rampTap.t < 400 && nearTap(e, rampTap);
     rampTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
     if (!p0 && twice) { const { G, x } = at(e); rampAdd(c, G.S(x)); return; }
     if (!p0) { const { G, x } = at(e); if (P.playing) pause(); seekTo(localOf(c, clamp(G.S(x), c.in, c.out)), { keepView: true }); drawRampGraph(c); return; }
@@ -5253,7 +5253,7 @@ function bindRamp(c) {
     drawRampGraph(c);
     try { cvs.setPointerCapture(e.pointerId); } catch { }
     cvs.onpointermove = ev => {
-      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < (byTouch(ev) ? 8 : 3)) return;
       moved = true;
       const { G, x, y } = at(ev), ps = pts.map(z => ({ ...z })), p = ps[i], edge = i === 0 || i === ps.length - 1; // 端の点は、縦だけに動く
       if (!edge) p.s = clamp(G.S(x), ps[i - 1].s + FR(), ps[i + 1].s - FR());
@@ -5539,7 +5539,7 @@ function bindGrade(c) {
     cvs.onpointerdown = e => {
       if (e.button) return;
       const before = snapState(), w0 = wh(k).slice(), x0 = e.clientX, y0 = e.clientY, R = cvs.clientWidth / 2 * .95;
-      const twice = e.timeStamp - curveTap.t < 400 && Math.hypot(x0 - curveTap.x, y0 - curveTap.y) < 6; curveTap = { t: e.timeStamp, x: x0, y: y0 };
+      const twice = e.timeStamp - curveTap.t < 400 && nearTap(e, curveTap); curveTap = { t: e.timeStamp, x: x0, y: y0 };
       if (twice) { const w = wh(k); w[0] = w[1] = 0; done('カラーホイール', before); return; }
       try { cvs.setPointerCapture(e.pointerId); } catch { }
       cvs.onpointermove = ev => { const w = wh(k), f = ev.shiftKey ? 1 : .4; let a = w0[0] + (ev.clientX - x0) / R * f, b = w0[1] - (ev.clientY - y0) / R * f; const l = Math.hypot(a, b); if (l > 1) { a /= l; b /= l; } w[0] = +a.toFixed(4); w[1] = +b.toFixed(4); drawWheel(cvs, w); if (!P.playing) renderStill(); }; // 細かく合わせられるように、点はマウスの 4 割だけ動く（Shift でそのまま）
@@ -5563,8 +5563,8 @@ function bindGrade(c) {
   cvs.onpointerdown = e => {
     if (e.button) return;
     const { G, x, y } = at(e), before = snapState();
-    let P = curvePts(c.grade?.curve?.[curveCh]).map(p => [...p]), i = P.findIndex(p => Math.hypot(G.X(p[0]) - x, G.Y(p[1]) - y) < 10);
-    const twice = e.timeStamp - curveTap.t < 400 && Math.hypot(e.clientX - curveTap.x, e.clientY - curveTap.y) < 6; curveTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    let P = curvePts(c.grade?.curve?.[curveCh]).map(p => [...p]), i = P.findIndex(p => Math.hypot(G.X(p[0]) - x, G.Y(p[1]) - y) < (byTouch(e) ? 20 : 10));
+    const twice = e.timeStamp - curveTap.t < 400 && nearTap(e, curveTap); curveTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
     if (twice && i >= 0) { curveTap.t = 0; drop(i); return; }
     if (i < 0) { const u = clamp(G.U(x), .004, .996), v = curveFn(P)(u), on = Math.abs(G.Y(v) - y) < 12; P.push([u, on ? v : G.V(y)]); P.sort((a, b) => a[0] - b[0]); i = P.findIndex(p => p[0] === u); put(P); }
     curveSel = i; drawCurve(c); if (!P.playing) renderStill(); cvs.focus();
@@ -5776,7 +5776,7 @@ pvMask.addEventListener('pointerdown', e => {
   try { pvMask.setPointerCapture(e.pointerId); } catch { }
   const m = maskAt(s.c, s.i, S.t), p = inClip(s.c, e);
   // ダブルクリックで点を足す・消す（描き直すと部品が替わるので、時間と場所で見分ける）
-  const twice = e.timeStamp - (maskTap.t || 0) < 400 && Math.hypot(e.clientX - maskTap.x, e.clientY - maskTap.y) < 6; maskTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+  const twice = e.timeStamp - (maskTap.t || 0) < 400 && nearTap(e, maskTap); maskTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
   if (twice && m.form === 'path') { maskTap.t = 0; editMaskPoint(s, m, h, p); return; }
   maskDrag = { ...s, h, m, p, before: snapState(), moved: false };
 });
@@ -7399,12 +7399,12 @@ function bindEq(ac) {
     if (e.button) return;
     const r = cvs.getBoundingClientRect(), G = eqGeo(r.width, r.height), px = e.clientX - r.left, py = e.clientY - r.top, now = ac.audio.eq || eqBase(), before = snapState();
     let best = 0, d = Infinity; EQ_TYPES.forEach((_, i) => { const b = eqBand(now, i), k = Math.hypot(G.X(b.f) - px, G.Y(b.g) - py); if (k < d) { d = k; best = i; } });
-    const twice = e.timeStamp - curveTap.t < 400 && Math.hypot(e.clientX - curveTap.x, e.clientY - curveTap.y) < 6; curveTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    const twice = e.timeStamp - curveTap.t < 400 && nearTap(e, curveTap); curveTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
     eqSel = best; cvs.focus();
     if (twice) { const q = own(); q.bands[best] = { f: EQ_F[best], g: 0, q: 1 }; done('イコライザー', before); return; }
     const b0 = eqBand(now, best); let moved = false, last = 0; drawEq(ac);
     try { cvs.setPointerCapture(e.pointerId); } catch { }
-    cvs.onpointermove = ev => { if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 3) return; moved = true; const q = own(), g = clamp(b0.g - (ev.clientY - e.clientY) / (r.height / 2 - 8) * 24, -24, 24); q.bands[best] = { f: Math.round(G.F(G.X(b0.f) + ev.clientX - e.clientX)), g: Math.abs(g) < .6 ? 0 : Math.round(g * 10) / 10, q: b0.q }; drawEq(ac); if (P.playing && performance.now() - last > 120) { last = performance.now(); syncClock(S.t); } };
+    cvs.onpointermove = ev => { if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < (byTouch(ev) ? 8 : 3)) return; moved = true; const q = own(), g = clamp(b0.g - (ev.clientY - e.clientY) / (r.height / 2 - 8) * 24, -24, 24); q.bands[best] = { f: Math.round(G.F(G.X(b0.f) + ev.clientX - e.clientX)), g: Math.abs(g) < .6 ? 0 : Math.round(g * 10) / 10, q: b0.q }; drawEq(ac); if (P.playing && performance.now() - last > 120) { last = performance.now(); syncClock(S.t); } };
     cvs.onpointerup = cvs.onpointercancel = () => { cvs.onpointermove = cvs.onpointerup = cvs.onpointercancel = null; moved ? done('イコライザー', before) : renderInspector(); };
   };
   const nr = $('#aNr'); let nb = null;
@@ -8390,13 +8390,13 @@ function showSnap(at) {
 }
 
 /* ---------- ルーラー（再生ヘッド・マーカー） ---------- */
-function markerHit(clientX) {
-  const t = xToTime(clientX), th = 6 / S.pps;
+function markerHit(clientX, touch) {
+  const t = xToTime(clientX), th = (touch ? 14 : 6) / S.pps;
   return S.project.markers.find(m => Math.abs(m.time - t) <= th) || null;
 }
 ruler.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
-  const mk = markerHit(e.clientX);
+  const mk = markerHit(e.clientX, byTouch(e));
   if (mk) { if (P.playing) pause(); seekTo(mk.time, { keepView: true }); return; }
   try { ruler.setPointerCapture(e.pointerId); } catch { }
   const go = ev => {
@@ -8467,7 +8467,7 @@ function edgeAt(el, clientX, touch) {
   if (r.right - clientX <= th) return 'R';
   return null;
 }
-const byTouch = e => e.pointerType === 'touch';
+const byTouch = e => e.pointerType === 'touch', nearTap = (e, p) => Math.hypot(e.clientX - p.x, e.clientY - p.y) < (byTouch(e) ? 24 : 6); // 指では、つかむ範囲と、続けて押したとみなす範囲を広くする
 lanesEl.addEventListener('mousemove', e => {
   if (drag || S.tool !== 'select') return;
   const el = e.target.closest('.clip');
@@ -9043,7 +9043,7 @@ function showCtx(x, y, items) {
   ctxEl.style.left = '0px'; ctxEl.style.top = '0px';
   const w = ctxEl.offsetWidth, h = ctxEl.offsetHeight;
   ctxEl.style.left = Math.min(x, innerWidth - w - 8) + 'px';
-  ctxEl.style.top = Math.min(y, innerHeight - h - 8) + 'px';
+  ctxEl.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px'; ctxEl.scrollTop = 0;
   requestAnimationFrame(() => { ctxEl.style.transition = ''; ctxEl.classList.add('open'); });
 }
 function closeCtx() { ctxEl.classList.remove('open'); }
@@ -9839,6 +9839,7 @@ const TUT = [
     <li><span>インスペクター（右）</span><span>選んだものの情報と設定</span></li><li><span>タイムライン（下）</span><span>素材を時間の順に並べて編集する場所</span></li></ul>` },
   { t: '素材を読み込む', en: 'Import', hl: ['media'], b: `<p>動画・画像・音声のファイルを読み込みます。</p>
     <ul><li><span>ボタンから</span><span>素材ビンの「読み込む」、または ${K('Ctrl+I')}</span></li><li><span>ドラッグ＆ドロップ</span><span>ファイルを画面のどこかに落とす</span></li>
+    <li><span>その場で録る</span><span>素材ビンの「録画」で、パソコンの画面やカメラを録って素材にする</span></li>
     <li class="wide"><span class="hint">音声ファイルは音声トラックに置かれます。読み込んだ直後は音声の解析に少し時間がかかります。</span></li></ul>` },
   { t: 'タイムラインに置く', en: 'Place', hl: ['media', 'timeline'], b: `<p>素材をタイムラインのトラックに並べます。</p>
     <ul><li><span>好きな位置に</span><span>素材ビンからトラックへドラッグ</span></li><li><span>末尾に追加</span><span>素材の「追加」</span></li>
@@ -9881,8 +9882,16 @@ const TUT = [
     <li><span>フィルター</span><span>明るさ・コントラスト・彩度・色温度・ビネットなど。「エフェクト」タブのプリセットも</span></li>
     <li><span>${K('Ctrl+R')} / ${K('Shift+R')}</span><span>速度・デュレーション / フリーズフレーム</span></li>
     <li><span>速度ランプ</span><span>1 つのクリップの中で、だんだん速く・遅く</span></li>
-    <li><span>モザイク</span><span>「エフェクト」タブから置くと、下のトラックの指定範囲を隠します</span></li>
+    <li><span>モザイク</span><span>「エフェクト」タブから置くと、下のトラックの指定範囲を隠します。動くものは「後ろへ →」で自動で追いかけます</span></li>
     <li><span>${K("'")}</span><span>セーフエリアの表示（グリッドは「表示」メニュー）</span></li></ul>` },
+  { t: '色と特別な効果', en: 'Color & effects', hl: ['inspector', 'preview'], b: `<p>インスペクターの見出しを開いて使います。どれも、はじめは閉じています。</p>
+    <ul><li><span>色をととのえる</span><span>カラーホイールとトーンカーブ。「表示」メニューの波形モニターとベクトルスコープで確かめながら</span></li>
+    <li><span>マスク</span><span>四角・楕円・自由な形で、クリップの一部だけを見せる。プレビューで形をドラッグ</span></li>
+    <li><span>重ね方</span><span>「不透明度」の描画モードで、スクリーンや乗算に</span></li>
+    <li><span>クロマキー</span><span>「背景の色を抜く」で、緑や青の背景を消す</span></li>
+    <li><span>手ぶれ補正</span><span>「手ぶれを調べて直す」で、揺れを抑える</span></li>
+    <li><span>揺れ・グリッチ・ぶれ</span><span>「エフェクト」タブから、クリップへドラッグ</span></li>
+    <li><span>調整レイヤー</span><span>上のトラックに置くと、下のすべてに同じ色と効果がかかる</span></li></ul>` },
   { t: 'トランジション', en: 'Transition', hl: ['media', 'timeline'], b: `<p>クリップの切り替わりを滑らかにします。</p>
     <ul><li><span>置く</span><span>「トランジション」タブから、2 つのクリップの境目へドラッグ。頭や尻に置くとフェードイン / アウト</span></li>
     <li><span>${K('Ctrl+D')}</span><span>選んだクリップの両端（なければ再生ヘッドに近い境目）にクロスフェード。${K('Ctrl+Shift+D')} は音声、${K('Shift+D')} は両方</span></li>
@@ -9893,15 +9902,22 @@ const TUT = [
     <ul><li><span>音量・パン</span><span>クリップを選ぶとインスペクターで調整。トラックの音量は見出しのスライダー、全体はタイムライン右上の「マスター」</span></li>
     <li><span>フェード</span><span>音声クリップ上端の小さな四角を内側へドラッグ</span></li>
     <li><span>ノーマライズ</span><span>インスペクターの「実行」で、クリップごとの音量の差をそろえる</span></li>
+    <li><span>聞き取りやすく</span><span>イコライザーで声をはっきりさせ、ノイズ除去で続く雑音を小さくする</span></li>
     <li><span>M / S</span><span>トラックのミュート / ソロ</span></li>
     <li><span>${K('Ctrl+L')}</span><span>映像と音声のリンクを解除して、別々に動かす</span></li>
     <li><span>ナレーション</span><span>トラック見出しの ● か ${K('Ctrl+Alt+R')} で、再生ヘッドの位置から録音（Space で停止）</span></li></ul>` },
   { t: '設定を確かめる', en: 'Inspector', hl: ['inspector'], b: `<p>インスペクターには、選んでいるものに合わせた内容が出ます。</p>
     <ul><li><span>クリップを選んだとき</span><span>開始・長さ・素材の範囲など</span></li><li><span>何も選んでいないとき</span><span>プロジェクト設定（解像度・フレームレート・背景色）</span></li>
     <li><span>パネルの大きさ</span><span>境目の線をドラッグ。${K('`')} でマウスの下のパネルを最大化</span></li></ul>` },
+  { t: '指で操作する', en: 'Touch', hl: ['timeline', 'media'], b: `<p>スマートフォンやタブレットでは、次のように操作します。</p>
+    <ul><li><span>なぞる / タップ</span><span>スクロール / 選ぶ。2 本指で広げると拡大</span></li>
+    <li><span>動かす</span><span>選んだクリップをドラッグ。端の太い線で長さを変える</span></li>
+    <li><span>長押しして離す</span><span>右クリックのメニュー</span></li>
+    <li><span>長押しして運ぶ</span><span>素材・テキスト・エフェクトをタイムラインへ。空いている所からなら、囲んで選ぶ</span></li>
+    <li><span>いくつも選ぶ</span><span>ツールの並びの「複数」をオンにしてタップ</span></li></ul>` },
   { t: '保存と次のステップ', en: 'Next', hl: ['header'], b: `<p>最後に、保存のしかたです。</p>
     <ul><li><span>保存について</span><span>自動で保存されます。ブラウザのデータを消すと保存も消えるので、大事なものはプロジェクトファイルと素材を手元に残してください</span></li>
-    <li><span>書き出す</span><span>右上の「書き出し」か ${K('Ctrl+M')} で MP4 にします。YouTube やショート動画向けのプリセットもあります</span></li>
+    <li><span>書き出す</span><span>右上の「書き出し」か ${K('Ctrl+M')} で MP4 にします。YouTube やショート動画向けのプリセットもあります。GIF・画像・切り替えられる字幕も選べます</span></li>
     <li><span>保存</span><span>編集内容と素材のファイルは、このブラウザに自動で保存されます。プロジェクト一覧はメニューの「ファイル」から</span></li>
     <li><span>持ち運ぶ</span><span>${K('Ctrl+S')} でプロジェクトファイル（.moviedit.json）を保存。別の PC で開くと、素材のファイルをつなぎ直せます</span></li>
     <li><span>困ったとき</span><span>${K('?')} でショートカット一覧。このチュートリアルはメニューの「ヘルプ」からいつでも開けます</span></li></ul>` },
@@ -9982,7 +9998,9 @@ const dbPut = rec => idbReq('readwrite', st => st.put(rec));
 const dbDel = id => idbReq('readwrite', st => st.delete(id));
 async function opfsDir(name) { return (await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true }); }
 const fileKeyOf = m => m.file || m.id; // 保存したファイルの名前。中身を差し替えた素材は m.file を持つ
-async function persistMedia(id, file) {
+const writing = new Map(); // 書いている途中の素材。別の作品として開くときは、書き終わりを待ってから読む
+function persistMedia(id, file) { const job = keepMedia(id, file).finally(() => { if (writing.get(id) === job) writing.delete(id); }); writing.set(id, job); return job; }
+async function keepMedia(id, file) {
   if (!storageOk) return false;
   pendingWrites++; setSaveState();
   const write = async () => {
@@ -10003,6 +10021,7 @@ async function persistMedia(id, file) {
   finally { pendingWrites--; setSaveState(); }
 }
 async function loadMediaFile(id) {
+  await writing.get(id);
   try { return await (await (await opfsDir('media')).getFileHandle(id)).getFile(); } catch { return null; }
 }
 // どのプロジェクトと版からも使われていない素材ファイルを消す。keep は、残しておくファイル

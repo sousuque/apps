@@ -44,39 +44,45 @@ export const build2 = async () => {
   return CUR;
 };
 const TS = [0, .4, 1.5, 2.6, 3.7, 4.1, 4.9, 5.7, 6.2, 7.3, 8.5, 9.6];
-const snap = async (TS, who, key, speed) => {
-  const o = { px: [], au: [], ms: 0, ex: 0 };
+// 速さ：同じ絵を続けて描く時間・書き出し・タイムラインの描画
+const speedOf = async TS => {
+  const o = {}; await readyStretch();
+  const L = TS.map(t => { const l = layersAt(t); return [t, l]; }), srcs = new Map(); for (const [t, l] of L) for (const c of layerClips(l)) if (isMedia(c) && !srcs.has(c.id)) srcs.set(c.id, await createImageBitmap(await frameAt(mediaById(c.mediaId), c.in + .1)));
+  const run = () => { const t0 = performance.now(); for (let k = 0; k < 12; k++) for (const [t] of L) { beginFrame(cctx, comp); drawLayers(cctx, t, layersAt(t), c => srcs.get(c.id) || null); } cctx.getImageData(0, 0, 1, 1); return performance.now() - t0; };
+  run(); const r = [run(), run(), run()].sort((a, b) => a - b); o.ms = r[0] / 12 / TS.length;
+  const e0 = performance.now(), f = await T.export(); o.ex = performance.now() - e0; o.size = f.size;
+  const tl = performance.now(); for (let i = 0; i < 40; i++) renderTimeline(); o.tl = (performance.now() - tl) / 40;
+  return o;
+};
+const snap = async (TS, who, key) => {
+  const o = { px: [], au: [] };
   for (const t of TS) { const c = await T.still(t); o.px.push(c.getContext('2d').getImageData(0, 0, c.width, c.height).data); }
   await readyStretch(); const b = await renderAudioSegment(0, 10); o.au = [b.getChannelData(0), b.getChannelData(1)];
-  if (speed) {
-    // 速さ：同じ絵を続けて描く時間
-    const L = TS.map(t => { const l = layersAt(t); return [t, l]; }), srcs = new Map(); for (const [t, l] of L) for (const c of layerClips(l)) if (isMedia(c) && !srcs.has(c.id)) srcs.set(c.id, await createImageBitmap(await frameAt(mediaById(c.mediaId), c.in + .1)));
-    const run = () => { const t0 = performance.now(); for (let k = 0; k < 12; k++) for (const [t] of L) { beginFrame(cctx, comp); drawLayers(cctx, t, layersAt(t), c => srcs.get(c.id) || null); } cctx.getImageData(0, 0, 1, 1); return performance.now() - t0; };
-    run(); const r = [run(), run(), run()].sort((a, b) => a - b); o.ms = r[0] / 12 / TS.length;
-    const e0 = performance.now(), f = await T.export(); o.ex = performance.now() - e0; o.size = f.size;
-    const tl = performance.now(); for (let i = 0; i < 40; i++) renderTimeline(); o.tl = (performance.now() - tl) / 40;
-  }
-  if (who === 'base') { const c = await caches.open('moviedit-test'); await c.put('/px' + key, new Response(new Blob(o.px))); await c.put('/au' + key, new Response(new Blob(o.au))); return { ms: o.ms, ex: o.ex, tl: o.tl }; }
+  if (who === 'base') { const c = await caches.open('moviedit-test'); await c.put('/px' + key, new Response(new Blob(o.px))); await c.put('/au' + key, new Response(new Blob(o.au))); return {}; }
   const c = await caches.open('moviedit-test'), px = new Uint8Array(await (await c.match('/px' + key)).arrayBuffer()), au = new Float32Array(await (await c.match('/au' + key)).arrayBuffer()), n = o.px[0].length, dp = [], da = [];
   o.px.forEach((d, i) => { let m = 0; for (let k = 0; k < n; k++) m = Math.max(m, Math.abs(d[k] - px[i * n + k])); dp.push(m); });
   o.au.forEach((d, i) => { let m = 0; for (let k = 0; k < d.length; k++) m = Math.max(m, Math.abs(d[k] - au[i * d.length + k])); da.push(m); });
   let lit = 0; for (let k = 0; k < px.length; k += 97) if (px[k] > 20 && px[k] < 250) lit++;
-  return { ms: o.ms, ex: o.ex, tl: o.tl, dp, da, lit, sum: au.reduce((s, v) => s + Math.abs(v), 0) };
+  return { dp, da, lit, sum: au.reduce((s, v) => s + Math.abs(v), 0) };
 };
 async function same(R, open, base, build, seqs, speed) {
   const p = await open(`/${base}/moviedit/`), at = async u => { await p.goto(u); await p.until(READY); await kit(p); };
-  const each = async who => { const out = []; for (const s of seqs) { if (s != null) await p.ev(async i => { openSeq(seqIds()[i]); await readyStretch(); }, s); out.push(await p.ev(snap, TS, who, s ?? '', speed)); if (s != null) await p.shot(`compat-${base}-${who}-${s}`); } return out; };
+  const each = async who => { const out = []; for (const s of seqs) { if (s != null) await p.ev(async i => { openSeq(seqIds()[i]); await readyStretch(); }, s); out.push(await p.ev(snap, TS, who, s ?? '')); if (s != null) await p.shot(`compat-${base}-${who}-${s}`); } return out; };
   await p.until(() => storageOk && !$('#home').hidden); await kit(p);
   const id = await p.ev(build); await at(`/${base}/moviedit/?project=${id}`); const A = await each('base');
   const J = await p.ev(async () => { if (S.project.seqs) openSeq(seqIds()[0]); await flushSave(); return projectJson(); }); await at(`/moviedit/?project=${id}`); R.eq('開いただけでは中身を変えない', JSON.parse(await p.ev(() => projectJson())), JSON.parse(J)); const B = await each('now');
+  // 速さは「前・今・今・前」の順に測って平均する。この PC は負荷が続くと CPU が遅くなるので、1 回ずつだと、あとに測るほうが損をする
+  const V = { base: [], now: [] };
+  if (speed) for (const who of ['base', 'now', 'now', 'base']) { await at(`/${who === 'base' ? base + '/' : ''}moviedit/?project=${id}`); V[who].push(await p.ev(speedOf, TS)); }
+  const mean = l => Object.fromEntries(['ms', 'ex', 'tl'].map(k => [k, l.reduce((s, o) => s + o[k], 0) / l.length]));
   seqs.forEach((s, i) => {
-    const a = A[i], b = B[i], w = s == null ? '' : `タイムライン ${s + 1}：`;
+    const b = B[i], w = s == null ? '' : `タイムライン ${s + 1}：`;
     R.is(w + '比べるものに中身がある', b.lit > 1000 && b.sum > 100, [b.lit, b.sum]);
     R.is(w + '絵が 1 画素も変わらない', b.dp.every(d => d === 0), b.dp); R.is(w + '音が変わらない', b.da.every(d => d < 1e-6), b.da);
     if (!speed) return;
-    const f = x => x.toFixed(2);
-    console.log(`  速さ：1 コマの合成 ${f(a.ms)} → ${f(b.ms)} ms、書き出し ${f(a.ex / 1000)} → ${f(b.ex / 1000)} 秒、タイムラインの描画 ${f(a.tl)} → ${f(b.tl)} ms`);
-    R.is('合成が目立って遅くならない', b.ms < a.ms * 1.3 + .3, [a.ms, b.ms]); R.is('書き出しが目立って遅くならない', b.ex < a.ex * 1.35 + 500, [a.ex, b.ex]); R.is('タイムラインの描画が目立って遅くならない', b.tl < a.tl * 1.4 + 2, [a.tl, b.tl]);
+    const f = x => x.toFixed(2), a = mean(V.base), n = mean(V.now);
+    console.log(`  速さ：1 コマの合成 ${f(a.ms)} → ${f(n.ms)} ms、書き出し ${f(a.ex / 1000)} → ${f(n.ex / 1000)} 秒、タイムラインの描画 ${f(a.tl)} → ${f(n.tl)} ms`);
+    R.is('合成が目立って遅くならない', n.ms < a.ms * 1.3 + .3, [a.ms, n.ms]); R.is('書き出しが目立って遅くならない', n.ex < a.ex * 1.35 + 500, [a.ex, n.ex]); R.is('タイムラインの描画が目立って遅くならない', n.tl < a.tl * 1.4 + 2, [a.tl, n.tl]);
   });
 }
 export default {

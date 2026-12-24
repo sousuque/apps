@@ -43,6 +43,8 @@ export default {
     const box = () => p.ev(() => { const b = pvBoxes.find(x => x.id === S.project.clips.find(c => c.kind === 'text').id), { r, k } = pvScale(); return [r.left + b.x * k, r.top + b.y * k, b.w * k, b.h * k]; }), tf = () => p.ev(() => { const c = S.project.clips.find(c => c.kind === 'text'), t = evalTf(c, S.t); return [t.x, t.y, t.scale]; });
     await p.ev(async () => { const c = S.project.clips.find(c => c.kind === 'text'); S.sel = new Set([c.id]); renderSelection(); await T.still(c.start + 1); }); let b = await box(); const t0 = await tf(); await p.tap([b[0] + b[2] / 2 + 3, b[1] + b[3] / 2]); R.eq('タップでは動かない', await tf(), t0);
     await p.slide([b[0] + b[2] / 2, b[1] + b[3] / 2], [b[0] + b[2] / 2 + 60, b[1] + b[3] / 2 + 30]); const t1 = await tf(); R.is('指で動かす', t1[0] > t0[0] + 20 && t1[1] > t0[1] + 8, [t0, t1]); b = await box(); await p.slide([b[0] + b[2] + 12, b[1] + b[3] + 12], [b[0] + b[2] + 62, b[1] + b[3] + 42]); R.is('四隅の近くをつかんで、大きさを変える', (await tf())[2] > t1[2] * 1.15, await tf());
+    // カーブの点は、少し離れた所からでもつかめる
+    await p.ev(() => { const c = clipsOn('v1')[0]; c.grade = { curve: { m: [[0, 0], [.5, .5], [1, 1]] } }; S.sel = new Set([c.id]); renderSelection(); renderInspector(); }); const cb = await p.box('#curveCv'), cp = [cb.x + 8 + (cb.w - 16) / 2 + 11, cb.y + cb.h / 2 + 11]; await p.slide(cp, [cp[0], cp[1] - 40]); const cur = await p.ev(() => clipsOn('v1')[0].grade.curve.m); R.is('カーブの点を、指でつかめる', cur.length === 3 && cur[1][1] > .6, cur);
     // マウスは今までどおり
     const c1 = await pt(2); await p.ev(() => { S.sel.clear(); renderSelection(); }); await p.drag(c1, [c1[0] - 45, c1[1]]); R.near('マウスでは、選んでいないクリップもすぐに動く', await p.ev(() => clipsOn('v1')[0].start), .5, .05);
   },

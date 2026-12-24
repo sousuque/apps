@@ -35,6 +35,12 @@ export default {
     });
     R.eq('WebM でも、コマがずれない', r.ns, r.ns.map(() => 0)); R.is('長さとフレームレートも合う', Math.abs(r.m[0] - 4 / 3) < .002 && Math.abs(r.m[1] - 30) < .05, r.m); R.is('自分で直した色が、元と合う（幅が 4 の倍数でなくても）', r.px.every(l => l.every((c, k) => c.every((v, i) => Math.abs(v - r.want[k][i]) < 16))), r.px); R.eq('Chrome では、色を調べない', await p.ev(() => needsYuv('avc')), false);
   },
+  async 書き終わる前に開く(R, open) { // 素材を書いている間に、同じ素材を別の作品として開いても、空のファイルを読まない
+    const p = await ready(open); const r = await p.ev(async () => {
+      await T.fresh(); const cw = FileSystemFileHandle.prototype.createWritable; FileSystemFileHandle.prototype.createWritable = async function () { await __wait(500); return cw.apply(this, arguments); };
+      await addMedia(await T.image('#8a6', 'late')); const id = S.project.media[0].id, d = JSON.parse(projectJson()), busy = pendingWrites; await loadProjectData(d, uid(), 1, true); FileSystemFileHandle.prototype.createWritable = cw; return [busy > 0, mediaRt.get(id).status, S.project.media[0].width];
+    }); R.eq('書き終わりを待って、正しく読む', r, [true, 'ready', 320]);
+  },
   async 環境の案内(R, open) {
     const p = await ready(open); R.eq('足りない機能がなければ、何も出さない', await p.ev(() => dlg.open), false);
     const t = await p.ev(() => { localStorage.removeItem('moviedit.env'); const v = window.VideoEncoder; delete window.VideoEncoder; checkEnvironment(); const a = [dlg.open, dlg.textContent.includes('動画の書き出し')]; dlg.close(); checkEnvironment(); const b = dlg.open; window.VideoEncoder = v; localStorage.removeItem('moviedit.env'); return [...a, b]; }); R.eq('足りなければ、できないことを 1 度だけ知らせる', t, [true, true, false]);
