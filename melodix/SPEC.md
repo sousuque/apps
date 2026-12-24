@@ -371,9 +371,11 @@ project = {
 - `OfflineAudioContext` で実時間より速く作る。進み具合を出し、途中で止められる
 - 設定は端末に覚えさせる
 
-### 10.3 moviedit に送る
+### 10.3 moviedit・Moxion に送る
 
-「ファイル」の「moviedit に送る…」で、曲を WAV（16bit・48 kHz）にして moviedit の素材ビンに入れる（`../applink.js`。決まりはリポジトリ直下の `CLAUDE.md`）。範囲と余韻を選べる。moviedit で「Melodix で直す」を選ぶとこの作品が開き、「moviedit に戻す」で同じ素材を入れ替える。
+「ファイル」の「moviedit に送る…」で、曲を WAV（16bit・48 kHz）にして moviedit の素材ビンに入れる（`../applink.js`。決まりはリポジトリ直下の `CLAUDE.md`）。範囲と余韻を選べる。moviedit で「Melodix で直す」を選ぶとこの作品が開き、「moviedit に戻す」で同じ素材を入れ替える。「Moxion に送る…」も同じで、Moxion の素材に入れる。
+
+曲と一緒に、小節の頭・拍・打楽器ごと・楽器のトラックごとの、音の時刻（ミリ秒）と強さ（1〜100）を渡す。くり返しとスイングは展開し、ミュートとソロを反映する。オーディオのトラックは含めない。範囲を「くり返し範囲」にしたときは、その先頭を 0 とする。moviedit では拍のマーカーに、Moxion では曲に合わせた動きに使う。
 
 ---
 

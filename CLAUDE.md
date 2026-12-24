@@ -20,7 +20,7 @@
 
 ## アプリどうしの受け渡し（`applink.js`）
 
-Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
+Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
 
 - `applink.js` を消したり動かしたりしない。ただし、読み込めなくても各アプリが単独で動く形を保つ（`window.AppLink?.ok` を見て、なければメニューも出さない）。
 - 渡すものは IndexedDB `apps-link` の `items` に置き、BroadcastChannel `apps-link` で開いているタブに知らせる。受け取ったら消す。受け取られないものは 30 日で消える。
@@ -28,11 +28,13 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 
 | kind | 向き | 中身 |
 |---|---|---|
-| `media` | 送る側 → moviedit | 新しい素材。`file` と `from: { app, doc, docName, sub, opts }` |
-| `edit` | moviedit → 元のアプリ | 編集の依頼。`doc`・`sub`・`opts` と戻り先 `back`。URL は `(アプリ)/?link=(id)` |
-| `update` | 元のアプリ → moviedit | 直した中身。`project` と `media` の素材を入れ替える |
+| `media` | 送る側 → moviedit・Moxion（`to`） | 新しい素材。`file` と `from: { app, doc, docName, sub, opts }`。曲には `music` も付く |
+| `edit` | 受けた側 → 元のアプリ | 編集の依頼。`doc`・`sub`・`opts` と戻り先 `back`（`app`・`project`・`media`）。URL は `(アプリ)/?link=(id)` |
+| `update` | 元のアプリ → 依頼した側 | 直した中身。`project` と `media` の素材を入れ替える |
 
 - `doc` は元のアプリの作品の ID、`sub` はその中の 1 枚（Moxion のコンポジション、atelia のアートボード）、`opts` は送ったときの設定。戻すときは同じ `opts` で書き出す。
+- `music` は曲の拍と音の時刻: `{ bpm, sig, dur, lines: [{ id, name, t: [ミリ秒], v: [強さ 1〜100] }] }`。`id` は `bar`（小節の頭）・`beat`（拍）・`pad:36`（打楽器。GM の番号）・`tr:(トラックの ID)`。曲を直しても同じ音は同じ `id` になる。使う前に `AppLink.music()` で形を確かめる。
+- `applink.js` の文は moviedit 向けに書き、ほかの送り先では `WORDS` で用語（素材ビン → 素材、プロジェクト → 作品）を置き換える。
 - 送る側を増やすときは、`AppLink.init` に `current`・`check`・`options`・`render`・`save`・`open` を渡し、`applink.js` の `NAMES` に足す。
 - `opts` はプロジェクトファイルから来ることもあるので、使う側で決まった値だけを受け付ける。
 - atelia の画面に出る文を足したら、`atelia/index.html` の英語の辞書にも足す。

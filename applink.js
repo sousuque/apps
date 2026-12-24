@@ -108,7 +108,13 @@ async function edit({ app, doc, sub, opts, back }) {
 
 /* ---------- 送る側 ---------- */
 let ses = null, timer = 0, busy = false;
-const L = (s, ...a) => { let i = 0; return (cfg.tr ? cfg.tr(s) : s).replace(/\{\}/g, () => a[i++]); };
+let dest = 'moviedit'; // 送り先のアプリ。文は moviedit 向けに書き、ほかのアプリでは用語を置き換える
+const WORDS = { moxion: [['moviedit', 'Moxion'], ['素材ビン', '素材'], ['プロジェクト', '作品']] };
+const L = (s, ...a) => {
+  let i = 0, t = cfg.tr ? cfg.tr(s) : s;
+  for (const [x, y] of WORDS[dest] || []) t = t.replaceAll(x, y);
+  return t.replace(/\{\}/g, () => a[i++]);
+};
 const el = (tag, at = {}, ...c) => {
   const e = document.createElement(tag);
   for (const k in at) k === 'on' ? e.addEventListener('click', at.on) : e.setAttribute(k, at[k]);
@@ -139,7 +145,7 @@ function sheet(title) {
 }
 const para = (s, hint) => el('p', hint ? { class: 'hint' } : {}, s);
 
-/* 素材を書き出して moviedit へ渡す。item は渡す相手の情報 */
+/* 素材を書き出して送り先へ渡す。item は渡す相手の情報 */
 async function make(d, req, item) {
   const job = new AbortController(), bar = el('i'), note = para('', true);
   const stop = btn(L('止める'), () => { job.abort(); stop.disabled = true; });
@@ -150,9 +156,10 @@ async function make(d, req, item) {
     if (job.signal.aborted) throw new Error('stop');
     await cfg.save?.();
     const cur = cfg.current(), it = {
-      id: uid(), at: Date.now(), to: 'moviedit', ...item,
+      id: uid(), at: Date.now(), to: dest, ...item,
       from: { app: cfg.app, doc: cur.doc, docName: cur.name, sub: r.sub ?? null, opts: req.opts },
       file: new File([r.blob], r.name, { type: r.blob.type }),
+      ...(r.music ? { music: r.music } : {}),
     };
     await put(it);
     return await deliver(it);
@@ -186,12 +193,13 @@ function result(d, r, q, text, again) {
     else d.show_([para(text.took(r.name)), para(L('開いている moviedit のタブに切り替えてください。'), true)], btn(L('閉じる'), close, true));
     return;
   }
-  d.show_(para(text.wait()), btn(L('閉じる'), close), btn(L('moviedit を開く'), () => { openApp('moviedit', q); d.close(); }, true));
+  d.show_(para(text.wait()), btn(L('閉じる'), close), btn(L('moviedit を開く'), () => { openApp(dest, q); d.close(); }, true));
 }
 
-/* 「moviedit に送る」 */
-async function send() {
+/* 「moviedit に送る」「Moxion に送る」 */
+async function send(to = 'moviedit') {
   if (busy || document.querySelector('dialog.alk')) return;
+  dest = to;
   const why = cfg.check?.();
   if (why) { cfg.toast(why); return; }
   const d = sheet(L('moviedit に送る')), last = names();
@@ -220,7 +228,7 @@ async function send() {
       }
       return el('div', { class: 'field' }, el('span', {}, f.label), el('div', {}, c));
     });
-    d.show_([...rows, para(L('素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。', NAMES[cfg.app]), true)], btn(L('キャンセル'), () => d.close()), btn(L('送る'), go, true));
+    d.show_([...rows, para(L('素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。', NAMES[cfg.app]), true), ...(cfg.note ? [para(cfg.note(to), true)] : [])], btn(L('キャンセル'), () => d.close()), btn(L('送る'), go, true));
   };
   const go = async () => {
     try { localStorage.setItem(cfg.app + '.link', JSON.stringify(opts)); } catch { }
@@ -232,6 +240,7 @@ async function send() {
   form();
 }
 
+const backTo = it => (isApp(it.back?.app) ? it.back.app : 'moviedit');
 /* 編集の依頼を受けて、作品を開く */
 function stripURL() { const u = new URL(location.href); if (u.searchParams.has('link')) { u.searchParams.delete('link'); history.replaceState(history.state, '', u); } }
 async function begin(id) {
@@ -258,6 +267,7 @@ function sync() {
   if (!ses || !same) { b?.remove(); return; }
   if (b && b.dataset.id === ses.it.id) return;
   b?.remove();
+  dest = backTo(ses.it);
   const n = ses.it.back.name;
   b = el('div', { class: 'alk-bar', 'data-id': ses.it.id }, el('span', { title: n }, L('moviedit「{}」の素材', n)), btn(L('moviedit に戻す'), back));
   b.lastChild.title = L('moviedit「{}」の素材', n) + '\n' + L('moviedit に置いた素材を、今の内容に差し替えます');
@@ -268,7 +278,9 @@ async function back() {
   if (busy || !ses || document.querySelector('dialog.alk')) return;
   const why = cfg.check?.();
   if (why) { cfg.toast(why); return; }
-  const { it } = ses, d = sheet(L('moviedit に戻す'));
+  const { it } = ses;
+  dest = backTo(it);
+  const d = sheet(L('moviedit に戻す'));
   const go = async () => {
     const r = await make(d, { sub: it.sub, opts: it.opts || {} }, { kind: 'update', project: it.back.project, media: it.back.media });
     result(d, r, { project: it.back.project }, {
@@ -280,9 +292,18 @@ async function back() {
   go();
 }
 
+/* 曲に付いてくる拍と音の時刻。プロジェクトファイルから来ることもあるので、形を確かめてから使う
+   { bpm, sig, dur, lines: [{ id, name, t: [ミリ秒…], v: [強さ 1〜100…] }] } */
+function music(m) {
+  if (!m || !Array.isArray(m.lines)) return null;
+  const lines = m.lines.filter(l => l && typeof l.id === 'string' && Array.isArray(l.t) && Array.isArray(l.v) && l.t.length && l.t.length === l.v.length && l.t.every(Number.isFinite) && l.v.every(Number.isFinite))
+    .map(l => ({ id: l.id, name: String(l.name).slice(0, 80), t: l.t, v: l.v }));
+  return lines.length ? { bpm: +m.bpm || 120, sig: Array.isArray(m.sig) ? m.sig : [4, 4], dur: +m.dur || 0, lines } : null;
+}
+
 /* ---------- 使い始める ----------
    共通   app, current() → { doc, name, home? } か null, toast(文, 失敗か)
-   送る側 slot, check(), options(前回), render({ sub, opts }, { signal, tick }), save(), open(依頼), tr(文)
+   送る側 slot, check(), options(前回), render({ sub, opts }, { signal, tick }) → { blob, name, sub?, music? }, save(), open(依頼), tr(文), note(送り先)
    受け側 canTake(もの), receive(もの), changed() */
 function init(c) {
   cfg = c;
@@ -292,5 +313,5 @@ function init(c) {
 }
 /* 画面に出す文つきの失敗 */
 const fail = msg => Object.assign(new Error(msg), { userMsg: msg });
-window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, inbox, discard: del, urlOf, fail };
+window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, inbox, discard: del, urlOf, fail, music };
 })();

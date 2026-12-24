@@ -484,7 +484,7 @@ dialog .g3{grid-template-columns:1fr 1fr}
 <div class="row" style="margin-top:8px"><button class="btn pri" type="button" id="nGo">作品を作る</button><button class="btn" type="button" id="nSample">見本を開く</button></div>
 </div></section>
 <section class="sec"><h2>Open</h2><div><div class="drop" id="drop">作品ファイルか、画像・動画・音声をここにドロップ<button class="btn" type="button" id="nOpen">ファイルを選ぶ</button></div><p class="hint">作品ファイル（.moxion）を開くか、素材から新しい作品を作ります。</p></div></section>
-<section class="sec"><h2>Recent</h2><div><div class="rcs" id="rcs"></div><p class="hint" id="usage"></p></div></section>
+<section class="sec"><h2>Recent</h2><div><div id="inbox" hidden style="margin-bottom:28px"></div><div class="rcs" id="rcs"></div><p class="hint" id="usage"></p></div></section>
 <section class="sec"><h2>Keys</h2><div><table class="kt"><tbody id="hkeys"></tbody></table><p class="hint">編集画面で ? を押すと、すべての一覧が出ます。</p></div></section>
 <section class="sec"><h2>Formats</h2><div><dl class="kv" style="font-size:15px;row-gap:10px"><dt>画像</dt><dd>PNG・JPEG・WebP・SVG</dd><dt>動画</dt><dd>MP4・WebM・MOV</dd><dt>音声</dt><dd>WAV・MP3・M4A・OGG・FLAC</dd><dt>書き出し</dt><dd>MP4・WebM・GIF・連番 PNG（WebM・GIF・PNG は背景を透過できます）</dd></dl><p class="hint">Chrome・Edge など、Chromium 系のブラウザでお使いください。</p></div></section>
 </main>
@@ -1019,7 +1019,7 @@ function renderLeft(){tabs($('#tabL'),[['media','素材'],['fx','エフェクト
   const p=S.p,row=c=>h('div',{class:'lr',role:'option','aria-selected':c.id===S.cid,tabindex:'0',onclick(){openComp(c.id)},onkeydown(e){if(e.key==='Enter')openComp(c.id)},ondblclick(){compDialog(c)},oncontextmenu(e){e.preventDefault();openComp(c.id);openMenu([M('compSet'),M('compDup'),'-',M('compDel')],e.clientX,e.clientY)}},ic('comp'),h('span',{class:'nm'},c.name),h('small',{},`${c.w}×${c.h}`));
   const used=new Set;for(const c of p.comps)for(const l of c.layers)if(l.asset)used.add(l.asset);
   const tile=a=>{const r=RT.get(a.id),th=h('span',{class:'th'},r&&r.thumb?h('img',{src:r.thumb,alt:'',draggable:'false'}):ic(TYPES[a.kind][1]),!r?h('span',{class:'badge err'},'見つかりません'):!used.has(a.id)?h('span',{class:'badge'},'未使用'):null);
-    return h('button',{type:'button',class:'tile',title:a.name,draggable:'true','aria-pressed':'false',ondragstart(e){dragItem={asset:a.id};e.dataTransfer.setData('text/plain',a.name);e.dataTransfer.effectAllowed='copy'},ondragend(){dragItem=null},ondblclick(){addMedia(a.id)},onkeydown(e){if(e.key==='Enter'){e.preventDefault();addMedia(a.id)}},oncontextmenu(e){e.preventDefault();openMenu([{label:'コンポジションに追加',run:()=>addMedia(a.id)},{label:'差し替え…',run:()=>replaceAsset(a)},'-',{label:'外す',run:()=>dropAsset(a.id)}],e.clientX,e.clientY)}},th,h('span',{class:'nm'},a.name),h('span',{class:'mt'},TYPES[a.kind][0]+(a.w?` · ${a.w} × ${a.h}`:'')+(a.dur?' · '+Math.floor(a.dur/60)+':'+String(Math.floor(a.dur%60)).padStart(2,'0'):'')))};
+    return h('button',{type:'button',class:'tile',title:a.name,draggable:'true','aria-pressed':'false',ondragstart(e){dragItem={asset:a.id};e.dataTransfer.setData('text/plain',a.name);e.dataTransfer.effectAllowed='copy'},ondragend(){dragItem=null},ondblclick(){addMedia(a.id)},onkeydown(e){if(e.key==='Enter'){e.preventDefault();addMedia(a.id)}},oncontextmenu(e){e.preventDefault();openMenu([{label:'コンポジションに追加',run:()=>addMedia(a.id)},{label:'差し替え…',run:()=>replaceAsset(a)},...(linkName(a)?[{label:linkName(a)+' で直す',run:()=>editSource(a)}]:[]),'-',{label:'外す',run:()=>dropAsset(a.id)}],e.clientX,e.clientY)}},th,h('span',{class:'nm'},a.name),h('span',{class:'mt'},TYPES[a.kind][0]+(a.w?` · ${a.w} × ${a.h}`:'')+(a.dur?' · '+Math.floor(a.dur/60)+':'+String(Math.floor(a.dur%60)).padStart(2,'0'):'')))};
   B.replaceChildren(h('p',{class:'sub',style:'margin-top:12px'},h('span',{},'コンポジション'),h('button',{type:'button',class:'link',onclick:()=>compDialog()},'新規')),h('div',{role:'listbox','aria-label':'コンポジション'},p.comps.map(row)),h('p',{class:'sub'},h('span',{},'素材'),h('button',{type:'button',class:'link',onclick:()=>run('import')},'読み込む')),
     p.assets.length?h('div',{class:'tiles',id:'assets'},p.assets.map(tile)):h('p',{class:'empty'},'画像・動画・音声を',h('br'),'ここにドロップするか、',h('br'),'「読み込む」から選んでください'));B.scrollTop=top}
 function openComp(id){if(id===S.cid)return;stop();S.cid=id;S.p.active=id;S.f=0;S.sel.clear();S.ksel.clear();S.psel.clear();S.edit=null;TL.fit=true;fitView();S.rev++;mark('prev');refresh();Save.soon()}
@@ -1054,7 +1054,7 @@ let inspKey='';
 function renderRight(){tabs($('#tabR'),[['set','設定'],['hist','履歴']],UI.tabR,v=>{UI.tabR=v;inspKey='';renderRight()});const B=$('#bodyR'),c=comp(),s=selected();
   if(UI.tabR==='hist'){inspKey='';binds.insp=[];B.replaceChildren(h('div',{style:'padding-top:10px'},H.list.map((x,i)=>h('button',{type:'button',class:'hi'+(i>H.i?' fut':''),'aria-current':i===H.i?'step':null,onclick(){restore(i);Save.soon()}},h('i',{class:'dot'}),x.label))));$('[aria-current]',B)?.scrollIntoView({block:'nearest'});return}
   /* 形が同じなら作り直さず、値だけ合わせる（入力中の欄を失わないため） */
-  const shape=l=>[l.id,l.type,l.lock,l.text&&[l.text.fillOn,l.text.strokeOn,l.text.align,l.text.italic,l.text.weight,l.text.font],l.shape&&[l.shape.kind,l.shape.closed,l.shape.fillOn,l.shape.strokeOn],l.masks.map(m=>[m.id,m.name,m.on,m.mode,m.inv]),l.fx.map(e=>[e.id,e.on,e.o])];
+  const shape=l=>[l.id,l.type,l.lock,l.text&&[l.text.fillOn,l.text.strokeOn,l.text.align,l.text.italic,l.text.weight,l.text.font],l.shape&&[l.shape.kind,l.shape.closed,l.shape.fillOn,l.shape.strokeOn],l.masks.map(m=>[m.id,m.name,m.on,m.mode,m.inv]),l.fx.map(e=>[e.id,e.on,e.o]),l.beat?.map(b=>[b.act,b.name])];
   const key=JSON.stringify([c.id,s.map(shape),s.length?0:[c.name,c.w,c.h,c.fps,c.dur,c.bg],c.layers.map(l=>[l.id,l.name,l.parent,l.matte,l.blend]),ksKey()]);if(key===inspKey)return;inspKey=key;binds.insp=[];const top=B.scrollTop,ids=s.map(l=>l.id);
   if(!s.length){B.replaceChildren(h('div',{class:'accs'},acc('comp','コンポジション','Composition',compInfo(c)),acc('help','はじめに','Start',h('p',{class:'hint',style:'margin:0'},'レイヤーを選ぶと、ここで位置や色を変えられます。左の◆でキーを打つと、時刻ごとの値を覚えて動きます。'),{open:!c.layers.length})));return}
   const out=[],l=s[0],one=s.length===1;const tr=s.every(x=>x.type!=='audio');
@@ -1064,6 +1064,7 @@ function renderRight(){tabs($('#tabR'),[['set','設定'],['hist','履歴']],UI.t
   if(one&&l.text)A.append(acc('text','テキスト','Text',textPanel(l)));
   if(one&&l.shape)A.append(acc('shape','シェイプ','Shape',shapePanel(l)));
   if(tr)A.append(acc('tr','トランスフォーム','Transform',[h('p',{class:'sub'},h('span',{}),h('button',{type:'button',class:'link',onclick(){for(const x of selected())if(!x.lock){x.tr.scale=P(100,100);x.tr.rot=P(0);x.tr.op=P(100);x.tr.pos=P(comp().w/2,comp().h/2);if(x.parent){const m=inv(parentM(x,S.f,comp()));if(m)x.tr.pos.v=app(m,comp().w/2,comp().h/2).map(z=>round(z))}}commit('トランスフォームをリセット')}},'リセット')),propRow(ids,'tr.pos'),propRow(ids,'tr.scale',{link:linkBtn()}),propRow(ids,'tr.rot'),s.some(x=>x.type!=='null')?propRow(ids,'tr.op'):null,propRow(ids,'tr.ap',{label:'アンカー'})],{mod:()=>selected().some(x=>['scale','rot','op'].some(k=>changed(x,k)))}));
+  if(one&&l.beat)A.append(acc('beat','曲に合わせた動き','Beat',beatPanel(l)));
   if(tr)A.append(acc('comp2','合成','Composite',compositePanel(ids),{mod:()=>selected().some(x=>x.blend!=='normal'||x.matte||x.parent)}));
   if(one&&visual(l))A.append(acc('mask','マスク','Mask',maskPanel(l),{open:!!l.masks.length,mod:()=>layer(l.id)?.masks.length}));
   if(one&&visual(l))A.append(acc('fx','エフェクト','Effects',fxPanel(l),{mod:()=>layer(l.id)?.fx.length}));
@@ -1071,7 +1072,7 @@ function renderRight(){tabs($('#tabR'),[['set','設定'],['hist','履歴']],UI.t
   if(one&&l.asset)A.append(acc('src','素材','Source',srcInfo(l),{open:false}));
   B.replaceChildren(...out);B.scrollTop=top}
 const kv=o=>h('dl',{class:'kv'},Object.entries(o).filter(x=>x[1]!=null).map(([k,v])=>[h('dt',{},k),h('dd',{},v)]));
-const srcInfo=l=>{const a=asset(l.asset);return a?[kv({'ファイル名':a.name,'大きさ':a.w?`${a.w} × ${a.h}`:null,'長さ':a.dur?a.dur.toFixed(2)+' 秒':null,'状態':RT.has(a.id)?'有効':'見つかりません'}),h('div',{style:'margin-top:10px'},h('button',{type:'button',class:'link',onclick:()=>replaceAsset(a)},'差し替え…'))]:null};
+const srcInfo=l=>{const a=asset(l.asset);return a?[kv({'ファイル名':a.name,'大きさ':a.w?`${a.w} × ${a.h}`:null,'長さ':a.dur?a.dur.toFixed(2)+' 秒':null,'状態':RT.has(a.id)?'有効':'見つかりません'}),h('div',{style:'margin-top:10px'},h('button',{type:'button',class:'link',onclick:()=>replaceAsset(a)},'差し替え…'),linkName(a)?h('button',{type:'button',class:'link',style:'margin-left:16px',title:'元のアプリで開いて直し、この素材に戻します（Ctrl+E）',onclick:()=>editSource(a)},linkName(a)+' で直す'):null)]:null};
 const compInfo=c=>{const sw=h('button',{type:'button',class:'sw','aria-label':'背景色を選ぶ'},h('i',{style:'background:'+css(c.bg)}));sw.addEventListener('click',()=>openColor(sw,{get:()=>comp().bg,live(v){comp().bg=v;sw.firstChild.style.background=css(v);touch()},done:()=>commit('背景色')}));return[kv({'名前':c.name,'大きさ':`${c.w} × ${c.h} px`,'フレームレート':c.fps+' fps','長さ':h('span',{class:'mono'},tc(c.dur,c.fps))}),h('div',{class:'row',style:'margin-top:12px;gap:8px'},sw,h('span',{},'背景色'),h('span',{style:'flex:1'}),h('button',{type:'button',class:'btn sm',onclick:()=>compDialog(c)},'設定を変える'))]};
 const edit=(id,fn,label)=>{const l=layer(id);if(!l||l.lock)return;fn(l);commit(label)};
 
@@ -1385,7 +1386,7 @@ function fitLayer(cover){const c=comp();each(l=>{const b=geo(l,S.f-l.start).b,s=
 
 const one=()=>S.sel.size>0;
 const CMD={
-  goHome:['起動画面へ','',()=>goHome()],open:['作品を開く…','Ctrl+O',()=>pickFiles('.moxion',true)],import:['素材を読み込む…','Ctrl+I',()=>pickFiles('image/*,video/*,audio/*,.svg,.mov',false)],save:['作品ファイルに保存','Ctrl+S',()=>saveFile()],saveAs:['別名で保存…','Ctrl+Shift+S',()=>saveFile(true)],export:['書き出し…','Ctrl+M',()=>exportDialog()],still:['今のフレームを PNG で書き出す','',()=>exportStill()],toMoviedit:['moviedit に送る…','',()=>Link.send()],
+  goHome:['起動画面へ','',()=>goHome()],open:['作品を開く…','Ctrl+O',()=>pickFiles('.moxion',true)],import:['素材を読み込む…','Ctrl+I',()=>pickFiles('image/*,video/*,audio/*,.svg,.mov',false)],save:['作品ファイルに保存','Ctrl+S',()=>saveFile()],saveAs:['別名で保存…','Ctrl+Shift+S',()=>saveFile(true)],export:['書き出し…','Ctrl+M',()=>exportDialog()],still:['今のフレームを PNG で書き出す','',()=>exportStill()],toMoviedit:['moviedit に送る…','',()=>Link.send()],editSrc:['オリジナルを編集（元のアプリで直す）','Ctrl+E',()=>{const a=linkedSel();a?editSource(a):toast('ほかのアプリから送った素材のレイヤーを選んでください')},()=>!!linkedSel()],beat:['曲に合わせて動かす…','',()=>beatDialog()],
   undo:['取り消し','Ctrl+Z',()=>undo(-1),()=>H.i>0],redo:['やり直し','Ctrl+Shift+Z',()=>undo(1),()=>H.i<H.list.length-1],cut:['切り取り','Ctrl+X',()=>copy(true),()=>one()||S.ksel.size],copy:['コピー','Ctrl+C',()=>copy(),()=>one()||S.ksel.size],paste:['貼り付け','Ctrl+V',paste,()=>CLIP],dup:['複製','Ctrl+D',()=>{if(!one())return;const c=comp();insertCopies(selected(),c.layers.findIndex(l=>S.sel.has(l.id)));commit('複製')},one],split:['再生位置で分割','Ctrl+Shift+D',split,one],del:['削除','Delete',delSel,()=>one()||S.ksel.size],all:['すべてを選択','Ctrl+A',()=>select(comp().layers.filter(l=>!l.lock).map(l=>l.id))],none:['選択を解除','Ctrl+Shift+A',()=>select([])],
   compNew:['新規コンポジション…','',()=>compDialog()],compSet:['コンポジション設定…','Ctrl+K',()=>compDialog(comp())],compDup:['コンポジションを複製','',()=>{const c=clone(comp());c.id=uid();c.name+=' のコピー';const map=new Map;c.layers.forEach(l=>{const o=l.id;freshIds(l);map.set(o,l.id)});c.layers.forEach(l=>{l.parent=map.get(l.parent)||null;if(l.matte)l.matte.src=map.get(l.matte.src)});S.p.comps.push(c);commit('コンポジションを複製');openComp(c.id)}],compDel:['コンポジションを削除','',()=>{const i=S.p.comps.findIndex(c=>c.id===S.cid);S.p.comps.splice(i,1);S.cid=null;S.sel.clear();fixSel();S.p.active=S.cid;commit('コンポジションを削除');fitView()},()=>S.p.comps.length>1],
   workIn:['ワークエリアの開始','B',()=>{const w=comp().work;w[0]=Math.min(S.f,w[1]-1);commit('ワークエリア')}],workOut:['ワークエリアの終了','N',()=>{const w=comp().work;w[1]=Math.max(S.f+1,w[0]+1);commit('ワークエリア')}],workAll:['ワークエリアを全体に','',()=>{comp().work=[0,comp().dur];commit('ワークエリア')}],
@@ -1405,11 +1406,11 @@ const pan=k=>{LAY[k]=!LAY[k];LS.set('layout',LAY);applyLayout();onResize()};
 function run(id){const c=CMD[id];if(c[3]&&!c[3]())return;c[2]()}
 const M=id=>{const[label,key,,ok,on]=CMD[id];return{label,key,run:()=>run(id),off:ok?!ok():false,...(on?{on:on()}:{})}};
 const setEach=(k,v,label)=>()=>each(l=>{l[k]=v},label);
-function layerMenu(){const s=selected(),l=s[0];return[M('cut'),M('copy'),M('dup'),M('split'),'-',l&&visual(l)?{label:'ブレンドモード',sub:BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))}:null,l&&visual(l)?{label:'エフェクトを追加',sub:Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}:null,l&&visual(l)?{label:'マスクを追加',sub:[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')},{label:'ペンで描く',run(){S.target='mask';setTool('pen')}}]}:null,'-',M('front'),M('back'),M('centre'),M('lock'),'-',M('del')]}
-const MENUS={ファイル:()=>[M('goHome'),'-',M('open'),M('import'),'-',M('save'),M('saveAs'),'-',M('export'),M('still'),...(Link?[M('toMoviedit')]:[])],編集:()=>[M('undo'),M('redo'),'-',M('cut'),M('copy'),M('paste'),M('dup'),M('split'),M('del'),'-',M('all'),M('none')],
+function layerMenu(){const s=selected(),l=s[0];return[M('cut'),M('copy'),M('dup'),M('split'),'-',Link&&l&&l.type!=='audio'?M('beat'):null,Link&&l&&linkName(asset(l.asset))?M('editSrc'):null,l&&visual(l)?{label:'ブレンドモード',sub:BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))}:null,l&&visual(l)?{label:'エフェクトを追加',sub:Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}:null,l&&visual(l)?{label:'マスクを追加',sub:[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')},{label:'ペンで描く',run(){S.target='mask';setTool('pen')}}]}:null,'-',M('front'),M('back'),M('centre'),M('lock'),'-',M('del')]}
+const MENUS={ファイル:()=>[M('goHome'),'-',M('open'),M('import'),'-',M('save'),M('saveAs'),'-',M('export'),M('still'),...(Link?[M('toMoviedit')]:[])],編集:()=>[M('undo'),M('redo'),'-',M('cut'),M('copy'),M('paste'),M('dup'),M('split'),M('del'),'-',M('all'),M('none'),...(Link?['-',M('editSrc')]:[])],
   コンポジション:()=>[M('compNew'),M('compSet'),M('compDup'),M('compDel'),'-',M('workIn'),M('workOut'),M('workAll')],
   レイヤー:()=>{const s=selected(),l=s.find(visual);return[{label:'新規',sub:newMenu()},'-',M('vis'),M('solo'),M('lock'),M('unlock'),'-',M('front'),M('back'),M('centre'),M('fitIn'),M('fitOut'),'-',M('mIn'),M('mOut'),M('tIn'),M('tOut'),'-',{label:'ブレンドモード',off:!l,sub:l&&BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))},{label:'トラックマット',off:!(l&&s.length===1),sub:l&&s.length===1&&matteOpts(l).map(([v,n])=>({label:n,on:(l.matte?.src||'')===v,run:()=>edit(l.id,x=>setMatte(x,v),'トラックマット')}))},{label:'マスクを追加',off:!l,sub:l&&[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')}]},{label:'エフェクトを追加',off:!l,sub:l&&Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}]},
-  アニメーション:()=>[...Object.keys(TR).map(k=>M('k_'+k)),'-',{label:'イージング',off:!S.ksel.size,sub:S.ksel.size?easeMenu().slice(0,7):null},'-',M('kPrev'),M('kNext'),M('onlyKeys')],
+  アニメーション:()=>[...Object.keys(TR).map(k=>M('k_'+k)),'-',{label:'イージング',off:!S.ksel.size,sub:S.ksel.size?easeMenu().slice(0,7):null},...(Link?[M('beat')]:[]),'-',M('kPrev'),M('kNext'),M('onlyKeys')],
   表示:()=>[M('zin'),M('zout'),M('fit'),M('z100'),'-',{label:'プレビューの画質',sub:[['auto','自動'],['1','フル'],['0.5','1/2'],['0.25','1/4']].map(([v,n])=>({label:n,on:String(V.res)===v,run:()=>setRes(v)}))},{label:'キャッシュの上限',sub:[512,1024,2048].map(n=>({label:n<1024?n+' MB':n/1024+' GB',on:CA.max===n*1048576,run(){CA.max=n*1048576;LS.set('cache',n)}}))},'-',M('safe'),M('grid'),M('trans'),M('snap'),'-',M('graph'),M('panL'),M('panR'),M('panB')],ヘルプ:()=>[M('guide'),M('tour'),M('keys')]};
 function buildMenus(){for(const k in MENUS){const b=h('button',{type:'button',class:'mb','aria-haspopup':'true','aria-expanded':false},k),op=()=>{const r=b.getBoundingClientRect();openMenu(MENUS[k](),r.left,r.bottom+2,b)};b.addEventListener('click',()=>OPEN&&OPEN.btn===b?closeMenu():op());b.addEventListener('pointerenter',()=>{if(OPEN&&OPEN.btn&&OPEN.btn!==b)op()});$('#menus').append(b)}}
 /* キー → 命令 */
@@ -1460,8 +1461,8 @@ addEventListener('visibilitychange',()=>{if(document.hidden)leave()});addEventLi
 function newProject(o={}){const c=newComp(o);return{app:'moxion',format:1,id:uid(),name:o.title||'無題',created:Date.now(),updated:Date.now(),active:c.id,comps:[c],assets:[]}}
 async function openProject(p,label='作品を開く'){stop();clearRT();CA.clear();PV.last=null;S.p=p;S.cid=p.active&&p.comps.some(c=>c.id===p.active)?p.active:p.comps[0].id;S.f=0;S.sel.clear();S.ksel.clear();S.psel.clear();S.open.clear();S.edit=null;S.pen=null;S.trans=false;S.rev++;H.list=[];H.i=-1;inspKey=headKey='';TL.fit=true;TL.graph=false;Handle=null;
   $('#home').hidden=true;$('#ed').hidden=false;document.body.style.overflow=innerWidth>720?'hidden':'';scrollTo(0,0);$('#dname').value=p.name;title();setTool('select');applyLayout();const busy=h('div',{class:'busy',style:'z-index:5'},'読み込み中…');const bt=setTimeout(()=>WK.append(busy),400);
-  const bad=[];for(const a of p.assets){try{const b=RT.get(a.id)?.blob||a.blob||(await DB.get('assets',a.id))?.blob;delete a.blob;if(!b)throw new Error('none');await loadAsset(a,b)}catch(e){bad.push(a.name)}}
-  clearTimeout(bt);busy.remove();H.list=[{label,d:ser()}];H.i=0;state('保存済み');fitView();refresh();mark('prev');allFonts();$('#tlgm')?.sync();$('#v-trans')?.setAttribute('aria-pressed','false');if(bad.length)toast(`素材が見つかりません：${bad.slice(0,3).join('、')}${bad.length>3?' ほか':''}`,true);setTimeout(()=>{if(S.p===p)tour()},600)}
+  const bad=[];for(const a of p.assets){try{const o=RT.get(a.id),r=o||a.blob?null:await DB.get('assets',a.id),b=o?.blob||a.blob||r?.blob,mu=okMusic(o?.music||a.music||r?.music);delete a.blob;delete a.music;if(!b)throw new Error('none');await loadAsset(a,b);if(mu)RT.get(a.id).music=mu}catch(e){bad.push(a.name)}}
+  clearTimeout(bt);busy.remove();H.list=[{label,d:ser()}];H.i=0;state('保存済み');fitView();refresh();mark('prev');allFonts();$('#tlgm')?.sync();$('#v-trans')?.setAttribute('aria-pressed','false');if(bad.length)toast(`素材が見つかりません：${bad.slice(0,3).join('、')}${bad.length>3?' ほか':''}`,true);setTimeout(()=>{if(S.p===p)tour()},600);Link?.drain()}
 const title=()=>{document.title=S.p?S.p.name+' — Moxion':'Moxion'};
 async function goHome(){stop();await Save.now();S.p=null;clearRT();CA.clear();closePop();endTour();$('#ed').hidden=true;$('#home').hidden=false;document.body.style.overflow='';title();renderRecent()}
 $('#goHome').addEventListener('click',goHome);
@@ -1491,12 +1492,12 @@ class Zip{constructor(){this.parts=[];this.dir=[];this.off=0}
 async function unzip(b){const tail=new DataView(await b.slice(Math.max(0,b.size-65557)).arrayBuffer());let e=tail.byteLength-22;while(e>=0&&tail.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('zip');const n=tail.getUint16(e+10,true),sz=tail.getUint32(e+12,true),of=tail.getUint32(e+16,true),d=new DataView(await b.slice(of,of+sz).arrayBuffer()),out=new Map;let o=0;for(let i=0;i<n;i++){if(d.getUint32(o,true)!==0x02014b50)throw new Error('zip');const m=d.getUint16(o+10,true),s=d.getUint32(o+20,true),nl=d.getUint16(o+28,true),xl=d.getUint16(o+30,true),cl=d.getUint16(o+32,true),lo=d.getUint32(o+42,true),name=new TextDecoder().decode(new Uint8Array(d.buffer,o+46,nl));const lh=new DataView(await b.slice(lo,lo+30).arrayBuffer()),st=lo+30+lh.getUint16(26,true)+lh.getUint16(28,true);if(m)throw new Error('zip');out.set(name,b.slice(st,st+s));o+=46+nl+xl+cl}return out}
 const fileName=s=>s.replace(/[\\/:*?"<>|]/g,'_').trim()||'無題';
 function download(blob,name){const u=URL.createObjectURL(blob),a=h('a',{href:u,download:name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
-async function packProject(){const z=new Zip,p=clone(S.p);p.active=S.cid;for(const a of p.assets)a.file='assets/'+a.id+'.'+(extOf(a.name)||'bin');await z.add('project.json',new Blob([JSON.stringify(p,null,1)]));for(const a of p.assets){const b=RT.get(a.id)?.blob||(await DB.get('assets',a.id).catch(()=>null))?.blob;if(b)await z.add(a.file,b)}return z.blob('application/octet-stream')}
+async function packProject(){const z=new Zip,p=clone(S.p);p.active=S.cid;for(const a of p.assets){a.file='assets/'+a.id+'.'+(extOf(a.name)||'bin');const mu=RT.get(a.id)?.music;if(mu)a.music=mu}await z.add('project.json',new Blob([JSON.stringify(p,null,1)]));for(const a of p.assets){const b=RT.get(a.id)?.blob||(await DB.get('assets',a.id).catch(()=>null))?.blob;if(b)await z.add(a.file,b)}return z.blob('application/octet-stream')}
 let Handle=null;
 async function saveFile(as){const n=fileName(S.p.name)+'.moxion';try{if(window.showSaveFilePicker){if(!Handle||as)Handle=await showSaveFilePicker({suggestedName:n,types:[{description:'Moxion の作品',accept:{'application/octet-stream':['.moxion']}}]});const w=await Handle.createWritable();await w.write(await packProject());await w.close();toast(`「${Handle.name}」に保存しました`)}else{download(await packProject(),n);toast('作品ファイルに保存しました')}}catch(e){if(e.name==='AbortError')return;console.error(e);Handle=null;toast(e.message==='4gb'?'保存できませんでした（4GB を超えています）':'作品ファイルに保存できませんでした（保存先を確認してください）',true)}}
 /* 開いた作品の形を確かめる。足りないところは初期値で補う */
 function checkProject(p){if(!p||p.app!=='moxion'||!Array.isArray(p.comps)||!p.comps.length)throw new Error('format');if(p.format>1)throw new Error('newer');p.assets=(p.assets||[]).filter(a=>a&&a.id&&TYPES[a.kind]);for(const c of p.comps){c.w=clamp(c.w|0||1920,16,4096);c.h=clamp(c.h|0||1080,16,4096);c.fps=+c.fps||30;c.dur=Math.max(1,c.dur|0);c.bg??=[0,0,0];c.work??=[0,c.dur];c.layers=(c.layers||[]).filter(l=>l&&l.id&&TYPES[l.type]&&l.tr);for(const l of c.layers){l.masks??=[];l.fx=(l.fx||[]).filter(e=>FX[e.type]);if(!(l.blend in BLEND_ID))l.blend='normal';if(l.parent&&!layer(l.parent,c))l.parent=null;if(l.matte&&!layer(l.matte.src,c))l.matte=null}}return p}
-async function openFile(f){let p;try{const z=await unzip(f);p=checkProject(JSON.parse(await z.get('project.json').text()));p.id=uid();p.updated=Date.now();const map=new Map;for(const a of p.assets){const b=a.file&&z.get(a.file),o=a.id;a.id=uid();map.set(o,a.id);delete a.file;if(b){a.blob=new File([b],a.name,{type:a.mime||''});await DB.put('assets',{id:a.id,blob:a.blob,t:Date.now()}).catch(()=>{})}}for(const c of p.comps)for(const l of c.layers)if(l.asset)l.asset=map.get(l.asset)}catch(e){console.warn(e);toast(e.message==='newer'?'新しい版の Moxion で作られた作品です（ページを読み込み直してください）':'作品ファイルを開けませんでした（ファイルを確認してください）',true);return}if(S.p)await Save.now();await openProject(p);Save.soon()}
+async function openFile(f){let p;try{const z=await unzip(f);p=checkProject(JSON.parse(await z.get('project.json').text()));p.id=uid();p.updated=Date.now();const map=new Map;for(const a of p.assets){const b=a.file&&z.get(a.file),o=a.id;a.id=uid();map.set(o,a.id);delete a.file;if(b){a.blob=new File([b],a.name,{type:a.mime||''});await DB.put('assets',{id:a.id,blob:a.blob,t:Date.now(),music:okMusic(a.music)}).catch(()=>{})}}for(const c of p.comps)for(const l of c.layers)if(l.asset)l.asset=map.get(l.asset)}catch(e){console.warn(e);toast(e.message==='newer'?'新しい版の Moxion で作られた作品です（ページを読み込み直してください）':'作品ファイルを開けませんでした（ファイルを確認してください）',true);return}if(S.p)await Save.now();await openProject(p);Save.soon()}
 /* どの作品からも使われていない素材を消す */
 async function sweep(){try{const used=new Set;for(const r of await DB.all('projects'))for(const a of JSON.parse(r.data).assets)used.add(a.id);if(S.p)for(const a of S.p.assets)used.add(a.id);if(S.p)return;/* 別のタブで読み込んだばかりの素材を消さないよう、1 時間は残す */for(const k of await DB.keys('assets'))if(!used.has(k)&&Date.now()-((await DB.get('assets',k))?.t||0)>36e5)await DB.del('assets',k)}catch(e){}}
 
@@ -1553,10 +1554,94 @@ async function exportDialog(){if(EXJ)return;stop();if(document.activeElement?.bl
   const p=dialog({title:'書き出し',body:B,lock:()=>!!EXJ});d=B.closest('dialog');$('h2',d).append(small);cd=await codecs(even(c.w),even(c.h),kbps(c.w,c.h,c.fps,'mid'));if(!cd[E.fmt]&&(E.fmt==='mp4'||E.fmt==='webm'))E.fmt=cd.mp4?'mp4':cd.webm?'webm':'gif';if(d.open){form();$('.pri',B).focus()}return p}
 async function exportStill(){const c=comp(),f=S.f;try{await allFonts();const nd=needs(c,f),cv=await locked(async()=>{const media=nd.length?await fetchMedia(nd):null;renderComp(c,f,{s:1,w:c.w,h:c.h,trans:S.trans,hq:true,media});const b=G.cv.transferToImageBitmap(),v=new OffscreenCanvas(c.w,c.h);v.getContext('2d').drawImage(b,0,0);b.close();return v});const n=fileName(S.p.name)+'_'+String(f).padStart(4,'0')+'.png';download(await cv.convertToBlob({type:'image/png'}),n);toast(`「${n}」を書き出しました`)}catch(e){console.error(e);toast('フレームを書き出せませんでした',true)}}
 
-/* ---------- moviedit との受け渡し（../applink.js） ---------- */
-const Link=window.AppLink?.ok?window.AppLink:null;
-const startLink=()=>Link?.init({app:'moxion',slot:'#goExport',toast,
-  current:()=>S.p?{doc:S.p.id,name:S.p.name}:null,
+/* ---------- 曲に合わせた動き ----------
+   Melodix から届いた曲は、拍と音符の時刻（ミリ秒）と強さを持つ（RT の music）。それをキーフレームにする。
+   付けた動きは layer.beat に覚え、元の値（orig）から作り直したり、外したりできる */
+const okMusic=m=>window.AppLink?.ok?AppLink.music(m):null;
+const songs=()=>S.p.assets.filter(a=>a.kind==='audio'&&RT.get(a.id)?.music),songKey=a=>a.link?.key||a.id;
+const ACTS={scale:{label:'弾む',what:'大きさ',pid:()=>'tr.scale',unit:'%',max:100,def:()=>15,peak:(v,a)=>v.map(x=>x*(1+a/100))},
+  up:{label:'跳ねる',what:'高さ',pid:()=>'tr.pos',unit:'px',max:1000,def:c=>Math.round(c.h*.05),peak:(v,a)=>[v[0],v[1]-a]},
+  rot:{label:'揺れる',what:'角度',pid:()=>'tr.rot',unit:'°',max:90,def:()=>6,peak:(v,a,n)=>[v[0]+(n%2?-a:a)]},
+  glow:{label:'光る',what:'光の強さ',pid:l=>`fx.${l.fx.find(e=>e.beat).id}.amt`,unit:'%',max:400,def:()=>200,vis:1,peak:(v,a)=>[v[0]+a]},
+  flash:{label:'点滅',what:'暗くする量',pid:()=>'tr.op',unit:'%',max:100,def:()=>70,vis:1,rest:(v,amt)=>[v[0]*(1-amt/100)],peak:(v,a,n,amt)=>[v[0]*(1-(amt-a)/100)]}};
+const LENS={s:.18,m:.35,l:.7};
+/* 曲線の形を変えずに、時刻 t にキーを足す（ベジェを途中で 2 つに割る）。前後のハンドルが交差する緩急では、
+   割ったあとのハンドルが 0〜1 の外に出る。切り詰めると形が変わるので、そのまま持つ */
+function cutKey(K,t,v0){let k=K.find(x=>x.t===t);if(k)return k;const mk=v=>({t,v:v.map(x=>round(x)),o:[...LIN_O],i:[...LIN_I],h:0}),j=K.findIndex(x=>x.t>t);
+  if(!K.length)k=mk(v0);else if(j===0)k=mk(K[0].v);else if(j<0)k=mk(K[K.length-1].v);else{const a=K[j-1],b=K[j];
+    if(a.h||a.v.length!==b.v.length){k=mk(a.v);k.h=a.h}else{const u=(t-a.t)/(b.t-a.t),[o,i]=[a.o,b.i];let lo=0,hi=1;for(let n=0;n<40;n++){const m=(lo+hi)/2;if(cub(0,o[0],i[0],1,m)<u)lo=m;else hi=m}
+      const s=(lo+hi)/2,mix=(p,q)=>[p[0]+(q[0]-p[0])*s,p[1]+(q[1]-p[1])*s],A=mix([0,0],o),M=mix(o,i),C=mix(i,[1,1]),D=mix(A,M),F=mix(M,C),Q=mix(D,F);
+      const rel=(p,from,to)=>{const x=(p[0]-from[0])/((to[0]-from[0])||1),d=to[1]-from[1];return[x,Math.abs(d)<1e-9?x:(p[1]-from[1])/d]};
+      k=mk(a.v);/* 値は丸めない。行きすぎて戻る動きで、ずれが大きく広がるため */k.v=(a.so||b.si)&&a.v.length===2?spatial(a,b,Q[1]):a.v.map((x,n)=>x+(b.v[n]-x)*Q[1]);a.o=rel(A,[0,0],Q);k.i=rel(D,[0,0],Q);k.o=rel(F,Q,[1,1]);b.i=rel(C,Q,[1,1]);delete a.so;delete b.si}}
+  K.splice(j<0?K.length:j,0,k);return k}
+/* 元の値に、hits（レイヤーの時刻と強さ）の数だけ山を作る */
+function pulseKeys(orig,hits,act,amt,atk,len,d){const A=ACTS[act],lim=v=>v.map(x=>round(clamp(x,d.min??-1e6,d.max??1e6))),rest=v=>A.rest?A.rest(v,amt):v,K=(orig.k||[]).map(k=>({...clone(k),v:rest(k.v)})),v0=rest(orig.v);
+  const H=[];for(const x of hits){const p=H[H.length-1];if(p&&x.t-p.t<2)p.a=Math.max(p.a,x.a);else H.push({...x})}
+  let end=-1/0;H.forEach((x,n)=>{const f=x.t,s=Math.max(f-atk,end),nx=H[n+1],e=nx?Math.min(f+len,Math.max(f+1,nx.t-atk)):f+len,ks=cutKey(K,s,v0),kf=cutKey(K,f,v0),ke=cutKey(K,e,v0);
+    for(let i=K.length-1;i>=0;i--)if(K[i].t>s&&K[i].t<e&&K[i]!==kf)K.splice(i,1);
+    kf.v=lim(A.peak(ev(orig,f),x.a,n,amt));ks.o=[...LIN_O];kf.i=[...LIN_I];ks.h=kf.h=0;kf.o=[.1,.5];ke.i=[.4,1];delete ks.so;delete kf.si;delete kf.so;delete ke.si;end=e});
+  return{v:v0,k:K,n:H.length}}
+/* 曲の中の音を、コンポジションのフレームに直す */
+function songHits(a,sl,c,q){const L=RT.get(a.id)?.music?.lines.find(x=>x.id===q.line);if(!L)return null;const out=[];L.t.forEach((ms,i)=>{if(i%q.every)return;const f=Math.round(sl.start+ms/1000*c.fps);if(f>=sl.in&&f<sl.out)out.push({f,v:q.vel?L.v[i]/100:1})});return out}
+function unbeat(l,act){const b=l.beat?.find(x=>x.act===act);if(!b)return;if(act==='glow')l.fx=l.fx.filter(e=>!e.beat);else{const p=getProp(l,ACTS[act].pid(l)),o=origOf(b);p.v=o.v;if(o.k)p.k=o.k;else delete p.k}l.beat=l.beat.filter(x=>x!==b);if(!l.beat.length)delete l.beat}
+/* 覚えておいた元の値。フレームレートが変わっていたら、キーの時刻を直す */
+const origOf=(b,fps=comp().fps)=>{const o=clone(b.orig),r=fps/(b.fps||fps);if(o.k&&r!==1)o.k.forEach(k=>k.t=Math.round(k.t*r));return o};
+function putBeat(l,c,q,hits,i,n){const A=ACTS[q.act],old=l.beat?.find(x=>x.act===q.act);if(q.act==='glow'&&!l.fx.some(e=>e.beat)){const e=newFx('glow');e.beat=true;e.p.amt=P(0);e.p.th=P(20);l.fx.push(e)}
+  const pid=A.pid(l),p=getProp(l,pid),orig=q.act==='glow'?{v:[0]}:old?origOf(old,c.fps):{v:clone(p.v),...(p.k?{k:clone(p.k)}:{})},len=Math.max(2,Math.round(LENS[q.len]*c.fps)),atk=Math.max(1,Math.round(.04*c.fps));
+  const mine=hits.filter((x,j)=>j%n===i&&x.f>=l.in&&x.f<l.out).map(x=>({t:x.f-l.start,a:q.amt*x.v})),r=pulseKeys(orig,mine,q.act,q.amt,atk,len,getDef(l,pid));p.v=r.v;if(r.k.length)p.k=r.k;else delete p.k;
+  l.beat=[...(l.beat||[]).filter(x=>x.act!==q.act),{...q,i,n,fps:c.fps,orig}];return r.n}
+/* 曲が変わったとき：付けてある動きを、新しい曲で作り直す */
+function redoBeats(key){let n=0,miss=0;for(const c of S.p.comps)for(const l of c.layers)for(const b of[...(l.beat||[])]){if(b.song!==key||!ACTS[b.act])continue;const a=songs().find(x=>songKey(x)===key),sl=a&&c.layers.find(x=>x.asset===a.id),hits=sl&&songHits(a,sl,c,b);if(!hits){miss++;continue}const{i,n:m,fps,orig,...q}=b;putBeat(l,c,q,hits,i,m);n++}return{n,miss}}
+const beatCount=key=>S.p.comps.reduce((s,c)=>s+c.layers.reduce((t,l)=>t+(l.beat||[]).filter(b=>b.song===key).length,0),0);
+async function beatDialog(act){stop();const c=comp(),T=selected().filter(l=>l.type!=='audio'&&!l.lock),M0=songs();
+  if(!M0.length){await dialog({title:'曲に合わせて動かす',body:[h('p',{},'使える曲がまだありません。'),h('p',{class:'hint'},'Melodix で曲を開き、「ファイル」の「Moxion に送る…」を選ぶと、拍や音符の時刻が付いた曲がここに届きます。ふつうの音声ファイルには時刻の情報がないため、使えません。')],acts:[{label:'閉じる',c:'pri',v:''}]});return}
+  if(!T.length){toast('先に動かすレイヤーを選んでください');return}
+  const last=T[0].beat?.find(b=>b.act===act)||T[0].beat?.[0],q={line:'pad:36',every:1,act:'scale',len:'m',vel:true,split:false,...LS.get('beat',{}),...(last?{song:last.song,line:last.line,every:last.every,act:last.act,amt:last.amt,len:last.len,vel:last.vel,split:last.n>1}:{})};if(!M0.some(a=>songKey(a)===q.song))q.song=songKey(M0[0]);if(!last)q.amt=ACTS[q.act].def(c);
+  const song=()=>M0.find(a=>songKey(a)===q.song),lines=()=>RT.get(song().id).music.lines,vis=T.some(visual),body=h('div'),F=(l,...e)=>h('div',{class:'field'},h('span',{},l),...e),sel=(list,v,on,label)=>{const s=h('select',{class:'in','aria-label':label},list.map(([k,n])=>h('option',{value:k,selected:k===v},n)));s.addEventListener('change',()=>on(s.value));return s};
+  const put=k=>v=>{q[k]=v;draw()};
+  const draw=()=>{if(!lines().some(x=>x.id===q.line))q.line=lines()[0].id;const A=ACTS[q.act],a=song(),sl=c.layers.find(x=>x.asset===a.id)||{start:0,in:0,out:Math.floor(a.dur*c.fps)},n=songHits(a,sl,c,q).filter(x=>x.f<c.dur).length,has=T.some(l=>l.beat?.some(b=>b.act===q.act));
+    body.replaceChildren(...[M0.length>1?F('曲',sel(M0.map(x=>[songKey(x),x.name]),q.song,put('song'),'曲')):null,
+      h('div',{class:'g2w'},F('合わせる音',sel(lines().map(x=>[x.id,`${x.name}（${x.t.length}）`]),q.line,put('line'),'合わせる音')),F('間引き',chips([[1,'すべて'],[2,'2 回に 1 回'],[4,'4 回に 1 回']],()=>q.every,put('every')))),
+      F('動き',chips(Object.entries(ACTS).map(([k,x])=>[k,x.label,x.vis&&!vis?'ヌルには使えません':x.what+'が変わります',!!x.vis&&!vis]),()=>q.act,v=>{q.act=v;q.amt=ACTS[v].def(c);draw()})),
+      slider({label:`${A.what}（${A.unit}）`,min:0,max:A.max,def:A.def(c),get:()=>q.amt,live:v=>{q.amt=v},done(){}}),
+      h('div',{class:'g2w',style:'margin-top:20px'},F('戻る速さ',chips([['s','速い'],['m','標準'],['l','ゆっくり']],()=>q.len,put('len'))),F('付け方',h('div',{class:'chips'},tgl('音の強さに合わせる',()=>q.vel,put('vel')),T.length>1?tgl('順番に動かす',()=>q.split,put('split'),'選んだレイヤーを 1 つずつ順番に動かします'):null))),
+      h('p',{class:'hint'},`${T.length} 個のレイヤーを、コンポジションの中で ${T.length>1&&q.split?'合わせて ':''}${n} 回動かします。${c.layers.some(x=>x.asset===a.id)?'':'曲はタイムラインの先頭に置きます。'}${has?'今の「'+A.label+'」は置き換わります。':''}`)].filter(Boolean));const off=$('.beat-off',body.closest('dialog')||document.createElement('i'));if(off)off.hidden=!has};
+  const p=dialog({title:'曲に合わせて動かす',body,acts:[{label:'外す',c:'beat-off',v:'off'},{label:'キャンセル',v:''},{label:'動かす',c:'pri',v:'ok'}]});draw();const r=await p;if(!r)return;
+  const names=new Set(T.map(l=>l.id)),L=()=>comp().layers.filter(l=>names.has(l.id));if(r==='off'){L().forEach(l=>unbeat(l,q.act));commit('曲に合わせた動きを外す');return}
+  LS.set('beat',{line:q.line,every:q.every,act:q.act,len:q.len,vel:q.vel,split:q.split});const a=song();let sl=c.layers.find(x=>x.asset===a.id);if(!sl){sl=mediaLayer(a.id);c.layers.push(sl)}
+  const hits=songHits(a,sl,c,q),V=L().filter(l=>!ACTS[q.act].vis||visual(l)),{split,...o}=q;let n=0;V.forEach((l,i)=>{n+=putBeat(l,c,{...o,name:lines().find(x=>x.id===q.line).name},hits,split?i:0,split?V.length:1)});inspKey='';commit('曲に合わせて動かす');toast(n?`${n} 回の動きを付けました`:'この範囲には、合う音がありませんでした')}
+const beatPanel=l=>l.beat.map(b=>h('p',{class:'sub',style:'margin:0;padding:4px 0'},h('span',{},`${ACTS[b.act]?.label||b.act} · ${b.name}`),h('span',{style:'display:flex;gap:14px'},h('button',{type:'button',class:'link',onclick(){beatDialog(b.act)}},'変える…'),h('button',{type:'button',class:'link',onclick(){edit(l.id,x=>unbeat(x,b.act),'曲に合わせた動きを外す')}},'外す'))));
+
+/* ---------- ほかのアプリとの受け渡し（../applink.js） ---------- */
+const Link=window.AppLink?.ok?window.AppLink:null,linkName=a=>Link&&a?.link&&Link.isApp(a.link.app)?Link.NAMES[a.link.app]:'';
+async function editSource(a){stop();const{app,doc,sub,opts,key}=a.link,n=linkName(a);await Save.now();const r=await Link.edit({app,doc,sub,opts,back:{app:'moxion',project:S.p.id,name:S.p.name,media:key}});
+  if(r==='tab')toast(`${n} でこの作品を開いているタブがあります。そのタブに切り替えて直してください`);else if(r==='blocked')toast('新しいタブを開けませんでした。ブラウザのポップアップの設定を確認してください',true);else if(r==='bad')toast('元のアプリが分からないため開けません',true)}
+const linkedSel=()=>{const l=selected().find(x=>linkName(asset(x.asset)));return l?asset(l.asset):null};
+/* 届いた素材を受け取る。false を返すと、届いたまま残る */
+async function receiveItem(it){const pid=S.p.id,f=it.file,kind=kindOf(f),n=Link.NAMES[it.from.app]||'',find=()=>it.kind==='update'?S.p.assets.find(a=>a.link?.key===it.media):null,key=find()?.link.key||uid(),m={id:uid(),kind,name:f.name,mime:f.type,size:f.size,link:{...it.from,key}};
+  try{if(!kind)throw new Error('kind');await loadAsset(m,f)}catch(e){console.error(e);toast(`${n}「${it.from.docName}」を読み込めませんでした`,true);return true}
+  const r=RT.get(m.id);r.music=okMusic(it.music);await DB.put('assets',{id:m.id,blob:f,t:Date.now(),music:r.music}).catch(()=>{Save.bad=true;state('保存されません',true)});
+  if(S.p?.id!==pid){if(RT.get(m.id)===r){closeRT(r);RT.delete(m.id)}return false}
+  const old=find();if(old&&old.kind!==m.kind){toast(`${n}「${it.from.docName}」は素材の種類が変わったため、差し替えませんでした`,true);return true}
+  if(!old){S.p.assets.push(m);const c=comp();
+    /* まだ何もない作品なら、曲の長さに合わせて置く */
+    if(S.p.comps.length===1&&!c.layers.length&&m.dur){c.dur=clamp(Math.floor(m.dur*c.fps),1,Math.round(600*c.fps));c.work=[0,c.dur];c.layers.push(mediaLayer(m.id));TL.fit=true}
+    commit(m.name+'を受け取り');toast(`${n}「${it.from.docName}」を素材に入れました${r.music?'。レイヤーを選んで「アニメーション > 曲に合わせて動かす」で使えます':''}`)}
+  else await swapAsset(old,m,n);
+  await Save.now();return true}
+/* 素材 old を m に入れ替える。中身は別の ID で置くので、取り消しや複製した作品では前の素材が使われる */
+async function swapAsset(old,m,n){stop();const base=s=>s.replace(/\.[^.]+$/,'');S.p.assets[S.p.assets.indexOf(old)]=m;
+  for(const c of S.p.comps)for(const l of c.layers)if(l.asset===old.id){l.asset=m.id;if(l.name===base(old.name))l.name=base(m.name);if(m.dur&&(l.type==='audio'||l.type==='video')){const end=d=>l.start+Math.max(1,Math.floor(d*c.fps+1e-6)),full=l.out>=end(old.dur);l.out=Math.max(l.in+1,full?end(m.dur):Math.min(l.out,end(m.dur)))}}
+  inspKey='';commit('素材の更新');const k=m.link.key,b=RT.get(m.id).music?beatCount(k):0;
+  if(b&&await dialog({title:'曲が変わりました',cls:'confirm',body:[h('p',{},`${n}「${m.link.docName}」の内容に差し替えました。この曲に合わせた動きが ${b} 個あります。新しい曲に合わせて作り直しますか？`),h('p',{class:'hint'},'あとからキーを手で直していた場合、その変更は消えます。取り消し（Ctrl+Z）で戻せます。')],acts:[{label:'そのまま',v:''},{label:'作り直す',c:'pri',v:'ok'}]})==='ok'){const r=redoBeats(k);inspKey='';commit('曲に合わせた動きを作り直す');toast(`${r.n} 個の動きを作り直しました${r.miss?`。${r.miss} 個は、合わせる音が曲からなくなったため、そのままにしました`:''}`)}
+  else if(!b)toast(`${n}「${m.link.docName}」の内容に差し替えました`)}
+/* 起動画面に、まだ受け取っていないものを出す */
+async function drawInbox(){const B=$('#inbox'),L=Link?await Link.inbox().catch(()=>[]):[],N=new Map(L.length?(await DB.all('projects').catch(()=>[])).map(r=>[r.id,r.name]):[]);B.hidden=!L.length;
+  B.replaceChildren(...(L.length?[h('p',{},`ほかのアプリから届いた素材が ${L.length} 件あります。${L.some(x=>x.kind==='media')?'作品を開くか作ると、素材に入ります。':''}`),...L.map(x=>h('p',{class:'sub',style:'margin:0;padding:8px 0;border-bottom:1px solid var(--line)'},h('span',{},`${Link.NAMES[x.from.app]||''}「${x.from.docName}」${x.kind==='update'?N.has(x.project)?`：「${N.get(x.project)}」を開くと差し替わります`:'（差し替え先の作品がありません）':''}`),h('button',{type:'button',class:'link',async onclick(){await Link.discard(x.id);drawInbox()}},'受け取らない')))]:[]))}
+const startLink=()=>{if(!Link)return;Link.init({app:'moxion',slot:'#goExport',toast,
+  current:()=>S.p&&H.i>=0?{doc:S.p.id,name:S.p.name}:null,
+  canTake:it=>!!S.p&&H.i>=0&&!EXJ&&!S.drag&&!$('dialog[open]')&&(it.kind==='media'||it.kind==='update'&&it.project===S.p.id),
+  receive:receiveItem,changed(){if(!S.p)drawInbox()},
   check:()=>EXJ?'書き出しが終わるまでお待ちください':S.p.comps.some(c=>c.layers.length)?'':'先にレイヤーを追加してください',
   async save(){Save.dirty=true;await Save.now()},
   async open(it){if(S.p?.id!==it.doc){const r=await DB.get('projects',it.doc);if(!r)return false;if(S.p)await Save.now();await openProject(checkProject(JSON.parse(r.data)))}if(S.p.comps.some(c=>c.id===it.sub))openComp(it.sub);return true},
@@ -1566,6 +1651,9 @@ const startLink=()=>Link?.init({app:'moxion',slot:'#goExport',toast,
     const cd=await codecs(even(c.w),even(c.h),kbps(c.w,c.h,c.fps,'high'));if(trans&&!cd.alpha)throw Link.fail('このブラウザでは透過の動画を作れません');if(!cd.mp4&&!cd.webm)throw Link.fail('このブラウザでは動画を作れません');
     const o=exportOpts(c,{fmt:trans||!cd.mp4?'webm':'mp4',scale:100,q:'high',audio:true,trans,range:q.opts.range==='work'?'work':'all',name:S.p.name}),j=EXJ={get stop(){return job.signal.aborted},tick:(i,n)=>job.tick(i/n)};
     try{await allFonts();const blob=await runExport(c,o,j);return{blob,sub:c.id,name:(S.p.comps.length>1?fileName(S.p.name+'-'+c.name):o.name)+'.'+FORMATS[o.fmt].ext}}finally{EXJ=null;mark('prev')}}});
+  /* 書き出し中などで受け取れなかったものは、この画面に戻ったときに受け取る */
+  addEventListener('focus',()=>Link.drain());
+  const u=new URL(location.href),id=u.searchParams.get('project');if(id){u.searchParams.delete('project');history.replaceState(null,'',u);DB.get('projects',id).then(r=>{if(r&&!S.p)openProject(checkProject(JSON.parse(r.data)))}).catch(()=>{})}};
 
 /* ---------- 13 起動 ---------- */
 /* 見本：文字・図形・マスク・マット・エフェクト・緩急をひと通り使う 6 秒 */
@@ -1582,7 +1670,7 @@ function sample(){const p=newProject({w:1920,h:1080,fps:30,dur:180,bg:[18,22,28]
   add('shape',{name:'斜めの帯',blend:'screen',masks:[],shape:{kind:'rect',size:P(2400,190),fill:P(31,77,92)},tr:{pos:K([0,[-1400,1240],S0],[45,[960,540],S0]),rot:P(-24),op:P(55)}});const bd=c.layers[c.layers.length-1],m=newMask(bd,rectPath(-900,-95,1800,190));m.feather=P(260);bd.masks.push(m);
   add('shape',{name:'光',blend:'screen',fx:[fx('blur',{r:220}),fx('color',{hue:K([0,[-20],E],[179,[60],E])})],shape:{kind:'ellipse',size:P(760,760),fill:P(40,96,120)},tr:{pos:K([0,[260,980],{o:[.4,0],so:[300,-700]}],[179,[1680,240],{i:[.5,1],si:[-500,-100]}])}});
   return p}
-async function renderRecent(){const B=$('#rcs');let L=[];try{L=(await DB.all('projects')).sort((a,b)=>b.updated-a.updated)}catch(e){}
+async function renderRecent(){drawInbox();const B=$('#rcs');let L=[];try{L=(await DB.all('projects')).sort((a,b)=>b.updated-a.updated)}catch(e){}
   const dt=t=>{const d=new Date(t),p=v=>String(v).padStart(2,'0');return`${d.getFullYear()}.${p(d.getMonth()+1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`};
   const open=async r=>{try{await openProject(checkProject(JSON.parse(r.data)))}catch(e){console.error(e);toast('作品を開けませんでした',true)}};
   B.replaceChildren(...(L.length?L.map(r=>h('div',{class:'rc'},h('button',{type:'button',class:'th','aria-label':r.name+'を開く',onclick:()=>open(r)},r.thumb?h('img',{src:r.thumb,alt:''}):null),h('div',{},h('button',{type:'button',class:'nm',onclick:()=>open(r)},r.name),h('small',{},`${r.w} × ${r.h} px · ${round(r.dur,1)} 秒 · ${dt(r.updated)}`)),h('div',{class:'acts'},

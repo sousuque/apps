@@ -1300,6 +1300,61 @@ function splitAtPlayhead(all = false) {
   if (!targets.length) return;
   edit('編集点を追加', () => { const rl = new Map(), done = new Set(); for (const c of targets) splitLinked(c, t, rl, done); });
 }
+/* ---------- マーカーに合わせる ---------- */
+const markerTimes = () => [...new Set(S.project.markers.map(m => q(m.time)))].sort((a, b) => a - b);
+// 選んだクリップ（なければ音のない映像クリップすべて）を、マーカーの位置で分ける
+function splitAtMarkers() {
+  const ms = markerTimes();
+  if (!ms.length) { toast('先にマーカーを追加してください'); return; }
+  const sel = editable(selClips());
+  const list = sel.length ? sel : editable(S.project.clips.filter(c => !isAudioClip(c) && !partners(c).some(isAudioClip)));
+  let n = 0;
+  edit('マーカーの位置で分割', () => {
+    // 後ろから切ると、左側のクリップが同じもののまま残る
+    for (const t of [...ms].reverse()) {
+      const rl = new Map(), done = new Set();
+      for (const c of list) if (c.start < t - EPS && clipEnd(c) > t + EPS) { splitLinked(c, t, rl, done); n++; }
+    }
+  });
+  toast(n ? `マーカーの位置で ${n} か所を分けました` : 'クリップに重なるマーカーがありません');
+}
+// 選んだ映像クリップを順に、マーカーからマーカーまでの長さに直して並べる
+function fitToMarkers() {
+  const list = editable(selClips()).filter(c => !isAudioClip(c)).sort((a, b) => a.start - b.start);
+  if (list.length < 2) { toast('並べたい映像のクリップを 2 つ以上選んでください'); return; }
+  if (new Set(list.map(c => c.trackId)).size > 1) { toast('同じトラックのクリップを選んでください'); return; }
+  const slots = markerTimes().filter(t => t > list[0].start - FR() / 2);
+  if (slots.length < 2) { toast('選んだクリップの先頭より後ろに、マーカーが 2 つ以上必要です'); return; }
+  const fit = list.slice(0, slots.length - 1), rest = list.slice(fit.length);
+  const group = c => [c, ...partners(c).filter(p => !isLocked(p.trackId))];
+  let short = 0;
+  edit('マーカーに合わせて並べる', () => {
+    const all = [];
+    fit.forEach((c, i) => {
+      const a = slots[i], b = slots[i + 1];
+      for (const x of group(c)) {
+        const m = isMedia(x) && mediaById(x.mediaId);
+        const max = !m || m.type === 'image' ? Infinity : isAudioClip(x) ? mediaRt.get(m.id)?.abuf?.duration || m.duration : m.duration;
+        const span = (b - a) * (x.speed || 1);
+        if (x.in + span > max) x.in = Math.max(0, max - span);
+        x.start = a;
+        x.out = Math.min(max, x.in + span);
+        if (x === c && clipDur(x) < b - a - FR() / 2) short++;
+        all.push(x);
+      }
+    });
+    // マーカーが足りない分は、最後のマーカーの後ろに続けて置く
+    let t = slots[fit.length];
+    for (const c of rest) {
+      const d = t - c.start;
+      t += clipDur(c);
+      for (const x of group(c)) { x.start = q(x.start + d); all.push(x); }
+    }
+    placeClips(all, 'overwrite');
+  });
+  toast(`${fit.length} 個のクリップをマーカーに合わせました${rest.length ? `。マーカーが足りず、${rest.length} 個は後ろに置きました` : ''}${short ? `。${short} 個は素材が短く、すき間が空いています` : ''}`);
+}
+
 // Q / W: 再生ヘッドまでの前（後）を削って詰める
 function rippleTrimToPlayhead(side) {
   const t = q(S.t);
@@ -4718,6 +4773,8 @@ lanesEl.addEventListener('contextmenu', e => {
       ['グループ化', 'Ctrl+G', groupSel, list.length < 2], ['グループ解除', 'Ctrl+Shift+G', ungroupSel, !list.some(x => x.groupId)],
       '-',
       ['素材ビンで選んだ素材と差し替え', '', replaceFromBin, list.length < 1],
+      ...(musicOf(mediaById(c.mediaId)) ? [['拍をマーカーにする…', '', () => beatDialog(c)]] : []),
+      ...(!isAudioClip(c) && S.project.markers.length ? [['マーカーの位置で分割', '', splitAtMarkers], ['マーカーに合わせて並べる', '', fitToMarkers, list.filter(x => !isAudioClip(x)).length < 2]] : []),
       ...(linkName(mediaById(c.mediaId)) ? [[`${linkName(mediaById(c.mediaId))} で直す`, 'Ctrl+E', () => editSource(mediaById(c.mediaId))]] : []),
       ['クリップをマーク', 'X', A.markClip],
     ]);
@@ -4946,6 +5003,8 @@ const A = {
   editSource: () => { const m = linkedSel(); m ? editSource(m) : toast('ほかのアプリから送った素材かクリップを選んでください'); },
   split: () => splitAtPlayhead(false),
   splitAll: () => splitAtPlayhead(true),
+  splitMarkers: splitAtMarkers, fitMarkers: fitToMarkers,
+  beatMarkers: () => { const c = musicClip(); c ? beatDialog(c) : toast('Melodix から送った曲をタイムラインに置いてください'); },
   trimPrev: () => rippleTrimToPlayhead('prev'),
   trimNext: () => rippleTrimToPlayhead('next'),
   closeGaps: closeAllGaps,
@@ -5049,6 +5108,7 @@ const MENUS = [
     ['素材ビンで選んだ素材と差し替え', '', 'replace', null, () => S.sel.size === 1], ['オリジナルを編集（元のアプリで直す）', 'Ctrl+E', 'editSource', null, () => !!linkedSel()]]],
   ['タイムライン', [['編集点を追加', 'Ctrl+K', 'split'], ['すべてのトラックに編集点を追加', 'Ctrl+Shift+K', 'splitAll'], '-',
     ['前の編集点を再生ヘッドまでリップルトリム', 'Q', 'trimPrev'], ['次の編集点を再生ヘッドまでリップルトリム', 'W', 'trimNext'], ['空白をすべて削除', '', 'closeGaps'], '-',
+    ['マーカーの位置で分割', '', 'splitMarkers', null, () => S.project.markers.length > 0], ['選んだクリップをマーカーに合わせて並べる', '', 'fitMarkers', null, () => S.project.markers.length > 1 && selClips().filter(c => !isAudioClip(c)).length > 1], '-',
     ['映像トラックを追加', '', 'addTrack'], ['音声トラックを追加', '', 'addAudioTrack'], ['字幕トラックを追加', '', 'addSubTrack'], ['再生ヘッドに字幕を追加', '', 'addSubtitle'], ['トラックを削除', '', 'deleteTrack', null, () => { const c = selClips()[0]; return c ? tracksOf(track(c.trackId).type).length > 1 : vtracks().length > 1; }], '-',
     ['ナレーション録音…', 'Ctrl+Alt+R', 'record'], '-',
     ['標準の映像トランジションを適用', 'Ctrl+D', 'trVideo'], ['標準の音声トランジションを適用', 'Ctrl+Shift+D', 'trAudio'], ['映像と音声に標準のトランジションを適用', 'Shift+D', 'trBoth'], '-',
@@ -5056,7 +5116,7 @@ const MENUS = [
     ['ズームイン', '=', 'zoomIn'], ['ズームアウト', '-', 'zoomOut'], ['全体を表示', '\\', 'zoomFit']]],
   ['マーカー', [['イン点をマーク', 'I', 'markIn'], ['アウト点をマーク', 'O', 'markOut'], ['クリップをマーク', 'X', 'markClip'], '-', ['イン点へ移動', 'Shift+I', 'goIn'], ['アウト点へ移動', 'Shift+O', 'goOut'], '-',
     ['イン点を消去', 'Ctrl+Shift+I', 'clearIn'], ['アウト点を消去', 'Ctrl+Shift+O', 'clearOut'], ['イン点とアウト点を消去', 'Ctrl+Shift+X', 'clearInOut'], '-',
-    ['マーカーを追加', 'M', 'addMarker'], ['次のマーカーへ移動', 'Shift+M', 'nextMarker'], ['前のマーカーへ移動', 'Ctrl+Shift+M', 'prevMarker'], ['すべてのマーカーを消去', '', 'clearMarkers', null, () => S.project.markers.length > 0]]],
+    ['マーカーを追加', 'M', 'addMarker'], ['次のマーカーへ移動', 'Shift+M', 'nextMarker'], ['前のマーカーへ移動', 'Ctrl+Shift+M', 'prevMarker'], ['すべてのマーカーを消去', '', 'clearMarkers', null, () => S.project.markers.length > 0], '-', ['曲の拍をマーカーにする…', '', 'beatMarkers', null, () => !!musicClip()]]],
   ['表示', [['再生 / 停止', 'Space', 'togglePlay'], ['インからアウトへ再生', 'Ctrl+Shift+Space', 'playInOut'], ['ループ再生', 'Ctrl+/', 'toggleLoop', () => S.project.view.loop], ['フルスクリーン', 'Ctrl+`', 'fullscreen'], '-', ['セーフエリア', "'", 'toggleSafe', () => S.project.view.safeArea], ['グリッド', '', 'toggleGrid', () => S.project.view.grid], '-', ['パネルを最大化', '`', 'maximize'], '-',
     ['プレビュー画質：フル', '', 'q1', () => S.quality === 1], ['プレビュー画質：1/2', '', 'q2', () => S.quality === 0.5], ['プレビュー画質：1/4', '', 'q4', () => S.quality === 0.25], '-',
     ['テーマ：自動', '', 'thAuto', () => theme === 'auto'], ['テーマ：ライト', '', 'thLight', () => theme === 'light'], ['テーマ：ダーク', '', 'thDark', () => theme === 'dark']]],
@@ -5689,7 +5749,7 @@ async function editSource(m) {
   if (P.playing) pause();
   const { app, doc, sub, opts } = m.link, name = linkName(m);
   saveNow();
-  const r = await Link.edit({ app, doc, sub, opts, back: { project: CUR, name: S.project.name || '無題のプロジェクト', media: m.id } });
+  const r = await Link.edit({ app, doc, sub, opts, back: { app: 'moviedit', project: CUR, name: S.project.name || '無題のプロジェクト', media: m.id } });
   if (r === 'tab') toast(`${name} でこの作品を開いているタブがあります。そのタブに切り替えて直してください`);
   else if (r === 'blocked') toast('新しいタブを開けませんでした。ブラウザのポップアップの設定を確認してください', true);
   else if (r === 'bad') toast('元のアプリが分からないため開けません', true);
@@ -5719,10 +5779,12 @@ async function receiveItem(it) {
   await persistMedia(m.id, file);
   if (CUR !== cur) { dropRt(m.id); return false; }
   m.link = from;
+  const mu = Link.music(it.music);
+  if (mu) m.music = mu;
   if (!old) {
     S.project.media.push(m);
     renderBin();
-    toast(`${app}「${from.docName}」を素材ビンに入れました${it.kind === 'update' ? '（差し替える素材が見つかりませんでした）' : ''}`);
+    toast(`${app}「${from.docName}」を素材ビンに入れました${it.kind === 'update' ? '（差し替える素材が見つかりませんでした）' : m.music ? '。タイムラインに置いて右クリックすると、拍をマーカーにできます' : ''}`);
   } else {
     if (P.playing) pause();
     swapMedia(old, m, rt, app);
@@ -5736,7 +5798,7 @@ function swapMedia(old, m, rt, app) {
   const clips = S.project.clips.filter(c => c.mediaId === old.id), before = old.duration, name = old.name, had = old.hasAudio;
   dropRt(old.id);
   mediaRt.set(old.id, rt); mediaRt.delete(m.id);
-  Object.assign(old, { name: m.name, duration: m.duration, width: m.width, height: m.height, fps: m.fps, size: m.size, hasAudio: m.hasAudio, link: m.link, file: m.id });
+  Object.assign(old, { name: m.name, duration: m.duration, width: m.width, height: m.height, fps: m.fps, size: m.size, hasAudio: m.hasAudio, link: m.link, file: m.id, music: m.music });
   for (const c of clips) dropVideo(c.id);
   const over = old.type === 'image' ? [] : clips.filter(c => c.out > old.duration + 1e-3);
   if (over.length || name !== old.name) edit('素材の更新', () => {
@@ -5747,12 +5809,61 @@ function swapMedia(old, m, rt, app) {
       c.out = old.duration;
     }
   });
+  const marked = old.marks && clips.find(c => c.id === old.marks.clip), marks = marked ? putBeats(marked, old.marks) : 0;
   let more = '';
-  if (over.length) more = '。素材が短くなったため、クリップの終わりを縮めました';
+  if (marks) more = `。拍のマーカーも ${marks} 個、付け直しました`;
+  else if (over.length) more = '。素材が短くなったため、クリップの終わりを縮めました';
   else if (old.type !== 'image' && old.duration > before + FR() && clips.some(c => Math.abs(c.out - before) < FR())) more = '。素材が長くなりました。クリップの端を引くと伸ばせます';
   else if (old.hasAudio && !had && old.type === 'video' && clips.length) more = '。音声が付きました。使うには素材ビンからもう一度置いてください';
   toast(`${app}「${m.link.docName}」の内容に差し替えました${more}`);
   renderBin(); renderTimeline(); renderInspector(); renderStill();
+}
+/* ---------- 曲の拍をマーカーにする ----------
+   Melodix から届いた曲は、拍と音の時刻（ミリ秒）を持つ（media.music） */
+const musicOf = m => (Link && m ? Link.music(m.music) : null);
+// 選んでいる曲、なければタイムラインの最初の曲
+const musicClip = () => [...selClips(), ...S.project.clips].find(c => isMedia(c) && musicOf(mediaById(c.mediaId))) || null;
+function beatTimes(c, line, every) {
+  const l = musicOf(mediaById(c.mediaId))?.lines.find(x => x.id === line);
+  if (!l) return [];
+  const sp = c.speed || 1, out = new Set();
+  l.t.forEach((ms, i) => { const t = ms / 1000; if (i % every === 0 && t >= c.in - 1e-3 && t < c.out - 1e-3) out.add(q(c.start + (t - c.in) / sp)); });
+  return [...out];
+}
+// 同じ曲から付けたマーカーは入れ替える。手で付けたマーカーは残す
+function putBeats(c, { line, every }) {
+  const m = mediaById(c.mediaId), ts = beatTimes(c, line, every);
+  if (!ts.length) return 0;
+  edit('拍をマーカーにする', () => {
+    const keep = S.project.markers.filter(x => x.beat !== m.id), has = new Set(keep.map(x => q(x.time)));
+    S.project.markers = [...keep, ...ts.filter(t => !has.has(t)).map(t => ({ id: uid(), time: t, name: '', color: MCOLORS[7][0], beat: m.id }))].sort((a, b) => a.time - b.time);
+  });
+  m.marks = { clip: c.id, line, every };
+  return ts.length;
+}
+function beatDialog(c) {
+  const m = mediaById(c.mediaId), mu = musicOf(m), o = { line: 'bar', every: 1, ...(m.marks || {}) };
+  if (!mu.lines.some(l => l.id === o.line)) o.line = mu.lines[0].id;
+  showDialog(`<h3>拍をマーカーにする</h3><p class="hint">${esc(m.name)} · ${esc(String(mu.bpm))} BPM · ${esc(mu.sig.join('/'))}</p>
+    <label class="field"><span>合わせる音</span><select class="in" id="btLine">${mu.lines.map(l => `<option value="${esc(l.id)}"${l.id === o.line ? ' selected' : ''}>${esc(l.name)}（${l.t.length}）</option>`).join('')}</select></label>
+    <div class="field"><span>間引き</span><div style="display:flex;gap:8px;padding-top:6px" id="btEvery">${[[1, 'すべて'], [2, '2 回に 1 回'], [4, '4 回に 1 回']].map(([v, n]) => `<button type="button" class="chip" data-v="${v}" aria-pressed="${v === o.every}">${n}</button>`).join('')}</div></div>
+    <p class="hint" id="btInfo"></p>
+    <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="button" id="btGo">マーカーを付ける</button></div>`);
+  const info = () => {
+    const n = beatTimes(c, o.line, o.every).length, old = S.project.markers.filter(x => x.beat === m.id).length;
+    $('#btInfo').textContent = `${n} 個のマーカーを付けます。${old ? `この曲から付けた今の ${old} 個は入れ替えます。` : ''}スナップを入れていると、クリップの移動や長さの変更がマーカーに吸い付きます。`;
+    $('#btGo').disabled = !n;
+  };
+  $('#btLine').onchange = e => { o.line = e.target.value; info(); };
+  $('#btEvery').onclick = e => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    o.every = +b.dataset.v;
+    $$('[data-v]', $('#btEvery')).forEach(x => x.setAttribute('aria-pressed', x === b));
+    info();
+  };
+  $('#btGo').onclick = () => { dlg.close(); toast(`${putBeats(c, o)} 個のマーカーを付けました`); };
+  info();
 }
 // 起動画面に、まだ受け取っていないものを出す
 async function drawInbox() {

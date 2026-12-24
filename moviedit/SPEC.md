@@ -304,6 +304,9 @@ Moxion（透過 WebM か MP4）・Melodix（WAV）・atelia（PNG）・Imagedit�
   - 入れ替えた中身は別のファイル名（`media.file`）で保存するので、複製したプロジェクトの素材は変わらない
   - 素材の入れ替えそのものは、元に戻す（Ctrl+Z）の対象ではない
 - 透過のある動画（VP9 のアルファ）は、プレビューでも書き出しでも透過のまま重ねる
+- **曲の拍をマーカーにする**: Melodix から届いた曲は、拍と音の時刻を持つ（`media.music`）。曲のクリップの右クリックか「マーカー」メニューから、合わせる音（小節の頭・拍・ドラムの各音・トラック）と間引き（すべて・2 回に 1 回・4 回に 1 回）を選んでマーカーにする。クリップの位置・トリム・速度を反映する
+  - もう一度付けると、その曲から付けたマーカーだけを入れ替える。手で付けたマーカーは残す
+  - 曲を Melodix で直して戻すと、同じ選び方で付け直す。クリップを動かしただけでは付け直さない
 
 ### 4.1 素材ビンのその他のタブ
 
@@ -350,6 +353,8 @@ Moxion（透過 WebM か MP4）・Melodix（WAV）・atelia（PNG）・Imagedit�
 | 元に戻す / やり直し | `Ctrl+Z` / `Ctrl+Shift+Z`・`Ctrl+Y`（履歴 100 件） |
 | ズーム | `Alt+ホイール`（`Ctrl+ホイール` でも可）/ `=` `-` / 全体表示 `\` |
 | マーカー | `M` で追加、ダブルクリックで名前・色を編集 |
+| マーカーの位置で分割 | 選んだクリップ（なければ、音のない映像クリップすべて）を、重なるマーカーの位置で分ける |
+| マーカーに合わせて並べる | 同じトラックで選んだ 2 つ以上の映像クリップを、順にマーカーからマーカーまでの長さに直して並べる。素材が短いときはすき間を空け、マーカーが足りない分は後ろに続けて置いて知らせる |
 | 書き出し範囲 | `I` / `O` でイン点・アウト点、`X` で選択中クリップの範囲に設定 |
 
 ### 5.3 再生
@@ -631,7 +636,8 @@ project = {
   settings: { width: 1920, height: 1080, fps: 30, background: "#000000" },
   media: [ { id, name, type: "video"|"audio"|"image", duration, width, height, fps, size,
              file,                       // 中身を入れ替えた素材だけ。保存したファイルの名前（なければ id）
-             link: { app, doc, docName, sub, opts } } ],  // ほかのアプリから届いた素材だけ
+             link: { app, doc, docName, sub, opts },   // ほかのアプリから届いた素材だけ
+             music, marks: { clip, line, every } } ],  // Melodix の曲だけ。拍と音の時刻と、マーカーの付け方
   tracks: [ { id, type: "video"|"audio"|"subtitle", name, hidden, muted, solo, locked, height, volume, pan,
               subtitleStyle } ],   // subtitleStyle は字幕トラックのときだけ（text と同じ形）
   clips: [ {
@@ -659,7 +665,7 @@ project = {
     keyframes: { "transform.x": [ { t, v, ease } ], ... }
   } ],
   transitions: [ { id, trackId, fromClipId, toClipId, type, duration, ease } ],
-  markers: [ { id, time, name, color } ],
+  markers: [ { id, time, name, color, beat } ],   // beat は曲から付けたマーカーだけ（素材の id）
   inPoint, outPoint,
   view: { loop, safeArea, grid }   // 補助表示の状態
 }

@@ -291,6 +291,27 @@ Nav・Hero・Section・Footer。
 
 ---
 
+### 6.6 曲に合わせた動き
+
+Melodix の「Moxion に送る…」で届いた曲は、拍と音符の時刻と強さを持つ。それをキーフレームにして、選んだレイヤーを動かす（「アニメーション」か右クリックの「曲に合わせて動かす…」）。
+
+| 項目 | 内容 |
+|---|---|
+| 合わせる音 | 小節の頭・拍・ドラムの各音（キックなど）・楽器のトラック |
+| 間引き | すべて・2 回に 1 回・4 回に 1 回 |
+| 動き | 弾む（スケール）・跳ねる（位置の Y）・揺れる（回転。1 回ごとに向きを変える）・光る（グローを足して強さを動かす）・点滅（不透明度） |
+| 戻る速さ | 速い 0.18 秒・標準 0.35 秒・ゆっくり 0.7 秒 |
+| 付け方 | 音の強さに合わせる。2 つ以上選んだときは、順番に動かす（1 回ずつ次のレイヤーへ） |
+
+- 音の時刻でちょうど一番大きくなり、そこから元の値に戻る。立ち上がりは 0.04 秒
+- もともとキーのある項目では、元の動きに重ねる。キーを足すときはベジェを途中で割るので、音のないところの緩急は変わらない（ハンドルの横が 0〜1 の外に出ることがある）。曲げたモーションパスは、キーを足した区間だけ直線に近づく
+- 曲がコンポジションになければ、先頭に置く。まだ何もない作品に曲が届いたときは、曲の長さのコンポジションにして置く
+- 付けた動きと元の値は `layer.beat` に覚え、右の「曲に合わせた動き」から変えたり外したりできる。同じ動きをもう一度付けると、元の値から作り直す
+- 曲を Melodix で直して戻すと、新しい曲に合わせて作り直すかを尋ねる。素材は新しい ID で置くので、取り消しで前の曲と動きに戻れる
+- ふつうの音声ファイルから拍を見つけることはしない
+
+---
+
 ## 7. 合成
 
 ### 7.1 描画の順番
@@ -426,6 +447,10 @@ Nav・Hero・Section・Footer。
 - moviedit で「Moxion で直す」を選ぶと、この作品が開き、帯に「moviedit に戻す」が出る。押すと、同じ設定で書き出して moviedit の素材を入れ替える
 - 「moviedit に戻す」は、別の作品か起動画面へ移ると消える
 
+### 10.6 ほかのアプリから届く素材
+
+Melodix から届いた曲を受け取る。作品を開いていれば素材に入り、開いていなければ起動画面に出す。「オリジナルを編集」（Ctrl+E。素材の右クリックと、レイヤーの「素材」の「Melodix で直す」も同じ）で元の作品を開き、「Moxion に戻す」で入れ替える。曲の時刻は履歴を重くしないよう作品の JSON には入れず、IndexedDB の `assets` に素材と並べて置く。`.moxion` には入れる。
+
 ---
 
 ## 11. キー
@@ -465,11 +490,13 @@ Nav・Hero・Section・Footer。
 ```js
 project = { app:'moxion', format:1, id, name, created, updated, active, comps:[comp], assets:[asset] }
 comp    = { id, name, w, h, fps, dur, bg:[r,g,b], work:[in,out], layers:[layer] }   // 先頭が手前
-asset   = { id, kind:'image'|'video'|'audio', name, mime, size, w, h, dur, audio }
+asset   = { id, kind:'image'|'video'|'audio', name, mime, size, w, h, dur, audio,
+            link?:{ app, doc, docName, sub, opts, key } }   // ほかのアプリから届いた素材。key は入れ替えても変わらない
 layer   = { id, type:'text'|'shape'|'image'|'video'|'audio'|'null'|'adjust',
             name, on, solo, lock, mute, start, in, out, parent, blend, matte:{ src, mode },
             tr:{ ap, pos, scale, rot, op }, masks:[mask], fx:[effect],
-            text?, shape?, asset?, audio?:{ vol } }
+            text?, shape?, asset?, audio?:{ vol },
+            beat?:[{ act, song, line, name, every, amt, len, vel, i, n, fps, orig }] }   // 曲に合わせた動き（6.6）
 mask    = { id, name, on, mode:'add'|'sub'|'int', inv, path, feather, op }
 effect  = { id, type, on, p:{ 名前: 値 }, o:{ 名前: 選択肢 } }
 ```

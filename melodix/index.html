@@ -1883,9 +1883,19 @@ async function backups(){let l=[];try{l=(await DB.backups(P.id)).reverse()}catch
   const r=await dialog({title:"バックアップから戻す",ok:"",cancel:"キャンセル",body:`<p>選んだ時点の内容に戻します。今の内容もバックアップに残ります。</p><div class="l" style="margin-top:12px"></div>`,setup:d=>{for(const b of l){const x=el(`<div class="bk"><span>${dt(b.at)}</span><small>${b.data.tracks.length} トラック · ${b.data.tracks.reduce((s,t)=>s+t.clips.length,0)} クリップ</small></div>`);x.append(tbtn("戻す",()=>d.end(b),"link"));$(".l",d).append(x)}}});
   if(!r)return;await leave();try{await DB.put("backups",{pid:P.id,at:Date.now(),data:clone(P)})}catch(e){}await openProject(normal(r.data),true);toast(`${dt(r.at)} の内容に戻しました`)}
 
-/* ---------- moviedit との受け渡し（../applink.js） ---------- */
+/* ---------- moviedit・Moxion との受け渡し（../applink.js） ---------- */
 const Link=window.AppLink?.ok?window.AppLink:null,hasLoop=()=>P.loop.end-P.loop.start>=120;
+/* 小節・拍・打楽器・トラックごとの音の時刻（ミリ秒）と強さ（1〜100）。受け取った側で、動きやマーカーに使う */
+function musicOf(from,to){
+  const lines=[],add=(id,name,ev)=>{const m=new Map;for(const[t,v]of ev){const k=Math.round(C.tickToSec(t-from,P.bpm)*1000);m.set(k,Math.max(m.get(k)||0,v))}const a=[...m].sort((x,y)=>x[0]-y[0]);if(a.length)lines.push({id,name,t:a.map(x=>x[0]),v:a.map(x=>x[1])})};
+  const bar=C.barTicks(P.sig),beat=C.beatTicks(P.sig),bars=[],beats=[];for(let t=Math.ceil(from/beat-1e-6)*beat;t<to-1e-6;t+=beat){const top=Math.abs(t/bar-Math.round(t/bar))<1e-6;beats.push([t,top?100:75]);if(top)bars.push([t,100])}
+  add("bar","小節の頭",bars);add("beat","拍",beats);
+  const solo=P.tracks.some(t=>t.solo),on=new Set(P.tracks.filter(t=>t.type!=="audio"&&!t.mute&&(!solo||t.solo)).map(t=>t.id)),ev=C.compile(P).filter(e=>e.k==="n"&&on.has(e.tr)&&e.t>=from-.5&&e.t<to),vel=e=>Math.max(1,Math.round(e.v/127*100)),drum=new Set(P.tracks.filter(t=>t.type==="drum").map(t=>t.id)),hits=ev.filter(e=>drum.has(e.tr));
+  for(const d of C.PADS)add("pad:"+d.p,d.name,hits.filter(e=>C.padOf(e.p)===d.p).map(e=>[e.t,vel(e)]));
+  for(const t of P.tracks)if(on.has(t.id)&&!drum.has(t.id))add("tr:"+t.id,t.name,ev.filter(e=>e.tr===t.id).map(e=>[e.t,vel(e)]));
+  return{v:1,bpm:P.bpm,sig:P.sig,dur:Math.round(C.tickToSec(to-from,P.bpm)*1000),lines}}
 Link?.init({app:"melodix",slot:"#export",toast,
+  note:to=>to==="moxion"?"拍や音符の時刻も一緒に送ります。Moxion でレイヤーを選んで「アニメーション」の「曲に合わせて動かす…」を使うと、拍やドラムに合わせて動きます。":"拍や音符の時刻も一緒に送ります。moviedit で曲のクリップを右クリックして「拍をマーカーにする…」を選ぶと、曲に合わせて切り替えられます。",
   current:()=>P?{doc:P.id,name:P.name}:null,
   check:()=>recording()?"録音を止めてから操作してください":C.songEnd(P)?"":"先にトラックへクリップを置いてください",
   async save(){dirty=true;await save()},
@@ -1893,13 +1903,13 @@ Link?.init({app:"melodix",slot:"#export",toast,
   options:last=>[{k:"range",label:"範囲",v:P.loop.on&&hasLoop()?"loop":"all",list:[["all","曲全体"],["loop","くり返し範囲",hasLoop()?"":"目盛りの上の端を引いて範囲を作ってください"]]},{k:"tail",label:"終わりの余韻",v:last.tail??2,list:[[0,"なし"],[1,"1 秒"],[2,"2 秒"],[4,"4 秒"]]}],
   async render(q,job){player.stop();const lp=q.opts.range==="loop"&&hasLoop(),[from,to]=lp?[P.loop.start,P.loop.end]:[0,C.songEnd(P)];
     const b=await E.render(P,player.bank,{from,to,tail:clamp(+q.opts.tail||0,0,10),sr:48000,signal:job.signal,progress:job.tick});
-    return{blob:new Blob([C.encodeWav([b.getChannelData(0),b.getChannelData(1)],b.sampleRate,16)],{type:"audio/wav"}),name:fname(P.name)+".wav"}}});
+    return{blob:new Blob([C.encodeWav([b.getChannelData(0),b.getChannelData(1)],b.sampleRate,16)],{type:"audio/wav"}),name:fname(P.name)+".wav",music:musicOf(from,to)}}});
 
 /* =========================================================
    メニュー・キー・案内
    ========================================================= */
 const MENUS={
-  file:()=>[["新しい作品…","",newDialog],["作品を開く…","Ctrl+O",()=>$("#fopen").click()],"-",["ファイルに保存","Ctrl+S",saveFile],["バックアップから戻す…","",backups],"-",["読み込む…","Ctrl+I",()=>$("#fimp").click()],["書き出し…","Ctrl+E",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()]]:[]),"-",["起動画面に戻る","",()=>$("#brand").click()]],
+  file:()=>[["新しい作品…","",newDialog],["作品を開く…","Ctrl+O",()=>$("#fopen").click()],"-",["ファイルに保存","Ctrl+S",saveFile],["バックアップから戻す…","",backups],"-",["読み込む…","Ctrl+I",()=>$("#fimp").click()],["書き出し…","Ctrl+E",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()],["Moxion に送る…","",()=>Link.send("moxion")]]:[]),"-",["起動画面に戻る","",()=>$("#brand").click()]],
   edit:()=>[["取り消し","Ctrl+Z",undo,{off:H.i<=0}],["やり直し","Ctrl+Shift+Z",redo,{off:H.i>=H.list.length-1}],"-",["切り取り","Ctrl+X",cut],["コピー","Ctrl+C",copy],["貼り付け","Ctrl+V",paste,{off:!CB}],["複製","Ctrl+D",dup],["再生位置で分割","Ctrl+K",splitHere],["すべてを選択","Ctrl+A",selAll],["削除","Delete",del],"-",["クオンタイズ","Q",()=>doQuant(1),{off:!openClip()}],["移調","","",{off:!openClip(),sub:[["1 オクターブ上","Shift+↑",()=>transpose(12)],["半音上","↑",()=>transpose(1)],["半音下","↓",()=>transpose(-1)],["1 オクターブ下","Shift+↓",()=>transpose(-12)]]}]],
   track:()=>[...addItems(),"-",...(trk()?trackItems(trk()):[["トラックを削除","",()=>{},{off:true}]]),"-",["鍵盤入力","P",()=>toggleKeys(),{on:KEYS.on}],["MIDI キーボードをつなぐ","",connectMidi,{on:midiIn.size>0}],["すべての音を止める","",()=>{player.stop();player.ctx&&player.halt();for(const p of[...LIVE.keys()])liveOff(p);syncBar()}]],
   view:()=>[["素材","",()=>pane("left"),{on:UI.left}],["設定","",()=>pane("right"),{on:UI.right}],["編集のパネル","",()=>pane("bottom"),{on:UI.bottom}],["作業面だけにする","",()=>{const v=!(UI.left||UI.right||UI.bottom);UI.left=UI.right=UI.bottom=v;saveUI();layout();refresh(true)},{on:!(UI.left||UI.right||UI.bottom)}],"-",...BT.map(([k,n],i)=>[n,String(i+1),()=>openTab(k),{on:UI.bottom&&UI.tab===k}]),"-",["曲全体を表示","Ctrl+0",fitArr],["再生位置を追いかける","",()=>{UI.follow=!UI.follow;saveUI()},{on:UI.follow}],["作品の設定","",()=>{S.track=null;S.clips.clear();UI.right=true;UI.rtab="set";layout();refresh(true)}]],
