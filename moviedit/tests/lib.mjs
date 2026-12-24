@@ -227,6 +227,27 @@ export async function kit(p) {
     T.toast = () => $$('#toasts .toast').map(x => x.textContent).join(' / ');
   });
 }
+// 起動画面まで開き、道具を置く
+export const ready = async (open, url = '/moviedit/') => { const p = await open(url); await p.until(() => storageOk && !$('#home').hidden); await kit(p); return p; };
+// 保存してから開き直す
+export const reopen = async p => {
+  const id = await p.ev(async () => { await flushSave(); return CUR; });
+  await p.goto('/moviedit/?project=' + id);
+  await p.until(() => CUR && !loadingProject && S.project.media.every(m => mediaRt.get(m.id)?.status === 'ready' && mediaRt.get(m.id).audio !== 'loading'));
+  await kit(p);
+};
+// 右クリックメニューを開いて、項目を選ぶ。押せない項目なら false
+export const menu = async (p, at, label) => {
+  if (typeof at === 'string') at = await p.center(at);
+  await p.click(...at, { button: 'right' });
+  await p.until(() => ctxEl.classList.contains('open'));
+  await wait(480);
+  const i = await p.ev(l => { const b = $$('#ctx button').find(x => x.querySelector('span').textContent === l); return b ? (b.disabled ? 'off' : b.dataset.ci) : 'なし：' + $$('#ctx button').map(x => x.textContent).join(); }, label);
+  if (i === 'off') return false;
+  if (i.startsWith('なし')) throw new Error(`「${label}」が${i}`);
+  await p.click(`#ctx [data-ci="${i}"]`);
+  return true;
+};
 // 時刻 t・トラック tid の画面上の位置
 export const spot = (p, tid, t, dy = 0.6) => p.ev((tid, t, dy) => { const l = laneEl(tid).getBoundingClientRect(), r = sc.getBoundingClientRect(); return [r.left + t * S.pps - sc.scrollLeft, l.top + l.height * dy]; }, tid, t, dy);
 

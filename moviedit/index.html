@@ -262,9 +262,9 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .tl{flex:1;display:flex;min-height:0}
 .tl-heads{width:156px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .tl-corner{height:30px;flex:none;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 10px;font:13px var(--mono);letter-spacing:0;color:var(--acc)}
-.tl-hbody{flex:1;min-height:0;overflow:hidden}
+.tl-hbody{flex:1;min-height:0;overflow:hidden;position:relative}
 .tl-hnew{height:28px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 10px}
-.tl-th{height:76px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line)}
+.tl-th{position:relative;height:76px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line)}
 .tl-th.a{height:68px;gap:4px}
 .tl-sep{height:6px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--line) 30%,transparent)}
 .tl-hnew.b{border-bottom:0}
@@ -272,7 +272,16 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .chip.rec svg.i{color:var(--warn)}
 .chip.rec[aria-pressed=true]{background:var(--warn);border-color:var(--warn);color:var(--bg)}
 .chip.rec[aria-pressed=true] svg.i{color:var(--bg)}
-.tl-th .nm{font-size:11px;letter-spacing:.08em;display:flex;justify-content:space-between}
+.tl-th .nm{font-size:11px;letter-spacing:.08em;display:flex;justify-content:space-between;align-items:baseline;gap:8px;cursor:grab;min-width:0}
+.tl-th .nm span{flex:none}
+.tl-th .nm small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-th .nm .in{padding:0;font-size:12px}
+.tl-th.low{flex-direction:row;align-items:center;justify-content:space-between;gap:6px}
+.tl-th.low .nm{flex:1}.tl-th.low .btns{flex:none}.tl-th.a.low .btns .chip:nth-child(n+3),.tl-th.mid input.sl,.tl-th.low input.sl{display:none}
+.tl-th.moving{opacity:.4}
+.thr{position:absolute;left:0;right:0;bottom:-1px;height:6px;cursor:row-resize}
+.thr:hover{background:linear-gradient(var(--acc),var(--acc)) 0 100%/100% 1px no-repeat}
+.thline{position:absolute;left:0;right:0;height:2px;background:var(--acc);pointer-events:none;z-index:2}
 .tl-th .btns{display:flex;gap:4px}
 .tl-scroll{flex:1;overflow:auto;position:relative}
 .tl-scroll.c-trim{cursor:ew-resize}.tl-scroll.c-ripple{cursor:col-resize}.tl-scroll.c-razor{cursor:crosshair}.tl-scroll.c-slip{cursor:move}
@@ -283,6 +292,8 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .lane.a{height:68px}
 .lane.s{height:48px}
 .tl-th.s{height:48px;flex-direction:row;align-items:center;justify-content:space-between}
+.tl-th.s .nm{flex:1;flex-direction:column;align-items:flex-start;gap:0}.tl-th.s .nm small{max-width:100%}.tl-th.s .btns{flex:none}
+.tl-th.s.low{height:auto}.lane.low .trn{top:5px}.lane.low .fh{top:9px}
 .clip.sub .body{display:none}
 .clip .tx{position:absolute;inset:2px 6px;font-size:11px;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 .clip.gen .body{background:var(--bg)}
@@ -605,7 +616,9 @@ const seqEnd = () => S.project.clips.reduce((m, c) => Math.max(m, clipEnd(c)), 0
 const q = t => Math.round(t * fps()) / fps();
 const tracksOf = type => S.project.tracks.filter(t => t.type === type);
 const vtracks = () => tracksOf('video'); // [0] = V1（いちばん下）
-const trackName = t => (t.type === 'audio' ? 'A' : t.type === 'subtitle' ? '字幕 ' : 'V') + (tracksOf(t.type).indexOf(t) + 1);
+const trackNo = t => (t.type === 'audio' ? 'A' : t.type === 'subtitle' ? '字幕 ' : 'V') + (tracksOf(t.type).indexOf(t) + 1);
+const trackName = t => trackNo(t) + (t.name ? ' ' + t.name : ''); // 付けた名前は、番号の後ろに添える。HTML に入れるときは esc を通す
+const TRACK_H = { video: 76, audio: 68, subtitle: 48 }, trackH = t => clamp(+t.h || TRACK_H[t.type], 28, 260);
 // 再生・表示用（無効のクリップは除く）
 function clipAt(t, tid) {
   return S.project.clips.find(c => c.trackId === tid && !c.disabled && t >= c.start - 1e-6 && t < clipEnd(c) - 1e-6) || null;
@@ -1089,7 +1102,9 @@ function edit(label, fn) {
   return r;
 }
 function restoreState(state) {
+  const hs = new Map(S.project.tracks.map(t => [t.id, t.h]));
   Object.assign(S.project, JSON.parse(state));
+  for (const t of S.project.tracks) if (hs.has(t.id)) { if (hs.get(t.id)) t.h = hs.get(t.id); else delete t.h; }
   S.sel = new Set([...S.sel].filter(id => clipById(id)));
   for (const id of [...vpool.keys()]) if (!clipById(id)) dropVideo(id);
   afterEdit();
@@ -1506,9 +1521,41 @@ function deleteTrack(tid) {
     S.project.tracks = S.project.tracks.filter(t => t.id !== tid);
   });
 }
+// 同じ種類のトラックの中で、to 番目に動かす（0 が V1・A1）。クリップはトラックと一緒に動く
+function moveTrack(tid, to) {
+  const tr = track(tid), list = tracksOf(tr.type), from = list.indexOf(tr);
+  to = clamp(to, 0, list.length - 1);
+  if (to === from) return;
+  edit('トラックの並べ替え', () => {
+    list.splice(from, 1); list.splice(to, 0, tr);
+    let i = 0;
+    S.project.tracks = S.project.tracks.map(t => (t.type === tr.type ? list[i++] : t));
+  });
+}
+function renameTrack(tid) {
+  const tr = track(tid), el = headsEl.querySelector(`.tl-th[data-track="${CSS.escape(tid)}"] .nm`);
+  if (!el) return;
+  el.innerHTML = `<span>${trackNo(tr)}</span><input class="in" value="${esc(tr.name || '')}" maxlength="40" placeholder="トラックの名前" spellcheck="false" aria-label="トラックの名前">`;
+  const i = $('input', el);
+  let done = false;
+  const end = ok => {
+    if (done) return;
+    done = true;
+    const v = i.value.trim();
+    if (ok && v !== (tr.name || '')) edit('トラックの名前', () => { if (v) tr.name = v; else delete tr.name; });
+    else renderTimeline();
+  };
+  i.onkeydown = e => { e.stopPropagation(); if (e.isComposing) return; if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); };
+  i.onblur = () => end(true);
+  i.focus(); i.select();
+}
+// 高さは見え方だけなので、操作の履歴には残さない
+function setTrackH(tr, h) {
+  if (h == null || Math.abs(h - TRACK_H[tr.type]) < 3) delete tr.h; else tr.h = Math.round(clamp(h, 28, 260));
+}
 function trackSettings(tid) {
   const tr = track(tid);
-  showDialog(`<h3>${trackName(tr)} の音量とパン</h3>
+  showDialog(`<h3>${esc(trackName(tr))} の音量とパン</h3>
     <label class="field"><span>音量 <b class="mono" id="tsVolV">${fmtDb(tr.volume)}</b></span><input type="range" class="sl" id="tsVol" min="-48" max="6" step="0.1" value="${tr.volume}"></label>
     <label class="field"><span>パン <b class="mono" id="tsPanV">${fmtPan(tr.pan)}</b></span><input type="range" class="sl" id="tsPan" min="-100" max="100" step="1" value="${tr.pan}"></label>
     <p class="hint">トラックの音量は、そのトラックのすべてのクリップにかかります。ダブルクリックで 0 に戻ります。</p>
@@ -2013,7 +2060,7 @@ async function recordFlow(tid) {
   const devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
   const curId = stream.getAudioTracks()[0]?.getSettings().deviceId;
   showDialog(`<h3>ナレーション録音</h3>
-    <p class="hint">${tr ? trackName(tr) + ' ' : '新しい音声トラック'}の <span class="mono">${tc(S.t)}</span> から録音します。3 秒数えてから始まり、タイムラインも一緒に再生されます。</p>
+    <p class="hint">${tr ? esc(trackName(tr)) + ' ' : '新しい音声トラック'}の <span class="mono">${tc(S.t)}</span> から録音します。3 秒数えてから始まり、タイムラインも一緒に再生されます。</p>
     <label class="field"><span>マイク</span><select class="in" id="recDev">${devices.map(d => `<option value="${esc(d.deviceId)}"${d.deviceId === curId ? ' selected' : ''}>${esc(d.label || 'マイク')}</option>`).join('')}</select></label>
     <div class="field"><span>入力レベル</span><canvas id="recMeter" width="400" height="10" style="width:100%;height:10px;margin-top:8px"></canvas></div>
     <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="recMute"> 録音中は他の音を消す</label>
@@ -2573,7 +2620,7 @@ function showSubExport(tid = null) {
   let cur = tid && subs.find(t => t.id === tid) ? tid : subs[0].id;
   const render = () => {
     showDialog(`<h3>字幕を書き出し</h3>
-      <div class="field"><span>字幕トラック</span><div class="chips" style="padding-top:6px">${subs.map(t => `<button type="button" class="chip" data-st="${t.id}" aria-pressed="${t.id === cur}">${trackName(t)}（${clipsOn(t.id).length} 件）</button>`).join('')}</div></div>
+      <div class="field"><span>字幕トラック</span><div class="chips" style="padding-top:6px">${subs.map(t => `<button type="button" class="chip" data-st="${t.id}" aria-pressed="${t.id === cur}">${esc(trackName(t))}（${clipsOn(t.id).length} 件）</button>`).join('')}</div></div>
       <div class="field"><span>形式</span><div class="chips" style="padding-top:6px"><button type="button" class="chip" data-sf="srt" aria-pressed="${subFmt === 'srt'}">SRT</button><button type="button" class="chip" data-sf="vtt" aria-pressed="${subFmt === 'vtt'}">WebVTT</button></div></div>
       <p class="hint">文字コードは UTF-8 です。字幕は書き出す動画にも文字として描かれます。</p>
       <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="button" id="subGo">書き出す</button></div>`);
@@ -2671,7 +2718,7 @@ function genInspector(c) {
     const tr = track(c.trackId), st = tr.subtitleStyle || (tr.subtitleStyle = defaultSubStyle());
     return sec('gtext', '字幕', 'Subtitle', `<label class="field"><span>内容</span><textarea class="in ta" data-k="text.content" data-t="str" rows="3" id="gContent" spellcheck="false">${esc(c.text.content)}</textarea></label>
       <p class="hint">長い字幕は画面の幅の 90% で自動で折り返します。</p>`)
-      + sec('substyle', `${trackName(tr)} の書式`, 'Track style', `<div data-target="track">${styleFields('', st)}${decoFields('', st)}${fNum('marginBottom', '下からの位置（px）', st.marginBottom ?? 60, 0, 5000)}</div><p class="hint">このトラックのすべての字幕に効きます。</p>`)
+      + sec('substyle', `${esc(trackName(tr))} の書式`, 'Track style', `<div data-target="track">${styleFields('', st)}${decoFields('', st)}${fNum('marginBottom', '下からの位置（px）', st.marginBottom ?? 60, 0, 5000)}</div><p class="hint">このトラックのすべての字幕に効きます。</p>`)
       + sec('ganim', 'アニメーション', 'Animation', animFields(c));
   }
   if (c.kind === 'shape') {
@@ -3706,7 +3753,7 @@ function trInspector(tr) {
   const r = trRegion(tr), au = track(tr.trackId).type === 'audio';
   const where = r.a && r.b ? `${esc(clipLabel(r.a))} → ${esc(clipLabel(r.b))}` : r.b ? `${esc(clipLabel(r.b))} の頭（フェードイン）` : `${esc(clipLabel(r.a))} の尻（フェードアウト）`;
   return sec('trans', 'トランジション', 'Transition', `
-    <dl class="kv" style="margin-bottom:14px"><dt>場所</dt><dd>${trackName(track(tr.trackId))}：${where}</dd><dt>範囲</dt><dd class="mono">${tc(r.r0)} – ${tc(r.r1)}</dd></dl>
+    <dl class="kv" style="margin-bottom:14px"><dt>場所</dt><dd>${esc(trackName(track(tr.trackId)))}：${where}</dd><dt>範囲</dt><dd class="mono">${tc(r.r0)} – ${tc(r.r1)}</dd></dl>
     ${au ? '<p class="hint" style="margin-bottom:12px">音声のクロスフェード</p>' : `<label class="field"><span>種類</span><select class="in" id="trType">${TR_TYPES.map(([v, l]) => `<option value="${v}"${v === tr.type ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}
     <div class="g2"><label class="field"><span>長さ（秒）</span><input class="in mono" id="trDur" type="number" min="0.1" max="5" step="0.1" value="${tr.duration.toFixed(2)}"></label>
       ${au ? '<span></span>' : `<label class="field"><span>イージング</span><select class="in" id="trEase">${TR_EASES.map(([v, l]) => `<option value="${v}"${v === (tr.ease || 'linear') ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}</div>
@@ -4319,7 +4366,7 @@ function showDuck() {
   const on = new Set(voices.filter(t => !mine.has(t.id) || voices.length === 1).map(t => t.id)), had = list.some(c => c.duck);
   showDialog(`<h3>声に合わせて BGM を下げる</h3>
     <p class="hint">${list.length > 1 ? `選んだ ${list.length} 個のクリップ` : `「${esc(list[0].name || '')}」`}の音量を、声が入っているところだけ下げます。音量のキーフレームとして入るので、あとから手で直せます。</p>
-    <div class="field"><span>声の入ったトラック</span><div class="chips" style="padding-top:6px">${voices.map(t => `<button type="button" class="chip" data-dv="${t.id}" aria-pressed="${on.has(t.id)}">${trackName(t)}</button>`).join('')}</div></div>
+    <div class="field"><span>声の入ったトラック</span><div class="chips" style="padding-top:6px">${voices.map(t => `<button type="button" class="chip" data-dv="${t.id}" aria-pressed="${on.has(t.id)}">${esc(trackName(t))}</button>`).join('')}</div></div>
     <label class="field"><span>下げる量 <b class="mono" id="dkV">${DUCK.db} dB</b></span><input type="range" class="sl" id="dkDb" min="3" max="30" step="1" value="${DUCK.db}"></label>
     <div class="g2"><label class="field"><span>声の見つけやすさ</span><select class="in" id="dkS">${[['low', '低い（まわりの音が大きいとき）'], ['mid', '標準'], ['high', '高い（小さな声も拾う）']].map(([v, l]) => `<option value="${v}"${v === DUCK.sense ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field"><span>下がる・戻るなめらかさ</span><select class="in" id="dkF">${[[0.2, '速い'], [0.4, '標準'], [0.9, 'ゆっくり']].map(([v, l]) => `<option value="${v}"${v === DUCK.fade ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
@@ -4624,7 +4671,7 @@ function showAutoSubs() {
   if (EXJ) return;
   const au = c => isAudioClip(c) && !c.disabled && !c.audio?.muted && mediaRt.get(c.mediaId)?.abuf, all = S.project.clips.filter(c => au(c) && !track(c.trackId).muted), sel = selClips().map(audioClipOf).filter(c => c && au(c));
   if (!all.length) { toast('音声の入ったクリップがタイムラインにありません'); return; }
-  const tracks = tracksOf('audio').filter(t => all.some(c => c.trackId === t.id)), opts = [...(sel.length ? [['sel', '選んだクリップ']] : []), ['all', 'すべての音声'], ...(tracks.length > 1 ? tracks.map(t => [t.id, trackName(t)]) : [])];
+  const tracks = tracksOf('audio').filter(t => all.some(c => c.trackId === t.id)), opts = [...(sel.length ? [['sel', '選んだクリップ']] : []), ['all', 'すべての音声'], ...(tracks.length > 1 ? tracks.map(t => [t.id, esc(trackName(t))]) : [])];
   let target = sel.length ? 'sel' : opts.some(o => o[0] === ASR.target) ? ASR.target : 'all';
   showDialog(`<h3>自動字幕</h3>
     <p class="hint">声を文字にして、新しい字幕トラックに並べます。音声は端末の中だけで処理し、どこにも送りません。聞き間違いがあるので、できたあとに確かめて直してください。</p>
@@ -4698,33 +4745,24 @@ function renderTimeline() {
   const vs = vtracks().slice().reverse(); // 上から V(n) … V1
   const ss = tracksOf('subtitle').slice().reverse(); // 字幕トラックは映像の上
   const as = tracksOf('audio');           // 上から A1 … A(n)
+  const low = tr => trackH(tr) < (tr.type === 'subtitle' ? 60 : 46), thAttr = (tr, cls) => `class="tl-th${cls}${low(tr) ? ' low' : tr.type === 'audio' && trackH(tr) < 62 ? ' mid' : ''}" data-track="${esc(tr.id)}" style="height:${trackH(tr)}px"`;
+  const nm = (tr, kind) => `<div class="nm" title="${esc(trackName(tr))}（ダブルクリックで名前を変更、ドラッグで並べ替え）"><span>${trackNo(tr)}</span><small>${esc(tr.name || kind)}</small></div>`;
+  const lockBtn = tr => `<button class="chip sm" type="button" data-tlock="${tr.id}" aria-pressed="${tr.locked}" title="${tr.locked ? 'ロックを解除' : 'トラックをロック'}" aria-label="トラックをロック">${icon(tr.locked ? 'lock' : 'unlock')}</button>`;
+  const eyeBtn = tr => `<button class="chip sm" type="button" data-teye="${tr.id}" aria-pressed="${tr.hidden}" title="${tr.hidden ? 'トラックを表示' : 'トラックを非表示'}" aria-label="トラックを非表示">${icon(tr.hidden ? 'eyeoff' : 'eye')}</button>`;
+  const grip = tr => `<i class="thr" data-thr="${tr.id}" title="ドラッグで高さを変更（ダブルクリックで元に戻す）"></i>`;
   const vHead = tr => `
-    <div class="tl-th" data-track="${tr.id}">
-      <div class="nm"><span>${trackName(tr)}</span><small>映像</small></div>
-      <div class="btns">
-        <button class="chip sm" type="button" data-tlock="${tr.id}" aria-pressed="${tr.locked}" title="${tr.locked ? 'ロックを解除' : 'トラックをロック'}" aria-label="トラックをロック">${icon(tr.locked ? 'lock' : 'unlock')}</button>
-        <button class="chip sm" type="button" data-teye="${tr.id}" aria-pressed="${tr.hidden}" title="${tr.hidden ? 'トラックを表示' : 'トラックを非表示'}" aria-label="トラックを非表示">${icon(tr.hidden ? 'eyeoff' : 'eye')}</button>
-      </div>
-    </div>`;
+    <div ${thAttr(tr, '')}>${nm(tr, '映像')}<div class="btns">${lockBtn(tr)}${eyeBtn(tr)}</div>${grip(tr)}</div>`;
   const aHead = tr => `
-    <div class="tl-th a" data-track="${tr.id}">
-      <div class="nm"><span>${trackName(tr)}</span><small>音声</small></div>
-      <div class="btns">
-        <button class="chip sm" type="button" data-tlock="${tr.id}" aria-pressed="${tr.locked}" title="${tr.locked ? 'ロックを解除' : 'トラックをロック'}" aria-label="トラックをロック">${icon(tr.locked ? 'lock' : 'unlock')}</button>
+    <div ${thAttr(tr, ' a')}>${nm(tr, '音声')}
+      <div class="btns">${lockBtn(tr)}
         <button class="chip sm tx" type="button" data-tmute="${tr.id}" aria-pressed="${tr.muted}" title="ミュート" aria-label="ミュート">M</button>
         <button class="chip sm tx" type="button" data-tsolo="${tr.id}" aria-pressed="${tr.solo}" title="ソロ" aria-label="ソロ">S</button>
         <button class="chip sm rec" type="button" data-trec="${tr.id}" aria-pressed="${!!REC && REC.trackId === tr.id}" title="このトラックに録音 (Ctrl+Alt+R)" aria-label="録音">${icon('rec')}</button>
       </div>
-      <input type="range" class="sl" data-tvol="${tr.id}" min="-48" max="6" step="0.1" value="${tr.volume || 0}" title="トラックの音量 ${fmtDb(tr.volume || 0)}（ダブルクリックで 0 dB）" aria-label="トラックの音量">
+      <input type="range" class="sl" data-tvol="${tr.id}" min="-48" max="6" step="0.1" value="${tr.volume || 0}" title="トラックの音量 ${fmtDb(tr.volume || 0)}（ダブルクリックで 0 dB）" aria-label="トラックの音量">${grip(tr)}
     </div>`;
   const sHead = tr => `
-    <div class="tl-th s" data-track="${tr.id}">
-      <div class="nm" style="flex-direction:column"><span>${trackName(tr)}</span></div>
-      <div class="btns">
-        <button class="chip sm" type="button" data-tlock="${tr.id}" aria-pressed="${tr.locked}" title="${tr.locked ? 'ロックを解除' : 'トラックをロック'}" aria-label="トラックをロック">${icon(tr.locked ? 'lock' : 'unlock')}</button>
-        <button class="chip sm" type="button" data-teye="${tr.id}" aria-pressed="${tr.hidden}" title="${tr.hidden ? 'トラックを表示' : 'トラックを非表示'}" aria-label="トラックを非表示">${icon(tr.hidden ? 'eyeoff' : 'eye')}</button>
-      </div>
-    </div>`;
+    <div ${thAttr(tr, ' s')}>${nm(tr, '')}<div class="btns">${lockBtn(tr)}${eyeBtn(tr)}</div>${grip(tr)}</div>`;
   headsEl.innerHTML = `<div class="tl-hnew"><button class="link" type="button" data-act="addTrack">＋ 映像トラックを追加</button></div>`
     + ss.map(sHead).join('') + vs.map(vHead).join('') + `<div class="tl-sep"></div>` + as.map(aHead).join('')
     + `<div class="tl-hnew b"><button class="link" type="button" data-act="addAudioTrack">＋ 音声トラックを追加</button></div>`;
@@ -4745,7 +4783,7 @@ function renderTimeline() {
       <div class="body"><canvas></canvas></div>
       ${au ? `<i class="fh l" data-fade="in" style="left:${fi}px" title="フェードイン"></i><i class="fh r" data-fade="out" style="right:${fo}px" title="フェードアウト"></i>` : ''}${kfMarks(c)}</div>`;
   };
-  const lane = tr => `<div class="lane${tr.type === 'audio' ? ' a' : tr.type === 'subtitle' ? ' s' : ''}${tr.hidden ? ' hid' : ''}${tr.locked ? ' lock' : ''}${tr.muted ? ' mute' : ''}" data-track="${tr.id}">${clipsOn(tr.id).map(clipHtml).join('')}${trnHtml(tr.id)}</div>`;
+  const lane = tr => `<div class="lane${tr.type === 'audio' ? ' a' : tr.type === 'subtitle' ? ' s' : ''}${tr.hidden ? ' hid' : ''}${tr.locked ? ' lock' : ''}${tr.muted ? ' mute' : ''}${trackH(tr) < 46 ? ' low' : ''}" data-track="${tr.id}" style="height:${trackH(tr)}px">${clipsOn(tr.id).map(clipHtml).join('')}${trnHtml(tr.id)}</div>`;
   lanesEl.innerHTML = `<div class="lane new" data-new="video">ここにドロップすると新しい映像トラックに置きます</div>`
     + ss.map(lane).join('') + vs.map(lane).join('') + `<div class="tl-sep"></div>` + as.map(lane).join('')
     + `<div class="lane new b" data-new="audio">ここにドロップすると新しい音声トラックに置きます</div>`;
@@ -4783,6 +4821,7 @@ function drawStrips() {
     const au = isAudioClip(c);
     if (x1 <= x0 || !rt || (au ? !rt.peaks : !rt.thumbBmp)) { cvs.width = 0; continue; }
     const h = body.clientHeight;
+    if (h < 3) { cvs.width = 0; continue; }
     cvs.style.left = (x0 - left) + 'px';
     cvs.style.width = (x1 - x0) + 'px';
     cvs.width = Math.round((x1 - x0) * dpr);
@@ -5417,6 +5456,43 @@ headsEl.addEventListener('click', e => {
   updateBuses();
   renderTimeline();
 });
+// 高さの変更（下の端をドラッグ）と、並べ替え（名前のあたりをドラッグ）
+headsEl.addEventListener('pointerdown', e => {
+  const th = e.target.closest('.tl-th');
+  if (!th || e.button !== 0 || e.target.closest('button,input')) return;
+  const tr = track(th.dataset.track), y0 = e.clientY;
+  let mv, up;
+  if (e.target.closest('.thr')) {
+    const h0 = trackH(tr);
+    let raf = 0;
+    mv = ev => { setTrackH(tr, h0 + ev.clientY - y0); raf ||= requestAnimationFrame(() => { raf = 0; renderTimeline(); }); };
+    up = () => { };
+  } else {
+    let to = null;
+    const line = document.createElement('div');
+    line.className = 'thline';
+    mv = ev => {
+      if (to == null && Math.abs(ev.clientY - y0) < 5) return;
+      const box = headsEl.getBoundingClientRect();
+      if (ev.clientY < box.top + 14) sc.scrollTop -= 8; else if (ev.clientY > box.bottom - 14) sc.scrollTop += 8;
+      headsEl.scrollTop = sc.scrollTop;
+      const all = $$('.tl-th', headsEl), els = all.filter(x => track(x.dataset.track).type === tr.type), at = els.filter(x => { const r = x.getBoundingClientRect(); return ev.clientY > r.top + r.height / 2; }).length; // 上から何番目の前に入れるか
+      const from = els.findIndex(x => x.dataset.track === tr.id), k = at > from ? at - 1 : at;
+      to = tr.type === 'audio' ? k : els.length - 1 - k;
+      els[from].classList.add('moving');
+      line.style.top = (at < els.length ? els[at].offsetTop : els[at - 1].offsetTop + els[at - 1].offsetHeight) - 1 + 'px';
+      headsEl.append(line);
+    };
+    up = () => { line.remove(); if (to != null) { $$('.moving', headsEl).forEach(x => x.classList.remove('moving')); moveTrack(tr.id, to); } };
+  }
+  const end = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); up(); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+});
+headsEl.addEventListener('dblclick', e => {
+  const th = e.target.closest('.tl-th');
+  if (!th || e.target.closest('button,input')) return;
+  if (e.target.closest('.thr')) { setTrackH(track(th.dataset.track), null); renderTimeline(); } else renameTrack(th.dataset.track);
+});
 let volBefore = null;
 headsEl.addEventListener('pointerdown', e => { if (e.target.matches('[data-tvol]')) volBefore = snapState(); });
 headsEl.addEventListener('input', e => {
@@ -5445,11 +5521,14 @@ headsEl.addEventListener('contextmenu', e => {
   const th = e.target.closest('.tl-th');
   if (!th) return;
   e.preventDefault();
-  const t = track(th.dataset.track), au = t.type === 'audio';
+  const t = track(th.dataset.track), au = t.type === 'audio', idx = tracksOf(t.type).indexOf(t), n = tracksOf(t.type).length, up = au ? -1 : 1; // 音声は下へ、映像と字幕は上へ増える
+  const order = ['-', ['名前を変更…', '', () => renameTrack(t.id)], ['上へ移動', '', () => moveTrack(t.id, idx + up), au ? idx === 0 : idx === n - 1], ['下へ移動', '', () => moveTrack(t.id, idx - up), au ? idx === n - 1 : idx === 0],
+    ['トラックの高さをすべて元に戻す', '', () => { for (const x of S.project.tracks) setTrackH(x, null); renderTimeline(); }, !S.project.tracks.some(x => x.h)]];
   if (t.type === 'subtitle') {
     showCtx(e.clientX, e.clientY, [
       ['字幕トラックを追加', '', () => edit('字幕トラックを追加', () => addTrack('subtitle'))],
       ['トラックを削除', '', () => deleteTrack(t.id)],
+      ...order,
       '-',
       [t.locked ? 'ロックを解除' : 'トラックをロック', '', () => { t.locked = !t.locked; renderTimeline(); }],
       [t.hidden ? 'トラックを表示' : 'トラックを非表示', '', () => { t.hidden = !t.hidden; renderTimeline(); if (!P.playing) renderStill(); }],
@@ -5461,7 +5540,8 @@ headsEl.addEventListener('contextmenu', e => {
   }
   showCtx(e.clientX, e.clientY, [
     [au ? '音声トラックを追加' : '映像トラックを追加', '', () => edit('トラックを追加', () => addTrack(t.type))],
-    ['トラックを削除', '', () => deleteTrack(t.id), tracksOf(t.type).length <= 1],
+    ['トラックを削除', '', () => deleteTrack(t.id), n <= 1],
+    ...order,
     '-',
     [t.locked ? 'ロックを解除' : 'トラックをロック', '', () => { t.locked = !t.locked; renderTimeline(); }],
     ...(au ? [
@@ -5560,7 +5640,7 @@ function renderInspector() {
     const c = sel[0];
     el.innerHTML = sec('clip', 'クリップ', 'Clip', kv([
       ['種類', { text: 'テキスト', subtitle: '字幕', shape: '図形', color: 'カラークリップ', censor: 'モザイク・ぼかし' }[c.kind]],
-      ['トラック', trackName(track(c.trackId))],
+      ['トラック', esc(trackName(track(c.trackId)))],
       ['開始', `<span class="mono">${tc(c.start)}</span>`],
       ['デュレーション', `<span class="mono">${tc(clipDur(c))}</span>`],
       ['状態', c.disabled ? '無効（表示されません）' : '有効'],
@@ -5574,7 +5654,7 @@ function renderInspector() {
     const c = sel[0], m = mediaById(c.mediaId);
     el.innerHTML = sec('clip', 'クリップ', 'Clip', kv([
       ['名前', esc(c.name || m.name)],
-      ['トラック', trackName(track(c.trackId))],
+      ['トラック', esc(trackName(track(c.trackId)))],
       ['状態', c.disabled ? '無効（表示されません）' : '有効'],
       ['グループ', c.groupId ? 'あり' : 'なし'],
       ['開始', `<span class="mono">${tc(c.start)}</span>`],

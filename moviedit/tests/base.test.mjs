@@ -1,6 +1,5 @@
 // 前からある機能が、同じように動くことを確かめる
-import { kit, spot } from './lib.mjs';
-const ready = async open => { const p = await open('/moviedit/'); await p.until(() => storageOk && !$('#home').hidden); await kit(p); return p; };
+import { kit, ready, spot } from './lib.mjs';
 
 export default {
   async 編集(R, open) {
