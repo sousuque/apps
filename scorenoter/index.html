@@ -569,22 +569,45 @@ const INST_GROUPS=[
 ["撥弦","Plucked",{
  guitar:["ギター","Gt.",["G"],[7,12],24,"pluck",40,88],eguitar:["エレキギター","E.Gt.",["G"],[7,12],27,"pluck",40,88],ebass:["エレキベース","E.B.",["F"],[7,12],33,"bass",28,67],ukulele:["ウクレレ","Uk.",["G"],0,24,"pluck",60,81],harp:["ハープ","Hp.",["G","F"],0,46,"harp",23,103]}],
 ["音高のある打楽器","Pitched percussion",{
- glock:["グロッケンシュピール","Glock.",["G"],[-14,-24],9,"bell",79,108],xylo:["シロフォン","Xylo.",["G"],[-7,-12],13,"mallet",65,108],vibes:["ヴィブラフォン","Vib.",["G"],0,11,"bell",53,89],marimba:["マリンバ","Mar.",["G","F"],0,12,"mallet",36,96],timpani:["ティンパニ","Timp.",["F"],0,47,"timp",36,60]}]
+ glock:["グロッケンシュピール","Glock.",["G"],[-14,-24],9,"bell",79,108],xylo:["シロフォン","Xylo.",["G"],[-7,-12],13,"mallet",65,108],vibes:["ヴィブラフォン","Vib.",["G"],0,11,"bell",53,89],marimba:["マリンバ","Mar.",["G","F"],0,12,"mallet",36,96],timpani:["ティンパニ","Timp.",["F"],0,47,"timp",36,60]}],
+["打楽器","Percussion",{
+ drums:["ドラムセット","Dr.",["P"],0,0,"drum",0,127]}]
 ];
 const INST={};for(const[g,en,o]of INST_GROUPS)for(const id in o){const[name,abbr,clefs,tr,prog,snd,lo,hi]=o[id];INST[id]={id,name,abbr,clefs,tr:tr||[0,0],prog,snd,lo,hi,group:g}}
+/* ---------- ドラム譜 ----------
+   音の高さは持たず、線の上の位置 p（ト音記号と同じ数え方）が打楽器を表す。a が 1 なら、同じ位置のもう 1 つの楽器。
+   [MIDI の番号, 名前, 符頭（1 は ×）, 上に付ける印] */
+const DRUM={29:[[44,"ペダルハイハット",1]],31:[[36,"キック",0]],33:[[43,"フロアタム",0]],35:[[38,"スネア",0],[37,"リムショット",1]],36:[[47,"ロータム",0]],37:[[50,"ハイタム",0]],38:[[51,"ライド",1],[56,"カウベル",1]],39:[[42,"クローズハイハット",1],[46,"オープンハイハット",1,"o"]],40:[[49,"クラッシュ",1]],41:[[39,"ハンドクラップ",1]]};
+const DRUM_POS=Object.keys(DRUM).map(Number).sort((a,b)=>a-b),nearDrum=p=>DRUM_POS.reduce((a,b)=>Math.abs(b-p)<Math.abs(a-p)?b:a);
+const isDrum=p=>!!p&&INST[p.inst].snd==="drum",drumInfo=n=>{const L=DRUM[nearDrum(n.p)];return L[n.a>0&&L[1]?1:0]};
+/* GM のほかの番号は、近い楽器に寄せる。当てはまらなければ null */
+const DRUM_GM={35:36,40:38,41:43,45:47,48:50,52:49,53:51,54:42,55:49,57:49,59:51,69:42,70:42,75:37,76:37,77:37,80:51,81:51},drumFromMidi=m=>{m=DRUM_GM[m]||m;for(const p of DRUM_POS){const a=DRUM[p].findIndex(x=>x[0]===m);if(a>=0)return{p,a}}return null};
+/* 実際に鳴らす MIDI の番号 */
+const noteMidi=(part,n)=>isDrum(part)?drumInfo(n)[0]:midiOf(n);
+/* ---------- TAB 譜 ---------- 弦の開放の高さ（1 弦から） */
+const TABS={guitar:[64,59,55,50,45,40],eguitar:[64,59,55,50,45,40],ebass:[43,38,33,28],ukulele:[69,64,60,67]},FRETS=22;
+/* パートの音を、弦とフレットに割り当てる。n.s（1 から）があればその弦。前の手の位置から離れず、指の届く形を選ぶ。戻り値：音 → [弦, フレット]（弾けなければない） */
+function tabPos(S,ix,pi){
+  const out=new Map(),T=TABS[S.parts[pi].inst];if(!T)return out;let hand=2;const L=[];for(const k in ix.seq)if(+k.split(".")[0]===pi)for(const o of ix.seq[k])if(o.e.n)L.push(o);L.sort((a,b)=>a.abs-b.abs||a.vi-b.vi);
+  for(const o of L){const N=[...(o.e.gr||[]).map(g=>[g]),o.e.n].filter(q=>q.length);for(const ns of N){const Q=ns.slice().sort((a,b)=>midiOf(b)-midiOf(a)).slice(0,T.length);let best=null,bc=1e9;const pick=[];
+      const go=(i,used,cost)=>{if(cost>=bc)return;if(i===Q.length){const f=pick.filter(x=>x&&x[1]).map(x=>x[1]),span=f.length?Math.max(...f)-Math.min(...f):0,c=cost+span*1.1+(span>4?30:0);if(c<bc){bc=c;best=pick.slice()}return}
+        const m=midiOf(Q[i]);let any=false;for(let s=0;s<T.length;s++){if(used>>s&1)continue;const f=m-T[s];if(f<0||f>FRETS)continue;if(Q[i].s&&Q[i].s!==s+1&&m-T[Q[i].s-1]>=0&&m-T[Q[i].s-1]<=FRETS&&!(used>>(Q[i].s-1)&1))continue;any=true;pick[i]=[s,f];go(i+1,used|1<<s,cost+(f?.3*f+.35*Math.abs(f-hand):.2))}
+        if(!any){pick[i]=null;go(i+1,used,cost+60)}};go(0,0,0);
+      if(best){best.forEach((x,i)=>{if(x)out.set(Q[i],x)});const f=best.filter(x=>x&&x[1]).map(x=>x[1]);if(f.length)hand=Math.min(...f)}}}
+  return out}
 const plainName=s=>s.replace(/（.*）/,"");
 const shiftFifths=([d,c])=>{for(let f=-6;f<=6;f++)if(mod(7*f-c,12)===0&&mod(4*f-d,7)===0)return f;return 0};
 /* 表示の移調：実音の調 key のとき、記譜音は度 d・半音 c だけずれ、調号は key になる。
    実音の表示でも、オクターブだけ違う楽器はそのまま */
 function dispTr(part,key,concert){
-  const I=INST[part.inst],[d,c]=I.tr;if(concert){const o=c%12===0?c/12:0;return{d:o*7,c:o*12,key}}
+  const I=INST[part.inst],[d,c]=I.tr;if(isDrum(part))return{d:0,c:0,key:0};if(concert){const o=c%12===0?c/12:0;return{d:o*7,c:o*12,key}}
   let k=key+shiftFifths(I.tr),dd=d;if(k>7){k-=12;dd++}else if(k<-7){k+=12;dd--}return{d:dd,c,key:k};
 }
 const toDisp=(n,t)=>shiftPitch(n,t.d,t.c),fromDisp=(n,t)=>shiftPitch(n,-t.d,-t.c);
 
 /* ---------- 音部記号：top = いちばん上の線の p、y = 記号を置く線 ---------- */
 const CLEFS={G:{name:"ト音記号",g:"gClef",y:3,top:38},F:{name:"ヘ音記号",g:"fClef",y:1,top:26},C:{name:"ハ音記号（アルト）",g:"cClef",y:2,top:32},T:{name:"ハ音記号（テノール）",g:"cClef",y:1,top:30},
-  G8vb:{name:"ト音記号（8 下）",g:"gClef8vb",y:3,top:31},G8va:{name:"ト音記号（8 上）",g:"gClef8va",y:3,top:45},F8vb:{name:"ヘ音記号（8 下）",g:"fClef8vb",y:1,top:19}};
+  G8vb:{name:"ト音記号（8 下）",g:"gClef8vb",y:3,top:31},G8va:{name:"ト音記号（8 上）",g:"gClef8va",y:3,top:45},F8vb:{name:"ヘ音記号（8 下）",g:"fClef8vb",y:1,top:19},P:{name:"打楽器の記号",g:"percClef",y:2,top:38}};
 const KEY_NAMES={"-7":["C♭","A♭m"],"-6":["G♭","E♭m"],"-5":["D♭","B♭m"],"-4":["A♭","Fm"],"-3":["E♭","Cm"],"-2":["B♭","Gm"],"-1":["F","Dm"],"0":["C","Am"],"1":["G","Em"],"2":["D","Bm"],"3":["A","F♯m"],"4":["E","C♯m"],"5":["B","G♯m"],"6":["F♯","D♯m"],"7":["C♯","A♯m"]};
 
 /* ---------- 長さ ---------- */
@@ -615,7 +638,7 @@ const nid=S=>S.nid=(S.nid||0)+1;
 const restBar=S=>({id:nid(S),d:1,r:1,mr:1});
 const emptyCells=(S,part)=>Array.from({length:part.staves},()=>({v:[[restBar(S)]]}));
 function emptyMeasure(S){const m={st:{}};for(const p of S.parts)m.st[p.id]=emptyCells(S,p);return m}
-const LAYOUT0={page:"A4",land:0,margin:15,staff:7,sysGap:10,staffGap:7,density:1,perSys:0,nums:1,font:"mincho",names:1};
+const LAYOUT0={page:"A4",land:0,margin:15,staff:7,sysGap:10,staffGap:7,density:1,perSys:0,nums:1,font:"mincho",names:1,mrest:1};
 function makePart(S,inst){const I=INST[inst];return{id:"p"+nid(S),inst,name:plainName(I.name),abbr:I.abbr,staves:I.clefs.length,vol:.8}}
 function newScore({title="",composer="",insts=["piano"],key=0,ts={n:4,d:4},bpm=100,bars=16,pickup=null}={}){
   const S={v:1,nid:0,title,subtitle:"",composer,lyricist:"",parts:[],measures:[],spans:[],layout:{...LAYOUT0}};
@@ -640,8 +663,12 @@ function buildIndex(S){
   const at=attrs(S),map=new Map(),seq={};
   S.measures.forEach((m,mi)=>S.parts.forEach((p,pi)=>m.st[p.id].forEach((c,si)=>c.v.forEach((L,vi)=>{let t=0;const k=pi+"."+si+"."+vi,q=seq[k]=seq[k]||[];
     if(!L)return;L.forEach((e,ei)=>{const dur=evTicks(e,at[mi].cap),o={mi,pi,si,vi,ei,t,abs:at[mi].abs+t,dur,e,k,i:q.length};q.push(o);map.set(e.id,o);t+=dur})}))));
-  return{at,map,seq};
+  const oct=[];for(const s of S.spans||[])if(OCT[s.type]){const a=map.get(s.a),b=map.get(s.b);if(a&&b)oct.push({pi:a.pi,si:a.si,a:a.abs,b:b.abs+b.dur,d:OCT[s.type]})}
+  return{at,map,seq,oct};
 }
+/* 線の種類と仲間。同じ仲間どうしは、同じ所に重ねない。8va などは鳴る高さを変えず、書く位置だけを d 度ずらす */
+const OCT={"8va":7,"8vb":-7,"15ma":14},SPAN_FAM={slur:"slur",cresc:"hair",dim:"hair","8va":"oct","8vb":"oct","15ma":"oct",ped:"ped",rit:"tempo",accel:"tempo"},isHair=s=>SPAN_FAM[s.type]==="hair";
+const octOf=(ix,pi,si,abs)=>{for(const o of ix.oct)if(o.pi===pi&&o.si===si&&abs>=o.a-1&&abs<o.b-1)return o.d;return 0};
 const total=at=>at.length?at[at.length-1].abs+at[at.length-1].cap:0;
 function measureAt(at,abs){let a=0,b=at.length-1;while(a<b){const m=(a+b+1)>>1;if(at[m].abs<=abs+1e-6)a=m;else b=m-1}return a}
 
@@ -729,42 +756,56 @@ function setDuration(S,id,d,dots){const o=buildIndex(S).map.get(id);if(!o)return
 /* ---------- 選んだものへの操作。sel = [{id, n?}]（n は和音の中の番号） ---------- */
 const uniq=a=>[...new Set(a)];
 function eachEvent(S,ids,fn){const ix=buildIndex(S);for(const id of uniq(ids)){const o=ix.map.get(id);if(o)fn(o.e,o,ix)}}
-function eachNote(S,sel,fn){const ix=buildIndex(S),seen=new Set(),evs=new Set();for(const s of sel){const o=ix.map.get(s.id);if(!o||!o.e.n)continue;evs.add(o.e);o.e.n.forEach((n,i)=>{if((s.n==null||s.n===i)&&!seen.has(n)){seen.add(n);fn(n,o,ix)}})}
+/* 前打音 e.gr は、n が -1（いちばん左）、-2、… で選ぶ。gr が真なら、音符を丸ごと選んだとき前打音も一緒に動かす */
+const headOf=(e,n)=>n<0?e.gr&&e.gr[-1-n]:e.n&&e.n[n];
+function eachNote(S,sel,fn,gr){const ix=buildIndex(S),seen=new Set(),evs=new Set(),go=(n,o)=>{if(n&&!seen.has(n)){seen.add(n);fn(n,o,ix)}};for(const s of sel){const o=ix.map.get(s.id);if(!o||!o.e.n)continue;if(s.n<0){go(headOf(o.e,s.n),o);continue}evs.add(o.e);o.e.n.forEach((n,i)=>{if(s.n==null||s.n===i)go(n,o)});if(gr&&s.n==null&&o.e.gr)o.e.gr.forEach(g=>go(g,o))}
   evs.forEach(sortNotes)}
 function sortNotes(e){e.n.sort((a,b)=>a.p-b.p||a.a-b.a);const s=new Set();e.n=e.n.filter(n=>{const k=n.p+","+n.a;if(s.has(k))return false;s.add(k);return true})}
 function deleteSel(S,sel){
-  const ix=buildIndex(S),mis=new Set(),drop=new Map();
-  for(const s of sel){const o=ix.map.get(s.id);if(!o)continue;mis.add(o.mi);if(s.n!=null&&o.e.n&&o.e.n.length>1){const d=drop.get(o.e);if(d!=="all")drop.set(o.e,(d||new Set()).add(s.n))}else drop.set(o.e,"all")}
+  const ix=buildIndex(S),mis=new Set(),drop=new Map(),gd=new Set();
+  for(const s of sel){const o=ix.map.get(s.id);if(!o)continue;mis.add(o.mi);if(s.n<0){gd.add(headOf(o.e,s.n));continue}if(s.n!=null&&o.e.n&&o.e.n.length>1){const d=drop.get(o.e);if(d!=="all")drop.set(o.e,(d||new Set()).add(s.n))}else drop.set(o.e,"all")}
   for(const[e,d]of drop){if(d!=="all"&&d.size<e.n.length){e.n=e.n.filter((_,i)=>!d.has(i));continue}
     if(e.r){for(const k of["ch","dy","tx","ar","ly","hid"])delete e[k];continue}
-    for(const k of["n","ar","ly","stem","bm","tx","dy"])delete e[k];e.r=1}
+    for(const k of["n","ar","ly","stem","bm","tx","dy","gr","gs"])delete e[k];e.r=1}
+  if(gd.size)for(const s of sel){const o=ix.map.get(s.id),e=o&&o.e;if(e&&e.gr){e.gr=e.gr.filter(g=>!gd.has(g));if(!e.gr.length){delete e.gr;delete e.gs}}}
   mis.forEach(mi=>tidy(S,mi));prune(S);
 }
 /* 端がなくなった線を片づける */
 function prune(S){const m=buildIndex(S).map;S.spans=S.spans.filter(s=>{const a=m.get(s.a),b=m.get(s.b);return a&&b&&a.abs<=b.abs&&(s.type!=="slur"||(s.a!==s.b&&a.e.n&&b.e.n))})}
 /* kind：semi（半音）・oct（オクターブ）・dia（調に沿った度） */
 function movePitch(S,sel,kind,k,concert){
-  eachNote(S,sel,(n,o,ix)=>{const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(n,T);let r;
+  eachNote(S,sel,(n,o,ix)=>{if(isDrum(S.parts[o.pi])){if(kind==="semi")n.a=k>0&&DRUM[nearDrum(n.p)][1]?1:0;else{n.p=DRUM_POS[clamp(DRUM_POS.indexOf(nearDrum(n.p))+(kind==="oct"?Math.sign(k):k),0,DRUM_POS.length-1)];n.a=0}return}
+    const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(n,T);let r;
     if(kind==="oct")r={p:w.p+7*k,a:w.a};else if(kind==="dia"){r={p:w.p+k,a:0};r.a=keyAlter(r.p,T.key)}else r=spell(midiOf(w)+k,T.key,Math.sign(k));
-    const c=fromDisp(r,T),m=midiOf(c);if(m<12||m>119)return;n.p=c.p;n.a=c.a;delete n.ac});
+    const c=fromDisp(r,T),m=midiOf(c);if(m<12||m>119)return;n.p=c.p;n.a=c.a;delete n.ac;delete n.s},true);
 }
 /* 記譜音の変化を決める */
-function setAlter(S,sel,a,concert){eachNote(S,sel,(n,o,ix)=>{const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(n,T),c=fromDisp({p:w.p,a},T);n.p=c.p;n.a=c.a})}
+function setAlter(S,sel,a,concert){eachNote(S,sel,(n,o,ix)=>{if(isDrum(S.parts[o.pi])){n.a=a>0&&DRUM[nearDrum(n.p)][1]?1:0;return}const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(n,T),c=fromDisp({p:w.p,a},T);n.p=c.p;n.a=c.a;delete n.s})}
 /* 選んだ音の k 度上（下）に音を足す。k は記譜の度数の差か、記譜音から差を決める関数 */
 function addInterval(S,sel,k,concert){
-  const ix=buildIndex(S),add=new Map();for(const s of sel){const o=ix.map.get(s.id);if(!o||!o.e.n)continue;const b=s.n!=null&&o.e.n[s.n]||o.e.n[typeof k==="number"&&k<0?0:o.e.n.length-1],T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(b,T),d=typeof k==="number"?k:k(w),p=w.p+d,q=fromDisp({p,a:Math.abs(d)===7?w.a:keyAlter(p,T.key)},T),m=midiOf(q);if(m>=12&&m<=119)add.set(o.e,(add.get(o.e)||[]).concat(q))}
+  const ix=buildIndex(S),add=new Map();for(const s of sel){const o=ix.map.get(s.id);if(!o||!o.e.n)continue;const b=s.n!=null&&o.e.n[s.n]||o.e.n[typeof k==="number"&&k<0?0:o.e.n.length-1],T=dispTr(S.parts[o.pi],ix.at[o.mi].key,concert),w=toDisp(b,T),d=typeof k==="number"?k:k(w),p=w.p+d,q=isDrum(S.parts[o.pi])?{p:DRUM_POS.filter(x=>d>0?x>=p:x<=p).sort((a,b)=>Math.abs(a-p)-Math.abs(b-p))[0]??nearDrum(p),a:0}:fromDisp({p,a:Math.abs(d)===7?w.a:keyAlter(p,T.key)},T),m=midiOf(q);if(m>=12&&m<=119)add.set(o.e,(add.get(o.e)||[]).concat(q))}
   for(const[e,L]of add){e.n.push(...L);sortNotes(e)}return add.size;
 }
 /* 練習番号を付け外しする。直前の番号の次の文字にする */
 function toggleReh(S,mi){const m=S.measures[mi];if(m.reh){delete m.reh;return}let last="";for(let i=0;i<mi;i++)if(/^([A-Y]|\d+)$/.test(S.measures[i].reh||""))last=S.measures[i].reh;m.reh=!last?"A":/\d/.test(last)?String(+last+1):String.fromCharCode(last.charCodeAt(0)+1)}
-function toggleTie(S,sel){let done=0,on=null;eachNote(S,sel,(n,o,ix)=>{const x=ix.seq[o.k][o.i+1];if(!x||!x.e.n||!x.e.n.some(q=>midiOf(q)===midiOf(n))||Math.abs(x.abs-o.abs-o.dur)>1){if(n.t){delete n.t;done++}return}if(on==null)on=!n.t;if(on)n.t=1;else delete n.t;done++});return done}
+function toggleTie(S,sel){let done=0,on=null;eachNote(S,sel,(n,o,ix)=>{if(!o.e.n.includes(n))return;const x=ix.seq[o.k][o.i+1];if(!x||!x.e.n||!x.e.n.some(q=>midiOf(q)===midiOf(n))||Math.abs(x.abs-o.abs-o.dur)>1){if(n.t){delete n.t;done++}return}if(on==null)on=!n.t;if(on)n.t=1;else delete n.t;done++});return done}
+/* 前打音を足す。slash は短前打音（斜線付き）。前打音を選んでいれば、その後ろに 1 つ増やす。戻り値：選ぶ音 {id, n} */
+function addGrace(S,sel,slash){const ix=buildIndex(S);let r=null;for(const s of sel){const o=ix.map.get(s.id);if(!o||!o.e.n)continue;const e=o.e,g=e.gr=e.gr||[],drum=isDrum(S.parts[o.pi]);if(s.n>=0||s.n==null){if(g.length){if(!!e.gs===!!slash){delete e.gr;delete e.gs;r=r||{id:s.id};continue}if(slash)e.gs=1;else delete e.gs;r=r||{id:s.id,n:-1};continue}}
+    if(g.length>=8)continue;const at=s.n<0?-s.n:0,b=s.n<0?g[at-1]:e.n[e.n.length-1],key=ix.at[o.mi].key,p=b.p+1;g.splice(at,0,drum?{p:nearDrum(b.p),a:b.a||0}:{p,a:keyAlter(p,key)});if(at===0){if(slash)e.gs=1;else delete e.gs}r=r||{id:s.id,n:-1-at}}return r}
 function toggleArt(S,ids,a){let on=null;eachEvent(S,ids,e=>{if(e.r&&a!=="fermata")return;const h=(e.ar||[]).includes(a);if(on==null)on=!h;e.ar=(e.ar||[]).filter(x=>x!==a);if(on)e.ar.push(a);if(!e.ar.length)delete e.ar});return on!=null}
+/* 8va などは段ごと、ペダルはパートごと、速さの変化は曲全体で 1 本。選んだ所がもう同じ線の中なら外す */
+function addWide(S,type,ids){
+  const ix=buildIndex(S),fam=SPAN_FAM[type],key=o=>fam==="oct"?o.pi+"."+o.si:fam==="ped"?""+o.pi:"",L=uniq(ids).map(i=>ix.map.get(i)).filter(Boolean),by={};for(const o of L)(by[key(o)]=by[key(o)]||[]).push(o);let n=0;
+  for(const k in by){const q=by[k].sort((a,b)=>a.abs-b.abs),a=q[0],b=q.reduce((x,o)=>o.abs+o.dur>x.abs+x.dur+1||o.abs+o.dur>x.abs+x.dur-1&&o.abs>x.abs?o:x),t0=a.abs,t1=b.abs+b.dur;let off=false;
+    S.spans=S.spans.filter(s=>{if(SPAN_FAM[s.type]!==fam)return true;const x=ix.map.get(s.a),y=ix.map.get(s.b);if(!x||!y||key(x)!==k)return true;const u=x.abs,v=y.abs+y.dur;if(v<=t0+1||u>=t1-1)return true;if(s.type===type&&u<=t0+1&&v>=t1-1)off=true;return false});
+    if(!off)S.spans.push({id:nid(S),type,a:a.e.id,b:b.e.id,...(type==="rit"?{to:.7}:type==="accel"?{to:1.35}:{})});n++}
+  return n}
 function addSpan(S,type,ids){
-  const ix=buildIndex(S),L=uniq(ids).map(i=>ix.map.get(i)).filter(Boolean),by={};for(const o of L)(by[o.k]=by[o.k]||[]).push(o);let n=0;
+  if(!["slur","hair"].includes(SPAN_FAM[type]))return addWide(S,type,ids);const ix=buildIndex(S),L=uniq(ids).map(i=>ix.map.get(i)).filter(Boolean),by={};for(const o of L)(by[o.k]=by[o.k]||[]).push(o);let n=0;
   for(const k in by){let q=by[k].sort((a,b)=>a.i-b.i);
     if(type==="slur"){q=q.filter(o=>o.e.n);if(q.length===1){const x=ix.seq[k].slice(q[0].i+1).find(o=>o.e.n);if(x)q.push(x)}if(q.length<2)continue}
     const a=q[0].e.id,b=q[q.length-1].e.id,old=S.spans.findIndex(s=>s.type===type&&s.a===a&&s.b===b);if(old>=0)S.spans.splice(old,1);
-    else{if(type!=="slur")S.spans=S.spans.filter(s=>{if(s.type==="slur")return true;const x=ix.map.get(s.a),y=ix.map.get(s.b);return!x||!y||x.k!==k||y.i<q[0].i||x.i>q[q.length-1].i});S.spans.push({id:nid(S),type,a,b})}n++}
+    else{if(type!=="slur")S.spans=S.spans.filter(s=>{if(!isHair(s))return true;const x=ix.map.get(s.a),y=ix.map.get(s.b);return!x||!y||x.k!==k||y.i<q[0].i||x.i>q[q.length-1].i});S.spans.push({id:nid(S),type,a,b})}n++}
   return n;
 }
 
@@ -779,7 +820,7 @@ function copySel(S,ids){
   const items=[],tu=new Map();L.sort((a,b)=>a.abs-b.abs);
   for(const o of L){const ds=flat.indexOf(o.pi+"."+o.si)-s0,e=clone(o.e);if(e.tu){const k=o.k+"/"+e.tu.i;if(tu.has(k)){tu.get(k).evs.push(e);continue}const it={ds,vi:o.vi,t:o.abs-t0,evs:[e]};tu.set(k,it);items.push(it)}else items.push({ds,vi:o.vi,t:o.abs-t0,dur:o.dur,e})}
   /* 両端とも選んだ中にあるスラーとクレッシェンドも写す */
-  return{len:t1-t0,items,spans:S.spans.filter(s=>seen.has(s.a)&&seen.has(s.b)).map(({type,a,b})=>({type,a,b}))};
+  return{len:t1-t0,items,spans:S.spans.filter(s=>seen.has(s.a)&&seen.has(s.b)).map(({id,...s})=>s)};
 }
 /* 戻り値：{ids, lost（置けなかった数）, end} */
 function pasteAt(S,clip,pi,si,abs){
@@ -789,7 +830,7 @@ function pasteAt(S,clip,pi,si,abs){
     if(it.evs){const id=putTuplet(S,f.pi,f.si,it.vi,T,it.evs,false,map);if(id)ids.push(id);else lost++;continue}
     if(bare(it.e)){clearRange(S,f.pi,f.si,it.vi,T,it.dur);continue}
     const mi=measureAt(at,T),e=clone(it.e);delete e.id;const r=putEvent(S,{mi,pi:f.pi,si:f.si,vi:it.vi,t:T-at[mi].abs},e,{flat:true});ids.push(r.id);map.set(it.e.id,r.id)}
-  for(const s of clip.spans||[])if(map.has(s.a)&&map.has(s.b))S.spans.push({id:nid(S),type:s.type,a:map.get(s.a),b:map.get(s.b)});
+  for(const s of clip.spans||[])if(map.has(s.a)&&map.has(s.b))S.spans.push({...s,id:nid(S),a:map.get(s.a),b:map.get(s.b)});
   prune(S);return{ids,lost,end:abs+clip.len};
 }
 
@@ -836,11 +877,11 @@ function removePart(S,pi){if(S.parts.length<2)return;const[p]=S.parts.splice(pi,
 function changeInst(S,pi,inst){
   const p=S.parts[pi],I=INST[inst],n=I.clefs.length;if(n<p.staves&&S.measures.some(m=>m.st[p.id].slice(n).some(c=>c.v.some(L=>L.some(e=>e.n)))))return false;
   for(const m of S.measures){const c=m.st[p.id];while(c.length<n)c.push({v:[[restBar(S)]]});c.length=n;if(m===S.measures[0])c.forEach(x=>delete x.clef)}
-  Object.assign(p,{inst,name:plainName(I.name),abbr:I.abbr,staves:n});numberParts(S);prune(S);return true;
+  Object.assign(p,{inst,name:plainName(I.name),abbr:I.abbr,staves:n});if(!TABS[inst])delete p.tab;numberParts(S);prune(S);return true;
 }
 /* 範囲を半音数で移調。度数は半音数から決める */
 const semiToDeg=s=>{const o=Math.trunc(s/12),r=s%12,D=[0,1,1,2,2,3,3,4,5,5,6,6];return o*7+(r<0?-D[-r]:D[r])};
-function transposeSel(S,sel,semi){const d=semiToDeg(semi);eachNote(S,sel,n=>{let r=shiftPitch(n,d,semi);if(Math.abs(r.a)>1)r=respell(r);const m=midiOf(r);if(m>=12&&m<=119){n.p=r.p;n.a=r.a;delete n.ac}});
+function transposeSel(S,sel,semi){const d=semiToDeg(semi);eachNote(S,sel,(n,o)=>{if(isDrum(S.parts[o.pi]))return;let r=shiftPitch(n,d,semi);if(Math.abs(r.a)>1)r=respell(r);const m=midiOf(r);if(m>=12&&m<=119){n.p=r.p;n.a=r.a;delete n.ac;delete n.s}},true);
   eachEvent(S,sel.map(s=>s.id),e=>{if(e.ch)e.ch=transposeChord(e.ch,d,semi)})}
 
 /* ---------- コードネーム ---------- */
@@ -878,15 +919,16 @@ function demoScore(){
 }
 const TEMPLATES=[["ピアノ",["piano"]],["歌とピアノ",["voice","piano"]],["リード譜",["voice"]],["弦楽四重奏",["violin","violin","viola","cello"]],["混声四部合唱",["sop","alto","tenor","bass"]],["木管五重奏",["flute","oboe","clarinet","horn","bassoon"]],["金管五重奏",["trumpet","trumpet","horn","trombone","tuba"]],["サクソフォン四重奏",["ssax","asax","tsax","bsax"]],
 ["フルート",["flute"]],["クラリネット",["clarinet"]],["ソプラノサックス",["ssax"]],["アルトサックス",["asax"]],["テナーサックス",["tsax"]],["バリトンサックス",["bsax"]],
-["トランペット",["trumpet"]],["ホルンF",["horn"]],["ホルンC",["hornC"]],["トロンボーン",["trombone"]],["ユーフォニアム",["euph"]],["チューバ",["tuba"]]];
+["トランペット",["trumpet"]],["ホルンF",["horn"]],["ホルンC",["hornC"]],["トロンボーン",["trombone"]],["ユーフォニアム",["euph"]],["チューバ",["tuba"]],["ギター",["guitar"]],["ドラム",["drums"]],["バンド",["voice","eguitar","ebass","drums"]]];
 /* 読み込んだ楽譜を確かめ、足りないものを補う。壊れていれば例外 */
 function checkScore(S){
   const bad=()=>{throw new Error("format")};if(!S||S.v!==1||!Array.isArray(S.parts)||!S.parts.length||!Array.isArray(S.measures)||!S.measures.length)bad();
   S.layout={...LAYOUT0,...S.layout};S.spans=Array.isArray(S.spans)?S.spans:[];for(const k of["title","subtitle","composer","lyricist"])S[k]=String(S[k]||"");let max=0;
-  for(const p of S.parts){if(!INST[p.inst])p.inst="piano";p.staves=clamp(p.staves|0||INST[p.inst].clefs.length,1,2);p.id=String(p.id).replace(/[^\w-]/g,"_");p.name=String(p.name||"");p.abbr=String(p.abbr||"");if(typeof p.vol!=="number")p.vol=.8}
+  for(const p of S.parts){if(!INST[p.inst])p.inst="piano";p.staves=clamp(p.staves|0||INST[p.inst].clefs.length,1,2);p.id=String(p.id).replace(/[^\w-]/g,"_");p.name=String(p.name||"");p.abbr=String(p.abbr||"");if(typeof p.vol!=="number")p.vol=.8;if(p.tab&&!TABS[p.inst])delete p.tab}
+  S.spans=S.spans.filter(s=>s&&SPAN_FAM[s.type]);for(const s of S.spans)if(SPAN_FAM[s.type]==="tempo")s.to=clamp(+s.to||(s.type==="rit"?.7:1.35),.2,4);
   const f=S.measures[0];f.ts=f.ts||{n:4,d:4};if(f.key==null)f.key=0;f.tempo=f.tempo||{bpm:100,d:4,dots:0,txt:""};
   for(const m of S.measures){m.st=m.st||{};for(const p of S.parts){const c=m.st[p.id]=m.st[p.id]||emptyCells(S,p);while(c.length<p.staves)c.push({v:[[restBar(S)]]});
-    for(const x of c)for(const L of x.v){if(!Array.isArray(L)||!L.length)bad();for(const e of L){if(!DURS.includes(e.d)||!e.r&&!(Array.isArray(e.n)&&e.n.length))bad();max=Math.max(max,e.id|0,e.tu?e.tu.i|0:0)}}}}
+    for(const x of c)for(const L of x.v){if(!Array.isArray(L)||!L.length)bad();for(const e of L){if(!DURS.includes(e.d)||!e.r&&!(Array.isArray(e.n)&&e.n.length))bad();max=Math.max(max,e.id|0,e.tu?e.tu.i|0:0);if(e.gr){e.gr=e.n&&Array.isArray(e.gr)?e.gr.filter(g=>g&&Number.isInteger(g.p)).slice(0,8):[];if(!e.gr.length){delete e.gr;delete e.gs}}}}}}
   S.nid=Math.max(S.nid||0,max+1000);if(!S.link||typeof S.link!=="object"||!S.link.base)delete S.link;
   const at=attrs(S);S.measures.forEach((m,i)=>S.parts.forEach(p=>m.st[p.id].forEach(c=>c.v.forEach(L=>{if(Math.abs(L.reduce((a,e)=>a+evTicks(e,at[i].cap),0)-at[i].cap)>1)bad()}))));
   prune(S);return S;
@@ -921,7 +963,7 @@ function dynCurve(S,ix,pi){
   const pts=[];for(const k in ix.seq)if(+k.split(".")[0]===pi)for(const o of ix.seq[k])if(o.e.dy){const d=o.e.dy;pts.push({abs:o.abs,lv:d==="fp"?DYN_LV.p:DYN_LV[d],hit:d==="fp"||!DYN_LV[d]})}
   pts.sort((a,b)=>a.abs-b.abs);const base=pts.filter(p=>p.lv),ramps=[];
   const flat=abs=>{let v=.66;for(const p of base){if(p.abs>abs+1)break;v=p.lv}return v};
-  for(const s of S.spans){if(s.type==="slur")continue;const a=ix.map.get(s.a),b=ix.map.get(s.b);if(!a||!b||a.pi!==pi)continue;const end=b.abs+b.dur,from=flat(a.abs),nx=base.find(p=>p.abs>a.abs+1&&p.abs<=end+PPQ);
+  for(const s of S.spans){if(!isHair(s))continue;const a=ix.map.get(s.a),b=ix.map.get(s.b);if(!a||!b||a.pi!==pi)continue;const end=b.abs+b.dur,from=flat(a.abs),nx=base.find(p=>p.abs>a.abs+1&&p.abs<=end+PPQ);
     ramps.push({a:a.abs,b:end,from,to:nx?nx.lv:clamp(from+(s.type==="cresc"?.2:-.2),.15,1),stop:nx?nx.abs:Infinity})}
   ramps.sort((x,y)=>x.a-y.a);
   return{at:abs=>{let v=flat(abs);for(const r of ramps){if(abs<r.a)break;if(abs<=r.b)v=r.from+(r.to-r.from)*(abs-r.a)/(r.b-r.a);else if(abs<r.stop&&!base.some(p=>p.abs>r.a+1&&p.abs<=abs+1))v=r.to}return v},hits:new Set(pts.filter(p=>p.hit).map(p=>p.abs))};
@@ -934,16 +976,21 @@ function perform(S){
   /* 時間：小節のテンポと、フェルマータの伸び */
   const ferm=S.measures.map(()=>[]);for(const o of ix.map.values())if(o.e.ar&&o.e.ar.includes("fermata")){const L=ferm[o.mi];if(!L.some(f=>o.t<f.t+f.dur&&f.t<o.t+o.dur))L.push({t:o.t,dur:o.dur})}
   ferm.forEach(L=>L.sort((a,b)=>a.t-b.t));
+  /* だんだん遅く・速く：範囲の終わりで to 倍の速さになり、過ぎると元に戻る */
+  const ramps=S.spans.filter(s=>SPAN_FAM[s.type]==="tempo").map(s=>{const a=ix.map.get(s.a),b=ix.map.get(s.b);return a&&b&&{a:a.abs,b:b.abs+b.dur,to:s.to||1}}).filter(Boolean),RS=PPQ/4;
   const seg=(tick,spt)=>{const p=segs[segs.length-1];if(p){sec=p.sec+(tick-p.tick)*p.spt;if(p.tick===tick){p.spt=spt;return}if(Math.abs(p.spt-spt)<1e-12)return}segs.push({tick,sec:p?sec:0,spt})};
   order.forEach((mi,k)=>{
     const A=at[mi],spt=60/A.tempo.bpm/durTicks(A.tempo.d,A.tempo.dots);bars.push({mi,t:T,cap:A.cap,ts:A.ts,key:A.key,num:A.num});
-    seg(T,spt);for(const f of ferm[mi]){seg(T+f.t,spt*1.8);seg(T+f.t+f.dur,spt)}
+    const cut=new Set([0]);for(const f of ferm[mi]){cut.add(f.t);cut.add(f.t+f.dur)}for(const r of ramps){const a=Math.max(0,r.a-A.abs),b=Math.min(A.cap,r.b-A.abs);if(b<=a)continue;for(let t=a;t<b-1;t+=RS)cut.add(t);cut.add(b)}
+    for(const t of[...cut].filter(t=>t<A.cap-1e-6).sort((a,b)=>a-b)){let k=ferm[mi].some(f=>t>=f.t-1e-6&&t<f.t+f.dur-1e-6)?1.8:1;for(const r of ramps){const q=A.abs+t;if(q>=r.a-1e-6&&q<r.b-1)k/=1+(r.to-1)*clamp((q+RS/2-r.a)/(r.b-r.a),0,1)}seg(T+t,spt*k)}
     S.parts.forEach((p,pi)=>S.measures[mi].st[p.id].forEach((c,si)=>c.v.forEach((L,vi)=>{
       if(!L)return;let t=0;const key=pi+"."+si+"."+vi;
       for(const e of L){const dur=evTicks(e,A.cap),was=open[key]||new Map(),now=new Map();
         if(e.n){const ar=e.ar||[],C=curves[pi],abs=A.abs+t;let v=C.at(abs)+(ar.includes("accent")?.12:0)+(ar.includes("marcato")?.16:0)+(C.hits.has(abs)?.2:0);
           const gate=ar.includes("stiss")?.3:ar.includes("stacc")?.5:ar.includes("tenuto")||slur.has(e.id)?1:ar.includes("marcato")?.8:.94;
-          e.n.forEach((n,ni)=>{const m=midiOf(n),o=was.get(m);let q=o;if(o){o.raw+=dur;o.gate=gate;o.ids.push(e.id)}else{q={pi,si,vi,m,t:T+t+(ar.includes("arpeggio")?ni*PPQ/16:0),raw:dur,gate,v:clamp(v,.08,1),ids:[e.id]};const orn=ar.find(a=>["trill","prall","mordent","turn"].includes(a));if(orn)q.orn={k:orn,up:midiOf({p:n.p+1,a:keyAlter(n.p+1,A.key)}),dn:midiOf({p:n.p-1,a:keyAlter(n.p-1,A.key)})};notes.push(q)}
+          /* 前打音：短いものは拍の頭に素早く、長いもの（斜線なしの 1 音）は半分の長さをもらう */
+          const G=e.gr&&!e.n.some(n=>was.has(noteMidi(p,n)))?e.gr:[],u=G.length?!e.gs&&G.length===1?dur/2:Math.min(PPQ/8,dur*.5/G.length):0,gd=u*G.length;G.forEach((g,i)=>notes.push({pi,si,vi,m:noteMidi(p,g),t:T+t+i*u,raw:u,gate:1,v:clamp(v*.92,.08,1),ids:[e.id]}));
+          e.n.forEach((n,ni)=>{const m=noteMidi(p,n),o=was.get(m);let q=o;if(o){o.raw+=dur;o.gate=gate;o.ids.push(e.id)}else{q={pi,si,vi,m,t:T+t+gd+(ar.includes("arpeggio")?ni*PPQ/16:0),raw:dur-gd,gate,v:clamp(v,.08,1),ids:[e.id]};const orn=ar.find(a=>["trill","prall","mordent","turn"].includes(a));if(orn&&!isDrum(p))q.orn={k:orn,up:midiOf({p:n.p+1,a:keyAlter(n.p+1,A.key)}),dn:midiOf({p:n.p-1,a:keyAlter(n.p-1,A.key)})};notes.push(q)}
             if(n.t)now.set(m,q)})}
         open[key]=now;t+=dur}
     })));T+=A.cap});
@@ -951,11 +998,16 @@ function perform(S){
     const u=PPQ/8,{k,up,dn}=q.orn;let L=k==="trill"?Array.from({length:Math.max(2,Math.floor(q.raw/u))},(_,i)=>i%2?up:q.m):k==="prall"?[q.m,up,q.m]:k==="mordent"?[q.m,dn,q.m]:[up,q.m,dn,q.m];
     const w=Math.min(u,q.raw/(L.length+1));L.forEach((m,i)=>{const last=i===L.length-1;out.push({...b,m,t:q.t+i*w,dur:last?Math.max(w,dur-i*w):w*.98,v:i?q.v*.85:q.v})})}
   out.sort((a,b)=>a.t-b.t);
+  /* ペダル：踏んでいる間に離した音は、離すまで（同じ高さがもう一度鳴るまで）響かせる */
+  const peds=[];for(const s of S.spans)if(s.type==="ped"){const a=ix.map.get(s.a),b=ix.map.get(s.b);if(!a||!b)continue;let cur=null;for(const r of bars){const u=Math.max(0,a.abs-at[r.mi].abs),v=Math.min(r.cap,b.abs+b.dur-at[r.mi].abs);if(v<=u){cur=null;continue}if(cur&&u===0&&Math.abs(cur.b-r.t)<1&&at[r.mi].abs>a.abs)cur.b=r.t+v;else peds.push(cur={pi:a.pi,a:r.t+u,b:r.t+v})}}
+  if(peds.length){const nx=new Map();for(let i=out.length-1;i>=0;i--){const n=out[i],k=n.pi+"/"+n.m,z=nx.get(k)??Infinity,q=peds.find(q=>q.pi===n.pi&&n.t+n.dur>q.a&&n.t+n.dur<q.b&&n.t<q.b);if(q){const e=Math.min(q.b,z);if(e>n.t+n.dur)n.sus=e}nx.set(k,n.t)}}
   const last=segs[segs.length-1]||{tick:0,sec:0,spt:1};
-  return{notes:out,bars,segs,ticks:T,secs:last.sec+(T-last.tick)*last.spt};
+  return{notes:out,bars,segs,peds,ticks:T,secs:last.sec+(T-last.tick)*last.spt};
 }
 const segFind=(L,k,v)=>{let a=0,b=L.length-1;while(a<b){const m=(a+b+1)>>1;if(L[m][k]<=v+1e-9)a=m;else b=m-1}return L[a]};
 const tickToSec=(P,t)=>{const s=segFind(P.segs,"tick",t);return s.sec+(t-s.tick)*s.spt},secToTick=(P,x)=>{const s=segFind(P.segs,"sec",x);return s.tick+(x-s.sec)/s.spt};
+/* 音が止まる位置（ペダルの響きを含む） */
+const noteEnd=n=>Math.max(n.t+n.dur,n.sus||0);
 /* 展開後の位置 → 楽譜の位置 */
 const barAt=(P,t)=>segFind(P.bars,"t",t);
 
@@ -968,7 +1020,8 @@ function writeMidi(S){
   for(const b of P.bars){const k=b.ts.n+"/"+b.ts.d+"/"+b.cap;if(k!==ts){ts=k;const n=b.cap/(WHOLE/b.ts.d);c.push({t:b.t,o:1,d:meta(88,[Number.isInteger(n)?n:b.ts.n,Math.log2(b.ts.d),24,8])})}if(b.key!==key){key=b.key;c.push({t:b.t,o:2,d:meta(89,[key&255,0])})}}
   for(const s of P.segs){const u=Math.min(16777215,Math.round(s.spt*PPQ*1e6));c.push({t:s.tick,o:3,d:meta(81,[u>>16&255,u>>8&255,u&255])})}
   track(c);
-  S.parts.forEach((p,pi)=>{const ch=pi%15<9?pi%15:pi%15+1,e=[{t:0,o:0,d:meta(3,enc.encode(p.name))},{t:0,o:1,d:[192|ch,INST[p.inst].prog]},{t:0,o:1,d:[176|ch,7,Math.round(clamp(p.vol,0,1)*127)]}];
+  S.parts.forEach((p,pi)=>{const ch=isDrum(p)?9:pi%15<9?pi%15:pi%15+1,e=[{t:0,o:0,d:meta(3,enc.encode(p.name))},{t:0,o:1,d:[192|ch,INST[p.inst].prog]},{t:0,o:1,d:[176|ch,7,Math.round(clamp(p.vol,0,1)*127)]}];
+    for(const q of P.peds)if(q.pi===pi)e.push({t:q.a,o:2,d:[176|ch,64,127]},{t:q.b,o:1,d:[176|ch,64,0]});
     for(const n of P.notes)if(n.pi===pi&&n.m>=0&&n.m<128){e.push({t:n.t,o:3,d:[144|ch,n.m,clamp(Math.round(n.v*112)+8,1,127)]});e.push({t:n.t+n.dur,o:2,d:[128|ch,n.m,0]})}track(e)});
   const u32=n=>[n>>>24,n>>16&255,n>>8&255,n&255],out=[77,84,104,100,0,0,0,6,0,1,0,tracks.length,1,224];for(const t of tracks){out.push(77,84,114,107,...u32(t.length));for(const x of t)out.push(x)}
   return new Uint8Array(out);
@@ -1000,17 +1053,18 @@ function putLong(S,at,pi,si,vi,abs,len,ev){
 }
 /* MIDI → 楽譜。戻り値：{S, skipped（読まなかった打楽器の音の数）} */
 function midiToScore(buf,name){
-  const R=parseMidi(buf);let skipped=0;let trk=R.tracks.filter(t=>{if(t.ch===9){skipped+=t.notes.length;return false}return t.notes.length});if(!trk.length)throw new Error("empty");
+  const R=parseMidi(buf);let skipped=0;const dr=[];let trk=R.tracks.filter(t=>{if(t.ch===9){/* 打楽器は 1 つのドラム譜にまとめる。長さは 1 拍までにし、次の音で切る */for(const n of t.notes)if(drumFromMidi(n.m))dr.push({...n,e:n.t+PPQ});else skipped++;return false}return t.notes.length});if(!trk.length&&!dr.length)throw new Error("empty");
   /* 同じピアノの右手と左手を 1 つの大譜表にする */
   const avg=t=>t.notes.reduce((a,n)=>a+n.m,0)/t.notes.length,keys=t=>INST[instOfProg(t.prog)].clefs.length===2,P=[];
   for(let i=0;i<trk.length;i++){const a=trk[i],b=trk[i+1];if(b&&keys(a)&&instOfProg(a.prog)===instOfProg(b.prog)&&avg(a)>avg(b)+5){P.push({...a,staves:[a.notes,b.notes]});i++}
     else if(keys(a))P.push({...a,staves:[a.notes.filter(n=>n.m>=60),a.notes.filter(n=>n.m<60)]});else P.push({...a,staves:[a.notes]})}
-  return{S:notesToScore(R,P.map(p=>({inst:instOfProg(p.prog),name:p.name.length<24&&trk.length>1?p.name:"",staves:p.staves})),name),skipped};
+  if(dr.length)P.push({drum:1,name:"",staves:[dr.sort((a,b)=>a.t-b.t)]});
+  return{S:notesToScore(R,P.map(p=>({inst:p.drum?"drums":instOfProg(p.prog),name:p.name.length<24&&trk.length>1?p.name:"",staves:p.staves})),name),skipped};
 }
 /* 音の並び → 楽譜。拍ごとに 16 分か 3 連符の 8 分に寄せ、1 段を 1 声部にまとめる。P = [{inst, name, staves:[音の並び]}]、len は曲の長さ（音の終わりより長いとき） */
 function notesToScore(R,P,name,len=0){
   const all=P.flatMap(p=>p.staves.flat()),end=all.reduce((a,n)=>Math.max(a,n.e),len),tsAt=t=>{let r={n:4,d:4};for(const x of R.ts)if(x.t<=t+1&&DURS.includes(x.d)&&x.d>1&&x.n>0&&x.n<17)r={n:x.n,d:x.d};return r};
-  const keyAt=t=>{let r=null;for(const x of R.key)if(x.t<=t+1&&Math.abs(x.k)<8)r=x.k;return r==null?gk:r},gk=guessKey(all);
+  const keyAt=t=>{let r=null;for(const x of R.key)if(x.t<=t+1&&Math.abs(x.k)<8)r=x.k;return r==null?gk:r},gk=guessKey(P.filter(p=>p.inst!=="drums").flatMap(p=>p.staves.flat()));
   const S=newScore({insts:P.map(p=>p.inst),bars:1});S.title=name||"";S.measures=[];
   P.forEach((p,i)=>{if(p.name)S.parts[i].name=p.name});
   let T=0,pt="",pk=null,pb=0;while(T<end-1||!S.measures.length){const ts=tsAt(T),cap=WHOLE*ts.n/ts.d,m=emptyMeasure(S);if(ts.n+"/"+ts.d!==pt){pt=ts.n+"/"+ts.d;m.ts=ts}const k=keyAt(T);if(k!==pk){pk=k;m.key=k}
@@ -1024,7 +1078,7 @@ function notesToScore(R,P,name,len=0){
     const tri=b=>{const o=beats.get(b);if(!o||o.b>=o.a*.6||o.a<60)return false;const mm=measureAt(at,b*PPQ),t=b*PPQ-at[mm].abs;return t>=0&&t%PPQ===0&&t+PPQ<=at[mm].cap&&!isCompound(at[mm].ts)};
     const by=new Map();for(const n of ns){const b=Math.floor((n.t+G/2)/PPQ),q=tri(b)?b*PPQ+Math.min(2,Math.round((n.t-b*PPQ)/TR))*TR:Math.round(n.t/G)*G;if(q>=lim)continue;const L=by.get(q)||[];if(!L.some(x=>x.m===n.m))L.push(n);by.set(q,L)}
     const on=[...by.keys()].sort((a,b)=>a-b),done=new Set();
-    const chord=(L,q)=>({n:L.map(n=>spell(n.m,at[measureAt(at,q)].key)).sort((a,b)=>a.p-b.p||a.a-b.a)});
+    const chord=(L,q)=>p.inst==="drums"?{n:L.map(n=>drumFromMidi(n.m)).filter(Boolean).sort((a,b)=>a.p-b.p||a.a-b.a).filter((n,i,A)=>!i||n.p!==A[i-1].p||n.a!==A[i-1].a)}:({n:L.map(n=>spell(n.m,at[measureAt(at,q)].key)).sort((a,b)=>a.p-b.p||a.a-b.a)});
     on.forEach((q,i)=>{const b=Math.floor(q/PPQ+1e-6);if(tri(b)){if(done.has(b))return;done.add(b);const tu={i:0,n:3,m:2,d:8},ev=[0,1,2].map(k=>{const L=by.get(b*PPQ+k*TR);return L?{d:8,tu,...chord(L,q)}:{d:8,tu,r:1}});putTuplet(S,pi,si,0,b*PPQ,ev);return}
       const L=by.get(q),len=Math.max(...L.map(n=>n.e-n.t));let stop=on[i+1]!=null?on[i+1]:lim;const nb=Math.floor(stop/PPQ+1e-6);if(stop<lim&&tri(nb))stop=nb*PPQ;stop=Math.floor(stop/G)*G;
       let e=q+Math.max(G,Math.ceil(len/G-.35)*G);const up=Math.ceil((q+len)/PPQ-1e-6)*PPQ;if(len/(up-q)>.88)e=up;if(stop-e<=G&&stop>q)e=stop;e=Math.min(e,stop);if(e>q)putLong(S,at,pi,si,0,q,e-q,chord(L,q))})}));
@@ -1040,17 +1094,31 @@ const TK=PPQ/480,MX_SIGS=[[4,4],[3,4],[2,4],[5,4],[6,8],[7,8],[9,8],[12,8]];
 /* Melodix にある拍子。なければ、小節の長さが合うものにする */
 function nearSig(ts){const c=s=>s[0]/s[1],w=ts.n/ts.d,by=f=>MX_SIGS.find(s=>s[1]===ts.d&&f(s))||MX_SIGS.find(f);return by(s=>s[0]===ts.n&&s[1]===ts.d)||by(s=>c(s)===w)||by(s=>Number.isInteger(c(s)/w))||by(s=>Number.isInteger(w/c(s)))||[4,4]}
 /* 楽譜 → 曲の音符。反復・強弱・奏法・タイは展開し、移調楽器は実音にする。
-   テンポは曲の頭のもの 1 つ。途中で変わるときは、tempo が "keep" なら鳴る時刻を、"beat" なら拍の位置を保つ */
+   途中のテンポは、tempo が "map" なら Melodix のテンポも変え、"beat" なら入れずに拍の位置だけを保つ。"keep" は前の版で送った曲のためのもので、鳴る時刻を音の位置で表す */
 function scoreToSong(S,{tempo="keep"}={}){
   const P=perform(S),A=attrs(S)[0],q=A.tempo.bpm*durTicks(A.tempo.d,A.tempo.dots)/PPQ,bpm=clamp(+q.toFixed(2),20,300),slow=Math.abs(q-bpm)>.01,spt=60/(q*PPQ);
-  const sig=nearSig(A.ts),bar=WHOLE*A.ts.n/A.ts.d,lead=A.cap<bar?bar-A.cap:0,vary=slow||P.segs.some(s=>Math.abs(s.spt/spt-1)>1e-6),keep=vary&&tempo!=="beat",k=(slow?bpm:q)*8;
+  const sig=nearSig(A.ts),bar=WHOLE*A.ts.n/A.ts.d,lead=A.cap<bar?bar-A.cap:0,vary=slow||P.segs.some(s=>Math.abs(s.spt/spt-1)>1e-6),keep=vary&&tempo==="keep",k=(slow?bpm:q)*8;
   const at=t=>Math.round(lead/TK+(keep?tickToSec(P,t)*k:t/TK));
+  const map=vary&&tempo==="map",tempos=map?tempoList(P,lead):[],S2=tempo==="keep"?{L:[],lost:P.bars.some(b=>WHOLE*b.ts.n/b.ts.d!==bar||b.cap===bar&&(lead+b.t)%bar!==0)}:sigList(P,sig,lead);
   /* 元の印：音符の番号と、反復の何回目か。直したあとも同じ音を見つけるため */
   const n={},nth=new Map();for(const b of P.bars){n[b.mi]=(n[b.mi]||0)+1;nth.set(b,n[b.mi])}
-  const parts=S.parts.map((p,pi)=>({id:p.id,name:p.name,prog:INST[p.inst].prog,vol:clamp(p.vol,0,1),notes:P.notes.filter(x=>x.pi===pi&&x.m>=0&&x.m<128).map(x=>{const t=at(x.t);return[x.id+"."+nth.get(barAt(P,x.t)),t,Math.max(1,at(x.t+x.dur)-t),x.m,clamp(Math.round(x.v*112)+8,1,127)]})}));
-  return{v:1,name:S.title||"無題",bpm,sig,key:A.key,len:Math.max(480,at(P.ticks)),parts,
-    info:{tempo:vary?keep?"keep":"beat":"",sig:P.bars.some(b=>WHOLE*b.ts.n/b.ts.d!==bar||b.cap===bar&&(lead+b.t)%bar!==0),was:A.ts.n+"/"+A.ts.d===sig.join("/")?"":A.ts.n+"/"+A.ts.d}};
+  const parts=S.parts.map((p,pi)=>({id:p.id,name:p.name,prog:INST[p.inst].prog,vol:clamp(p.vol,0,1),...(isDrum(p)?{drum:1}:{}),notes:P.notes.filter(x=>x.pi===pi&&x.m>=0&&x.m<128).map(x=>{const t=at(x.t);return[x.id+"."+nth.get(barAt(P,x.t)),t,Math.max(1,at(x.t+x.dur)-t),x.m,clamp(Math.round(x.v*112)+8,1,127)]})}));
+  return{v:1,name:S.title||"無題",bpm:map?clamp(+(60/(P.segs[0].spt*PPQ)).toFixed(2),20,300):bpm,sig,...(tempos.length?{tempos}:{}),...(S2.L.length?{sigs:S2.L}:{}),key:A.key,len:Math.max(480,at(P.ticks)),parts,
+    info:{tempo:vary?map?"map":keep?"keep":"beat":"",sig:S2.lost,was:A.ts.n+"/"+A.ts.d===sig.join("/")?"":A.ts.n+"/"+A.ts.d}};
 }
+
+/* 途中のテンポを、Melodix の形 [{ t, bpm, ramp? }] にする。だんだん変わるところ（同じ間隔で、同じだけ変わる並び）は 1 本の ramp にまとめる */
+function tempoList(P,lead){
+  const G=P.segs.map(s=>({t:s.tick,b:60/(s.spt*PPQ)})),end=i=>i<G.length?G[i].t:P.ticks,out=[],at=t=>Math.round((lead+t)/TK),put=(t,b,ramp)=>{b=clamp(+b.toFixed(2),20,300);if(t<=0)return;const l=out[out.length-1];if(l&&l.t>=t)out.pop();out.push({t,bpm:b,...(ramp?{ramp:true}:{})})};
+  for(let i=0;i<G.length;){let j=i;const step=end(i+1)-G[i].t,d=G[i+1]?G[i+1].b-G[i].b:0;while(j+1<G.length&&Math.abs(d)>1e-6&&Math.abs(end(j+1)-G[j].t-step)<1&&Math.abs(end(j+2)-G[j+1].t-step)<1&&Math.abs(G[j+1].b-G[j].b-d)<1e-3)j++;
+    if(j-i>=2){put(at(G[i].t),G[i].b-d/2);const e=at(end(j+1));put(j+1<G.length?e-1:e,G[j].b+d/2,true);i=j+1}else{put(at(G[i].t),G[i].b);i++}}
+  return out}
+/* 途中の拍子を [{ bar, sig }] にする。Melodix にない長さの小節で合わなくなったら、そこでやめて lost にする */
+function sigList(P,sig,lead){
+  const L=[],len=q=>WHOLE*q[0]/q[1],edge=new Set(P.bars.map(b=>Math.round(b.t)));edge.add(Math.round(P.ticks));let bar=0,pos=-lead,cur=sig;
+  while(pos<P.ticks-1){const b=barAt(P,Math.max(0,pos)),full=pos<0||b.cap===WHOLE*b.ts.n/b.ts.d,ok=q=>pos+len(q)>=P.ticks-1||edge.has(Math.round(pos+len(q)));let q=full?nearSig(b.ts):null;if(!q||!ok(q))q=MX_SIGS.find(x=>len(x)===b.cap&&x[1]===b.ts.d)||MX_SIGS.find(x=>len(x)===b.cap);if(!q)return{L,lost:true};
+    if(q[0]!==cur[0]||q[1]!==cur[1]){if(bar===0)return{L:[],lost:true};L.push({bar,sig:q.slice()});cur=q}pos+=len(q);bar++}
+  return{L,lost:false}}
 
 /* ---------- 曲の音符 → 楽譜 ---------- */
 /* 音色の番号から楽器を決める。音域の広いパートは大譜表にする */
@@ -1160,27 +1228,37 @@ function beamGroups(V,ts,cap){
 }
 
 /* 段の上下の輪郭 */
-class Sky{constructor(w){this.n=Math.ceil(w*2)+4;this.t=new Float32Array(this.n);this.b=new Float32Array(this.n).fill(4)}
+class Sky{constructor(w,h=4){this.h=h;this.n=Math.ceil(w*2)+4;this.t=new Float32Array(this.n);this.b=new Float32Array(this.n).fill(h)}
   r(x0,x1){return[clamp(Math.floor(x0*2),0,this.n-1),clamp(Math.ceil(x1*2),0,this.n-1)]}
   add(x0,x1,y0,y1){const[a,b]=this.r(x0,x1);for(let i=a;i<=b;i++){if(y0<this.t[i])this.t[i]=y0;if(y1>this.b[i])this.b[i]=y1}}
   top(x0,x1){const[a,b]=this.r(x0,x1);let v=0;for(let i=a;i<=b;i++)if(this.t[i]<v)v=this.t[i];return v}
-  bot(x0,x1){const[a,b]=this.r(x0,x1);let v=4;for(let i=a;i<=b;i++)if(this.b[i]>v)v=this.b[i];return v}}
+  bot(x0,x1){const[a,b]=this.r(x0,x1);let v=this.h;for(let i=a;i<=b;i++)if(this.b[i]>v)v=this.b[i];return v}}
 
+/* TAB の段の、線の間隔と高さ */
+const TG=1.45,staffH=f=>f.tab?(f.tab.length-1)*TG:4;
+/* TAB の段：上の五線の音から、弦とフレットの数字だけを作る */
+function prepTab(S,ix,mi,f,pos){const nums=[],cols=[];S.measures[mi].st[f.part.id][f.si].v.forEach((L,vi)=>{if(!L)return;let t=0;for(const e of L){const dur=evTicks(e,ix.at[mi].cap);if(e.n){const o=ix.map.get(e.id),pv=ix.seq[o.k][o.i-1],list=[];e.n.forEach((n,i)=>{const q=pos.get(n),tied=pv&&pv.e.n&&pv.e.n.some(z=>z.t&&midiOf(z)===midiOf(n));if(q&&!tied)list.push({n:i,s:q[0],txt:String(q[1])})});
+      const gr=(e.gr||[]).map((g,k)=>({n:-1-k,q:pos.get(g)})).filter(g=>g.q).map(g=>({n:g.n,s:g.q[0],txt:String(g.q[1])}));if(list.length||gr.length){nums.push({id:e.id,t,mi,list,gr});cols.push({t,L:gr.length*1.3,R:1.4,cs:[]})}}t+=dur}});
+  return{f,clef:"TAB",key:0,T:{d:0,c:0,key:0},V:[],two:false,cols,nums}}
+
+const GZ=.66;/* 前打音の大きさ */
 /* 小節 1 つ・段 1 つ分の音符を、横の位置を決める前まで整える */
 function prepCell(S,ix,mi,f,concert,tsum){
-  const{pi,si,part}=f,A=ix.at[mi],T=dispTr(part,A.key,concert),clef=clefAt(S,part,si,mi),top=CLEFS[clef].top,vs=S.measures[mi].st[part.id][si].v,two=!!vs[1],V=[],all=[],slots=new Map(),state=new Map();
+  const{pi,si,part}=f,A=ix.at[mi],T=dispTr(part,A.key,concert),clef=clefAt(S,part,si,mi),top=CLEFS[clef].top,vs=S.measures[mi].st[part.id][si].v,two=!!vs[1],dr=isDrum(part),V=[],all=[],slots=new Map(),state=new Map();
   vs.forEach((L,vi)=>{const row=[];let t=0;for(const e of L){const dur=evTicks(e,A.cap),c={e,id:e.id,mi,vi,two,t,dur,d:e.d,dots:e.dots||0,tu:e.tu,rest:!!e.r,mr:!!e.mr,dx:0,hw:e.r?0:GW(headG(e.d))};
-      if(e.n)c.notes=e.n.map((n,i)=>{const w=toDisp(n,T);return{w,y:(top-w.p)/2,i,n}}).sort((a,b)=>b.y-a.y);
+      const oc=ix.oct.length?octOf(ix,pi,si,A.abs+t):0,at=n=>{const w=toDisp(n,T);if(dr)w.p=nearDrum(w.p);w.p-=oc;return{w,y:(top-w.p)/2,n}};
+      if(e.n){c.notes=e.n.map((n,i)=>({...at(n),i,...(dr?{dr:drumInfo(n)}:{})})).sort((a,b)=>b.y-a.y);if(e.gr)c.grs=e.gr.map((g,k)=>({...at(g),k,...(dr?{dr:drumInfo(g)}:{})}))}
       row.push(c);all.push(c);t+=dur}V.push(row)});
   all.sort((a,b)=>a.t-b.t||a.vi-b.vi);
   for(const c of all){
     if(c.notes){const o=ix.map.get(c.id),pv=ix.seq[o.k][o.i-1];c.prev=pv&&tiedFrom(pv.e,c.e)?pv.e:null;
-      for(const n of c.notes){const cur=state.has(n.w.p)?state.get(n.w.p):keyAlter(n.w.p,T.key),tied=c.prev&&c.prev.n.some(q=>q.t&&midiOf(q)===midiOf(n.n));
+      if(!dr)for(const g of c.grs||[]){const cur=state.has(g.w.p)?state.get(g.w.p):keyAlter(g.w.p,T.key);if(g.w.a!==cur)g.acc={"-2":"dflat","-1":"flat","0":"natural","1":"sharp","2":"dsharp"}[g.w.a];state.set(g.w.p,g.w.a)}
+      if(!dr)for(const n of c.notes){const cur=state.has(n.w.p)?state.get(n.w.p):keyAlter(n.w.p,T.key),tied=c.prev&&c.prev.n.some(q=>q.t&&midiOf(q)===midiOf(n.n));
         if(n.n.ac||!tied&&n.w.a!==cur)n.acc={"-2":"dflat","-1":"flat","0":"natural","1":"sharp","2":"dsharp"}[n.w.a];if(!tied||state.has(n.w.p)||o.t>0)state.set(n.w.p,n.w.a)}
-      const lo=c.notes[0].y,hi=c.notes[c.notes.length-1].y;c.lo=lo;c.hi=hi;c.up=c.e.stem?c.e.stem==="up":two?c.vi===0:lo-2>2-hi}
+      const lo=c.notes[0].y,hi=c.notes[c.notes.length-1].y;c.lo=lo;c.hi=hi;c.up=c.e.stem?c.e.stem==="up":two||dr?c.vi===0:lo-2>2-hi}
     if(!c.mr){if(!slots.has(c.t))slots.set(c.t,[]);slots.get(c.t).push(c)}
   }
-  V.forEach(row=>{for(const g of beamGroups(row,A.ts,A.cap)){const lo=Math.max(...g.map(c=>c.lo)),hi=Math.min(...g.map(c=>c.hi)),fix=g.find(c=>c.e.stem),up=fix?fix.e.stem==="up":two?g[0].vi===0:lo-2>2-hi;g.forEach((c,i)=>{c.up=up;c.beam=g;c.bi=i})}
+  V.forEach(row=>{for(const g of beamGroups(row,A.ts,A.cap)){const lo=Math.max(...g.map(c=>c.lo)),hi=Math.min(...g.map(c=>c.hi)),fix=g.find(c=>c.e.stem),up=fix?fix.e.stem==="up":two||dr?g[0].vi===0:lo-2>2-hi;g.forEach((c,i)=>{c.up=up;c.beam=g;c.bi=i})}
     const by=new Map();for(const c of row)if(c.tu){if(!by.has(c.tu.i))by.set(c.tu.i,[]);by.get(c.tu.i).push(c)}row.tuplets=[...by.values()]});
   /* 同じ拍の音：符頭のずれ、声部のずれ、臨時記号の列、左右の幅 */
   const cols=[];
@@ -1194,6 +1272,8 @@ function prepCell(S,ix,mi,f,concert,tsum){
     let dr=0;for(const c of cs){if(c.rest){const g="rest"+c.d;c.rg=g;R=Math.max(R,GW(g))}}
     for(const c of cs){c.dotX=Math.max(R,c.dx+c.hw)+.35;if(c.dots)dr=Math.max(dr,c.dotX+c.dots*.55);if(c.notes&&c.up&&!c.beam&&c.d>=8){dr=Math.max(dr,c.dx+c.hw+1);if(c.dots&&c.hi-3<c.lo)c.dotX=Math.max(c.dotX,c.dx+c.hw+.35)}}
     R=Math.max(R,dr);if(chords.some(c=>c.e.ar&&c.e.ar.includes("arpeggio"))){for(const c of chords)c.arpX=-L-1.05;L+=1.15}
+    /* 前打音は、臨時記号の左に小さく並べる */
+    for(const c of chords)if(c.grs){let gx=-L-.35;for(const g of[...c.grs].reverse()){gx-=GW("head4")*GZ;g.x=gx;if(g.acc){const w=GX1(g.acc)*GZ+.12;gx-=w;g.ax=gx}gx-=.32}L=-gx}
     if(chords.some(c=>c.e.ar&&c.e.ar.includes("breath")))R+=1;
     cols.push({t,L,R,cs})}
   return{f,clef,key:T.key,T,V,two,cols};
@@ -1203,10 +1283,11 @@ function prepCell(S,ix,mi,f,concert,tsum){
 function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
   const O=S.layout,sp=O.staff/4,fam=O.font,ix=buildIndex(S),at=ix.at,M=S.measures,nM=M.length;
   let F=flatStaves(S);if(parts)F=F.filter(f=>parts.includes(f.pi));if(!F.length)F=flatStaves(S);
+  F=F.flatMap(f=>f.part.tab&&TABS[f.part.inst]&&f.si===f.part.staves-1?[f,{...f,tab:TABS[f.part.inst]}]:[f]);const tabs=new Map();for(const f of F)if(f.tab)tabs.set(f.pi,tabPos(S,ix,f.pi));
   let[pw,ph]=page||PAGES[O.page]||PAGES.A4;if(O.land&&!page)[pw,ph]=[ph,pw];const mar=O.margin;
   /* 1. 小節の中身と柱 */
   const P=M.map((m,mi)=>{
-    const cells=F.map(f=>prepCell(S,ix,mi,f,concert)),A=at[mi],by=new Map();
+    const cells=F.map(f=>f.tab?prepTab(S,ix,mi,f,tabs.get(f.pi)):prepCell(S,ix,mi,f,concert)),A=at[mi],by=new Map();
     cells.forEach(c=>c.cols.forEach(k=>{const o=by.get(k.t)||{t:k.t,L:0,R:0};o.L=Math.max(o.L,k.L);o.R=Math.max(o.R,k.R);by.set(k.t,o)}));
     const cols=[...by.values()].sort((a,b)=>a.t-b.t),pos=new Map(cols.map((c,i)=>[c.t,i]));
     cols.forEach((c,i)=>{const nx=cols[i+1],dt=(nx?nx.t:A.cap)-c.t;c.ideal=4.1*O.density*Math.sqrt(dt/PPQ);c.min=c.R+(nx?nx.L+.35:.7)});
@@ -1217,6 +1298,11 @@ function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
     const lead=cols.length?.9+cols[0].L:0,base=cols.length?0:Math.max(6,5.5*Math.sqrt(A.cap/WHOLE)*O.density*1.4),minBase=cols.length?0:4.5;
     return{mi,A,cells,cols,lead,base,minBase};
   });
+  /* 長休符：何も書いていない小節が続くところを、1 小節の幅にまとめる */
+  if(O.mrest===2||O.mrest===1&&parts&&parts.length===1&&S.parts.length>1){
+    const empty=mi=>P[mi].cells.every(c=>!c.cols.length&&c.V.every(r=>r.every(q=>q.mr&&!q.e.ch&&!q.e.dy&&!q.e.tx&&!(q.e.ar&&q.e.ar.length)))),tp=S.spans.filter(s=>SPAN_FAM[s.type]==="tempo").map(s=>[ix.map.get(s.a),ix.map.get(s.b)]).filter(q=>q[0]&&q[1]),slow=mi=>tp.some(([a,b])=>a.abs<at[mi].abs+at[mi].cap-1&&b.abs+b.dur>at[mi].abs+1);
+    const joins=mi=>{const m=M[mi],q=M[mi-1];return m.key==null&&!m.ts&&!m.tempo&&!m.rs&&!m.reh&&!m.len&&!["segno","coda"].includes(m.mark)&&JSON.stringify(m.vo||[])===JSON.stringify(q.vo||[])&&!q.re&&!q.bl&&!q.brk&&!q.jump&&!["fine","tocoda"].includes(q.mark)&&P[mi].cells.every((c,i)=>c.clef===P[mi-1].cells[i].clef)};
+    for(let i=0;i<nM;){let j=i;if(empty(i)&&!slow(i))while(j+1<nM&&empty(j+1)&&!slow(j+1)&&joins(j+1))j++;const n=j-i+1;if(n>1){Object.assign(P[i],{multi:n,lead:0,base:11,minBase:9});for(let k=i;k<=j;k++){if(k>i)Object.assign(P[k],{hid:true,lead:0,base:0,minBase:0});if(k<j)P[k].join=true}}i=j+1}}
   const bodyW=(p,k)=>p.lead+(p.cols.length?p.cols.reduce((a,c)=>a+Math.max(c.min,c.ideal*k),0):Math.max(p.minBase,p.base*k));
   const keyAtF=(mi,i)=>P[mi].cells[i].key,maxKey=(mi,nat)=>Math.max(...F.map((_,i)=>nat?keyW(keyAtF(mi-1,i),1):keyW(keyAtF(mi,i))));
   const chg=mi=>mi>0&&mi<nM?{key:M[mi].key!=null&&at[mi].key!==at[mi-1].key,ts:!!M[mi].ts}:{key:mi===0,ts:mi===0};
@@ -1224,16 +1310,16 @@ function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
   const headParts=(mi,start)=>{const c=chg(mi),q=[];if(start){q.push(["clef",3.35]);const w=maxKey(mi);if(w)q.push(["key",w+.6]);if(c.ts)q.push(["ts",tsW(at[mi].ts)+.7]);if(M[mi].rs)q.push(["rs",1.7])}
     else{if(c.key){const nat=F.every((_,i)=>keyAtF(mi,i)===0);q.push(["pad",.8],[nat?"nat":"key",(nat?maxKey(mi,1):maxKey(mi))+.5])}if(c.ts)q.push(["pad",c.key?0:.8],["ts",tsW(at[mi].ts)+.6]);if(M[mi].rs&&q.length)q.push(["rs",1.7])}return q};
   const sumW=q=>q.reduce((a,x)=>a+x[1],0),clefChg=mi=>mi>0&&mi<nM&&F.some((f,i)=>P[mi].cells[i].clef!==P[mi-1].cells[i].clef);
-  const barKind=(mi,end)=>{const m=M[mi],n=M[mi+1],s=!end&&n&&n.rs&&!headParts(mi+1,false).length;return m.re?(s?"RS":"R"):s?"S":m.bl||(n&&(chg(mi+1).key||n.rs&&end)?"double":"single")};
+  const barKind=(mi,end)=>{if(P[mi].join)return"none";const m=M[mi],n=M[mi+1],s=!end&&n&&n.rs&&!headParts(mi+1,false).length;return m.re?(s?"RS":"R"):s?"S":m.bl||(n&&(chg(mi+1).key||n.rs&&end)?"double":"single")};
   const BW={single:.16,none:0,dashed:.16,double:.7,final:1.1,R:1.75,S:1.75,RS:2.9};
   const tailW=(mi,end)=>{let w=BW[barKind(mi,end)];if(clefChg(mi+1))w+=2.6;if(end&&mi+1<nM){const c=chg(mi+1);if(c.key)w+=1+maxKey(mi+1);if(c.ts)w+=1+tsW(at[mi+1].ts)}return w};
   /* 2. 組段に分ける */
-  const one=F.length===1,names=O.names&&!one?F.reduce((a,f)=>f.si?a:Math.max(a,textW(f.part.name,"",fam)*2),0)+1:0,abbr=O.names&&!one?F.reduce((a,f)=>f.si?a:Math.max(a,textW(f.part.abbr,"",fam)*2),0)+1:0;
+  const one=F.filter(f=>!f.tab).length===1,names=O.names&&!one?F.reduce((a,f)=>f.si?a:Math.max(a,textW(f.part.name,"",fam)*2),0)+1:0,abbr=O.names&&!one?F.reduce((a,f)=>f.si?a:Math.max(a,textW(f.part.abbr,"",fam)*2),0)+1:0;
   const groups=[];F.forEach((f,i)=>{const g=INST[f.part.inst].group,l=groups[groups.length-1];if(l&&l.g===g&&g!=="鍵盤")l.b=i;else groups.push({g,a:i,b:i})});
   const brk=groups.filter(g=>F[g.a].pi!==F[g.b].pi),braces=[];F.forEach((f,i)=>{if(f.si===1)braces.push(i-1)});const symW=one?0:(braces.length?1.2:0)+(brk.length?1.2:0);
   const avail=k=>(pw-2*mar)/sp-(k?abbr:names)-symW,sys=[];let i0=0;
   while(i0<nM){const W=scroll?1e9:avail(sys.length);let i=i0,mid=sumW(headParts(i0,true)),nat=mid,small=mid;
-    while(i<nM){const h=i>i0?sumW(headParts(i,false)):0,p=P[i],t=tailW(i,true);if(i>i0&&!scroll&&(small+h+bodyW(p,.82)+t>W||O.perSys&&i-i0>=O.perSys))break;
+    while(i<nM){const h=i>i0?sumW(headParts(i,false)):0,p=P[i],t=tailW(i,true);if(i>i0&&!scroll&&!p.hid&&(small+h+bodyW(p,.82)+t>W||O.perSys&&i-i0>=O.perSys))break;
       const q=h+tailW(i,false);nat+=q+bodyW(p,1);small+=q+bodyW(p,.82);i++;if(!scroll&&M[i-1].brk)break}
     sys.push({a:i0,b:i-1,W,nat});i0=i}
   /* 3. 組段ごとに描く */
@@ -1243,43 +1329,63 @@ function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
     const ind=scroll?names+symW+(one?0:.5):(Y.i?abbr:names)+symW,fixed=k=>{let w=0;for(let m=Y.a;m<=Y.b;m++)w+=sumW(headParts(m,m===Y.a))+bodyW(P[m],k)+tailW(m,m===Y.b);return w};
     let k=1;if(!scroll){const last=Y.b===nM-1&&!O.perSys&&fixed(1)<Y.W*.7;if(!last){let lo=.2,hi=12;for(let i=0;i<26;i++){k=(lo+hi)/2;fixed(k)>Y.W?hi=k:lo=k}k=lo}}
     Y.ind=ind;Y.w=fixed(k);Y.bars=[];
-    const st=F.map((f,i)=>({f,i,sky:new Sky(ind+Y.w+4),G:[]})),bars=[],W=ind+Y.w;
+    const st=F.map((f,i)=>({f,i,sky:new Sky(ind+Y.w+4,staffH(f)),G:[]})),bars=[],W=ind+Y.w;
     const grp=(s,id,n,ops,cls)=>{const g={id,n,ops,cls};s.G.push(g);return g};
     let x=ind;
     for(let mi=Y.a;mi<=Y.b;mi++){
       const p=P[mi],start=mi===Y.a,end=mi===Y.b,hp=headParts(mi,start),x0=x;let h=x;if(start)h+=.6;
-      for(const[t,w]of hp){st.forEach((s,i)=>{const c=p.cells[i],ops=[];if(t==="clef"){const C=CLEFS[c.clef];ops.push(["g",C.g,h,C.y,1]);s.sky.add(h,h+2.8,C.y+GTOP(C.g),C.y+GBOT(C.g))}else if(t==="key")keyOps(c.key,c.clef,h,ops);else if(t==="nat")keyOps(keyAtF(mi-1,i),c.clef,h,ops,true);else if(t==="ts")tsOps(at[mi].ts,h,ops);if(ops.length)grp(s,null,null,ops,t==="pad"?"":"bar-"+t)});if(t==="rs")bars.push({kind:"S",x:h-.2});h+=w-(t==="clef"&&start?.6:0)}
+      for(const[t,w]of hp){st.forEach((s,i)=>{const c=p.cells[i],ops=[];if(s.f.tab){if(t==="clef"){const m=staffH(s.f)/2;["T","A","B"].forEach((z,k)=>ops.push(["t",z,h+1.2,m+(k-1)*1.75+.68,2,.5,"b"]))}}else if(t==="clef"){const C=CLEFS[c.clef];ops.push(["g",C.g,h,C.y,1]);s.sky.add(h,h+2.8,C.y+GTOP(C.g),C.y+GBOT(C.g))}else if(t==="key")keyOps(c.key,c.clef,h,ops);else if(t==="nat")keyOps(keyAtF(mi-1,i),c.clef,h,ops,true);else if(t==="ts")tsOps(at[mi].ts,h,ops);if(ops.length)grp(s,null,null,ops,t==="pad"?"":"bar-"+t)});if(t==="rs")bars.push({kind:"S",x:h-.2});h+=w-(t==="clef"&&start?.6:0)}
       if(start&&!hp.some(q=>q[0]==="clef"))h+=0;
       const bx=h;let cx=h+p.lead;p.cols.forEach(c=>{c.x=cx;cx+=Math.max(c.min,c.ideal*k)});const xe=p.cols.length?cx:h+Math.max(p.minBase,p.base*k);
-      p.cells.forEach((c,i)=>{const cm=new Map(p.cols.map(q=>[q.t,q.x]));for(const row of c.V)for(const q of row)q.x=q.mr?(bx+xe)/2-GW("rest1")/2:cm.get(q.t);drawCell(st[i],c,grp)});
+      p.cells.forEach((c,i)=>{const cm=new Map(p.cols.map(q=>[q.t,q.x]));if(p.multi||p.hid)return drawRests(st[i],c,p,bx,xe,grp);if(c.nums)return drawTab(st[i],c,cm,grp);for(const row of c.V)for(const q of row)q.x=q.mr?(bx+xe)/2-GW("rest1")/2:cm.get(q.t);drawCell(st[i],c,grp)});
       /* 小節の終わり：小さな音部記号、小節線、組段の終わりの予告 */
       x=xe;if(clefChg(mi+1)){st.forEach((s,i)=>{const a=p.cells[i].clef,b=P[mi+1].cells[i].clef;if(a!==b)grp(s,null,null,[["g",CLEFS[b].g,x+.3,CLEFS[b].y,.75]])});x+=2.6}
       const kind=barKind(mi,end);bars.push({kind,x,mi});x+=BW[kind];const xb=x;
-      if(end&&mi+1<nM){const c=chg(mi+1);if(c.key){const nat=F.every((_,i)=>keyAtF(mi+1,i)===0);x+=.7;st.forEach((s,i)=>{const ops=[];nat?keyOps(keyAtF(mi,i),P[mi+1].cells[i].clef,x,ops,true):keyOps(keyAtF(mi+1,i),P[mi+1].cells[i].clef,x,ops);grp(s,null,null,ops)});x+=maxKey(mi+1)+.3}if(c.ts){x+=.7;st.forEach(s=>{const ops=[];tsOps(at[mi+1].ts,x,ops);grp(s,null,null,ops)});x+=tsW(at[mi+1].ts)+.3}}
+      if(end&&mi+1<nM){const c=chg(mi+1);if(c.key){const nat=F.every((_,i)=>keyAtF(mi+1,i)===0);x+=.7;st.forEach((s,i)=>{const ops=[];if(s.f.tab)return;nat?keyOps(keyAtF(mi,i),P[mi+1].cells[i].clef,x,ops,true):keyOps(keyAtF(mi+1,i),P[mi+1].cells[i].clef,x,ops);grp(s,null,null,ops)});x+=maxKey(mi+1)+.3}if(c.ts){x+=.7;st.forEach(s=>{const ops=[];if(!s.f.tab)tsOps(at[mi+1].ts,x,ops);grp(s,null,null,ops)});x+=tsW(at[mi+1].ts)+.3}}
       Y.bars.push({mi,x0,x1:xb,bx,xe,cap:at[mi].cap,cols:p.cols.map(c=>({t:c.t,x:c.x}))});
     }
-    const right=x;st.forEach((s,i)=>{drawTies(s,i,Y,grp,right);drawSlurs(s,i,Y,grp,right);P.slice(Y.a,Y.b+1).forEach(p=>p.cells[i].V.forEach(row=>row.tuplets.forEach(t=>drawTuplet(s,t,grp))));/* フェルマータはスラーの外 */each(i,Y,q=>{if(q.e.ar&&q.e.ar.includes("fermata"))drawArts(s,q,grp,true)});drawBelow(s,i,Y,grp,right);drawAbove(s,i,Y,grp)});
+    /* まとめた小節は、幅を等分して持つ（再生の線と、クリックした小節のため） */
+    for(let i=0;i<Y.bars.length;i++){const n=P[Y.bars[i].mi].multi;if(!n)continue;const a=Y.bars[i],z=Y.bars[i+n-1],X0=a.bx,w=a.xe-X0,x1=z.x1;for(let j=0;j<n;j++){const b=Y.bars[i+j];b.bx=X0+w*j/n;b.xe=X0+w*(j+1)/n;if(j)b.x0=b.bx;b.x1=j<n-1?b.xe:x1}}
+    const right=x;st.forEach((s,i)=>{if(s.f.tab)return;drawTies(s,i,Y,grp,right);drawSlurs(s,i,Y,grp,right);P.slice(Y.a,Y.b+1).forEach(p=>p.cells[i].V.forEach(row=>row.tuplets.forEach(t=>drawTuplet(s,t,grp))));/* フェルマータはスラーの外 */each(i,Y,q=>{if(q.e.ar&&q.e.ar.includes("fermata"))drawArts(s,q,grp,true)});drawBelow(s,i,Y,grp,right);drawOct(s,Y,grp,right);if(!st.slice(i+1).some(z=>z.f.pi===s.f.pi&&!z.f.tab))drawPed(s,Y,grp,right);drawAbove(s,i,Y,grp)});
     drawSystemText(st[0],Y,grp,right);
     /* 段の縦の位置 */
-    let y=0;const ys=st.map((s,i)=>{if(i){const u=st[i-1].sky,v=s.sky;let need=0;for(let j=0;j<u.n;j++)need=Math.max(need,u.b[j]-4-v.t[j]);y+=4+Math.max(O.staffGap,need+.9)}return y});
-    const lines=[];st.forEach((s,i)=>{const o=[];for(let l=0;l<5;l++)o.push(["l",ind,l,right,l,LW.staff]);s.G.unshift({ops:o,cls:"staff"})});
+    let y=0;const ys=st.map((s,i)=>{if(i){const u=st[i-1].sky,v=s.sky;let need=0;const hp=staffH(st[i-1].f);for(let j=0;j<u.n;j++)need=Math.max(need,u.b[j]-hp-v.t[j]);y+=hp+Math.max(s.f.tab?2.6:O.staffGap,need+.9)}return y});
+    st.forEach(s=>{const o=[],n=s.f.tab?s.f.tab.length:5,g=s.f.tab?TG:1;for(let l=0;l<n;l++)o.push(["l",ind,l*g,right,l*g,LW.staff]);const K=s.G.filter(g=>g.knock).map(g=>g.knock);if(K.length){o.length=0;for(let l=0;l<n;l++){let x=ind;for(const k of K.filter(k=>Math.abs(k[1]+.3-l*g)<.2).sort((a,b)=>a[0]-b[0])){if(k[0]>x)o.push(["l",x,l*g,k[0],l*g,LW.staff]);x=Math.max(x,k[0]+k[2])}if(x<right)o.push(["l",x,l*g,right,l*g,LW.staff])}}s.G.unshift({ops:o,cls:"staff"})});
     /* 小節線と左端の線・かっこ */
-    const B=[],vs=[];F.forEach((f,i)=>{if(f.si===0)vs.push([ys[i],ys[i+f.part.staves-1>=0&&F[i+1]&&F[i+1].pi===f.pi?i+1:i]+4])});
-    for(const b of bars)for(const[t,e]of vs)barOps(b,t,e,B,ys.filter(v=>v>=t&&v<=e));
-    if(st.length>1)B.push(["l",ind+LW.bar/2,0,ind+LW.bar/2,ys[ys.length-1]+4,LW.bar]);
+    const B=[],vs=[],lastOf=i=>{while(F[i+1]&&F[i+1].pi===F[i].pi)i++;return i},foot=i=>ys[i]+staffH(F[i]),LS_=st.length-1;F.forEach((f,i)=>{if(f.si===0&&!f.tab||i===0)vs.push([ys[i],foot(lastOf(i))])});
+    for(const b of bars)for(const[t,e]of vs)barOps(b,t,e,B,ys.map((v,i)=>v+staffH(F[i])/2).filter(v=>v>=t&&v<=e));
+    if(st.length>1)B.push(["l",ind+LW.bar/2,0,ind+LW.bar/2,foot(LS_),LW.bar]);
     let sx=ind-.35;for(const b of braces){const t=ys[b],e=ys[b+1]+4,H=e-t;B.push(["gs","brace",sx-.95,e,.85,H/4.012])}if(braces.length)sx-=1.2;
-    for(const g of brk){const t=ys[g.a],e=ys[g.b]+4;B.push(["r",sx-.5,t-.2,.45,e-t+.4],["g","bracketTop",sx-.5,t-.2,1],["g","bracketBottom",sx-.5,e+.2,1])}
-    if(!one&&O.names)F.forEach((f,i)=>{if(f.si)return;const m=(ys[i]+ys[F[i+1]&&F[i+1].pi===f.pi?i+1:i]+4)/2;B.push(["t",Y.i?f.part.abbr:f.part.name,ind-symW-.8,m+.7,2,1,""])});
+    for(const g of brk){const t=ys[g.a],e=foot(g.b);B.push(["r",sx-.5,t-.2,.45,e-t+.4],["g","bracketTop",sx-.5,t-.2,1],["g","bracketBottom",sx-.5,e+.2,1])}
+    if(!one&&O.names)F.forEach((f,i)=>{if(f.si||f.tab)return;const m=(ys[i]+foot(lastOf(i)))/2;B.push(["t",Y.i?f.part.abbr:f.part.name,ind-symW-.8,m+.7,2,1,""])});
     let t=0,b=0;st[0].sky.t.forEach(v=>t=Math.min(t,v));st[st.length-1].sky.b.forEach(v=>b=Math.max(b,v));
-    Y.st=st;Y.ys=ys;Y.B=B;Y.topExt=-t;Y.h=ys[ys.length-1]+4;Y.botExt=b-4;Y.right=right;
+    Y.st=st;Y.ys=ys;Y.B=B;Y.topExt=-t;Y.h=foot(LS_);Y.botExt=b-staffH(F[LS_]);Y.right=right;
   }
   /* ---------- 小節の中 ---------- */
+  function drawTab(s,c,cm,grp){for(const q of c.nums){const x=cm.get(q.t);q.heads=[];const put=(n,X,z)=>{const y=n.s*TG,w=textW(n.txt,"b",fam)*z;grp(s,q.id,n.n,[["t",n.txt,X,y+z*.34,z,.5,"b"]]).knock=[X-w/2-.12,y-.3,w+.24,.6];q.heads.push([X-w/2-.15,y-.75,X+w/2+.15,y+.75,n.n]);s.sky.add(X-w/2,X+w/2,y-.8,y+.8)};for(const n of q.list)put(n,x+GW("head4")/2,1.75);q.gr.forEach((n,i)=>put(n,x-1.15*(q.gr.length-i)-.1,1.25))}}
+  /* まとめた長休符と、その間に隠れた小節 */
+  function drawRests(s,c,p,x0,x1,grp){for(const row of c.V)for(const q of row){q.s=s;chordAt.set(q.id,q);q.x=(x0+x1)/2;q.yMid=2;q.box=[x0+.6,1,Math.max(x0+.7,x1-.6),3]}if(!p.multi||c.nums)return;
+    const a=x0+1,b=x1-1,d=[...String(p.multi)],w=d.reduce((v,k)=>v+GW("ts"+k),0),ops=[["r",a,1.6,b-a,.8],["l",a,1,a,3,.18],["l",b,1,b,3,.18]];let X=(a+b-w)/2;for(const k of d){ops.push(["g","ts"+k,X,-1.7,1]);X+=GW("ts"+k)}grp(s,c.V[0][0].id,null,ops);s.sky.add((a+b-w)/2,X,-2.8,-.6)}
   function drawCell(s,c,grp){
     const sky=s.sky;for(const row of c.V)for(const q of row){q.s=s;chordAt.set(q.id,q);if(q.rest)drawRest(s,q,c,grp)}
     const done=new Set();for(const row of c.V)for(const q of row)if(q.notes&&q.beam&&!done.has(q.beam)){done.add(q.beam);beam(s,q.beam,grp)}
     for(const row of c.V)for(const q of row)if(q.notes)drawChord(s,q,grp);
     for(const row of c.V)for(const q of row)if(q.e.ar)drawArts(s,q,grp);
+    for(const row of c.V)for(const q of row)if(q.notes)drawFinger(s,q,grp);
   }
+  /* 運指：右手（上の段）と声部 1 は上、左手（下の段）と声部 2 は下 */
+  function drawFinger(s,q,grp){const L=q.notes.filter(n=>n.n.fg);if(!L.length)return;const up=q.two?q.vi===0:s.f.si===0,x=q.mx,z=1.55;let y=up?Math.min(s.sky.top(x-.5,x+.5),0)-.35:Math.max(s.sky.bot(x-.5,x+.5),4)+1.4;
+    for(const n of up?L:[...L].reverse()){grp(s,q.id,n.i,[["t",String(n.n.fg),x,y,z,.5,""]]);s.sky.add(x-.5,x+.5,y-1.1,y+.1);y+=up?-1.3:1.3}}
+  function drawGrace(s,q,grp){
+    const G=q.grs,hw=GW("head4")*GZ,up=!(q.two&&q.vi===1),sg=up?-1:1,X=G.map(g=>q.x+g.x),Yy=G.map(g=>g.y),sx=X.map(x=>up?x+hw-.05:x+.05),many=G.length>1,end=up?Math.min(...Yy)-(many?2.6:2.35):Math.max(...Yy)+(many?2.6:2.35),ops=[];
+    G.forEach((g,i)=>{const o=[],x=X[i],y=g.y;if(g.dr&&g.dr[2])o.push(["l",x+.05,y-.33,x+hw-.05,y+.33,.14],["l",x+.05,y+.33,x+hw-.05,y-.33,.14]);else o.push(["g","head4",x,y,GZ]);if(g.acc)o.push(["g",g.acc,q.x+g.ax,y,GZ]);for(let l=-1;l>=y;l--)o.push(["l",x-.25,l,x+hw+.25,l,.13]);for(let l=5;l<=y;l++)o.push(["l",x-.25,l,x+hw+.25,l,.13]);
+      grp(s,q.id,-1-g.k,o);q.heads.push([x-.1,y-.45,x+hw+.1,y+.45,-1-g.k]);ops.push(["l",sx[i],y,sx[i],end,.1]);s.sky.add(g.acc?q.x+g.ax:x,x+hw,Math.min(y-.4,end),Math.max(y+.4,end))});
+    if(many){const a=sx[0]-.05,w=sx[sx.length-1]-sx[0]+.1;for(let b=0;b<2;b++)ops.push(["r",a,up?end+b*.5:end-.32-b*.5,w,.32])}else ops.push(["g",up?"flag8u":"flag8d",sx[0]-.05,end,GZ]);
+    if(q.e.gs){const x=sx[0],y=end-sg*(many?1.1:1.35);ops.push(["l",x-.62,y+.55,x+.78,y-.55,.12])}
+    /* 音符へつなぐ小さなスラー */
+    const x0=X[0]+hw/2,y0=Yy[0]-sg*.75,x1=q.x+q.dx+(q.hw||1)*.35,m=up?q.lo:q.hi,y1=m-sg*.75;if(x1-x0>.7){const h=clamp((x1-x0)*.2,.4,.9)*sg;ops.push(arc(x0,y0,x1,y1,h,.13));s.sky.add(x0,x1,Math.min(y0,y1)-(sg>0?1:0),Math.max(y0,y1)+(sg<0?1:0))}
+    grp(s,q.id,null,ops)}
+
   function drawRest(s,q,c,grp){
     if(q.e.hid){q.box=[q.x||0,1,(q.x||0)+1,3];return}
     const off=c.two?(q.vi?2:-2):0,g=q.mr?"rest1":q.rg,y=(g==="rest1"?1:2)+off,ops=[["g",g,q.x,y,1]];
@@ -1307,9 +1413,11 @@ function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
     if(q.dots){const used=new Set();for(const n of q.notes){let y=n.y;if(Number.isInteger(y))y+=q.two&&q.vi?.5:-.5;while(used.has(y))y+=1;used.add(y);for(let i=0;i<q.dots;i++)ops.push(["g","dot",q.x+q.dotX+i*.55,y,1])}}
     if(q.arpX!=null){const a=q.hi-.5,b=q.lo+.8;for(let y=b;y>a;y-=1)ops.push(["gv","arpeggio",q.x+q.arpX+.5,y,1])}
     if(ops.length)grp(s,q.id,null,ops);
-    q.heads=[];for(const n of q.notes){const nx=x+n.off*(q.hw-LW.stem),o=[["g",g,nx,n.y,1]];if(n.acc){const paren=n.n.ac==="paren";let ax=q.x+n.accX;if(paren){o.push(["g","parenL",ax,n.y,1]);ax+=.6}o.push(["g",n.acc,ax,n.y,1]);if(paren)o.push(["g","parenR",ax+GX1(n.acc)+.05,n.y,1]);s.sky.add(ax,ax+n.accW,n.y+GTOP(n.acc),n.y+GBOT(n.acc))}
+    q.heads=[];for(const n of q.notes){const nx=x+n.off*(q.hw-LW.stem),o=n.dr&&n.dr[2]?[["l",nx+.08,n.y-.47,nx+q.hw-.08,n.y+.47,.2],["l",nx+.08,n.y+.47,nx+q.hw-.08,n.y-.47,.2]]:[["g",g,nx,n.y,1]];if(n.dr&&n.dr[2]&&q.d<4)o.push(["l",nx-.12,n.y-.75,nx+q.hw+.12,n.y-.75,.12]);if(n.acc){const paren=n.n.ac==="paren";let ax=q.x+n.accX;if(paren){o.push(["g","parenL",ax,n.y,1]);ax+=.6}o.push(["g",n.acc,ax,n.y,1]);if(paren)o.push(["g","parenR",ax+GX1(n.acc)+.05,n.y,1]);s.sky.add(ax,ax+n.accW,n.y+GTOP(n.acc),n.y+GBOT(n.acc))}
       n.x=nx;grp(s,q.id,n.i,o);q.heads.push([nx-.1,n.y-.55,nx+q.hw+.1,n.y+.55,n.i]);L=Math.min(L,nx);Rr=Math.max(Rr,nx+q.hw)}
     let t=q.hi-.5,b=q.lo+.5;s.sky.add(L,Rr,t,b);if(end!=null){const sx=stemX(q);s.sky.add(sx-.1,sx+(q.beam||q.d<8?.1:1),Math.min(end,q.lo),Math.max(end,q.hi));t=Math.min(t,end);b=Math.max(b,end)}q.box=[L-.15,t-.1,Rr+.15,b+.1];q.mx=x+q.hw/2;
+    if(q.notes.some(n=>n.dr&&n.dr[3])){const y=Math.min(s.sky.top(q.mx-.5,q.mx+.5),0)-.45;grp(s,q.id,null,[["t","o",q.mx,y,1.9,.5,""]]);s.sky.add(q.mx-.5,q.mx+.5,y-1,y)}
+    if(q.grs)drawGrace(s,q,grp);
   }
   const ART={stacc:"stacc",tenuto:"tenuto",accent:"accent",marcato:"marc",stiss:"stiss"},ORN={trill:"trill",turn:"turn",prall:"prall",mordent:"mordent",upbow:"upBow",downbow:"downBow"};
   function drawArts(s,q,grp,late){
@@ -1355,7 +1463,7 @@ function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
   const each=(i,Y,fn)=>{for(let mi=Y.a;mi<=Y.b;mi++)P[mi].cells[i].V.forEach(row=>row.forEach(q=>fn(q,P[mi].cells[i],mi)))};
   function drawBelow(s,i,Y,grp,right){
     /* 強弱と松葉は、同じ高さに並べる */
-    const D=[],H=[];each(i,Y,q=>{if(q.e.dy)D.push(q)});for(const{s:sp,a,b}of spansA)if(sp.type!=="slur"&&a.pi===s.f.pi&&a.si===s.f.si&&a.mi<=Y.b&&b.mi>=Y.a)H.push({sp,a,b});
+    const D=[],H=[];each(i,Y,q=>{if(q.e.dy)D.push(q)});for(const{s:sp,a,b}of spansA)if(isHair(sp)&&a.pi===s.f.pi&&a.si===s.f.si&&a.mi<=Y.b&&b.mi>=Y.a)H.push({sp,a,b});
     if(D.length||H.length){let y=5.6;const dx=q=>q.x+(q.notes?q.hw/2:.5)-dynW(q.e.dy)/2,ends=new Map();
       for(const q of D){const x=dx(q),w=dynW(q.e.dy);ends.set(q,[x,x+w]);y=Math.max(y,s.sky.bot(x,x+w)+1.5)}
       for(const h of H){const qa=chordAt.get(h.a.e.id),qb=P[h.b.mi].cells[i].V[h.b.vi].find(c=>c.id===h.b.e.id);h.x0=inSys(Y,h.a)?qa.x:Y.bars[0].bx;h.x1=inSys(Y,h.b)?qb.x+(qb.hw||1)+Math.min(1.5,.6):right;const nx=D.find(q=>q.mi*1e6+q.t>h.b.mi*1e6+h.b.t);if(nx&&inSys(Y,h.b)&&dx(nx)-.4>h.x1)h.x1=Math.min(dx(nx)-.4,h.x1+6);
@@ -1368,6 +1476,18 @@ function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
     for(const l of Ls){const by=y+l.n*2.5,ops=[["t",l.v.t,l.c,by,2.1,.5,""]];const p=last[l.n];if(p&&p.v.h){const a=p.c+p.w/2,b=l.c-l.w/2;if(b-a>.5)ops.push(["l",(a+b)/2-.3,by-.65,(a+b)/2+.3,by-.65,.14])}grp(s,l.q.id,null,ops,"lyric");s.sky.add(l.c-l.w/2,l.c+l.w/2,by-1.8,by+.5);last[l.n]=l}
     for(const n in last)if(last[n].v.h&&Y.b<nM-1){const p=last[n],a=p.c+p.w/2+.5;grp(s,null,null,[["l",a,y+n*2.5-.65,a+.6,y+n*2.5-.65,.14]])}
   }
+  /* 小節 mi の t の、横の位置 */
+  const xT=(Y,mi,t)=>{const b=Y.bars.find(b=>b.mi===mi);if(!b.cols.length)return b.bx+(b.xe-b.bx)*t/b.cap;let i=b.cols.length-1;while(i>0&&b.cols[i].t>t+1)i--;const p=b.cols[i],n=b.cols[i+1],x1=n?n.x:b.xe,t1=n?n.t:b.cap;return p.x+(x1-p.x)*clamp((t-p.t)/(t1-p.t),0,1)};
+  /* a から b の終わりまでを、この組段の中の左右の位置にする */
+  const reach=(Y,a,b,right)=>{const e=b.abs+b.dur,em=measureAt(at,e-1),x0=inSys(Y,a)?xT(Y,a.mi,a.t):Y.bars[0].bx-.2,last=em<=Y.b;let x1=right;if(last){const m=Y.bars.find(q=>q.mi===em),t=e-at[em].abs;x1=t>=at[em].cap-1?m.xe-.3:xT(Y,em,t)-.7}return{x0,x1:Math.max(x1,x0+1.5),last}};
+  const dashes=(a,b,y,ops)=>{for(let x=a;x<b-.2;x+=1.2)ops.push(["l",x,y,Math.min(x+.7,b),y,.14])};
+  function drawOct(s,Y,grp,right){for(const{s:sp,a,b}of spansA){if(!OCT[sp.type]||a.pi!==s.f.pi||a.si!==s.f.si||a.mi>Y.b||measureAt(at,b.abs+b.dur-1)<Y.a)continue;const up=OCT[sp.type]>0,first=inSys(Y,a),{x0,x1,last}=reach(Y,a,b,right),tx=first?sp.type:`(${sp.type})`,w=textW(tx,"bi",fam)*1.9,y=up?Math.min(s.sky.top(x0-.3,x1)-1,-1.4):Math.max(s.sky.bot(x0-.3,x1)+2,6.4),ly=up?y-.75:y-.35,ops=[["t",tx,x0-.3,y,1.9,0,"bi"]];
+      dashes(x0+w+.1,x1,ly,ops);if(last)ops.push(["l",x1,ly,x1,ly+(up?1:-1),.14]);grp(s,null,null,ops,"oct").sl=sp.id;s.sky.add(x0-.3,x1,y-1.6,y+.3)}}
+  function drawPed(s,Y,grp,right){for(const{s:sp,a,b}of spansA){if(sp.type!=="ped"||a.pi!==s.f.pi||a.mi>Y.b||measureAt(at,b.abs+b.dur-1)<Y.a)continue;const first=inSys(Y,a),{x0,x1,last}=reach(Y,a,b,right),w=first?textW("Ped.","bi",fam)*2:0,y=Math.max(s.sky.bot(x0-.2,x1)+2,7),ops=first?[["t","Ped.",x0-.2,y,2,0,"bi"]]:[];
+      ops.push(["l",x0+w+(first?.1:0),y,x1,y,.16]);if(last)ops.push(["l",x1,y,x1,y-1.1,.16]);grp(s,null,null,ops,"ped").sl=sp.id;s.sky.add(x0-.2,x1,y-1.6,y+.3)}}
+  /* rit. と accel.。終わったら、次に速さの指定がなければ a tempo と書く */
+  function drawTempo(s,Y,grp,right){for(const{s:sp,a,b}of spansA){if(SPAN_FAM[sp.type]!=="tempo")continue;const e=b.abs+b.dur,em=measureAt(at,e-1);if(a.mi<=Y.b&&em>=Y.a){const first=inSys(Y,a),{x0,x1}=reach(Y,a,b,right),tx=sp.txt||(sp.type==="rit"?"rit.":"accel."),t2=first?tx:`(${tx})`,w=textW(t2,"i",fam)*2.1,y=Math.min(s.sky.top(x0-.2,Math.max(x1,x0+w))-.9,-1.5),ops=[["t",t2,x0-.2,y,2.1,0,"i"]];dashes(x0+w+.3,x1-.6,y-.5,ops);grp(s,null,null,ops,"mark").sl=sp.id;s.sky.add(x0-.2,Math.max(x1-1,x0+w),y-1.7,y+.4)}
+      if(e>=total(at)-1)continue;const nm=measureAt(at,e+1),t=Math.max(0,e-at[nm].abs);if(nm<Y.a||nm>Y.b||t<1&&M[nm].tempo||spansA.some(q=>SPAN_FAM[q.s.type]==="tempo"&&Math.abs(q.a.abs-e)<1))continue;const x=xT(Y,nm,t),w=textW("a tempo","i",fam)*2.1,y=Math.min(s.sky.top(x-.2,x+w)-.9,-1.5);grp(s,null,null,[["t","a tempo",x-.2,y,2.1,0,"i"]],"mark");s.sky.add(x-.2,x+w,y-1.7,y+.4)}}
   function drawAbove(s,i,Y,grp){
     each(i,Y,q=>{if(!q.e.tx)return;const w=textW(q.e.tx,"i",fam)*2,x=q.x,y=Math.min(s.sky.top(x,x+w)-.7,-1);grp(s,q.id,null,[["t",q.e.tx,x,y,2,0,"i"]]);s.sky.add(x,x+w,y-1.6,y+.4)});
     const C=[];each(i,Y,(q,c)=>{if(q.e.ch){const t=transposeChord(q.e.ch,c.T.d,c.T.c);C.push({q,t,x:q.mr?Y.bars.find(b=>b.mi===q.mi).bx+.5:q.x,w:chordOps(t,0,0,2.5,fam)})}});if(!C.length)return;
@@ -1389,9 +1509,10 @@ function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
       if(m.tempo){const T=m.tempo,g="met"+T.d,k=.62,tx=T.txt?T.txt+"  ":"",w1=textW(tx,"b",fam)*2.1,w2=(GX1(g)+(T.dots?.7:0))*k,num=" = "+(Math.round(T.bpm*10)/10),w3=textW(num,"",fam)*2;
         put(y=>{const o=[];if(tx)o.push(["t",tx,x,y,2.1,0,"b"]);o.push(["g",g,x+w1,y-.35,k]);if(T.dots)o.push(["g","metDot",x+w1+(GX1("met4")+.3)*k,y-.35,k]);o.push(["t",num,x+w1+w2+.1,y,2,0,""]);return o},w1+w2+w3+.2,2)}
       const end=m.mark==="fine"?"Fine":m.mark==="tocoda"?"To Coda":"",j=[end,m.jump?JUMP[m.jump]:""].filter(Boolean);for(const t of j){const w=textW(t,"bi",fam)*2.1,x1=b.x1-.2,y=Math.min(s.sky.top(x1-w,x1)-.8,-1.2);grp(s,null,null,[["t",t,x1,y,2.1,1,"bi"]],"mark");s.sky.add(x1-w,x1,y-1.7,y+.3)}}
+    drawTempo(s,Y,grp,right);
   }
   function barOps(b,t,e,B,tops){
-    const v=(x,w)=>B.push(["l",x+w/2,t,x+w/2,e,w]),dots=x=>{for(const y of tops){B.push(["g","dot",x,y+1.5,1],["g","dot",x,y+2.5,1])}},x=b.x;
+    const v=(x,w)=>B.push(["l",x+w/2,t,x+w/2,e,w]),dots=x=>{for(const y of tops){B.push(["g","dot",x,y-.5,1],["g","dot",x,y+.5,1])}},x=b.x;
     switch(b.kind){case"none":break;case"double":v(x,.16);v(x+.54,.16);break;case"final":v(x,.16);v(x+.6,.5);break;case"dashed":B.push(["d",x+.08,t,x+.08,e,.16]);break;
       case"R":dots(x);v(x+.65,.16);v(x+1.25,.5);break;case"S":v(x,.5);v(x+.94,.16);dots(x+1.35);break;case"RS":dots(x);v(x+.65,.16);v(x+1.2,.5);v(x+2.1,.16);dots(x+2.5);break;default:v(x,.16)}
   }
@@ -1400,7 +1521,8 @@ function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
   const toMm=(Y,x)=>Y.X+x*sp;
   const place=(pg,Y,y)=>{Y.page=R.pages.indexOf(pg);Y.Y=y;Y.X=scroll?mar:mar;
     const push=(G,oy)=>{for(const g of G)pg.items.push({x:Y.X,y:oy,s:sp,...g})};push([{ops:Y.B,cls:"bars"}],y);Y.st.forEach((s,i)=>push(s.G,y+Y.ys[i]*sp));
-    Y.st.forEach((s,i)=>{const oy=y+Y.ys[i]*sp;for(let mi=Y.a;mi<=Y.b;mi++)for(const row of P[mi].cells[i].V)for(const q of row){if(!q.box)continue;const f=b=>[toMm(Y,b[0]),oy+b[1]*sp,toMm(Y,b[2]),oy+b[3]*sp];evBox.set(q.id,{up:!!q.up,page:Y.page,sys:Y.i,st:i,mi,vi:q.vi,x:toMm(Y,q.x),box:f(q.box),heads:q.heads?q.heads.map(h=>({n:h[4],box:f(h)})):null})}});
+    Y.st.forEach((s,i)=>{const oy=y+Y.ys[i]*sp;for(let mi=Y.a;mi<=Y.b;mi++)for(const row of P[mi].cells[i].V)for(const q of row){if(!q.box)continue;const f=b=>[toMm(Y,b[0]),oy+b[1]*sp,toMm(Y,b[2]),oy+b[3]*sp];evBox.set(q.id,{up:!!q.up,page:Y.page,sys:Y.i,st:i,mi,vi:q.vi,x:toMm(Y,q.x),box:f(q.box),heads:q.heads?q.heads.map(h=>({n:h[4],box:f(h)})):null})}
+      /* TAB の数字も、同じ音の符頭として選べるようにする */for(let mi=Y.a;mi<=Y.b;mi++)for(const q of P[mi].cells[i].nums||[]){const e=evBox.get(q.id);if(e&&e.heads&&q.heads)for(const h of q.heads)e.heads.push({n:h[4],box:[toMm(Y,h[0]),oy+h[1]*sp,toMm(Y,h[2]),oy+h[3]*sp]})}});
     R.sys.push({page:Y.page,i:Y.i,a:Y.a,b:Y.b,x0:toMm(Y,Y.ind),x1:toMm(Y,Y.right),y0:y,y1:y+Y.h*sp,ys:Y.ys.map(v=>y+v*sp),top:y-Y.topExt*sp,bot:y+(Y.h+Y.botExt)*sp,bars:Y.bars.map(b=>({mi:b.mi,x0:toMm(Y,b.x0),x1:toMm(Y,b.x1),bx:toMm(Y,b.bx),xe:toMm(Y,b.xe),cap:b.cap,cols:b.cols.map(c=>({t:c.t,x:toMm(Y,c.x)}))}))})};
   if(scroll){const Y=sys[0],pg={w:mar*2+Y.right*sp,h:20+(Y.topExt+Y.h+Y.botExt)*sp,items:[]};R.pages.push(pg);place(pg,Y,10+Y.topExt*sp);R.stats={clefs:P.map(p=>p.cells.map(c=>c.clef))};finish();return R}
   let q=[],pg=null,y=0;const bottom=ph-mar-(page?0:5),flush=(full)=>{if(!pg)return;const L=q.length?q[q.length-1]:null,left=L?bottom-(L.y+(L.Y.h+L.Y.botExt)*sp):0,add=full&&q.length>1&&left>0?Math.min(left/(q.length-1),sp*4):0;q.forEach((o,i)=>place(pg,o.Y,o.y+add*i));q=[]};
@@ -1419,8 +1541,8 @@ function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
 function xAt(L,mi,t){const s=L.sys.find(s=>mi>=s.a&&mi<=s.b);if(!s)return null;const b=s.bars[mi-s.a],c=b.cols;let x;if(!c.length)x=b.bx+(b.xe-b.bx)*t/b.cap;else{let i=c.length-1;while(i>0&&c[i].t>t+1)i--;const p=c[i],n=c[i+1],x1=n?n.x:b.xe,t1=n?n.t:b.cap;x=p.x+(x1-p.x)*clamp((t-p.t)/(t1-p.t),0,1)}return{x,sys:s,page:s.page}}
 /* ページの点 → 段・小節・柱・高さ */
 function locate(L,page,x,y){
-  let best=null,bd=1e9;for(const s of L.sys){if(s.page!==page)continue;s.ys.forEach((v,i)=>{const d=Math.abs(y-(v+2*L.sp));if(d<bd){bd=d;best={s,i}}})}if(!best||bd>14*L.sp)return null;
-  const{s,i}=best,b=s.bars.find(b=>x<b.x1)||s.bars[s.bars.length-1];if(x<s.x0-2*L.sp)return null;const step=Math.round((y-s.ys[i])/L.sp*2),cell=L.cells[b.mi][i],p=CLEFS[cell.clef].top-step;
+  let best=null,bd=1e9;for(const s of L.sys){if(s.page!==page)continue;s.ys.forEach((v,i)=>{const d=Math.abs(y-(v+staffH(L.F[i])/2*L.sp));if(d<bd){bd=d;best={s,i}}})}if(!best||bd>14*L.sp)return null;
+  const{s,i}=best,b=s.bars.find(b=>x<b.x1)||s.bars[s.bars.length-1];if(x<s.x0-2*L.sp)return null;const step=Math.round((y-s.ys[i])/L.sp*2),cell=L.cells[b.mi][i],p=(CLEFS[cell.clef]||CLEFS.G).top-step;
   return{sys:s,st:i,f:L.F[i],bar:b,mi:b.mi,step,w:{p,a:keyAlter(p,cell.T.key)},T:cell.T,inStaff:step>-3&&step<11};
 }
 
@@ -1618,7 +1740,7 @@ function filmFrame(cx,R,t,page){
 const filmFonts=async R=>{if(document.fonts)await Promise.all([document.fonts.ready,...R.lines.length?[document.fonts.load(`500 ${R.text.size}px "Zen Kaku Gothic New"`,R.lines.map(l=>l.s).join(""))]:[]]).catch(()=>{})};
 const sha=async b=>[...new Uint8Array(await crypto.subtle.digest("SHA-1",b))].slice(0,10).map(v=>v.toString(16).padStart(2,"0")).join("");
 /* 演奏の音を決めるもの。書き出した音は同じ楽譜でもわずかに変わるので、同じ音かどうかはこれで見分ける */
-const songSeed=(S,R)=>{const solo=S.parts.some(p=>p.solo);return JSON.stringify([1,R.P.notes.map(n=>[Math.round(tickToSec(R.P,n.t)*1000),Math.round(tickToSec(R.P,n.t+n.dur)*1000),n.m,+n.v.toFixed(3),n.pi]),S.parts.map(p=>[INST[p.inst].snd,p.mute||solo&&!p.solo?0:p.vol]),R.music])};
+const songSeed=(S,R)=>{const solo=S.parts.some(p=>p.solo);return JSON.stringify([1,R.P.notes.map(n=>[Math.round(tickToSec(R.P,n.t)*1000),Math.round(tickToSec(R.P,noteEnd(n))*1000),n.m,+n.v.toFixed(3),n.pi]),S.parts.map(p=>[INST[p.inst].snd,p.mute||solo&&!p.solo?0:p.vol]),R.music])};
 /* Moxion に渡す { scene, files }。画像は中身、音は songSeed から作った名前（pic）で見分ける */
 async function filmScene(S,opts,name,job){
   const R=filmPlan(S,opts);R.fam=S.layout.font;if(R.dur>FILM.max)throw Object.assign(new Error("long"),{userMsg:"Moxion のコンポジションは 10 分までです。楽譜を短くしてください"});
@@ -1648,7 +1770,7 @@ async function filmVideo(S,opts,name,job){
    MusicXML 4.0（partwise）の読み書き
    ========================================================= */
 const XDUR={1:"whole",2:"half",4:"quarter",8:"eighth",16:"16th",32:"32nd"};
-const XCLEF={G:["G",2,0],F:["F",4,0],C:["C",3,0],T:["C",4,0],G8vb:["G",2,-1],G8va:["G",2,1],F8vb:["F",4,-1]};
+const XCLEF={G:["G",2,0],F:["F",4,0],C:["C",3,0],T:["C",4,0],G8vb:["G",2,-1],G8va:["G",2,1],F8vb:["F",4,-1],P:["percussion",0,0]};
 const XART={stacc:["articulations","staccato"],tenuto:["articulations","tenuto"],accent:["articulations","accent"],marcato:["articulations","strong-accent"],stiss:["articulations","staccatissimo"],breath:["articulations","breath-mark"],trill:["ornaments","trill-mark"],turn:["ornaments","turn"],prall:["ornaments","inverted-mordent"],mordent:["ornaments","mordent"],upbow:["technical","up-bow"],downbow:["technical","down-bow"]};
 const XKIND=[["maj7","major-seventh"],["M7","major-seventh"],["m7b5","half-diminished"],["m7♭5","half-diminished"],["m7","minor-seventh"],["dim7","diminished-seventh"],["dim","diminished"],["aug","augmented"],["m6","minor-sixth"],["m9","minor-ninth"],["m","minor"],["7","dominant"],["6","major-sixth"],["9","dominant-ninth"],["sus4","suspended-fourth"],["sus2","suspended-second"],["","major"]];
 
@@ -1658,19 +1780,22 @@ function writeMusicXML(S){
     ticks=q=>Math.round(q.t+q.dur)-Math.round(q.t),gcd=(a,b)=>b?gcd(b,a%b):a,unit=[...ix.map.values()].reduce((g,q)=>gcd(g,ticks(q)),PPQ),X=s=>esc(s),slN=new Map(),byEv=new Map();
   /* スラーの番号（重なるものは別の番号） */
   const sl=S.spans.filter(s=>ix.map.has(s.a)&&ix.map.has(s.b)).map(s=>({s,a:ix.map.get(s.a),b:ix.map.get(s.b)})).sort((p,q)=>p.a.abs-q.a.abs),busy=[];
-  for(const q of sl){const key=q.a.pi+(q.s.type==="slur"?"s":"w");let n=1;while(busy.some(b=>b.key===key&&b.n===n&&b.end>=q.a.abs))n++;busy.push({key,n,end:q.b.abs+(q.s.type==="slur"?0:q.b.dur)});slN.set(q.s.id,n);for(const[id,w]of[[q.a.e.id,"start"],[q.b.e.id,"stop"]]){if(!byEv.has(id))byEv.set(id,[]);byEv.get(id).push({t:q.s.type,w,n})}}
+  for(const q of sl){const key=q.a.pi+(q.s.type==="slur"?"s":"w");let n=1;while(busy.some(b=>b.key===key&&b.n===n&&b.end>=q.a.abs))n++;busy.push({key,n,end:q.b.abs+(q.s.type==="slur"?0:q.b.dur)});slN.set(q.s.id,n);for(const[id,w]of[[q.a.e.id,"start"],[q.b.e.id,"stop"]]){if(!byEv.has(id))byEv.set(id,[]);byEv.get(id).push({t:q.s.type,w,n,x:q.s.txt})}}
   o.push(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0">`);
   if(S.title)o.push(`<work><work-title>${X(S.title)}</work-title></work>`);
   o.push(`<identification>${S.composer?`<creator type="composer">${X(S.composer)}</creator>`:""}${S.lyricist?`<creator type="lyricist">${X(S.lyricist)}</creator>`:""}<encoding><software>ScoreNoter</software></encoding></identification>`);
   if(S.subtitle)o.push(`<credit page="1"><credit-type>subtitle</credit-type><credit-words>${X(S.subtitle)}</credit-words></credit>`);
-  o.push("<part-list>");S.parts.forEach((p,i)=>{const c=i%15<9?i%15+1:i%15+2;o.push(`<score-part id="P${i+1}"><part-name>${X(p.name)}</part-name><part-abbreviation>${X(p.abbr)}</part-abbreviation><score-instrument id="P${i+1}-I1"><instrument-name>${X(p.name)}</instrument-name></score-instrument><midi-instrument id="P${i+1}-I1"><midi-channel>${c}</midi-channel><midi-program>${INST[p.inst].prog+1}</midi-program><volume>${Math.round(p.vol*100)}</volume></midi-instrument></score-part>`)});o.push("</part-list>");
-  S.parts.forEach((p,pi)=>{o.push(`<part id="P${pi+1}">`);const I=INST[p.inst];
+  o.push("<part-list>");S.parts.forEach((p,i)=>{const c=i%15<9?i%15+1:i%15+2;
+    if(isDrum(p)){const D=new Map();for(const q of ix.map.values())if(q.pi===i)for(const n of[...(q.e.n||[]),...(q.e.gr||[])]){const d=drumInfo(n);D.set(d[0],d[1])}if(!D.size)D.set(38,"スネア");const L=[...D].sort((a,b)=>a[0]-b[0]);
+      o.push(`<score-part id="P${i+1}"><part-name>${X(p.name)}</part-name><part-abbreviation>${X(p.abbr)}</part-abbreviation>${L.map(([m,n])=>`<score-instrument id="P${i+1}-I${m}"><instrument-name>${X(n)}</instrument-name></score-instrument>`).join("")}${L.map(([m])=>`<midi-instrument id="P${i+1}-I${m}"><midi-channel>10</midi-channel><midi-program>1</midi-program><midi-unpitched>${m+1}</midi-unpitched><volume>${Math.round(p.vol*100)}</volume></midi-instrument>`).join("")}</score-part>`);return}
+    o.push(`<score-part id="P${i+1}"><part-name>${X(p.name)}</part-name><part-abbreviation>${X(p.abbr)}</part-abbreviation><score-instrument id="P${i+1}-I1"><instrument-name>${X(p.name)}</instrument-name></score-instrument><midi-instrument id="P${i+1}-I1"><midi-channel>${c}</midi-channel><midi-program>${INST[p.inst].prog+1}</midi-program><volume>${Math.round(p.vol*100)}</volume></midi-instrument></score-part>`)});o.push("</part-list>");
+  S.parts.forEach((p,pi)=>{o.push(`<part id="P${pi+1}">`);const I=INST[p.inst],drum=isDrum(p),pos=p.tab?tabPos(S,ix,pi):null,pitchX=(n,T)=>{if(drum){const q=nearDrum(n.p);return`<unpitched><display-step>${STEP[mod(q,7)]}</display-step><display-octave>${Math.floor(q/7)}</display-octave></unpitched>`}const w=toDisp(n,T);return`<pitch><step>${STEP[mod(w.p,7)]}</step>${w.a?`<alter>${w.a}</alter>`:""}<octave>${Math.floor(w.p/7)}</octave></pitch>`},instX=n=>drum?`<instrument id="P${pi+1}-I${drumInfo(n)[0]}"/>`:"",headX=n=>drum&&drumInfo(n)[2]?"<notehead>x</notehead>":"";
     S.measures.forEach((m,mi)=>{const A=at[mi],T=dispTr(p,A.key,false),first=mi===0;o.push(`<measure number="${A.num}"${m.len?' implicit="yes"':""}>`);
       if(mi&&S.measures[mi-1].brk)o.push(`<print new-${S.measures[mi-1].brk==="page"?"page":"system"}="yes"/>`);
       const clefs=m.st[p.id].map((c,si)=>first?clefAt(S,p,si,0):c.clef),pk=mi?dispTr(p,at[mi-1].key,false).key:null;
       if(first||m.ts||pk!==T.key||clefs.some(Boolean)){o.push("<attributes>");if(first)o.push(`<divisions>${PPQ/unit}</divisions>`);if(first||pk!==T.key)o.push(`<key><fifths>${T.key}</fifths></key>`);
         if(first||m.ts)o.push(`<time${A.ts.sym?` symbol="${A.ts.sym==="cut"?"cut":"common"}"`:""}><beats>${A.ts.n}</beats><beat-type>${A.ts.d}</beat-type></time>`);if(first&&p.staves>1)o.push(`<staves>${p.staves}</staves>`);
-        clefs.forEach((c,si)=>{if(c){const[s,l,oc]=XCLEF[c];o.push(`<clef${p.staves>1?` number="${si+1}"`:""}><sign>${s}</sign><line>${l}</line>${oc?`<clef-octave-change>${oc}</clef-octave-change>`:""}</clef>`)}});
+        clefs.forEach((c,si)=>{if(c){const[s,l,oc]=XCLEF[c];o.push(`<clef${p.staves>1?` number="${si+1}"`:""}><sign>${s}</sign>${l?`<line>${l}</line>`:""}${oc?`<clef-octave-change>${oc}</clef-octave-change>`:""}</clef>`)}});
         if(first&&I.tr[1]){const c=-T.c,oc=Math.trunc(c/12);o.push(`<transpose><diatonic>${-(T.d-Math.trunc(T.c/12)*7)}</diatonic><chromatic>${c-oc*12}</chromatic>${oc?`<octave-change>${oc}</octave-change>`:""}</transpose>`)}o.push("</attributes>")}
       const prevV=S.measures[mi-1]&&S.measures[mi-1].vo,V=m.vo&&m.vo.length?m.vo.join(","):null;
       if(m.rs||V&&(!prevV||prevV.join(",")!==V))o.push(`<barline location="left">${m.rs?"<bar-style>heavy-light</bar-style>":""}${V&&(!prevV||prevV.join(",")!==V)?`<ending number="${V}" type="start"/>`:""}${m.rs?'<repeat direction="forward"/>':""}</barline>`);
@@ -1680,22 +1805,24 @@ function writeMusicXML(S){
       let back=0;m.st[p.id].forEach((cell,si)=>cell.v.forEach((L,vi)=>{if(!L)return;if(back)o.push(`<backup><duration>${back}</duration></backup>`);
         back=0;for(let i=0;i<L.length;i++)back+=xmlEvent(L[i],L,i,si,vi)}));
       function xmlEvent(e,L,i,si,vi){
-        const len=ticks(ix.map.get(e.id))/unit,voice=si*2+vi+1,st=p.staves>1?`<staff>${si+1}</staff>`:"",mk=byEv.get(e.id)||[],dir=t=>o.push(`<direction placement="below"><direction-type>${t}</direction-type><voice>${voice}</voice>${st}</direction>`);
+        const len=ticks(ix.map.get(e.id))/unit,voice=si*2+vi+1,st=p.staves>1?`<staff>${si+1}</staff>`:"",mk=byEv.get(e.id)||[],dir=(t,at="below")=>o.push(`<direction placement="${at}"><direction-type>${t}</direction-type><voice>${voice}</voice>${st}</direction>`),
+          wide=w=>{const on=w.w==="start",f=SPAN_FAM[w.t],num=` number="${w.n}"`;if(f==="hair")dir(`<wedge type="${on?w.t==="cresc"?"crescendo":"diminuendo":"stop"}"${num}/>`);else if(f==="oct")dir(`<octave-shift type="${on?OCT[w.t]>0?"down":"up":"stop"}" size="${Math.abs(OCT[w.t])>7?15:8}"${num}/>`,OCT[w.t]>0?"above":"below");else if(f==="ped")dir(`<pedal type="${on?"start":"stop"}" line="yes"/>`);else if(f==="tempo")dir((on?`<words font-style="italic">${X(w.x||(w.t==="rit"?"rit.":"accel."))}</words></direction-type><direction-type>`:"")+`<dashes type="${on?"start":"stop"}"${num}/>`,"above")};
         if(e.ch){const r=/^([A-G])([#b♯♭]?)([^/]*)(?:\/([A-G])([#b♯♭]?))?/.exec(transposeChord(e.ch,T.d,T.c));if(r){const al=c=>c?(/[#♯]/.test(c)?1:-1):0,k=XKIND.find(q=>r[3]===q[0]);o.push(`<harmony><root><root-step>${r[1]}</root-step>${r[2]?`<root-alter>${al(r[2])}</root-alter>`:""}</root><kind text="${X(r[3])}">${k?k[1]:"other"}</kind>${r[4]?`<bass><bass-step>${r[4]}</bass-step>${r[5]?`<bass-alter>${al(r[5])}</bass-alter>`:""}</bass>`:""}${st}</harmony>`)}}
         if(e.tx)o.push(`<direction placement="above"><direction-type><words font-style="italic">${X(e.tx)}</words></direction-type><voice>${voice}</voice>${st}</direction>`);if(e.dy)dir(`<dynamics><${e.dy}/></dynamics>`);
-        for(const w of mk)if(w.t!=="slur"&&w.w==="start")dir(`<wedge type="${w.t==="cresc"?"crescendo":"diminuendo"}" number="${w.n}"/>`);
+        for(const w of mk)if(w.t!=="slur"&&w.w==="start")wide(w);
+        (e.gr||[]).forEach(g=>{const w=drum?null:toDisp(g,T),ac=w&&w.a!==keyAlter(w.p,T.key)?`<accidental>${{"-2":"flat-flat","-1":"flat","0":"natural","1":"sharp","2":"double-sharp"}[w.a]}</accidental>`:"";o.push(`<note><grace${e.gs?' slash="yes"':""}/>${pitchX(g,T)}${instX(g)}<voice>${voice}</voice><type>${e.gr.length>1?"16th":"eighth"}</type>${ac}${headX(g)}${st}</note>`)});
         const o1=ix.map.get(e.id),pe=ix.seq[o1.k][o1.i-1],ne=ix.seq[o1.k][o1.i+1],ns=e.n||[null];
         ns.forEach((n,k)=>{let s=`<note${e.hid?' print-object="no"':""}>`;const tieOut=n&&n.t&&ne&&ne.e.n&&ne.e.n.some(q=>midiOf(q)===midiOf(n)),tieIn=n&&pe&&pe.e.n&&pe.e.n.some(q=>q.t&&midiOf(q)===midiOf(n));
-          if(k)s+="<chord/>";if(n){const w=toDisp(n,T);s+=`<pitch><step>${STEP[mod(w.p,7)]}</step>${w.a?`<alter>${w.a}</alter>`:""}<octave>${Math.floor(w.p/7)}</octave></pitch>`}else s+=e.mr?'<rest measure="yes"/>':"<rest/>";
-          s+=`<duration>${len}</duration>${tieIn?'<tie type="stop"/>':""}${tieOut?'<tie type="start"/>':""}<voice>${voice}</voice>`;if(!e.mr)s+=`<type>${XDUR[e.d]}</type>${"<dot/>".repeat(e.dots||0)}`;
+          if(k)s+="<chord/>";if(n)s+=pitchX(n,T);else s+=e.mr?'<rest measure="yes"/>':"<rest/>";
+          s+=`<duration>${len}</duration>${tieIn?'<tie type="stop"/>':""}${tieOut?'<tie type="start"/>':""}${n?instX(n):""}<voice>${voice}</voice>`;if(!e.mr)s+=`<type>${XDUR[e.d]}</type>${"<dot/>".repeat(e.dots||0)}`;
           if(n&&n.ac){const w=toDisp(n,T);s+=`<accidental${n.ac==="paren"?' parentheses="yes"':' cautionary="yes"'}>${{"-2":"flat-flat","-1":"flat","0":"natural","1":"sharp","2":"double-sharp"}[w.a]}</accidental>`}
-          if(e.tu)s+=`<time-modification><actual-notes>${e.tu.n}</actual-notes><normal-notes>${e.tu.m}</normal-notes><normal-type>${XDUR[e.tu.d]}</normal-type></time-modification>`;if(e.stem&&n)s+=`<stem>${e.stem}</stem>`;s+=st;
+          if(e.tu)s+=`<time-modification><actual-notes>${e.tu.n}</actual-notes><normal-notes>${e.tu.m}</normal-notes><normal-type>${XDUR[e.tu.d]}</normal-type></time-modification>`;if(e.stem&&n)s+=`<stem>${e.stem}</stem>`;if(n)s+=headX(n);s+=st;
           let nt="";if(tieIn)nt+='<tied type="stop"/>';if(tieOut)nt+='<tied type="start"/>';
           if(!k){for(const w of mk)if(w.t==="slur")nt+=`<slur type="${w.w}" number="${w.n}"/>`;if(e.tu){if(!(L[i-1]&&L[i-1].tu&&L[i-1].tu.i===e.tu.i))nt+='<tuplet type="start"/>';if(!(L[i+1]&&L[i+1].tu&&L[i+1].tu.i===e.tu.i))nt+='<tuplet type="stop"/>'}
             const by={};for(const a of e.ar||[])if(XART[a])(by[XART[a][0]]=by[XART[a][0]]||[]).push(XART[a][1]);for(const g of["ornaments","technical","articulations"])if(by[g])nt+=`<${g}>${by[g].map(t=>`<${t}/>`).join("")}</${g}>`;if((e.ar||[]).includes("fermata"))nt+="<fermata/>"}
-          if((e.ar||[]).includes("arpeggio"))nt+="<arpeggiate/>";if(nt)s+=`<notations>${nt}</notations>`;
+          if(n){const q=pos&&pos.get(n),t=(n.fg?`<fingering>${X(n.fg)}</fingering>`:"")+(q?`<string>${q[0]+1}</string><fret>${q[1]}</fret>`:"");if(t)nt+=`<technical>${t}</technical>`}if((e.ar||[]).includes("arpeggio"))nt+="<arpeggiate/>";if(nt)s+=`<notations>${nt}</notations>`;
           if(!k)(e.ly||[]).forEach((v,q)=>{if(!v)return;const ph=pe&&pe.e.ly&&pe.e.ly[q]&&pe.e.ly[q].h;s+=`<lyric number="${q+1}"><syllabic>${v.h?(ph?"middle":"begin"):ph?"end":"single"}</syllabic><text>${X(v.t)}</text></lyric>`});o.push(s+"</note>")});
-        for(const w of mk)if(w.t!=="slur"&&w.w==="stop")dir(`<wedge type="stop" number="${w.n}"/>`);return len;
+        for(const w of mk)if(w.t!=="slur"&&w.w==="stop")wide(w);return len;
       }
       if(pi===0){if(m.mark==="fine")o.push('<direction placement="above"><direction-type><words>Fine</words></direction-type><sound fine="yes"/></direction>');if(m.mark==="tocoda")o.push('<direction placement="above"><direction-type><words>To Coda</words></direction-type><sound tocoda="coda"/></direction>');
         if(m.jump){const ds=m.jump.startsWith("ds");o.push(`<direction placement="above"><direction-type><words>${ds?"D.S.":"D.C."}${m.jump.endsWith("fine")?" al Fine":m.jump.endsWith("coda")?" al Coda":""}</words></direction-type><sound ${ds?'dalsegno="segno"':'dacapo="yes"'}/></direction>`)}}
@@ -1715,17 +1842,17 @@ function parseXML(src){
 const xc=(e,n)=>e&&e.c.find(x=>x.n===n),xa=(e,n)=>e?e.c.filter(x=>x.n===n):[],xt=(e,...p)=>{for(const n of p)e=xc(e,n);return e?e.s.trim():""};
 /* 楽器を、名前・音色・移調から選ぶ */
 function guessInst(name,prog,tr,clefs){
-  const L=Object.values(INST),nm=name.toLowerCase().replace(/[\s\d.()（）♭b-]+/g," ").trim(),EN={flute:"flute",piccolo:"picc",oboe:"oboe",clarinet:"clarinet",bassoon:"bassoon",horn:"horn",trumpet:"trumpet",trombone:"trombone",euphonium:"euph",tuba:"tuba",violin:"violin",viola:"viola",violoncello:"cello",cello:"cello",contrabass:"cbass",guitar:"guitar",piano:"piano",organ:"organ",soprano:"sop",alto:"alto",tenor:"tenor",bass:"bass",voice:"voice",harp:"harp"};
+  const L=Object.values(INST).filter(i=>i.snd!=="drum"),nm=name.toLowerCase().replace(/[\s\d.()（）♭b-]+/g," ").trim(),EN={flute:"flute",piccolo:"picc",oboe:"oboe",clarinet:"clarinet",bassoon:"bassoon",horn:"horn",trumpet:"trumpet",trombone:"trombone",euphonium:"euph",tuba:"tuba",violin:"violin",viola:"viola",violoncello:"cello",cello:"cello",contrabass:"cbass",guitar:"guitar",piano:"piano",organ:"organ",soprano:"sop",alto:"alto",tenor:"tenor",bass:"bass",voice:"voice",harp:"harp"};
   const c=tr%12,ok=i=>i.clefs.length===clefs.length&&mod(i.tr[1]-tr,12)===0;const s=L.filter(ok).map(i=>({i,v:(name&&plainName(i.name)===name.replace(/\s*\d+$/,"")?8:0)+(i.tr[1]===tr?3:0)+(i.prog===prog?4:0)+(EN[nm]===i.id||nm.split(" ").some(w=>EN[w]===i.id)?3:0)+(i.clefs[0]===clefs[0]?1:0)})).sort((a,b)=>b.v-a.v);
   return s.length&&(s[0].v>1||!c)?s[0].i.id:clefs.length>1?"piano":({2:"clarinet",9:"asax",7:"horn",3:"claA"})[mod(tr,12)]||"flute";
 }
 /* MusicXML → 楽譜。戻り値：{S, skipped（読まなかったものの数）} */
 function readMusicXML(src){
   const R=parseXML(src);if(R.n!=="score-partwise")throw new Error(R.n==="score-timewise"?"timewise":"xml");let skipped=0;
-  const PL=xc(R,"part-list"),info={};for(const p of xa(PL,"score-part"))info[p.a.id]={name:xt(p,"part-name"),abbr:xt(p,"part-abbreviation"),prog:(+xt(p,"midi-instrument","midi-program")||1)-1,vol:+xt(p,"midi-instrument","volume")};
+  const PL=xc(R,"part-list"),info={};for(const p of xa(PL,"score-part"))info[p.a.id]={name:xt(p,"part-name"),abbr:xt(p,"part-abbreviation"),prog:(+xt(p,"midi-instrument","midi-program")||1)-1,vol:+xt(p,"midi-instrument","volume"),ch:+xt(p,"midi-instrument","midi-channel"),dr:Object.fromEntries(xa(p,"midi-instrument").filter(q=>xt(q,"midi-unpitched")).map(q=>[q.a.id,+xt(q,"midi-unpitched")-1]))};
   const parts=xa(R,"part").map(p=>{const ms=xa(p,"measure"),f=xc(ms[0],"attributes"),n=Math.min(2,+xt(f,"staves")||1);
-      const cl=e=>{const s=xt(e,"sign"),l=+xt(e,"line"),o=+xt(e,"clef-octave-change");return s==="F"?(o<0?"F8vb":"F"):s==="C"?(l===4?"T":"C"):o<0?"G8vb":o>0?"G8va":"G"},cs=Array.from({length:n},(_,i)=>{const c=xa(f,"clef").find(c=>(+c.a.number||1)===i+1);return c?cl(c):i?"F":"G"});
-      const t=xc(f,"transpose"),tr=t?-(+xt(t,"chromatic")+12*(+xt(t,"octave-change")||0)):0,q=info[p.a.id]||{name:"",abbr:"",prog:0};return{ms,n,cs,cl,tr,q,inst:guessInst(q.name,q.prog,tr,cs)}});
+      const cl=e=>{const s=xt(e,"sign"),l=+xt(e,"line"),o=+xt(e,"clef-octave-change");return s==="percussion"?"P":s==="F"?(o<0?"F8vb":"F"):s==="C"?(l===4?"T":"C"):o<0?"G8vb":o>0?"G8va":"G"},cs=Array.from({length:n},(_,i)=>{const c=xa(f,"clef").find(c=>(+c.a.number||1)===i+1);return c?cl(c):i?"F":"G"});
+      const t=xc(f,"transpose"),tr=t?-(+xt(t,"chromatic")+12*(+xt(t,"octave-change")||0)):0,q=info[p.a.id]||{name:"",abbr:"",prog:0,dr:{}},drum=cs[0]==="P"||q.ch===10,g=c=>c==="P"?"G":c;return drum?{ms,n:1,cs:["P"],cl:()=>undefined,tr:0,q,drum,inst:"drums"}:{ms,n,cs:cs.map(g),cl:e=>g(cl(e)),tr,q,inst:guessInst(q.name,q.prog,tr,cs.map(g))}});
   if(!parts.length||!parts[0].ms.length)throw new Error("xml");
   const S=newScore({insts:parts.map(p=>p.inst),bars:1});delete S.measures[0].bl;S.title=xt(R,"work","work-title")||xt(R,"movement-title");
   for(const c of xa(xc(R,"identification"),"creator")){if(c.a.type==="composer")S.composer=c.s.trim();else if(/lyricist|poet/.test(c.a.type))S.lyricist=c.s.trim()}for(const c of xa(R,"credit"))if(xt(c,"credit-type")==="subtitle")S.subtitle=xt(c,"credit-words");
@@ -1745,25 +1872,29 @@ function readMusicXML(src){
   const f=S.measures[0];f.ts=f.ts||{n:4,d:4};if(f.key==null)f.key=0;f.tempo=f.tempo||{bpm:100,d:4,dots:0,txt:""};const at=attrs(S);
   /* 画面の都合で入れた改行は、多すぎれば使わない */
   if(S.measures.filter(m=>m.brk).length>S.measures.length/6)S.measures.forEach(m=>delete m.brk);
-  parts.forEach((p,pi)=>{let div=1;const vmap={},P=S.parts[pi],openS={},openW={};
+  parts.forEach((p,pi)=>{let div=1;const vmap={},P=S.parts[pi],openS={},openW={},raw={},grace={},tempoWord=/^(rit|rall|riten|accel|string|slargando|allarg)/i,line=(k,o)=>{openW[k]={...o,id:null}},close=(k,si)=>{const o=openW[k],b=raw["s"+si]||raw.lastId;if(o&&o.id&&b)S.spans.push({id:nid(S),type:o.type,a:o.id,b,...(o.txt?{txt:o.txt}:{}),...(SPAN_FAM[o.type]==="tempo"?{to:o.type==="rit"?.7:1.35}:{})});delete openW[k]};
     p.cs.forEach((c,si)=>{if(c!==INST[p.inst].clefs[si])S.measures[0].st[P.id][si].clef=c});
-    p.ms.forEach((x,mi)=>{if(!S.measures[mi])return;const A=at[mi],T=dispTr(P,A.key,false);let t=0,pend={},tup={};const raw={};
+    p.ms.forEach((x,mi)=>{if(!S.measures[mi])return;const A=at[mi],T=dispTr(P,A.key,false);let t=0,pend={},tup={};
+      const read=e=>{const pt=xc(e,"pitch"),up=xc(e,"unpitched");let n;if(p.drum){const ins=xc(e,"instrument"),m=ins&&p.q.dr[ins.a.id];n=m!=null&&drumFromMidi(m)||(up?{p:nearDrum(+xt(up,"display-octave")*7+STEP.indexOf(xt(up,"display-step"))),a:0}:pt?drumFromMidi((+xt(pt,"octave")+1)*12+SEMI[STEP.indexOf(xt(pt,"step"))]+(+xt(pt,"alter")||0)):null);if(!n)return null;n={...n}}
+        else{if(!pt)return null;n=fromDisp({p:+xt(pt,"octave")*7+STEP.indexOf(xt(pt,"step")),a:clamp(Math.round(+xt(pt,"alter")||0),-2,2)},T)}
+        if(xa(e,"tie").some(q=>q.a.type==="start")||xa(xc(e,"notations"),"tied").some(q=>q.a.type==="start"))n.t=1;const ac=p.drum?null:xc(e,"accidental");if(ac&&ac.a.parentheses==="yes")n.ac="paren";else if(ac&&ac.a.cautionary==="yes")n.ac="show";
+        for(const q of xa(e,"notations"))for(const k of xa(q,"technical")){const f=xt(k,"fingering"),s=+xt(k,"string");if(f)n.fg=f.slice(0,3);if(s>0&&TABS[p.inst]&&s<=TABS[p.inst].length){n.s=s;P.tab=1}}return n};
       for(const e of x.c){
         if(e.n==="attributes"){if(xt(e,"divisions"))div=+xt(e,"divisions");if(mi)for(const c of xa(e,"clef")){const si=(+c.a.number||1)-1;if(si<p.n){if(t<1)S.measures[mi].st[P.id][si].clef=p.cl(c);else if(S.measures[mi+1])S.measures[mi+1].st[P.id][si].clef=p.cl(c)}}continue}
         const d=(+xt(e,"duration")||0)*PPQ/div;if(e.n==="backup"){t-=d;continue}if(e.n==="forward"){t+=d;continue}
         const si0=clamp((+xt(e,"staff")||1)-1,0,p.n-1);
         if(e.n==="harmony"){const al=v=>v>0?"#":v<0?"b":"",r=xc(e,"root"),b=xc(e,"bass"),k=xc(e,"kind");if(r)pend.ch=transposeChord(xt(r,"root-step")+al(+xt(r,"root-alter"))+(k&&k.a.text!=null?k.a.text:(XKIND.find(q=>k&&q[1]===k.s.trim())||[""])[0])+(b?"/"+xt(b,"bass-step")+al(+xt(b,"bass-alter")):""),-T.d,-T.c);continue}
         if(e.n==="direction"){for(const y of xa(e,"direction-type")){const dy=xc(y,"dynamics");if(dy&&dy.c[0]){const n=dy.c[0].n;if(DYN_ALL.includes(n)){(pend.dy=pend.dy||{})[si0]=n}else skipped++}
-            const w=xc(y,"words");if(w&&!xc(e,"sound")&&!xc(y,"metronome")&&w.s.trim()&&!xa(e,"direction-type").some(z=>xc(z,"metronome")))pend.tx=w.s.trim();
+            const w=xc(y,"words"),dt=e.c.flatMap(z=>z.n==="direction-type"?z.c:[]),ds=dt.find(z=>z.n==="dashes");if(w&&ds&&ds.a.type==="start"&&tempoWord.test(w.s.trim()))line("d"+(ds.a.number||1),{type:/^(accel|string)/i.test(w.s.trim())?"accel":"rit",txt:/^(rit|accel)\.$/.test(w.s.trim())?"":w.s.trim().slice(0,20)});else if(w&&!xc(e,"sound")&&!xc(y,"metronome")&&w.s.trim()&&!xa(e,"direction-type").some(z=>xc(z,"metronome")))pend.tx=w.s.trim();
+            if(y.c.some(z=>z.n==="dashes"&&z.a.type==="stop"))close("d"+(xc(y,"dashes").a.number||1),si0);const os=xc(y,"octave-shift");if(os){const k="o"+(os.a.number||1);if(os.a.type==="stop")close(k,si0);else if(os.a.type!=="continue")line(k,{type:os.a.type==="up"?"8vb":+os.a.size===15?"15ma":"8va",staff:si0})}const pd=xc(y,"pedal");if(pd){if(pd.a.type==="stop"||pd.a.type==="change")close("p",si0);if(pd.a.type==="start"||pd.a.type==="change")line("p",{type:"ped"})}
             const g=xc(y,"wedge");if(g){const k=(g.a.number||1)+"";if(g.a.type==="stop"){const o=openW[k];if(o&&o.id&&raw.lastId)S.spans.push({id:nid(S),type:o.type,a:o.id,b:raw.lastId});else if(o)o.end=1;delete openW[k]}else if(g.a.type!=="continue")openW[k]={type:g.a.type==="crescendo"?"cresc":"dim",si:si0,id:null}}}continue}
-        if(e.n!=="note")continue;if(xc(e,"grace")||xc(e,"cue")){skipped++;continue}if(xc(e,"unpitched")){skipped++;t+=xc(e,"chord")?0:d;continue}
+        if(e.n!=="note")continue;if(xc(e,"cue")){skipped++;continue}const gk=si0+"/"+(xt(e,"voice")||"1");if(xc(e,"grace")){const g=read(e),q=grace[gk]=grace[gk]||{L:[]};if(!g||xc(e,"chord")||q.L.length>=8){skipped++;continue}delete g.t;q.L.push(g);if(xc(e,"grace").a.slash==="yes")q.s=1;continue}if(xc(e,"unpitched")&&!p.drum){skipped++;t+=xc(e,"chord")?0:d;continue}
         if(xc(e,"chord"))continue;   /* 和音の 2 音目からは、1 音目でまとめて読む */
-        const read=e=>{const pt=xc(e,"pitch");if(!pt)return null;const n=fromDisp({p:+xt(pt,"octave")*7+STEP.indexOf(xt(pt,"step")),a:clamp(Math.round(+xt(pt,"alter")||0),-2,2)},T);if(xa(e,"tie").some(q=>q.a.type==="start")||xa(xc(e,"notations"),"tied").some(q=>q.a.type==="start"))n.t=1;const ac=xc(e,"accidental");if(ac&&ac.a.parentheses==="yes")n.ac="paren";else if(ac&&ac.a.cautionary==="yes")n.ac="show";return n};
         const n=read(e),more=[];for(let q=x.c.indexOf(e)+1;q<x.c.length;q++){const z=x.c[q];if(z.n!=="note"||!xc(z,"chord"))break;const c=read(z);if(c)more.push(c)}
         const vn=xt(e,"voice")||"1",key=si0+"/"+vn;if(!vmap[key]){const used=Object.keys(vmap).filter(k=>k.startsWith(si0+"/")).length;vmap[key]={vi:used}}const vi=vmap[key].vi;if(vi>1){skipped++;t+=d;continue}
-        const ty=+Object.keys(XDUR).find(k=>XDUR[k]===xt(e,"type"))||0,tm=xc(e,"time-modification"),ev=n?{n:[n,...more]}:{r:1};if(n)sortNotes(ev);let dots=xa(e,"dot").length;
+        const ty=+Object.keys(XDUR).find(k=>XDUR[k]===xt(e,"type"))||0,tm=xc(e,"time-modification"),ev=n?{n:[n,...more]}:{r:1};if(n)sortNotes(ev);const G=grace[gk];if(G){if(n){ev.gr=G.L;if(G.s)ev.gs=1}else skipped+=G.L.length;delete grace[gk]}let dots=xa(e,"dot").length;
         if(!n&&(xc(e,"rest").a.measure==="yes"||d>=A.cap-1)&&!pend.ch){t+=d;continue}
-        for(const a of xa(e,"notations"))for(const g of a.c){if(g.n==="fermata")(ev.ar=ev.ar||[]).push("fermata");if(g.n==="arpeggiate")(ev.ar=ev.ar||[]).push("arpeggio");if(["articulations","ornaments","technical"].includes(g.n))for(const y of g.c){const k=Object.keys(XART).find(k=>XART[k][1]===y.n);if(k)(ev.ar=ev.ar||[]).push(k);else skipped++}}
+        for(const a of xa(e,"notations"))for(const g of a.c){if(g.n==="fermata")(ev.ar=ev.ar||[]).push("fermata");if(g.n==="arpeggiate")(ev.ar=ev.ar||[]).push("arpeggio");if(["articulations","ornaments","technical"].includes(g.n))for(const y of g.c){const k=Object.keys(XART).find(k=>XART[k][1]===y.n);if(k)(ev.ar=ev.ar||[]).push(k);else if(!["fingering","string","fret"].includes(y.n))skipped++}}
         for(const y of xa(e,"lyric")){const q=(+y.a.number||1)-1,s=xt(y,"syllabic");if(q<3&&xt(y,"text"))setLyric(ev,q,{t:xa(y,"text").map(z=>z.s).join(""),...(s==="begin"||s==="middle"?{h:1}:{})})}
         if(pend.ch){ev.ch=pend.ch;delete pend.ch}if(pend.tx){ev.tx=pend.tx;delete pend.tx}if(pend.dy&&pend.dy[si0]){ev.dy=pend.dy[si0];delete pend.dy[si0]}if(!n&&e.a["print-object"]==="no")ev.hid=1;
         let id=null;const abs=A.abs+Math.round(t);
@@ -1771,7 +1902,7 @@ function readMusicXML(src){
           let D=cur.d;const stop=xa(xc(e,"notations"),"tuplet").some(q=>q.a.type==="stop");const goal=cur.n*WHOLE/D;if(cur.sum>=goal-1||stop){let tu={i:0,n:cur.n,m:cur.m,d:D};let good=Math.abs(cur.sum-goal)<1;if(!good)for(const z of DURS)if(Math.abs(cur.sum-cur.n*WHOLE/z)<1){tu.d=z;good=true}
             if(good&&cur.n>1&&cur.n<10&&putTuplet(S,pi,si0,vi,cur.t,cur.evs.map(q=>({...q,tu})),true)){}else skipped++;delete tup[key]}}
         else{const len=Math.round(d),near=Math.round(t/GRID)*GRID,t1=Math.abs(near-t)<GRID*.2?near:Math.round(t);/* 長さを丸めて書くソフトのずれを直す */if(ty&&Math.abs(durTicks(ty,dots)-len)<GRID*.2&&okDots(ty,dots)===dots){ev.d=ty;if(dots)ev.dots=dots;const r=putEvent(S,{mi,pi,si:si0,vi,t:t1},ev,{flat:true,grow:false});id=r&&r.id}else if(len>=WHOLE/32)id=putLong(S,at,pi,si0,vi,abs,len,ev);else skipped++}
-        if(id){raw.lastId=id;for(const k in openW)if(!openW[k].id)openW[k].id=id;for(const a of xa(e,"notations"))for(const s of xa(a,"slur")){const k=s.a.number||"1";if(s.a.type==="start")openS[k]=id;else if(s.a.type==="stop"&&openS[k]){if(openS[k]!==id)S.spans.push({id:nid(S),type:"slur",a:openS[k],b:id});delete openS[k]}}}
+        if(id){raw.lastId=raw["s"+si0]=id;for(const k in openW)if(!openW[k].id&&(openW[k].staff==null||openW[k].staff===si0))openW[k].id=id;for(const a of xa(e,"notations"))for(const s of xa(a,"slur")){const k=s.a.number||"1";if(s.a.type==="start")openS[k]=id;else if(s.a.type==="stop"&&openS[k]){if(openS[k]!==id)S.spans.push({id:nid(S),type:"slur",a:openS[k],b:id});delete openS[k]}}}
         t+=d}
     })});
   /* 途中の段だけ変わる調は、最初のパートに合わせる */
@@ -1820,6 +1951,17 @@ function string(f,sr,sec,bright,loss){
   let p=0,ap=0,z=0,prev=0;const M=L+1,k=Math.pow(loss,1);for(let i=0;i<N;i++){const x=d[p],y=k*(.5*x+.5*z);z=x;const o=(1-fr)*prev+fr*y+0;prev=y;b[i]=x;d[p]=fr<.001?prev:o;p=(p+1)%M;ap=o}void ap;return norm(b);
 }
 
+/* 打楽器。種を固定した乱数で作るので、いつも同じ音になる */
+function drumWave(m,sr){
+  let seed=m*7919+13;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2147483648-1},make=(sec,fn)=>{const n=Math.floor(sec*sr),o=new Float32Array(n);for(let i=0;i<n;i++)o[i]=fn(i/sr);return o},
+    hp=(a,fc)=>{const k=Math.exp(-2*Math.PI*fc/sr);let l=0;for(let i=0;i<a.length;i++){l=(1-k)*a[i]+k*l;a[i]-=l}return a},mix=(a,b,g)=>{const n=Math.max(a.length,b.length),o=new Float32Array(n);for(let i=0;i<n;i++)o[i]=(a[i]||0)+(b[i]||0)*g;return o},
+    tone=(sec,f0,f1,fd,ad,click=0)=>{let ph=0;return make(sec,t=>{ph+=2*Math.PI*(f1+(f0-f1)*Math.exp(-t/fd))/sr;return Math.sin(ph)*Math.exp(-t/ad)+(click?rnd()*Math.exp(-t/.002)*click:0)})},
+    metal=(sec,fs,dec,nz)=>{const ph=fs.map(()=>0);return make(sec,t=>{let s=0;for(let k=0;k<fs.length;k++){ph[k]=(ph[k]+fs[k]/sr)%1;s+=ph[k]<.5?1:-1}return(s/fs.length*(1-nz)+rnd()*nz)*Math.exp(-t/dec)})},noise=(sec,ad)=>make(sec,t=>rnd()*Math.exp(-t/ad)),HAT=[2050,3070,4155,5430,6110,8215];let w;
+  switch(m){case 36:w=tone(.45,165,52,.028,.13,.45);break;case 38:w=mix(tone(.3,250,185,.02,.07),hp(noise(.35,.095),1100),1.2);break;case 37:w=mix(tone(.08,1750,1650,.01,.012),hp(noise(.05,.006),2500),.6);break;
+    case 39:w=hp(make(.35,t=>{let e=0;for(const d of[0,.011,.023])if(t>=d)e=Math.max(e,Math.exp(-(t-d)/.006));if(t>=.03)e=Math.max(e,.75*Math.exp(-(t-.03)/.07));return rnd()*e}),900);break;
+    case 42:w=hp(metal(.12,HAT,.028,.5),6500);break;case 44:w=hp(metal(.09,HAT,.018,.6),5200);break;case 46:w=hp(metal(.7,HAT,.2,.5),6000);break;case 43:w=tone(.6,135,88,.05,.17,.12);break;case 47:w=tone(.55,180,122,.045,.15,.12);break;case 50:w=tone(.5,235,166,.04,.13,.12);break;
+    case 49:w=hp(mix(metal(1.9,[1310,2217,3411,4427,5871,7433],.5,.6),noise(.3,.04),.6),3000);break;case 51:w=mix(hp(metal(1.4,[2960,3787,4973,5921,7213,8819],.4,.25),4500),tone(.5,3150,3150,1,.12),.18);break;default:w=hp(mix(tone(.4,562,562,1,.09),tone(.4,845,845,1,.09),1),500)}
+  return norm(w,{36:.95,38:.8,37:.55,39:.6,42:.42,44:.36,46:.42,43:.8,47:.75,50:.72,49:.5,51:.36}[m]||.45)}
 class Player{
   constructor(){this.cx=null;this.on=false;this.rate=1;this.metro=false;this.count=false;this.bufs=new Map();this.waves={};this.mix=[];this.onEnd=()=>{}}
   init(){
@@ -1832,6 +1974,7 @@ class Player{
   buf(k,m){const r=Math.round(m/4)*4,key=k+r;if(!this.bufs.has(key)){const sr=this.cx.sampleRate,d=PLUCKED[k](440*2**((r-69)/12),sr),b=this.cx.createBuffer(1,d.length,sr);b.copyToChannel(d,0);this.bufs.set(key,b)}return[this.bufs.get(key),2**((m-r)/12)]}
   voice(k,m,at,dur,v,to){
     const cx=this.cx,g=cx.createGain();g.connect(to);
+    if(k==="drum"){const key="drum"+m;if(!this.bufs.has(key)){const d=drumWave(m,cx.sampleRate),b=cx.createBuffer(1,d.length,cx.sampleRate);b.copyToChannel(d,0);this.bufs.set(key,b)}const s=cx.createBufferSource();s.buffer=this.bufs.get(key);g.gain.value=.8*(.12+v*v*.95);s.connect(g);s.start(at);return s}
     if(PLUCKED[k]){const[b,r]=this.buf(k,m),s=cx.createBufferSource(),ring=["bell","mallet","timp","harp"].includes(k),f=cx.createBiquadFilter();s.buffer=b;s.playbackRate.value=r;f.type="lowpass";f.frequency.value=Math.min(18000,1200+v*v*11000);const a=.42*(.15+v*v*.95);g.gain.setValueAtTime(a,at);let end=at+b.duration/r;if(!ring){g.gain.setValueAtTime(a,at+dur);g.gain.setTargetAtTime(0,at+dur,.07);end=Math.min(end,at+dur+.5)}s.connect(f).connect(g);s.start(at);s.stop(end);return s}
     const[,atk,rel,cut,vib,amp]=SUSTAIN[k]||SUSTAIN.flute,o=cx.createOscillator(),f=cx.createBiquadFilter(),hz=440*2**((m-69)/12);o.setPeriodicWave(this.wave(SUSTAIN[k]?k:"flute"));o.frequency.value=hz;f.type="lowpass";f.frequency.value=Math.min(16000,hz*cut*(.45+v*.8)+300);
     const a=amp*(.18+v*v*.95),up=Math.min(atk,dur*.4);g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(a,at+up);g.gain.setTargetAtTime(a*.82,at+up,.25);g.gain.setTargetAtTime(0,at+dur,rel/3);o.connect(f).connect(g);
@@ -1854,7 +1997,7 @@ class Player{
   pump(){
     const cx=this.cx,now=cx.currentTime,lim=now+(document.hidden?1.6:.22);
     for(let guard=0;guard<50;guard++){const r=this.runs[this.runs.length-1];while(this.i<this.ev.length){const e=this.ev[this.i],at=r.t0+(e.s-r.s0)/this.rate;if(at>lim)return this.check(now);this.i++;if(at<now-.05)continue;
-          let x;if(e.c){if(!this.metro)continue;x=this.click(Math.max(at,now),e.c===2,this.bus)}else{const n=e.n,d=(tickToSec(this.P,n.t+n.dur)-e.s)/this.rate;x=this.voice(INST[this.S.parts[n.pi].inst].snd,n.m,Math.max(at,now),Math.max(.03,d),n.v,this.gains[n.pi])}
+          let x;if(e.c){if(!this.metro)continue;x=this.click(Math.max(at,now),e.c===2,this.bus)}else{const n=e.n,d=(tickToSec(this.P,noteEnd(n))-e.s)/this.rate;x=this.voice(INST[this.S.parts[n.pi].inst].snd,n.m,Math.max(at,now),Math.max(.03,d),n.v,this.gains[n.pi])}
           this.live.add(x);x.addEventListener("ended",()=>this.live.delete(x))}
       const end=r.t0+(this.B-r.s0)/this.rate;if(!this.lp||this.B-this.A<.05){this.endAt=end;return this.check(now)}if(end>lim)return;this.begin(end,this.A)}}
   check(now){if(!this.lp&&this.i>=this.ev.length&&now>this.endAt+.25){this.stop();this.onEnd()}}
@@ -1866,11 +2009,17 @@ class Player{
    戻り値：波形。大きすぎるときは割れないように下げる */
 async function renderSong(S,P,{sr=48000,tail=1.2,tick=()=>{},signal}={}){
   const len=Math.ceil((P.secs+tail)*sr),cx=new OfflineAudioContext(1,len,sr),pl=new Player();pl.wire(cx);pl.setMix(S.parts);const bus=S.parts.map((p,i)=>{const g=cx.createGain();g.gain.value=pl.mix[i];g.connect(pl.out);return g});
-  const ev=P.notes.map(n=>({n,s:tickToSec(P,n.t),e:tickToSec(P,n.t+n.dur)})).sort((a,b)=>a.s-b.s);let i=0;const put=to=>{for(;i<ev.length&&ev[i].s<to;i++){const{n,s,e}=ev[i];if(pl.mix[n.pi]>0)pl.voice(INST[S.parts[n.pi].inst].snd,n.m,s,Math.max(.03,e-s),n.v,bus[n.pi])}};
+  const ev=P.notes.map(n=>({n,s:tickToSec(P,n.t),e:tickToSec(P,noteEnd(n))})).sort((a,b)=>a.s-b.s);let i=0;const put=to=>{for(;i<ev.length&&ev[i].s<to;i++){const{n,s,e}=ev[i];if(pl.mix[n.pi]>0)pl.voice(INST[S.parts[n.pi].inst].snd,n.m,s,Math.max(.03,e-s),n.v,bus[n.pi])}};
   /* 長い曲でも重くならないように、4 秒ごとに止めて次の音を足す */
   const step=4;if(cx.suspend){put(step*2);for(let t=step;t<len/sr-.05;t+=step)cx.suspend(t).then(()=>{if(signal&&signal.aborted)return;put(t+step*2);tick(t*sr/len);cx.resume()})}else put(Infinity);
   const buf=await Promise.race([cx.startRendering(),new Promise((_,ng)=>signal&&signal.addEventListener("abort",()=>ng(new Error("stop")),{once:true}))]),d=buf.getChannelData(0);let m=0;for(const v of d)m=Math.max(m,Math.abs(v));if(m>.97)for(let j=0;j<d.length;j++)d[j]*=.97/m;return d;
 }
+/* MP3（モノラル）。変換のライブラリは使うときだけ取りに行き、Worker で動かす */
+const LAME={url:"https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/dist/lamejs.iife.js",hash:"sha256-C+IC7BYqowQtXFxOYoitMmz/jOxzEsKJSgqRrS+a7aE="};let lame=null;
+async function encodeMp3(d,sr,kbps,{tick=()=>{},signal}={}){
+  if(!lame){const r=await fetch(LAME.url,{integrity:LAME.hash});if(!r.ok)throw new Error("lame");lame=await r.text()}
+  const code=lame+`;onmessage=e=>{const{d,sr,k}=e.data,E=new lamejs.Mp3Encoder(1,sr,k),N=1152*40;for(let i=0;i<d.length;i+=N){const n=Math.min(N,d.length-i),o=new Int16Array(n);for(let j=0;j<n;j++)o[j]=Math.max(-32768,Math.min(32767,Math.round(d[i+j]*32767)));const m=E.encodeBuffer(o);if(m.length)postMessage({d:new Uint8Array(m)});postMessage({p:Math.min(1,(i+N)/d.length)})}const m=E.flush();if(m.length)postMessage({d:new Uint8Array(m)});postMessage({end:1})}`,url=URL.createObjectURL(new Blob([code],{type:"text/javascript"})),w=new Worker(url),out=[];
+  try{return await new Promise((ok,ng)=>{signal&&signal.addEventListener("abort",()=>ng(new Error("stop")),{once:true});w.onerror=e=>ng(new Error(e.message));w.onmessage=({data:m})=>{if(m.d)out.push(m.d);else if(m.p)tick(m.p);else ok(new Blob(out,{type:"audio/mpeg"}))};w.postMessage({d,sr,k:kbps})})}finally{w.terminate();URL.revokeObjectURL(url)}}
 /* 波形 → WAV（16 ビット） */
 function wavOf(d,sr=48000){const b=new DataView(new ArrayBuffer(44+d.length*2)),s=(o,t)=>[...t].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));s(0,"RIFF");b.setUint32(4,36+d.length*2,true);s(8,"WAVEfmt ");b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,sr,true);b.setUint32(28,sr*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);s(36,"data");b.setUint32(40,d.length*2,true);
   for(let i=0;i<d.length;i++)b.setInt16(44+i*2,Math.round(clamp(d[i],-1,1)*32767),true);return b.buffer}
@@ -1889,14 +2038,14 @@ const COMMON={
 };
 const KEYMAPS={
   flat:{...COMMON,
-    dur1:"1",dur2:"2",dur4:"3",dur8:"4",dur16:"5",dur32:"6","na:64 分音符":"7",rest:"8","na:前打音":"9",durUp:"Alt+Shift+Right",durDown:"Alt+Shift+Left",dot:".",tie:",",
+    dur1:"1",dur2:"2",dur4:"3",dur8:"4",dur16:"5",dur32:"6","na:64 分音符":"7",rest:"8",grace:"9",durUp:"Alt+Shift+Right",durDown:"Alt+Shift+Left",dot:".",tie:",",
     sharp:"=",flat:"-",natural:"0",sharpLast:"Shift+=",flatLast:"Shift+-",naturalLast:"Shift+0",respell:"J",
     tu2:"Shift+2",tu3:"Shift+3",tu4:"Shift+4",tu5:"Shift+5",tu6:"Shift+6",tu7:"Shift+7",tu9:"Shift+9",
     up2:"Alt+2",up3:"Alt+3",up4:"Alt+4",up5:"Alt+5",up6:"Alt+6",up7:"Alt+7",up8:"Alt+8",dn2:"Alt+Shift+2",dn3:"Alt+Shift+3",dn4:"Alt+Shift+4",dn5:"Alt+Shift+5",dn6:"Alt+Shift+6",dn7:"Alt+Shift+7",dn8:"Alt+Shift+8",
     voiceT:"V",voice1:"Shift+V",flip:"K",staffUp:"Ctrl+Shift+Up",staffDown:"Ctrl+Shift+Down",first:"Home",last:"End",goBar:"Ctrl+G",selPart:"Ctrl+A",selAll:"Ctrl+Shift+A",
     cresc:"Shift+, <",dim:"Shift+. >","art:trill":"Shift+T",modeNote:"Ctrl+2",modeArt:"Ctrl+3",modeOrn:"Ctrl+4",modeDyn:"Ctrl+5",
     addBar:"Ctrl+Shift+Enter",brkLine:"Ctrl+Enter",rs:"[",re:"]",resume:"Shift+Space",playStart:"Ctrl+Space",loop:"L",zoom100:"Ctrl+0",fit:"Ctrl+1",full:"Ctrl+Shift+F",panels:"Ctrl+\\",help:"Alt+/ ?",
-    "na:ペダル":"P","na:オッターヴァ":"Ctrl+Shift+8 Ctrl+Shift+9","na:和音記号（ローマ数字）":"Ctrl+Shift+K","na:数字付き低音":"Ctrl+B"},
+    pedal:"P",ottava:"Ctrl+Shift+8",ottavb:"Ctrl+Shift+9","na:和音記号（ローマ数字）":"Ctrl+Shift+K","na:数字付き低音":"Ctrl+B"},
   sibelius:{...COMMON,
     dur1:"Num6",dur2:"Num5",dur4:"Num4",dur8:"Num3",dur16:"Num2",dur32:"Num1",rest:"Num0",dot:"Num.",tie:"NumEnter",natural:"Num7",sharp:"Num8",flat:"Num9","art:accent":"Num/","art:stacc":"Num*","art:tenuto":"Num-",respell:"Enter",brkLine:"Enter",brkPage:"Ctrl+Enter",
     tu2:"Ctrl+2",tu3:"Ctrl+3",tu4:"Ctrl+4",tu5:"Ctrl+5",tu6:"Ctrl+6",tu7:"Ctrl+7",tu9:"Ctrl+9",
@@ -1941,7 +2090,7 @@ function keyFor(set,cmd){const k=keyList(set,cmd)[0];if(k)return keyShow(k);if(s
 /* 一覧。[見出し, [[説明, 操作の並び か 文字], …]]。その割り当てにない操作の行は出さない */
 const KEYROWS=[["入力",[["入力の入り切り",["input"]],["音を置く ／ 和音に足す","A〜G ／ Shift+A〜G"],["音価（全・2 分・4 分・8 分・16 分・32 分）",["dur1","dur2","dur4","dur8","dur16","dur32"]],["音価を長く・短く",["durUp","durDown"]],["付点",["dot"]],["休符",["rest"]],["次の音の ♯・♭・♮（選択中は変える）",["sharp","flat","natural"]],["直前の音の ♯・♭・♮",["sharpLast","flatLast","naturalLast"]],["タイ",["tie"]],["連符（2〜7・9）",["tu2","tu3","tu4","tu5","tu6","tu7","tu9"]],["上に音程を足す（2 度から）",["up2","up3","up4","up5","up6","up7","up8","up9"]],["下に音程を足す（2 度から）",["dn2","dn3","dn4","dn5","dn6","dn7","dn8","dn9"]],["声部 1・2",["voice0","voice1"]],["声部の切り替え ／ 声部 2",["voiceT","voice1"],"voiceT"]]],
 ["編集",[["調に沿って上げる・下げる",["diaUp","diaDown"]],["1 オクターブ上げる・下げる",["octUp","octDown"]],["半音上げる・下げる",["semiUp","semiDown"]],["異名同音に替える",["respell"]],["移調",["transpose"]],["棒の向きを逆にする",["flip"]],["前後の音へ",["prev","next"]],["前後の小節へ",["prevBar","nextBar"]],["パートの最初・最後へ",["first","last"]],["小節番号へ移る",["goBar"]],["上下の段へ",["staffUp","staffDown"]],["和音の中の音を選ぶ",["headUp","headDown"]],["選択を前後に広げる",["extPrev","extNext"]],["選択を小節ごとに広げる",["extPrevBar","extNextBar"]],["選択を上下の段に広げる",["extUp","extDown"]],["今のパートを選択",["selPart"]],["すべてを選択",["selAll"]],["取り消し・やり直し",["undo","redo"]],["切り取り・コピー・貼り付け",["cut","copy","paste"]],["選んだ範囲を後ろにくり返す",["repeat"]],["選んだものを削除",["del","backDel"]]]],
-["記号",[["スラー",["slur"]],["クレッシェンド・デクレッシェンド",["cresc","dim"]],["数字キーの役割：音価・奏法・装飾・強弱",["modeNote","modeArt","modeOrn","modeDyn"]],["トリル",["art:trill"]],["アクセント・スタッカート・テヌート",["art:accent","art:stacc","art:tenuto"]],["歌詞・コードネーム・文字",["ly","ch","tx"]],["音部記号・調号・拍子",["clef","key","ts"]],["線・記号のパレット",["lines","symbols"]],["練習番号",["reh"]],["速度のことば",["tempo"]]]],
+["記号",[["スラー",["slur"]],["クレッシェンド・デクレッシェンド",["cresc","dim"]],["数字キーの役割：音価・奏法・装飾・強弱",["modeNote","modeArt","modeOrn","modeDyn"]],["トリル",["art:trill"]],["アクセント・スタッカート・テヌート",["art:accent","art:stacc","art:tenuto"]],["歌詞・コードネーム・文字",["ly","ch","tx"]],["音部記号・調号・拍子",["clef","key","ts"]],["前打音",["grace"]],["8va・8vb",["ottava","ottavb"]],["ペダル",["pedal"]],["線・記号のパレット",["lines","symbols"]],["練習番号",["reh"]],["速度のことば",["tempo"]]]],
 ["小節とパート",[["小節を後ろに足す",["addBar"]],["小節を末尾に足す",["endBar"]],["小節をまとめて足す",["addBars"]],["小節を削除",["delBars"]],["反復の開始・終了",["rs","re"]],["改行（小節を選んで）",["brkLine"]],["改ページ（小節を選んで）",["brkPage"]],["パートを追加",["addPart"]],["総譜とパート譜の切り替え",["partView"]],["パートと音量",["mixer"]]]],
 ["再生と表示",[["再生・停止",["play"]],["選んだ所から再生",["playFrom"]],["止めた所から再生",["resume"]],["もう一度再生",["replay"]],["先頭へ",["playStart"]],["くり返し再生",["loop"]],["拡大・縮小",["zoomIn","zoomOut"]],["100%",["zoom100"]],["幅に合わせる",["fit"]],["横に流す",["scrollView"]],["全画面",["full"]],["パネルを隠す",["panels"]],["やめる・閉じる",["esc"]],["ショートカット一覧",["help"]]]],
 ["ファイル",[["開く・保存",["open","save"]],["書き出し",["export"]],["印刷",["print"]]]]];
@@ -2105,7 +2254,7 @@ const selIds=()=>uniq(E.sel.map(s=>s.id)),selObjs=()=>selIds().map(i=>E.ix.map.g
 function setSel(list,{bar=null,keep=false}={}){E.sel=list;E.bar=bar;if(!keep)E.anchor=list.length?list[0].id:null;markSel();refresh()}
 const barsOf=()=>{const L=selObjs();if(!L.length)return E.input?[Math.min(E.cur.mi,E.S.measures.length-1),Math.min(E.cur.mi,E.S.measures.length-1)]:null;return[Math.min(...L.map(o=>o.mi)),Math.max(...L.map(o=>{let m=o.mi,e=o.abs+o.dur;while(m+1<E.ix.at.length&&E.ix.at[m+1].abs<e-1)m++;return m}))]};
 const curStaff=()=>{const L=selObjs();return L.length?{pi:L[0].pi,si:L[0].si}:{pi:E.cur.pi,si:E.cur.si}};
-function eventsIn(m0,m1,s0,s1,t0=0,t1=Infinity){const out=[];for(let i=s0;i<=s1;i++){const f=E.L.F[i];if(!f)continue;for(const vi of[0,1])for(const o of E.ix.seq[f.pi+"."+f.si+"."+vi]||[])if(o.mi>=m0&&o.mi<=m1&&o.abs>=t0-1&&o.abs<t1-1)out.push({id:o.e.id})}return out}
+function eventsIn(m0,m1,s0,s1,t0=0,t1=Infinity){const out=[];for(let i=s0;i<=s1;i++){const f=E.L.F[i];if(!f||f.tab)continue;for(const vi of[0,1])for(const o of E.ix.seq[f.pi+"."+f.si+"."+vi]||[])if(o.mi>=m0&&o.mi<=m1&&o.abs>=t0-1&&o.abs<t1-1)out.push({id:o.e.id})}return out}
 function selectBars(m0,m1,s0,s1){setSel(eventsIn(m0,m1,s0,s1),{bar:{m0,m1,s0,s1}})}
 const staffNo=o=>E.L.F.findIndex(f=>f.pi===o.pi&&f.si===o.si);
 function extendTo(id){const a=E.ix.map.get(E.anchor),b=E.ix.map.get(id);if(!a||!b)return setSel([{id}]);const s=[staffNo(a),staffNo(b)].sort((x,y)=>x-y),t0=Math.min(a.abs,b.abs),t1=Math.max(a.abs+a.dur,b.abs+b.dur);setSel(eventsIn(0,1e9,s[0],s[1],t0,t1),{keep:true})}
@@ -2118,7 +2267,8 @@ function step(d,o={}){
   let c=d>0?L[L.length-1]:L[0];if(o.extend){const an=E.ix.map.get(E.anchor)||c;c=L[0]!==an&&L[0].abs<an.abs?L[0]:L[L.length-1];const q=E.ix.seq[c.k],n=q[c.i+d];if(n)extendTo(n.e.id);return reveal()}
   const q=E.ix.seq[c.k];let n;if(o.bar){const mi=clamp(d>0?c.mi+1:c.t>0?c.mi:c.mi-1,0,E.S.measures.length-1);n=q.find(x=>x.mi===mi)||E.ix.seq[c.pi+"."+c.si+".0"].find(x=>x.mi===mi)}else n=q[c.i+d];if(n){setSel([{id:n.e.id}]);hear(n.e,n.pi);reveal()}
 }
-function stepStaff(d){if(E.input){const i=staffNo(E.cur)+d,f=E.L.F[i];if(f){E.cur={...E.cur,pi:f.pi,si:f.si};refresh();drawOver();reveal()}return}const o=selObjs()[0];if(!o)return;const f=E.L.F[staffNo(o)+d];if(!f)return;const q=E.ix.seq[f.pi+"."+f.si+".0"];let n=q[0];for(const x of q)if(x.abs<=o.abs+1)n=x;setSel([{id:n.e.id}]);hear(n.e,n.pi);reveal()}
+const nextStaff=(i,d)=>{do i+=d;while(E.L.F[i]&&E.L.F[i].tab);return E.L.F[i]};
+function stepStaff(d){if(E.input){const f=nextStaff(staffNo(E.cur),d);if(f){E.cur={...E.cur,pi:f.pi,si:f.si};refresh();drawOver();reveal()}return}const o=selObjs()[0];if(!o)return;const f=nextStaff(staffNo(o),d);if(!f)return;const q=E.ix.seq[f.pi+"."+f.si+".0"];let n=q[0];for(const x of q)if(x.abs<=o.abs+1)n=x;setSel([{id:n.e.id}]);hear(n.e,n.pi);reveal()}
 function moveCaret(d,{bar}={}){const c=E.cur,at=E.ix.at,k=c.pi+"."+c.si+"."+c.vi,q=(E.ix.seq[k]||[]).concat(c.vi?E.ix.seq[c.pi+"."+c.si+".0"]:[]);let mi=c.mi,t=c.t;
   if(bar){if(d>0)mi=Math.min(mi+1,E.S.measures.length-1);else if(t<1)mi=Math.max(0,mi-1);t=0}else{const abs=mi<at.length?at[mi].abs+t:total(at);const B=q.flatMap(o=>o.e.mr?Array.from({length:Math.ceil(o.dur/(WHOLE/at[o.mi].ts.d))},(_,i)=>o.abs+i*WHOLE/at[o.mi].ts.d):[o.abs]);B.push(total(at));B.sort((a,b)=>a-b);const n=d>0?B.find(v=>v>abs+1):B.filter(v=>v<abs-1).pop();if(n==null)return;if(n>=total(at)-1){mi=at.length;t=0}else{mi=measureAt(at,n);t=n-at[mi].abs}}
   E.cur={...c,mi,t};drawOver();refresh();reveal()}
@@ -2127,11 +2277,11 @@ function fixCur(){const c=E.cur,at=E.ix?attrs(E.S):[];if(c.pi>=E.S.parts.length|
 /* ---------- 入力 ---------- */
 function setInput(on){E.input=on;ghost=null;E.acc=null;E.rest=false;$("#ed").classList.toggle("input",on);
   if(on){const o=selObjs()[0];if(o)E.cur={mi:o.mi,pi:o.pi,si:o.si,vi:o.vi,t:o.t};else{const f=E.L.F.some(f=>f.pi===E.cur.pi&&f.si===E.cur.si)?E.cur:E.L.F[0];E.cur={...E.cur,pi:f.pi,si:f.si}}E.voice=E.cur.vi;fixCur();if(o&&!o.e.mr){E.dur=o.e.d;E.dots=o.e.dots||0}E.sel=[];reveal()}markSel();refresh();work.focus({preventScroll:true})}
-function hear(e,pi,force){if(!E.sound&&!force||PL.on||!e||!e.n)return;PL.preview(e.n.map(midiOf),E.S.parts[pi].inst)}
+function hear(e,pi,force){if(!E.sound&&!force||PL.on||!e||!e.n)return;PL.preview(e.n.filter(Boolean).map(n=>noteMidi(E.S.parts[pi],n)),E.S.parts[pi].inst)}
 const trAt=(pi,mi)=>dispTr(E.S.parts[pi],E.ix.at[Math.min(mi,E.ix.at.length-1)].key,E.concert);
 /* カーソルの所に、記譜音 ws（空なら休符）を置いて進む */
 function putAt(ws,{chord=false,tie=false}={}){
-  const c=E.cur,T=trAt(c.pi,c.mi),ns=ws.map(w=>fromDisp(w,T)).filter(n=>{const m=midiOf(n);return m>=12&&m<=119});if(ws.length&&!ns.length)return;
+  const c=E.cur,T=trAt(c.pi,c.mi),dr=isDrum(E.S.parts[c.pi]),ns=ws.map(w=>dr?{p:nearDrum(w.p),a:w.a>0&&DRUM[nearDrum(w.p)][1]?1:0}:fromDisp(w,T)).filter(n=>{const m=midiOf(n);return m>=12&&m<=119});if(ws.length&&!ns.length)return;
   let id=null;edit(chord?"和音に足す":ws.length?"音を入力":"休符を入力",S=>{
     if(chord&&E.last){const o=buildIndex(S).map.get(E.last);if(o&&o.e.n){o.e.n.push(...ns);sortNotes(o.e);id=E.last;hear(o.e,o.pi);return}}
     if(c.mi>=S.measures.length)addMeasure(S);
@@ -2150,12 +2300,17 @@ function doAcc(a){if(E.input){E.acc=E.acc===a?null:a;refresh();return}if(!needSe
 function doTie(){if(E.input){const o=E.last&&E.ix.map.get(E.last);if(!o||!o.e.n)return toast("先に音を置いてください");const T=trAt(E.cur.pi,E.cur.mi);putAt(o.e.n.map(n=>toDisp(n,T)),{tie:true});return}if(!needSel())return;let n=0;edit("タイ",S=>{n=toggleTie(S,E.sel)});if(!n)toast("すぐ後ろに同じ高さの音がありません")}
 const needSel=()=>E.sel.length?true:(toast("先に音符か小節を選んでください"),false);
 function doArt(a){if(!needSel())return;let r;edit("奏法",S=>{r=toggleArt(S,selIds(),a)});if(!r)toast("先に音符を選んでください")}
-function doMove(kind,k){if(!needSel())return;edit("音の高さ",S=>movePitch(S,E.sel,kind,k,E.concert));const o=selObjs().find(o=>o.e.n);if(o)hear(E.sel.length===1&&E.sel[0].n!=null?{n:[o.e.n[E.sel[0].n]||o.e.n[0]]}:o.e,o.pi);reveal()}
-function doRespell(){if(!needSel())return;edit("異名同音",S=>eachNote(S,E.sel,(n,o,ix)=>{const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,E.concert),c=fromDisp(respell(toDisp(n,T)),T);n.p=c.p;n.a=c.a}))}
+function doMove(kind,k){if(!needSel())return;edit("音の高さ",S=>movePitch(S,E.sel,kind,k,E.concert));const o=selObjs().find(o=>o.e.n);if(o)hear(E.sel.length===1&&E.sel[0].n!=null?{n:[headOf(o.e,E.sel[0].n)||o.e.n[0]]}:o.e,o.pi);reveal()}
+function doRespell(){if(!needSel())return;edit("異名同音",S=>eachNote(S,E.sel,(n,o,ix)=>{if(isDrum(S.parts[o.pi]))return;const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,E.concert),c=fromDisp(respell(toDisp(n,T)),T);n.p=c.p;n.a=c.a}))}
 function doTuplet(n){
   if(E.input){const c=E.cur;let id=null;edit(n+" 連符",S=>{if(c.mi>=S.measures.length)addMeasure(S);const r=putEvent(S,c,{d:E.dur,dots:E.dots,r:1,hid:1});if(!r)return;const o=buildIndex(S).map.get(r.id);delete o.e.hid;id=makeTuplet(S,r.id,n);if(!id)putEvent(S,c,{d:E.dur,dots:E.dots,r:1});prune(S)});if(id){const e=E.ix.map.get(id).e;E.dur=e.d;E.dots=0;E.cur={...c};refresh();drawOver()}else toast("この長さは "+n+" 連符にできません");return}
   if(!needSel())return;const o=selObjs()[0];let id=null;edit(n+" 連符",S=>{id=makeTuplet(S,o.e.id,n)});if(!id)toast(o.e.mr?"先に音価を決めた音符か休符を選んでください":"この音符は "+n+" 連符にできません");else setSel([{id}])}
 function doVoice(v){E.voice=v;if(E.input){E.cur={...E.cur,vi:v};drawOver()}refresh()}
+/* 前打音。付けたあとは前打音を選んだ状態にし、↑↓ で高さを変えられるようにする */
+function doGrace(slash){const s=E.input&&E.last?[{id:E.last}]:E.sel;if(!s.length)return needSel();let r=null;edit("前打音",S=>{r=addGrace(S,s,slash)});if(!r)return toast("先に音符を選んでください");if(E.input)return;setSel([r]);const o=E.ix.map.get(r.id),h=r.n!=null&&headOf(o.e,r.n);if(h)hear({n:[h]},o.pi)}
+function doFinger(f){if(!needSel())return;let n=0;edit("運指",S=>{const L=[];eachNote(S,E.sel,(x,o)=>{if(o.e.n.includes(x))L.push(x)});const off=!f||L.every(x=>x.fg===f);for(const x of L){if(off)delete x.fg;else x.fg=f}n=L.length});if(!n)toast("先に音符を選んでください")}
+/* 打楽器を選ぶ：入力中は置き、選択中は替える */
+function doDrum(p,a){const w={p,a};if(E.input){if(!isDrum(E.S.parts[E.cur.pi]))return toast("ドラムのパートで入力を始めてください");putAt([w]);return}if(!needSel())return;let n=0;edit("打楽器",S=>eachNote(S,E.sel,(x,o)=>{if(isDrum(S.parts[o.pi])){x.p=p;x.a=a;n++}}));if(!n)return toast("ドラムのパートの音符を選んでください");const o=selObjs().find(o=>o.e.n);if(o)hear({n:[w]},o.pi)}
 function doSpan(type,name){if(!needSel())return;let n;edit(name,S=>{n=addSpan(S,type,selIds())});if(!n)toast("先に音符を 2 つ以上選んでください")}
 function setDyn(d){if(!needSel())return;edit("強弱",S=>{const L=selObjs(),o=L.find(x=>x.e.n)||L[0],e=buildIndex(S).map.get(o.e.id).e;if(e.dy===d||!d)delete e.dy;else e.dy=d})}
 function del(){if(!needSel())return;const s=E.sel;edit("削除",S=>deleteSel(S,s));if(s.some(x=>x.n!=null))setSel(uniq(s.map(x=>x.id)).filter(i=>E.ix.map.has(i)).map(id=>({id})))}
@@ -2165,7 +2320,7 @@ function after(r){if(r.lost)toast(`${r.lost} 個は置けませんでした（�
 function repeatSel(){if(!needSel())return;const c=copySel(E.S,selIds()),L=selObjs(),f=E.L.F[Math.min(...L.map(staffNo))],end=Math.min(...L.map(o=>o.abs))+c.len;let r;edit("くり返す",S=>{r=pasteAt(S,c,f.pi,f.si,end)});after(r)}
 const selAll=()=>selectBars(0,E.S.measures.length-1,0,E.L.F.length-1);
 const barEdit=(label,fn)=>{const b=barsOf();if(!b)return toast("先に音符か小節を選んでください");edit(label,S=>fn(S,b[0],b[1]));};
-function setClef(c){const f=curStaff();barEdit("音部記号",(S,a)=>{const p=S.parts[f.pi],cell=S.measures[a].st[p.id][f.si];cell.clef=c;if(a>0&&clefAt(S,p,f.si,a-1)===c)delete cell.clef;else if(a===0&&INST[p.inst].clefs[f.si]===c)delete cell.clef})}
+function setClef(c){const f=curStaff();if(isDrum(E.S.parts[f.pi]))return toast("ドラム譜の音部記号は変えられません");barEdit("音部記号",(S,a)=>{const p=S.parts[f.pi],cell=S.measures[a].st[p.id][f.si];cell.clef=c;if(a>0&&clefAt(S,p,f.si,a-1)===c)delete cell.clef;else if(a===0&&INST[p.inst].clefs[f.si]===c)delete cell.clef})}
 function setKey(k){const b=barsOf()||[0,0];edit("調号",S=>setBarAttr(S,b[0],"key",k))}
 function setTS(ts,len){const b=barsOf()||[0,0];let lost;edit("拍子",S=>{lost=setTimeSig(S,b[0],ts,len)});if(lost)toast(`小節線をまたぐ連符 ${lost} 個を休符にしました`)}
 function setTempo(t){const b=barsOf()||[0,0];edit("テンポ",S=>setBarAttr(S,b[0],"tempo",t))}
@@ -2193,30 +2348,30 @@ async function pourDialog(){const o=selObjs().find(o=>o.e.n);if(!o)return toast(
 const pt=e=>{const b=e.target.closest&&e.target.closest(".paper")||pageEls.map(p=>p.box).find(b=>{const r=b.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom});if(!b)return null;const r=b.getBoundingClientRect(),k=pxmm();return{page:+b.dataset.page,x:(e.clientX-r.left)/k,y:(e.clientY-r.top)/k}};
 function hitAt(p,tol=0){let best=null,bs=1e9;for(const[id,b]of E.L.ev){if(b.page!==p.page)continue;const inb=q=>p.x>=q[0]-tol&&p.x<=q[2]+tol&&p.y>=q[1]-tol&&p.y<=q[3]+tol;if(b.heads)for(const h of b.heads)if(inb(h.box))return{id,n:h.n,head:true};if(inb(b.box)){const a=(b.box[2]-b.box[0])*(b.box[3]-b.box[1]);if(a<bs){bs=a;best={id}}}}return best}
 /* 入力中：点に近い、置ける位置 */
-function snapAt(p){const q=locate(E.L,p.page,p.x,p.y);if(!q)return null;const vi=E.voice,seq=(E.ix.seq[q.f.pi+"."+q.f.si+"."+vi]||[]).filter(o=>o.mi===q.mi),base=seq.length?seq:[{t:0,dur:q.bar.cap,e:{r:1,mr:1}}],g=Math.min(PPQ,durTicks(E.dur,0)),c=[];for(const o of base){c.push(o.t);if(o.e.r&&!o.e.tu)for(let t=Math.ceil((o.t+1)/g)*g;t<o.t+o.dur-1;t+=g)c.push(t)}
+function snapAt(p){const q=locate(E.L,p.page,p.x,p.y);if(!q||q.f.tab)return null;const vi=E.voice,seq=(E.ix.seq[q.f.pi+"."+q.f.si+"."+vi]||[]).filter(o=>o.mi===q.mi),base=seq.length?seq:[{t:0,dur:q.bar.cap,e:{r:1,mr:1}}],g=Math.min(PPQ,durTicks(E.dur,0)),c=[];for(const o of base){c.push(o.t);if(o.e.r&&!o.e.tu)for(let t=Math.ceil((o.t+1)/g)*g;t<o.t+o.dur-1;t+=g)c.push(t)}
   let best=null,bd=1e9;for(const t of c){const x=xAt(E.L,q.mi,t).x,d=Math.abs(p.x-x-.6*E.L.sp);if(d<bd){bd=d;best={t,x}}}return{...q,...best,at:base.find(o=>Math.abs(o.t-best.t)<1)}}
 let drag=null;
 work.addEventListener("pointerdown",e=>{
   if(e.button===1||e.target.closest(".inl"))return;closeInline(true);work.focus({preventScroll:true});const p=pt(e);if(e.button===2)return;if(!p){if(!E.input)setSel([]);return}
   if(E.input){if(e.pointerType==="touch")return;placeAt(p);return}
   const h=hitAt(p,e.pointerType==="touch"?1:0);if(e.pointerType==="touch"){drag={touch:true,x:e.clientX,y:e.clientY,p,h};return}
-  if(h){if(e.shiftKey&&E.anchor){extendTo(h.id);return}const o=E.ix.map.get(h.id),multi=h.head&&o.e.n.length>1,mine=E.sel.some(s=>s.id===h.id&&(s.n==null||s.n===h.n));if(!mine||E.sel.length===1&&multi){setSel([multi?{id:h.id,n:h.n}:{id:h.id}])}hear(multi?{n:[o.e.n[h.n]]}:o.e,o.pi);if(h.head){drag={k:0,y:e.clientY,orig:snap("",E.hist[E.hp]),pid:e.pointerId};work.setPointerCapture(e.pointerId)}return}
+  if(h){if(e.shiftKey&&E.anchor){extendTo(h.id);return}const o=E.ix.map.get(h.id),multi=h.head&&(h.n<0||o.e.n.length>1),mine=E.sel.some(s=>s.id===h.id&&(s.n==null||s.n===h.n));if(!mine||E.sel.length===1&&multi){setSel([multi?{id:h.id,n:h.n}:{id:h.id}])}hear(multi?{n:[headOf(o.e,h.n)]}:o.e,o.pi);if(h.head){drag={k:0,y:e.clientY,orig:snap("",E.hist[E.hp]),pid:e.pointerId};work.setPointerCapture(e.pointerId)}return}
   drag={mq:p,x:e.clientX,y:e.clientY,shift:e.shiftKey,pid:e.pointerId};work.setPointerCapture(e.pointerId);
 });
-function placeAt(p){const q=snapAt(p);if(!q||!q.inStaff&&Math.abs(q.step-4)>14)return;E.cur={mi:q.mi,pi:q.f.pi,si:q.f.si,vi:E.voice,t:q.t};if(E.rest){putAt([]);return}const w={p:q.w.p,a:E.acc!=null?E.acc:q.w.a},o=q.at&&q.at.e;
+function placeAt(p){const q=snapAt(p);if(!q||!q.inStaff&&Math.abs(q.step-4)>14)return;E.cur={mi:q.mi,pi:q.f.pi,si:q.f.si,vi:E.voice,t:q.t};if(E.rest){putAt([]);return}const oc=octOf(E.ix,q.f.pi,q.f.si,E.ix.at[q.mi].abs+q.t),w={p:q.w.p+oc,a:E.acc!=null?E.acc:q.w.a},o=q.at&&q.at.e;
   if(o&&o.n&&o.d===E.dur&&(o.dots||0)===E.dots){E.last=o.id;const c={...E.cur};putAt([w],{chord:true});E.cur=c;moveCaret(1);return}putAt([w])}
 work.addEventListener("pointermove",e=>{
   if(!drag){if(E.input&&e.pointerType!=="touch"){const p=pt(e),q=p&&snapAt(p);ghost=q&&Math.abs(q.step-4)<=14?{page:p.page,x:q.x,y0:q.sys.ys[q.st],step:q.step}:null;drawOver()}return}
   if(drag.touch)return;
   if(drag.mq){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5&&!mq)return;const r=pageEls[drag.mq.page].box.getBoundingClientRect(),k=pxmm();mq={page:drag.mq.page,x0:drag.mq.x,y0:drag.mq.y,x1:(e.clientX-r.left)/k,y1:(e.clientY-r.top)/k};drawOver();return}
-  const k=-Math.round((e.clientY-drag.y)/(E.L.sp*pxmm()/2));if(k===drag.k)return;restore(drag.orig);drag.k=k;if(k)movePitch(E.S,E.sel,"dia",k,E.concert);relayout();markSel();const o=selObjs().find(o=>o.e.n);if(o)hear(E.sel[0].n!=null&&o.e.n[E.sel[0].n]?{n:[o.e.n[E.sel[0].n]]}:o.e,o.pi)});
+  const k=-Math.round((e.clientY-drag.y)/(E.L.sp*pxmm()/2));if(k===drag.k)return;restore(drag.orig);drag.k=k;if(k)movePitch(E.S,E.sel,"dia",k,E.concert);relayout();markSel();const o=selObjs().find(o=>o.e.n);if(o){const h=E.sel[0].n!=null&&headOf(o.e,E.sel[0].n);hear(h?{n:[h]}:o.e,o.pi)}});
 /* ドラッグの途中で、始めの状態に戻す */
 function restore(s){const h=JSON.parse(s.head);E.S.spans=h.spans;E.S.measures=s.ms.map((m,i)=>JSON.stringify(E.S.measures[i])===m?E.S.measures[i]:JSON.parse(m));E.ix=buildIndex(E.S)}
 function endDrag(e,cancel){const d=drag;drag=null;if(!d)return;
-  if(d.touch){if(!cancel&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<10){if(d.h){const o=E.ix.map.get(d.h.id);setSel([d.h.head&&o.e.n.length>1?{id:d.h.id,n:d.h.n}:{id:d.h.id}]);hear(o.e,o.pi)}else clickEmpty(d.p,false)}return}
+  if(d.touch){if(!cancel&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<10){if(d.h){const o=E.ix.map.get(d.h.id);setSel([d.h.head&&(d.h.n<0||o.e.n.length>1)?{id:d.h.id,n:d.h.n}:{id:d.h.id}]);hear(o.e,o.pi)}else clickEmpty(d.p,false)}return}
   if(d.mq){if(mq){const x0=Math.min(mq.x0,mq.x1),x1=Math.max(mq.x0,mq.x1),y0=Math.min(mq.y0,mq.y1),y1=Math.max(mq.y0,mq.y1),pg=mq.page;mq=null;const L=[];if(!cancel)for(const[id,b]of E.L.ev)if(b.page===pg){const c=b.heads?b.heads[0].box:b.box,x=(c[0]+c[2])/2,y=(c[1]+c[3])/2;if(x>=x0&&x<=x1&&y>=y0&&y<=y1)L.push({id})}setSel(L)}else if(!cancel)clickEmpty(d.mq,d.shift);return}
   if(cancel&&d.k){restore(d.orig);relayout();markSel()}else if(d.k)commit("音の高さ")}
-function clickEmpty(p,shift){const q=locate(E.L,p.page,p.x,p.y);if(!q||q.step<-4||q.step>12)return setSel([]);const b=E.bar;if(shift&&b)selectBars(Math.min(b.m0,q.mi),Math.max(b.m1,q.mi),Math.min(b.s0,q.st),Math.max(b.s1,q.st));else selectBars(q.mi,q.mi,q.st,q.st)}
+function clickEmpty(p,shift){const q=locate(E.L,p.page,p.x,p.y);if(!q||q.step<-4||q.step>12)return setSel([]);if(E.L.F[q.st].tab)q.st--;const b=E.bar;if(shift&&b)selectBars(Math.min(b.m0,q.mi),Math.max(b.m1,q.mi),Math.min(b.s0,q.st),Math.max(b.s1,q.st));else selectBars(q.mi,q.mi,q.st,q.st)}
 work.addEventListener("pointerup",e=>{if(E.input&&e.pointerType==="touch"&&!drag){const p=pt(e);if(p)placeAt(p);return}endDrag(e,false)});work.addEventListener("pointercancel",e=>endDrag(e,true));
 work.addEventListener("pointerleave",()=>{if(ghost){ghost=null;drawOver()}});
 work.addEventListener("dblclick",e=>{const p=pt(e),h=p&&!E.input&&hitAt(p);if(h)setSel([{id:h.id}])});
@@ -2246,7 +2401,7 @@ function follow(){
 let midi=null;const held=new Set();
 async function toggleMidi(){if(midi){for(const i of midi.inputs.values())i.onmidimessage=null;midi=null;return toast("MIDI キーボード：オフ")}if(!navigator.requestMIDIAccess)return toast("このブラウザは MIDI キーボードに対応していません（Chrome か Edge で使えます）",true);
   try{midi=await navigator.requestMIDIAccess()}catch(e){return toast("MIDI キーボードを使えませんでした（ブラウザの許可を確認してください）",true)}const bind=()=>{for(const i of midi.inputs.values())i.onmidimessage=onMidi};bind();midi.onstatechange=()=>midi&&bind();toast(midi.inputs.size?"MIDI キーボード：オン":"MIDI キーボードが見つかりません（つなぐと使えます）")}
-function onMidi(e){const[s,m,v]=e.data,c=s&240;if(c===128||c===144&&!v){held.delete(m);return}if(c!==144||E.S==null||$("#ed").hidden)return;const chord=held.size>0;held.add(m);if(!E.input){PL.preview([m],E.S.parts[curStaff().pi].inst,v/127);return}const cu=E.cur,T=trAt(cu.pi,cu.mi);putAt([spell(m+T.c,T.key)],{chord})}
+function onMidi(e){const[s,m,v]=e.data,c=s&240;if(c===128||c===144&&!v){held.delete(m);return}if(c!==144||E.S==null||$("#ed").hidden)return;const chord=held.size>0;held.add(m);const dp=E.S.parts[E.input?E.cur.pi:curStaff().pi];if(isDrum(dp)){const d=drumFromMidi(m);if(!d)return;if(!E.input)PL.preview([drumInfo(d)[0]],dp.inst,v/127);else putAt([d],{chord});return}if(!E.input){PL.preview([m],E.S.parts[curStaff().pi].inst,v/127);return}const cu=E.cur,T=trAt(cu.pi,cu.mi);putAt([spell(m+T.c,T.key)],{chord})}
 
 /* =========================================================
    道具の帯・パネル・メニュー・キー・起動画面・保存
@@ -2280,16 +2435,17 @@ function tupletMenu(){const o=!E.input&&selObjs()[0];return[...[3,2,4,5,6,7,9].m
 const press=(id,v)=>{const b=$("#"+id);if(b)b.setAttribute("aria-pressed",String(!!v))};
 function refreshBar(){
   if(!E.S)return;const L=selObjs(),e=E.input?null:L.length?L[0].e:null,d=e?(e.mr?0:e.d):E.dur,dt=e?e.dots||0:E.dots;press("tIn",E.input);for(const x of DURS)press("tD"+x,x===d);press("tDot",dt);press("tRest",E.input?E.rest:e&&e.r);press("tTie",e&&e.n&&e.n.some(n=>n.t));
-  let al=null;if(E.input)al=E.acc;else if(L.length===1&&e.n&&(e.n.length===1||E.sel[0].n!=null)){const n=e.n[E.sel[0].n||0];if(n)al=toDisp(n,trAt(L[0].pi,L[0].mi)).a}for(const[a]of ACC_NAME)press("tA"+a,a===al);
+  let al=null;if(E.input)al=E.acc;else if(L.length===1&&e.n&&(e.n.length===1||E.sel[0].n!=null)){const n=headOf(e,E.sel[0].n??0);if(n)al=toDisp(n,trAt(L[0].pi,L[0].mi)).a}for(const[a]of ACC_NAME)press("tA"+a,a===al);
   const ar=(L[0]&&L[0].e.ar)||[];for(const a of["stacc","tenuto","accent","marcato","fermata"])press("tR"+a,ar.includes(a));const v=E.input?E.cur.vi:L.length?L[0].vi:E.voice;press("tV0",v===0);press("tV1",v===1);
   press("tLoop",E.loop);press("tMet",PL.metro);const p=$("#tPlay"),on=PL.on;p.innerHTML=`<svg class="i" aria-hidden="true"><use href="#i-${on?"pause":"play"}"/></svg>`;p.setAttribute("aria-label",on?"停止":"再生");p.dataset.label=on?"停止":"再生";p.title=ttl(p.dataset.label,"play");$("#tRate").textContent=Math.round(PL.rate*100)+"%";
   if(!on){const s=E.resume||0;$("#tm").textContent=s?clock(perform(E.S),s):"0:00"}
 }
 
 /* ---------- 状態の帯 ---------- */
+const noteName=(n,o)=>isDrum(E.S.parts[o.pi])?drumInfo(n)[1]:pitchName(toDisp(n,trAt(o.pi,o.mi)));
 function refreshStatus(){
   const L=selObjs(),at=E.ix.at;let p="",s="";if(E.input){const c=E.cur,a=at[Math.min(c.mi,at.length-1)],beat=WHOLE/a.ts.d;p=`${c.mi<at.length?a.num:a.num+1} 小節 ${+(c.t/beat+1).toFixed(2)} 拍`;s=`入力　${E.S.parts[c.pi].name}　声部 ${c.vi+1}`}
-  else if(L.length){const o=L[0],a=at[o.mi],b=barsOf();p=b[0]===b[1]?`${a.num} 小節`+(L.length===1&&!o.e.mr?` ${+(o.t/(WHOLE/a.ts.d)+1).toFixed(2)} 拍`:""):`${a.num}〜${at[b[1]].num} 小節`;const nn=L.reduce((t,o)=>t+(o.e.n?o.e.n.length:0),0);s=L.length===1?(o.e.n?(E.sel[0].n!=null&&o.e.n[E.sel[0].n]?[o.e.n[E.sel[0].n]]:o.e.n).map(n=>pitchName(toDisp(n,trAt(o.pi,o.mi)))).join(" "):"休符"):nn?`${nn} 個の音符`:"休符"}
+  else if(L.length){const o=L[0],a=at[o.mi],b=barsOf();p=b[0]===b[1]?`${a.num} 小節`+(L.length===1&&!o.e.mr?` ${+(o.t/(WHOLE/a.ts.d)+1).toFixed(2)} 拍`:""):`${a.num}〜${at[b[1]].num} 小節`;const nn=L.reduce((t,o)=>t+(o.e.n?o.e.n.length:0),0);s=L.length===1?(o.e.n?(E.sel[0].n!=null&&headOf(o.e,E.sel[0].n)?[headOf(o.e,E.sel[0].n)]:o.e.n).map(n=>noteName(n,o)).join(" ")+(E.sel[0].n<0?"（前打音）":""):"休符"):nn?`${nn} 個の音符`:"休符"}
   else p=`${E.S.measures.length} 小節`;$("#sPos").textContent=p;$("#sSel").textContent=s;$("#sView").textContent=(E.part==null?"総譜":E.S.parts[E.part].name)+(E.S.parts.some(p=>INST[p.inst].tr[1]%12)?"　"+(E.concert?"実音":"移調譜"):"")+(KB.mode==="modeNote"?"":"　数字キー："+MODE_NAME[KB.mode][0]);
 }
 
@@ -2297,7 +2453,7 @@ function refreshStatus(){
 let leftKey="";
 const MODE_NAME={modeNote:["音価"],modeArt:["奏法","p-art"],modeOrn:["装飾","p-art"],modeDyn:["強弱","p-dyn"]};
 function refreshLeft(force){
-  const S=E.S,key=E.tab+JSON.stringify(S.parts.map(p=>[p.id,p.inst,p.name,p.mute,p.solo]))+E.part+(E.tab==="parts"&&selObjs()[0]?selObjs()[0].pi:"");if(key===leftKey&&!force)return;leftKey=key;$$("#lTabs .tab").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.t===E.tab)));const B=$("#lBody"),st=B.scrollTop;B.replaceChildren(E.tab==="parts"?partsPanel():marksPanel());B.scrollTop=st;
+  const S=E.S,key=E.tab+JSON.stringify(S.parts.map(p=>[p.id,p.inst,p.name,p.mute,p.solo]))+E.part+(E.tab==="parts"?selObjs()[0]?selObjs()[0].pi:"":isDrum(S.parts[curStaff().pi])?"d":"");if(key===leftKey&&!force)return;leftKey=key;$$("#lTabs .tab").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.t===E.tab)));const B=$("#lBody"),st=B.scrollTop;B.replaceChildren(E.tab==="parts"?partsPanel():marksPanel());B.scrollTop=st;
   $("#lTools").replaceChildren(E.tab==="parts"?el("button",{class:"ib sm",type:"button","aria-label":"パートを追加",title:"パートを追加",html:'<svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>',onclick:addPartDlg}):"");
 }
 $$("#lTabs .tab").forEach(b=>b.addEventListener("click",()=>{E.tab=b.dataset.t;refreshLeft()}));
@@ -2307,7 +2463,7 @@ function partsPanel(){const S=E.S,cur=selObjs()[0];return el("div",null,S.parts.
   const more=el("button",{class:"ib sm",type:"button","aria-label":p.name+"の操作",title:"操作",html:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.500"/></svg>'});menuButton(more,()=>partMenu(i,nm));const ms=(t,k,l)=>el("button",{class:"ib sm ms",type:"button","aria-pressed":String(!!p[k]),"aria-label":p.name+"を"+l,title:l,onclick:()=>{p[k]=!p[k];mixChange()}},t);
   return el("div",{class:"part"+(cur&&cur.pi===i?" on":"")+(p.mute?" off":"")},el("div",{class:"h"},nm,ms("M","mute","ミュート"),ms("S","solo","ソロ"),more),slider("音量",Math.round(p.vol*100),{def:80,fn:v=>{p.vol=v/100;PL.setMix(S.parts);saveSoon()}}))}),el("p",{class:"hint",style:"font-size:12px"},"名前を押すと、そのパートを選びます。"))}
 function renamePart(i,nm){const p=E.S.parts[i],t=tf(p.name,()=>{},{"aria-label":"パートの名前"});t.addEventListener("blur",()=>{const v=t.value.trim();if(v&&v!==p.name)edit("パートの名前",S=>{S.parts[i].name=v});leftKey="";refreshLeft()});nm.replaceWith(t);t.focus();t.select()}
-function partMenu(i,nm){const S=E.S,n=S.parts.length;return[["楽器を変更…","",()=>changeInstDlg(i)],["名前を変更","",()=>renamePart(i,nm)],["略称を変更…","",async()=>{const x=inp(S.parts[i].abbr,{"data-focus":true});if(await dialog({title:"略称を変更",body:field("2 段目から出す名前",x),okText:"変更する",cls:"confirm"}))edit("略称",S=>{S.parts[i].abbr=x.value.trim()})}],"-",["上へ","",()=>movePart(i,-1),{off:i===0}],["下へ","",()=>movePart(i,1),{off:i===n-1}],"-",["このパートだけ表示","",()=>setView({part:E.part===i?null:i,sel:[]}),{on:E.part===i}],"-",["削除","",()=>{edit("パートを削除",S=>removePart(S,i));},{off:n<2}]]}
+function partMenu(i,nm){const S=E.S,n=S.parts.length;return[["楽器を変更…","",()=>changeInstDlg(i)],["名前を変更","",()=>renamePart(i,nm)],["略称を変更…","",async()=>{const x=inp(S.parts[i].abbr,{"data-focus":true});if(await dialog({title:"略称を変更",body:field("2 段目から出す名前",x),okText:"変更する",cls:"confirm"}))edit("略称",S=>{S.parts[i].abbr=x.value.trim()})}],"-",["上へ","",()=>movePart(i,-1),{off:i===0}],["下へ","",()=>movePart(i,1),{off:i===n-1}],"-",...(TABS[S.parts[i].inst]?[["TAB 譜を付ける","",()=>edit("TAB 譜",S=>{const p=S.parts[i];if(p.tab)delete p.tab;else p.tab=1}),{on:!!S.parts[i].tab}]]:[]),["このパートだけ表示","",()=>setView({part:E.part===i?null:i,sel:[]}),{on:E.part===i}],"-",["削除","",()=>{edit("パートを削除",S=>removePart(S,i));},{off:n<2}]]}
 const movePart=(i,d)=>edit("パートの並べ替え",S=>{const[p]=S.parts.splice(i,1);S.parts.splice(i+d,0,p)});
 const instOpts=()=>INST_GROUPS.map(([g,en,o])=>({group:g,list:Object.keys(o).map(k=>[k,o[k][0]])}));
 async function addPartDlg(){const s=sel(instOpts(),"flute",null,"in");if(await dialog({title:"パートを追加",body:field("楽器",s),okText:"追加する",cls:"confirm"})){E.part=null;edit("パートを追加",S=>addPart(S,s.value))}}
@@ -2317,15 +2473,18 @@ function marksPanel(){
   const pal=(...b)=>el("div",{class:"pal"},b),t=(label,html,fn)=>{const b=tool(null,label,"",html,fn);b.removeAttribute("aria-pressed");return b},ch=(l,fn,title)=>el("button",{class:"chip",type:"button",title:title||null,onclick:fn},l);
   const lines=(d,g=[])=>gsvg(g,[-2.6,-.6,5.2,5.2],`<g stroke="currentColor" stroke-width=".13" opacity=".5"><path d="M-2.400 0h4.800M-2.400 1h4.800M-2.400 2h4.800M-2.400 3h4.800M-2.400 4h4.800"/></g>${d}`),bar=(k,b)=>{const o=[];const v=(x,w)=>o.push(`<path d="M${x} 0V4" stroke="currentColor" stroke-width="${w}"/>`),dt=x=>o.push(`<circle cx="${x}" cy="1.5" r=".22"/><circle cx="${x}" cy="2.5" r=".22"/>`);b(v,dt);return lines(o.join(""))};
   const bl=(k,l,b)=>t(l,bar(k,b),()=>barEdit("小節線",(S,a,z)=>{k==="single"?delete S.measures[z].bl:S.measures[z].bl=k;delete S.measures[z].re}));
+  const drum=isDrum(E.S.parts[curStaff().pi]);
   return el("div",{class:"accs"},
-    section("p-clef","音部記号","Clef",pal(Object.entries(CLEFS).map(([k,c])=>t(c.name,gsvg([[c.g,-1.35,c.y-2,1]],[-3.6,-3.9,7.2,7.8]),()=>setClef(k))))),
+    drum?section("p-drum","打楽器","Drums",[el("div",{class:"chips"},DRUM_POS.slice().reverse().flatMap(p=>DRUM[p].map((d,a)=>ch(d[1],()=>doDrum(p,a))))),el("p",{class:"hint",style:"font-size:12px"},"入力中は押したものを置き、選んでいるときは替えます。")]):null,
+    drum?null:section("p-clef","音部記号","Clef",pal(Object.entries(CLEFS).filter(([k])=>k!=="P").map(([k,c])=>t(c.name,gsvg([[c.g,-1.35,c.y-2,1]],[-3.6,-3.9,7.2,7.8]),()=>setClef(k))))),
     section("p-key","調号","Key",el("div",{class:"chips"},[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(k=>ch(KEY_NAMES[k][0],()=>setKey(k),`${k?(k>0?"♯":"♭")+" "+Math.abs(k)+" つ":"調号なし"}（${KEY_NAMES[k].join(" ／ ")}）`))),{open:false}),
     section("p-ts","拍子","Time",el("div",{class:"chips"},[[4,4],[3,4],[2,4],[2,2],[6,8],[3,8],[9,8],[12,8],[5,4],[7,8]].map(([n,d])=>ch(n+"/"+d,()=>setTS({n,d}))),ch("C",()=>setTS({n:4,d:4,sym:"c"}),"4/4 を C で書く"),ch("¢",()=>setTS({n:2,d:2,sym:"cut"}),"2/2 を ¢ で書く"),ch("その他…",tsDialog)),{open:false}),
     section("p-bar","小節線と反復","Barline",[pal(bl("single","普通の小節線",v=>v(0,.16)),bl("double","複縦線",v=>{v(-.3,.16);v(.3,.16)}),bl("final","終止線",v=>{v(-.4,.16);v(.3,.5)}),t(ttl("反復開始","rs"),bar(0,(v,d)=>{v(-.8,.5);v(-.1,.16);d(.5)}),()=>doRepeat(false)),t(ttl("反復終了","re"),bar(0,(v,d)=>{d(-.5);v(.1,.16);v(.8,.5)}),()=>doRepeat(true)),t("セーニョ",gico("segno",4.6),()=>setMark("segno")),t("コーダ",gico("coda",5.2),()=>setMark("coda"))),
       el("div",{class:"chips",style:"margin-top:8px"},ch("1.",()=>setVolta([1]),"1 番かっこ"),ch("2.",()=>setVolta([2]),"2 番かっこ"),ch("To Coda",()=>setMark("tocoda")),ch("Fine",()=>setMark("fine")),Object.entries({dc:"D.C.",dcfine:"D.C. al Fine",dccoda:"D.C. al Coda",ds:"D.S.",dsfine:"D.S. al Fine",dscoda:"D.S. al Coda"}).map(([k,l])=>ch(l,()=>barEdit("ジャンプ",(S,a,b)=>{const m=S.measures[b];m.jump=m.jump===k?undefined:k}))))]),
     section("p-dyn","強弱","Dynamics",[pal(["ppp","pp","p","mp","mf","f","ff","fff","fp","sf","sfz","rfz"].map(d=>{let x=0;const g=[...d].map(c=>{const r=[DYN_G[c],x,0,1];x+=GW(DYN_G[c]);return r}),s=Math.max(3.6,x+.6);return t(d,gsvg(g.map(q=>[q[0],q[1]-x/2,.5,1]),[-s/2,-s/2,s,s]),()=>setDyn(d))}))]),
-    section("p-line","線","Lines",pal(t(ttl("スラー","slur"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M-2 .8C-1 -1 1 -1 2 .8C1 -.6 -1 -.6 -2 .8Z"/></svg>',()=>doSpan("slur","スラー")),t(ttl("クレッシェンド","cresc"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M2-.9L-2 0L2 .9" fill="none" stroke="currentColor" stroke-width=".16"/></svg>',()=>doSpan("cresc","クレッシェンド")),t(ttl("デクレッシェンド","dim"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M-2-.9L2 0L-2 .9" fill="none" stroke="currentColor" stroke-width=".16"/></svg>',()=>doSpan("dim","デクレッシェンド")))),
-    section("p-art","奏法と装飾","Articulations",pal(Object.keys(ART_NAME).map(a=>t(ttl(ART_NAME[a][0],"art:"+a),artIcon(a),()=>doArt(a))))),
+    section("p-line","線","Lines",pal(t(ttl("スラー","slur"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M-2 .8C-1 -1 1 -1 2 .8C1 -.6 -1 -.6 -2 .8Z"/></svg>',()=>doSpan("slur","スラー")),t(ttl("クレッシェンド","cresc"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M2-.9L-2 0L2 .9" fill="none" stroke="currentColor" stroke-width=".16"/></svg>',()=>doSpan("cresc","クレッシェンド")),t(ttl("デクレッシェンド","dim"),'<svg class="g" viewBox="-2.6 -2.6 5.2 5.2" aria-hidden="true"><path d="M-2-.9L2 0L-2 .9" fill="none" stroke="currentColor" stroke-width=".16"/></svg>',()=>doSpan("dim","デクレッシェンド"))),
+      el("div",{class:"chips",style:"margin-top:8px"},ch("8va",()=>doSpan("8va","8va"),ttl("1 オクターブ低く書く（鳴る高さは変わらない）","ottava")),ch("8vb",()=>doSpan("8vb","8vb"),ttl("1 オクターブ高く書く（鳴る高さは変わらない）","ottavb")),ch("15ma",()=>doSpan("15ma","15ma"),"2 オクターブ低く書く（鳴る高さは変わらない）"),ch("Ped.",()=>doSpan("ped","ペダル"),ttl("ペダル","pedal")),ch("rit.",()=>doSpan("rit","rit."),"だんだん遅く"),ch("accel.",()=>doSpan("accel","accel."),"だんだん速く"))),
+    section("p-art","奏法と装飾","Articulations",[pal(Object.keys(ART_NAME).map(a=>t(ttl(ART_NAME[a][0],"art:"+a),artIcon(a),()=>doArt(a)))),sub("前打音"),el("div",{class:"chips"},ch("短前打音",()=>doGrace(true),ttl("斜線付き。もう一度押すと外す","grace")),ch("長前打音",()=>doGrace(false),"斜線なし。音符の長さの半分をもらう")),sub("運指"),el("div",{class:"chips"},["1","2","3","4","5"].map(f=>ch(f,()=>doFinger(f))),ch("消す",()=>doFinger(null)))]),
     section("p-txt","文字","Text",el("div",{class:"acts-l",style:"margin-top:0"},link("歌詞",()=>startText("ly"),"",ttl("歌詞","ly")),link("歌詞をまとめて流し込む",pourDialog),link("コードネーム",()=>startText("ch"),"",ttl("コードネーム","ch")),link("文字",()=>startText("tx"),"",ttl("文字","tx")))));
 }
 const setMark=k=>barEdit("記号",(S,a,b)=>{const m=S.measures[k==="fine"||k==="tocoda"?b:a];m.mark=m.mark===k?undefined:k}),setVolta=v=>barEdit("かっこ",(S,a,b)=>{const on=JSON.stringify(S.measures[a].vo)!==JSON.stringify(v);for(let i=a;i<=b;i++)S.measures[i].vo=on?v:undefined;if(v[0]===1&&on&&!S.measures[b].re){S.measures[b].re=2;delete S.measures[b].bl}});
@@ -2340,22 +2499,30 @@ function refreshRight(){
 const one=(L,f)=>{const v=L.map(f);return v.every(x=>x===v[0])?v[0]:undefined};
 function noteSec(L){
   const o=L[0],e=o.e,S=E.S,body=[];const noted=L.filter(o=>o.e.n),k=E.sel.length===1?(E.sel[0].n??(e.n&&e.n.length===1?0:null)):null;
-  if(L.length===1&&e.n&&k!=null&&e.n[k]){const T=trAt(o.pi,o.mi),w=toDisp(e.n[k],T),put=(l,f)=>edit(l,S=>{const x=buildIndex(S).map.get(e.id).e,n=x.n[k],q=fromDisp(f(toDisp(n,T)),T);n.p=q.p;n.a=q.a;sortNotes(x);const i=x.n.indexOf(n);E.sel=[x.n.length>1?{id:e.id,n:Math.max(0,i)}:{id:e.id}]});
-    const I=INST[S.parts[o.pi].inst],m=midiOf(e.n[k]);body.push(el("div",{class:"g2"},fl("音名",sel([..."CDEFGAB"].map((c,i)=>[i,c]),mod(w.p,7),v=>put("音の高さ",w=>({p:Math.floor(w.p/7)*7+ +v,a:w.a})))),nf("オクターブ",Math.floor(w.p/7),{min:0,max:9,fn:v=>put("音の高さ",w=>({p:v*7+mod(w.p,7),a:w.a}))})),sub("臨時記号"),chips(ACC_NAME.map(([a,n])=>[a,["♭♭","♭","♮","♯","𝄪"][a+2],n]),w.a,v=>put("臨時記号",w=>({p:w.p,a:v}))),sub("臨時記号の表示"),chips([["","必要なとき"],["show","出す"],["paren","括弧付き"]],e.n[k].ac||"",v=>edit("臨時記号の表示",S=>{const n=buildIndex(S).map.get(e.id).e.n[k];if(v)n.ac=v;else delete n.ac})));
-    if(m<I.lo||m>I.hi)body.push(el("p",{class:"hint"},`${plainName(I.name)}の音域の外です。`));if(I.tr[1]&&!E.concert)body.push(el("p",{class:"hint"},`実音は ${pitchName(e.n[k])} です。`))}
-  else body.push(el("dl",{class:"kv"},el("dt",null,"選択"),el("dd",null,noted.length?`${noted.length} 個の音符`:"休符"),e.n&&L.length===1?[el("dt",null,"音"),el("dd",null,e.n.map(n=>pitchName(toDisp(n,trAt(o.pi,o.mi)))).join(" "))]:null,L.length===1?[el("dt",null,"長さ"),el("dd",null,e.mr?"小節全体":DUR_NAME[e.d].replace("音符",e.r?"休符":"音符")+["","（付点）","（複付点）"][e.dots||0]+(e.tu?`、${e.tu.n} 連符`:""))]:null));
+  const hd=L.length===1&&e.n&&k!=null?headOf(e,k):null,nt=(l,f)=>edit(l,S=>f(headOf(buildIndex(S).map.get(e.id).e,k)));
+  if(hd&&isDrum(S.parts[o.pi]))body.push(fl("打楽器",sel(DRUM_POS.slice().reverse().flatMap(p=>DRUM[p].map((d,a)=>[p+"."+a,d[1]])),nearDrum(hd.p)+"."+(hd.a>0&&DRUM[nearDrum(hd.p)][1]?1:0),v=>{const[p,a]=v.split(".").map(Number);nt("打楽器",n=>{n.p=p;n.a=a});hear({n:[{p,a}]},o.pi)})));
+  else if(hd){const T=trAt(o.pi,o.mi),w=toDisp(hd,T),put=(l,f)=>edit(l,S=>{const x=buildIndex(S).map.get(e.id).e,n=headOf(x,k),q=fromDisp(f(toDisp(n,T)),T);n.p=q.p;n.a=q.a;delete n.s;if(k<0)return;sortNotes(x);const i=x.n.indexOf(n);E.sel=[x.n.length>1?{id:e.id,n:Math.max(0,i)}:{id:e.id}]});
+    const I=INST[S.parts[o.pi].inst],m=midiOf(hd);body.push(el("div",{class:"g2"},fl("音名",sel([..."CDEFGAB"].map((c,i)=>[i,c]),mod(w.p,7),v=>put("音の高さ",w=>({p:Math.floor(w.p/7)*7+ +v,a:w.a})))),nf("オクターブ",Math.floor(w.p/7),{min:0,max:9,fn:v=>put("音の高さ",w=>({p:v*7+mod(w.p,7),a:w.a}))})),sub("臨時記号"),chips(ACC_NAME.map(([a,n])=>[a,["♭♭","♭","♮","♯","𝄪"][a+2],n]),w.a,v=>put("臨時記号",w=>({p:w.p,a:v}))),...(k<0?[el("p",{class:"hint"},"前打音です。Delete で消せます。")]:[sub("臨時記号の表示"),chips([["","必要なとき"],["show","出す"],["paren","括弧付き"]],hd.ac||"",v=>nt("臨時記号の表示",n=>{if(v)n.ac=v;else delete n.ac})),sub("運指"),chips([["","なし"],...["1","2","3","4","5"].map(v=>[v,v])],hd.fg||"",v=>nt("運指",n=>{if(v)n.fg=v;else delete n.fg}))]));
+    if(S.parts[o.pi].tab&&TABS[S.parts[o.pi].inst]){const N=TABS[S.parts[o.pi].inst],q=tabPos(S,E.ix,o.pi).get(hd);body.push(fl("弦（TAB）",sel([["",q?"自動"+(hd.s?"":`（${q[0]+1} 弦 ${q[1]} フレット）`):"弾ける弦がありません"],...N.map((t,i)=>[i+1,t,m-t]).filter(x=>x[2]>=0&&x[2]<=FRETS).map(x=>[x[0],`${x[0]} 弦 ${x[2]} フレット`])],hd.s||"",v=>nt("弦",n=>{if(v)n.s=+v;else delete n.s}))))}
+    if(m<I.lo||m>I.hi)body.push(el("p",{class:"hint"},`${plainName(I.name)}の音域の外です。`));if(I.tr[1]&&!E.concert)body.push(el("p",{class:"hint"},`実音は ${pitchName(hd)} です。`))}
+  else body.push(el("dl",{class:"kv"},el("dt",null,"選択"),el("dd",null,noted.length?`${noted.length} 個の音符`:"休符"),e.n&&L.length===1?[el("dt",null,"音"),el("dd",null,e.n.map(n=>noteName(n,o)).join(" "))]:null,L.length===1?[el("dt",null,"長さ"),el("dd",null,e.mr?"小節全体":DUR_NAME[e.d].replace("音符",e.r?"休符":"音符")+["","（付点）","（複付点）"][e.dots||0]+(e.tu?`、${e.tu.n} 連符`:""))]:null));
   const A=[];if(noted.length)A.push(link("オクターブ上げる",()=>doMove("oct",1),"",ttl("1 オクターブ上げる","octUp")),link("下げる",()=>doMove("oct",-1),"",ttl("1 オクターブ下げる","octDown")),link("異名同音",doRespell,"",ttl("異名同音に替える","respell")),link("移調…",transposeDlg));if(L.length===1&&!e.mr)A.push(link("複付点",()=>toggleDot(2)));if(L.length===1&&e.r&&!e.mr)A.push(tgl("休符を隠す",e.hid,v=>edit("休符の表示",S=>{const x=buildIndex(S).map.get(e.id).e;if(v)x.hid=1;else delete x.hid})));
   if(A.length)body.push(el("div",{class:"acts-l"},A));return section("i-note","音","Note",body);
 }
 function markSec(L){const e=L[0].e;return section("i-mark","演奏記号","Marks",[el("div",{class:"mini"},Object.keys(ART_NAME).map(a=>tool(null,ART_NAME[a][0],"art:"+a,artIcon(a),()=>doArt(a),{"aria-pressed":String(L.some(o=>(o.e.ar||[]).includes(a)))}))),
-  sub("強弱"),sel([["","なし"],...DYN_ALL.map(d=>[d,d])],e.dy||"",v=>setDyn(v||null)),sub("線"),el("div",{class:"acts-l",style:"margin-top:4px"},link("スラー",()=>doSpan("slur","スラー")),link("クレッシェンド",()=>doSpan("cresc","クレッシェンド")),link("デクレッシェンド",()=>doSpan("dim","デクレッシェンド")))],{mod:!!(e.dy||e.ar)})}
+  sub("強弱"),sel([["","なし"],...DYN_ALL.map(d=>[d,d])],e.dy||"",v=>setDyn(v||null)),sub("線"),el("div",{class:"acts-l",style:"margin-top:4px"},link("スラー",()=>doSpan("slur","スラー")),link("クレッシェンド",()=>doSpan("cresc","クレッシェンド")),link("デクレッシェンド",()=>doSpan("dim","デクレッシェンド")),link("8va",()=>doSpan("8va","8va"),"",ttl("1 オクターブ低く書く","ottava")),link("ペダル",()=>doSpan("ped","ペダル"),"",ttl("ペダル","pedal")),link("rit.",()=>doSpan("rit","rit."),"","だんだん遅く"),link("accel.",()=>doSpan("accel","accel."),"","だんだん速く")),...wideRows(L)],{mod:!!(e.dy||e.ar)})}
+/* 選んだ所にかかっている 8va・ペダル・速さの変化 */
+function wideRows(L){const NM={"8va":"8va","8vb":"8vb","15ma":"15ma",ped:"ペダル",rit:"だんだん遅く",accel:"だんだん速く"},t0=Math.min(...L.map(o=>o.abs)),t1=Math.max(...L.map(o=>o.abs+o.dur)),out=[];
+  for(const s of E.S.spans){if(!NM[s.type])continue;const a=E.ix.map.get(s.a),b=E.ix.map.get(s.b);if(!a||!b||a.abs>=t1-1||b.abs+b.dur<=t0+1)continue;const f=SPAN_FAM[s.type];if(f!=="tempo"&&!L.some(o=>o.pi===a.pi&&(f==="ped"||o.si===a.si)))continue;const up=(l,fn)=>edit(l,S=>{const x=S.spans.find(x=>x.id===s.id);if(x)fn(x)});
+    out.push(sub(NM[s.type],link("外す",()=>edit(NM[s.type]+"を外す",S=>{S.spans=S.spans.filter(x=>x.id!==s.id)}))));if(f==="tempo")out.push(slider("終わりの速さ",Math.round(s.to*100),{min:s.type==="rit"?30:100,max:s.type==="rit"?100:250,def:s.type==="rit"?70:135,fmt:v=>v+"%",fn:(v,done)=>{if(done)up("終わりの速さ",x=>{x.to=v/100})}}),fl("書き方",sel((s.type==="rit"?["rit.","rall.","riten.","allarg."]:["accel.","string."]).map(v=>[v,v]),s.txt||(s.type==="rit"?"rit.":"accel."),v=>up("書き方",x=>{x.txt=v}))))}
+  return out}
 function textSec(L){if(L.length!==1)return section("i-text","歌詞とコード","Text",el("div",{class:"acts-l",style:"margin-top:0"},link("歌詞をまとめて流し込む",pourDialog)),{open:false});
   const o=L[0],e=o.e,T=trAt(o.pi,o.mi),up=(l,f)=>edit(l,S=>f(buildIndex(S).map.get(e.id).e));return section("i-text","歌詞とコード","Text",[el("div",{class:"g2"},fl("コードネーム",tf(transposeChord(e.ch||"",T.d,T.c),v=>up("コードネーム",x=>{if(v.trim())x.ch=transposeChord(v.trim(),-T.d,-T.c);else delete x.ch}),{"aria-label":"コードネーム"})),fl("文字",tf(e.tx,v=>up("文字",x=>{if(v.trim())x.tx=v.trim();else delete x.tx}),{"aria-label":"文字"}))),
     e.n?[0,1,2].map(i=>fl(`歌詞 ${i+1} 番`,tf(((e.ly||[])[i]||{}).t,v=>up("歌詞",x=>{const h=/-$/.test(v)||((x.ly||[])[i]||{}).h;setLyric(x,i,{t:v.replace(/-$/,"").trim(),...(h?{h:1}:{})})}),{"aria-label":`歌詞 ${i+1} 番`}))):null,el("div",{class:"acts-l"},e.n?link("譜面の上で打つ",()=>startText("ly"),"",ttl("歌詞","ly")):null,e.n?link("まとめて流し込む",pourDialog):null)],{open:false,mod:!!(e.ch||e.tx||e.ly)})}
 function barSec(b,top){
   const S=E.S,[a,z]=b,m=S.measures[a],n=S.measures[z],A=E.ix.at[a],f=curStaff(),P=S.parts[f.pi],up=(l,fn)=>edit(l,S=>fn(S.measures[a],S.measures[z],S)),tv=A.ts.n+"/"+A.ts.d+(A.ts.sym||""),TL=[["4/4",{n:4,d:4}],["3/4",{n:3,d:4}],["2/4",{n:2,d:4}],["2/2",{n:2,d:2}],["6/8",{n:6,d:8}],["9/8",{n:9,d:8}],["12/8",{n:12,d:8}],["3/8",{n:3,d:8}],["5/8",{n:5,d:8}],["7/8",{n:7,d:8}],["5/4",{n:5,d:4}],["6/4",{n:6,d:4}],["4/4c",{n:4,d:4,sym:"c"}],["2/2cut",{n:2,d:2,sym:"cut"}]],tl=TL.map(([k])=>[k,k==="4/4c"?"C（4/4）":k==="2/2cut"?"¢（2/2）":k]);if(!TL.some(x=>x[0]===tv))tl.unshift([tv,`${A.ts.n}/${A.ts.d}`]);tl.push(["x","その他…"]);
   const cap=WHOLE*A.ts.n/A.ts.d,body=[el("div",{class:"g2",style:"gap:14px 16px"},fl("拍子",sel(tl,tv,v=>{if(v==="x"){refreshRight();return tsDialog()}const t=TL.find(x=>x[0]===v);if(t){if(top)E.sel=[];setTS(t[1])}})),fl("調号（実音）",sel([-7,-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6,7].map(k=>[k,`${KEY_NAMES[k][0]} ／ ${KEY_NAMES[k][1]}`]),A.key,v=>edit("調号",S=>setBarAttr(S,a,"key",+v)))),
-      top?null:fl("音部記号",sel(Object.entries(CLEFS).map(([k,c])=>[k,c.name]),clefAt(S,P,f.si,a),setClef)),top?null:fl("練習番号",tf(m.reh,v=>up("練習番号",m=>{m.reh=v.trim()||undefined}),{"aria-label":"練習番号"}))),
+      top?null:isDrum(P)?null:fl("音部記号",sel(Object.entries(CLEFS).filter(([k])=>k!=="P").map(([k,c])=>[k,c.name]),clefAt(S,P,f.si,a),setClef)),top?null:fl("練習番号",tf(m.reh,v=>up("練習番号",m=>{m.reh=v.trim()||undefined}),{"aria-label":"練習番号"}))),
     sub("テンポ",m.tempo&&a>0?link("外す",()=>up("テンポ",m=>{delete m.tempo})):null)];
   const T=A.tempo,st=o=>up("テンポ",m=>{m.tempo={...{bpm:T.bpm,d:T.d,dots:T.dots||0,txt:m.tempo?m.tempo.txt||"":""},...o}});body.push(el("div",{class:"g2",style:"gap:6px 16px"},sel([[2,0],[2,1],[4,0],[4,1],[8,0]].map(([d,t])=>[d+"."+t,(t?"付点 ":"")+DUR_NAME[d]]),T.d+"."+(T.dots||0),v=>{const[d,t]=v.split(".");st({d:+d,dots:+t})}),nf("＝",T.bpm,{min:10,max:400,fn:v=>st({bpm:v})})),fl("速度のことば",tf(m.tempo&&m.tempo.txt,v=>st({txt:v.trim()}),{"aria-label":"速度のことば",placeholder:"Allegro"})));
   if(top||a===z)body.push(sub("この小節の長さ"),chips([["","拍子のとおり"],...(A.ts.d<=8?Array.from({length:Math.min(4,A.ts.n-1)},(_,i)=>[(i+1)+"",`${i+1} 拍`]):[])],m.len?String(m.len.n*A.ts.d/m.len.d):"",v=>edit("小節の長さ",S=>{const lost=setTimeSig(S,a,A.ts,v?{n:+v,d:A.ts.d}:null);if(lost)toast(`小節線をまたぐ連符 ${lost} 個を休符にしました`)})));
@@ -2370,14 +2537,14 @@ function songSec(){const S=E.S,f=(k,l,ph)=>fl(l,tf(S[k],v=>edit(l,S=>{S[k]=v.tri
 function pageSec(){const O=E.S.layout,D=LAYOUT0,set=(l,k,v)=>edit(l,S=>{S.layout[k]=v}),mod=Object.keys(D).some(k=>O[k]!==D[k]),sl=(l,k,o)=>slider(l,O[k],{...o,def:D[k],fn:(v,f)=>{E.S.layout[k]=v;f?commit(l):relayout()}});
   return section("i-page","ページ","Page",[el("div",{class:"g2",style:"gap:14px 16px"},fl("用紙",sel(Object.keys(PAGES).map(k=>[k,k]),O.page,v=>set("用紙","page",v))),fl("書体",sel([["mincho","明朝"],["gothic","ゴシック"]],O.font,v=>set("書体","font",v)))),el("div",{style:"margin-top:12px"},chips([[0,"縦"],[1,"横"]],O.land?1:0,v=>set("用紙の向き","land",v))),
     el("div",{style:"margin-top:10px"},sl("五線の高さ","staff",{min:4,max:12,step:.5,fmt:v=>v+" mm"}),sl("余白","margin",{min:5,max:35,fmt:v=>v+" mm"}),sl("音符の間隔","density",{min:.7,max:1.8,step:.05,fmt:v=>Math.round(v*100)+"%"}),sl("組段の間隔","sysGap",{min:6,max:24,step:.5}),sl("段の間隔","staffGap",{min:4,max:16,step:.5})),
-    fl("1 段に入れる小節",sel([[0,"自動"],...[1,2,3,4,5,6,7,8,10,12].map(n=>[n,n+" 小節"])],O.perSys,v=>set("1 段の小節数","perSys",+v))),el("div",{class:"chips",style:"margin-top:14px"},tgl("小節番号",O.nums,v=>set("小節番号","nums",v?1:0)),tgl("パート名",O.names,v=>set("パート名","names",v?1:0))),mod?el("div",{class:"acts-l"},link("ページをリセット",()=>edit("ページをリセット",S=>{S.layout={...LAYOUT0}}),"del")):null],{mod});}
+    fl("1 段に入れる小節",sel([[0,"自動"],...[1,2,3,4,5,6,7,8,10,12].map(n=>[n,n+" 小節"])],O.perSys,v=>set("1 段の小節数","perSys",+v))),el("div",{style:"margin-top:14px"},fl("続く休みの小節",sel([[0,"まとめない"],[1,"パート譜でまとめる"],[2,"いつもまとめる"]],O.mrest,v=>set("続く休みの小節","mrest",+v)))),el("div",{class:"chips",style:"margin-top:14px"},tgl("小節番号",O.nums,v=>set("小節番号","nums",v?1:0)),tgl("パート名",O.names,v=>set("パート名","names",v?1:0))),mod?el("div",{class:"acts-l"},link("ページをリセット",()=>edit("ページをリセット",S=>{S.layout={...LAYOUT0}}),"del")):null],{mod});}
 function refresh(){if(!E.S)return;refreshBar();refreshStatus();refreshLeft();refreshRight();const d=$("#dname");if(document.activeElement!==d)d.value=E.S.title;document.title=(E.S.title||"無題")+" — ScoreNoter"}
 
 /* ---------- メニュー ---------- */
 const Link=window.AppLink?.ok?window.AppLink:null,linkName=()=>{const L=E.S&&E.S.link;return Link&&L&&Link.isApp(L.app)?Link.NAMES[L.app]:""};
 const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],...(window.AppKeep?.ok?[["版の履歴…","",()=>Keep.show()]]:[]),["書き出し…","export",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()],["Moxion に送る…","",()=>Link.send("moxion")],["Melodix に送る…","",()=>Link.send("melodix")],...(linkName()?[[`元の曲を ${linkName()} で直す`,"",editSource]]:[])]:[]),["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
 ["編集",()=>[["取り消し"+(E.hp?"："+E.hist[E.hp].label:""),"undo",undo,{off:!E.hp}],["やり直し"+(E.hist[E.hp+1]?"："+E.hist[E.hp+1].label:""),"redo",redo,{off:!E.hist[E.hp+1]}],"-",...clipItems(),"-",["すべてを選択","selAll",selAll],["移調…","transpose",transposeDlg,{off:!E.sel.length}],["連符","",null,{sub:tupletMenu()}]]],
-["追加",()=>{const o={off:!E.sel.length};return[["入力","input",()=>setInput(!E.input),{on:E.input}],"-",["スラー","slur",()=>doSpan("slur","スラー"),o],["クレッシェンド","cresc",()=>doSpan("cresc","クレッシェンド"),o],["デクレッシェンド","dim",()=>doSpan("dim","デクレッシェンド"),o],["タイ","tie",doTie,o],"-",["歌詞","ly",()=>startText("ly"),o],["歌詞をまとめて流し込む…","",pourDialog,o],["コードネーム","ch",()=>startText("ch"),o],["文字","tx",()=>startText("tx"),o],"-",["小節","",null,{sub:barItems()}],["パート…","addPart",addPartDlg]]}],
+["追加",()=>{const o={off:!E.sel.length};return[["入力","input",()=>setInput(!E.input),{on:E.input}],"-",["スラー","slur",()=>doSpan("slur","スラー"),o],["クレッシェンド","cresc",()=>doSpan("cresc","クレッシェンド"),o],["デクレッシェンド","dim",()=>doSpan("dim","デクレッシェンド"),o],["タイ","tie",doTie,o],["短前打音","grace",()=>doGrace(true),o],["長前打音","",()=>doGrace(false),o],["8va・ペダル・速さの変化","",null,{...o,sub:[["8va（1 オクターブ低く書く）","ottava",()=>doSpan("8va","8va")],["8vb（1 オクターブ高く書く）","ottavb",()=>doSpan("8vb","8vb")],["15ma（2 オクターブ低く書く）","",()=>doSpan("15ma","15ma")],["ペダル","pedal",()=>doSpan("ped","ペダル")],"-",["rit.（だんだん遅く）","",()=>doSpan("rit","rit.")],["accel.（だんだん速く）","",()=>doSpan("accel","accel.")]]}],["運指","",null,{...o,sub:[...["1","2","3","4","5"].map(f=>[f,"",()=>doFinger(f)]),"-",["消す","",()=>doFinger(null)]]}],"-",["歌詞","ly",()=>startText("ly"),o],["歌詞をまとめて流し込む…","",pourDialog,o],["コードネーム","ch",()=>startText("ch"),o],["文字","tx",()=>startText("tx"),o],"-",["小節","",null,{sub:barItems()}],["パート…","addPart",addPartDlg]]}],
 ["表示",()=>[["ページ","",()=>setView({view:"page"}),{on:E.view==="page"}],["横に流す","scrollView",()=>setView({view:"scroll"}),{on:E.view==="scroll"}],"-",["実音で表示","",()=>setView({concert:!E.concert}),{on:E.concert}],["表示するパート","",null,{sub:[["総譜","",()=>setView({part:null}),{on:E.part==null}],"-",...E.S.parts.map((p,i)=>[p.name,"",()=>setView({part:i,sel:[]}),{on:E.part===i}])]}],"-",["拡大","zoomIn",()=>setZoom(E.zoom*1.2)],["縮小","zoomOut",()=>setZoom(E.zoom/1.2)],["幅に合わせる","fit",fitZoom],["100%","zoom100",()=>setZoom(1)],"-",["パネルを隠す","panels",togglePanels,{on:$("#ed").classList.contains("bare")}],["入力した音を鳴らす","",()=>{E.sound=!E.sound;LS.set("sound",E.sound)},{on:E.sound}],["MIDI キーボードを使う","",toggleMidi,{on:!!midi}]]],
 ["ヘルプ",()=>[["はじめてのガイド（別のタブ）","",()=>window.open("guide.html","_blank","noopener")],"-",["ショートカット一覧","help",showKeys],["キーの割り当て","",null,{sub:KEYSETS.map(([k,l])=>[l,"",()=>setKeys(k),{on:KB.set===k}])}],["使い方の案内","",tour]]]];
 for(const[l,f]of MENUS){const b=el("button",{class:"mb",type:"button","aria-haspopup":"true","aria-expanded":"false"},l);menuButton(b,f);$("#menus").append(b)}
@@ -2403,15 +2570,18 @@ async function newDialog(tpl=0){
     const[n,d]=ts.value.split("/").map(Number),p=+pk.value;openScore(newScore({title:t.value.trim(),composer:c.value.trim(),insts:list,key:+key.value,ts:{n,d},bpm:clamp(+bpm.value||100,20,300),bars:clamp(Math.round(+bars.value)||32,1,500),pickup:p&&p<n?{n:p,d}:null}))}
 }
 async function exportDialog(){
-  if(PL.on)stopPlay();closeInline(true);const S=E.S,o=LS.get("export",{fmt:"pdf",dpi:300,clear:false}),multi=S.parts.length>1,name=inp(fileName(S.title)),hint=el("p",{class:"hint"}),opt=el("div");let scope=E.part==null?"score":String(E.part);
-  const X={pdf:"PDF",png:"PNG",svg:"SVG",mid:"MIDI",musicxml:"MusicXML"},pg=()=>["pdf","png","svg"].includes(o.fmt),sc=sel([["score","総譜"],["all","すべてのパート譜"],...S.parts.map((p,i)=>[i,p.name+" のパート譜"])],scope,v=>{scope=v;draw()},"in");
+  if(PL.on)stopPlay();closeInline(true);const S=E.S,o=LS.get("export",{fmt:"pdf",dpi:300,clear:false}),multi=S.parts.length>1,name=inp(fileName(S.title)),hint=el("p",{class:"hint"}),opt=el("div");let scope=E.part==null?"score":String(E.part),ac=null;
+  const X={pdf:"PDF",png:"PNG",svg:"SVG",wav:"WAV",mp3:"MP3",mid:"MIDI",musicxml:"MusicXML"},snd=()=>o.fmt==="wav"||o.fmt==="mp3",pg=()=>["pdf","png","svg"].includes(o.fmt),sc=sel([["score","総譜"],["all","すべてのパート譜"],...S.parts.map((p,i)=>[i,p.name+" のパート譜"])],scope,v=>{scope=v;draw()},"in");
   const layouts=()=>(scope==="all"?S.parts.map((_,i)=>[i]):[scope==="score"?null:[+scope]]).map(parts=>layoutScore(S,{parts,concert:E.concert}));
-  const draw=()=>{opt.replaceChildren(...(pg()&&multi?[field("内容",sc)]:[]),...(o.fmt==="png"?[field("細かさ",chips([[150,"150 dpi"],[300,"300 dpi"],[600,"600 dpi"]],o.dpi,v=>{o.dpi=v;draw()})),field("地",chips([[false,"白"],[true,"透明"]],o.clear,v=>o.clear=v))]:[]));
+  const draw=()=>{opt.replaceChildren(...(pg()&&multi?[field("内容",sc)]:[]),...(o.fmt==="png"?[field("細かさ",chips([[150,"150 dpi"],[300,"300 dpi"],[600,"600 dpi"]],o.dpi,v=>{o.dpi=v;draw()})),field("地",chips([[false,"白"],[true,"透明"]],o.clear,v=>o.clear=v))]:[]),...(o.fmt==="mp3"?[field("音質",chips([128,192,256].map(v=>[v,v+" kbps"]),o.kbps||192,v=>{o.kbps=v;draw()}))]:[]));
+    if(snd()){const P=perform(S),t=P.secs+1.2,sb=o.fmt==="wav"?t*88200:t*(o.kbps||192)*125,mix=S.parts.some(p=>p.mute||p.solo);hint.textContent=P.notes.length?`再生と同じ音で書き出します。${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,"0")}　約 ${(sb/1e6).toFixed(1)} MB`+(mix?"　ミュートとソロの設定に従います。":"")+(o.fmt==="mp3"?"　はじめに変換の部品を読み込むため、インターネット接続が必要です。":""):"先に音符を入れてください。";return}
     if(!pg()){hint.textContent=o.fmt==="mid"?"反復を展開した、演奏の順で書き出します。移調楽器は実際に鳴る高さです。":"ほかの楽譜ソフトで開ける形式です。";return}const L=layouts(),n=L.reduce((a,l)=>a+l.pages.length,0),p=L[0].pages[0];hint.textContent=`${n} ページ　${p.w} × ${p.h} mm`+(o.fmt==="png"?`　${Math.round(p.w/25.4*o.dpi)} × ${Math.round(p.h/25.4*o.dpi)} px`:"")+(o.fmt!=="pdf"&&n>1?"　1 ページずつ保存します。":"")};draw();
   const done=await dialog({title:"書き出し",body:[field("ファイル名",name),field("形式",chips(Object.entries(X),o.fmt,v=>{o.fmt=v;draw()})),opt,hint],okText:"書き出す",ok:async({text})=>{text("処理中…");await new Promise(r=>setTimeout(r,30));LS.set("export",o);const nm=fileName(name.value);
+    if(snd()){const P=perform(S);if(!P.notes.length)return false;ac=new AbortController();const sg=ac.signal,pc=v=>text(`${Math.round(v*100)}%`),mp=o.fmt==="mp3";try{const sr=44100,d=await renderSong(S,P,{sr,signal:sg,tick:v=>pc(v*(mp?.7:1))}),b=mp?await encodeMp3(d,sr,o.kbps||192,{signal:sg,tick:v=>pc(.7+v*.3)}):new Blob([wavOf(d,sr)],{type:"audio/wav"});if(sg.aborted)return false;download(b,nm+"."+o.fmt);return true}
+      catch(e){if(sg.aborted)return false;console.error(e);hint.textContent=mp&&(e.message==="lame"||e instanceof TypeError)?"書き出せませんでした（MP3 の変換にはインターネット接続が必要です。WAV ならそのまま書き出せます）。":"書き出せませんでした（曲を短くするか、もう一度お試しください）。";return false}}
     try{if(o.fmt==="mid")download(new Blob([writeMidi(S)],{type:"audio/midi"}),nm+".mid");else if(o.fmt==="musicxml")download(new Blob([writeMusicXML(S)],{type:"application/vnd.recordare.musicxml+xml"}),nm+".musicxml");
       else{const pages=layouts().flatMap(l=>l.pages.map(pg=>({pg,fam:fam()})));if(o.fmt==="pdf")download(await writePDF(pages,S.title||"無題"),nm+".pdf");else for(let i=0;i<pages.length;i++){const{pg}=pages[i],b=o.fmt==="svg"?new Blob([fileSVG(pg,fam(),S.title||"無題",false)],{type:"image/svg+xml"}):await pagePNG(pg,fam(),o.dpi,!o.clear);download(b,nm+(pages.length>1?"-"+String(i+1).padStart(2,"0"):"")+"."+o.fmt);if(pages.length>1){text(`${i+1} / ${pages.length}`);await new Promise(r=>setTimeout(r,250))}}}return true}
-    catch(e){console.error(e);hint.textContent="書き出せませんでした（"+(e.message==="canvas"?"画像が大きすぎます。細かさを下げてください":"ページを開き直して、もう一度お試しください")+"）。";return false}}});
+    catch(e){console.error(e);hint.textContent="書き出せませんでした（"+(e.message==="canvas"?"画像が大きすぎます。細かさを下げてください":"ページを開き直して、もう一度お試しください")+"）。";return false}},/* 途中で「キャンセル」を押したら止める */onOpen:d=>d.addEventListener("close",()=>ac&&ac.abort())});
   if(done)toast(`${X[o.fmt]} を書き出しました`);
 }
 function printScore(){if(PL.on)stopPlay();const L=layoutScore(E.S,{parts:E.part==null?null:[E.part],concert:E.concert}),p=L.pages[0];$("#print").innerHTML=L.pages.map(g=>pageSVG(g,fam()).replace("<svg ",`<svg width="${g.w}mm" height="${g.h-.1}mm" `)).join("");let s=$("#printCss");if(!s){s=el("style",{id:"printCss"});document.head.append(s)}s.textContent=`@page{size:${p.w}mm ${p.h}mm;margin:0}`;setTimeout(()=>window.print(),50)}
@@ -2424,14 +2594,14 @@ function doInterval(k){const s=lastSel();if(!s.length)return toast(E.input?"先�
 function doAccLast(a){const s=lastSel();if(!s.length)return toast(E.input?"先に音を置いてください":"先に音符か小節を選んでください");if(E.input){const e=E.ix.map.get(E.last).e;if(e.n)s[0].n=E.low===E.last?0:e.n.length-1}edit("臨時記号",S=>setAlter(S,s,a,E.concert));const o=E.ix.map.get(s[0].id);o&&hear(o.e,o.pi)}
 function doNote(s){
   if(E.input)return putStep(s,false);const o=selObjs();if(o.length!==1||!o[0].e.n){if(!o.length)return toast(`音を置くには、${kbd("input")} を押して入力を始めてください`);setInput(true);return putStep(s,false)}
-  edit("音の高さ",S=>eachNote(S,E.sel,(n,x,ix)=>{const T=dispTr(S.parts[x.pi],ix.at[x.mi].key,E.concert),w=toDisp(n,T),p=w.p+mod(s-mod(w.p,7)+3,7)-3,q=fromDisp({p,a:keyAlter(p,T.key)},T);n.p=q.p;n.a=q.a}));const y=selObjs()[0];y&&hear(y.e,y.pi)}
+  edit("音の高さ",S=>eachNote(S,E.sel,(n,x,ix)=>{if(isDrum(S.parts[x.pi])){n.p=nearDrum(n.p+mod(s-mod(n.p,7)+3,7)-3);n.a=0;return}const T=dispTr(S.parts[x.pi],ix.at[x.mi].key,E.concert),w=toDisp(n,T),p=w.p+mod(s-mod(w.p,7)+3,7)-3,q=fromDisp({p,a:keyAlter(p,T.key)},T);n.p=q.p;n.a=q.a}));const y=selObjs()[0];y&&hear(y.e,y.pi)}
 const doChord=s=>E.input?putStep(s,true):doInterval(w=>mod(s-mod(w.p,7),7)||7);
 function stepDur(d){const o=!E.input&&selObjs().find(o=>!o.e.mr),i=DURS.indexOf(o?o.e.d:E.dur)+d;if(DURS[i])setDur(DURS[i])}
 function flipStem(){const L=selObjs().filter(o=>o.e.n);if(!L.length)return toast("先に音符を選んでください");const b=E.L.ev.get(L[0].e.id),v=(L[0].e.stem?L[0].e.stem==="up":b&&b.up)?"down":"up";edit("棒の向き",S=>eachEvent(S,L.map(o=>o.e.id),e=>{e.stem=v}))}
 function doRepeat(end){barEdit(end?"反復終了":"反復開始",(S,a,b)=>{if(!end){S.measures[a].rs=!S.measures[a].rs||undefined;return}const m=S.measures[b];m.re=m.re?undefined:2;delete m.bl})}
 const doBreak=k=>barEdit(k==="page"?"改ページ":"改行",(S,a,b)=>{const m=S.measures[b];m.brk=m.brk===k?undefined:k});
 /* 和音の中の音を、上下に選び替える */
-function stepHead(d){const o=selObjs()[0];if(!o||!o.e.n)return toast("先に音符を選んでください");const s=E.sel.find(s=>s.id===o.e.id),n=s.n==null?(d>0?0:o.e.n.length-1):clamp(s.n+d,0,o.e.n.length-1);setSel([{id:o.e.id,n}]);hear({n:[o.e.n[n]]},o.pi)}
+function stepHead(d){const o=selObjs()[0];if(!o||!o.e.n)return toast("先に音符を選んでください");const s=E.sel.find(s=>s.id===o.e.id),n=s.n==null?(d>0?0:o.e.n.length-1):clamp(s.n+d,-(o.e.gr||[]).length,o.e.n.length-1);setSel([{id:o.e.id,n}]);hear({n:[headOf(o.e,n)]},o.pi)}
 function stepEdge(d){if(E.input){const mi=d<0?0:E.S.measures.length-1;E.cur={...E.cur,mi,t:0};if(d>0)moveCaret(1,{bar:true});drawOver();refresh();return reveal()}const f=curStaff(),q=E.ix.seq[f.pi+"."+f.si+".0"],o=q[d<0?0:q.length-1];setSel([{id:o.e.id}]);reveal()}
 /* 選択を、基準の音から見て反対の端の側で、上下の段に広げる */
 function extendStaff(d){const L=selObjs();if(E.input||!L.length)return;const N=L.map(staffNo),s0=Math.min(...N),s1=Math.max(...N),an=E.ix.map.get(E.anchor),a=an?staffNo(an):s0,z=clamp((s0<a?s0:s1)+d,0,E.L.F.length-1),x=Math.min(a,z),y=Math.max(a,z),B=E.bar,W=L.filter(o=>staffNo(o)===a);
@@ -2446,7 +2616,7 @@ const fullScreen=()=>{const p=document.fullscreenElement?document.exitFullscreen
 function escKey(e){if(PL.on)stopPlay();else if(drag){endDrag(e,true);mq=null;drawOver()}else if(E.input){setInput(false);if(E.last&&E.ix.map.has(E.last))setSel([{id:E.last}])}else setSel([])}
 function backKey(){if(!E.input){del();if(KB.set==="flat"&&E.sel.length===1)step(-1);return}moveCaret(-1);const o=E.ix.seq[E.cur.pi+"."+E.cur.si+"."+E.cur.vi]?.find(o=>o.mi===E.cur.mi&&Math.abs(o.t-E.cur.t)<1);if(o&&!o.e.mr){edit("削除",S=>deleteSel(S,[{id:o.e.id}]));drawOver()}}
 let ACTS=null;
-function makeActs(){const ACTS={input:()=>setInput(!E.input),slur:()=>doSpan("slur","スラー"),cresc:()=>doSpan("cresc","クレッシェンド"),dim:()=>doSpan("dim","デクレッシェンド"),repeat:repeatSel,esc:escKey,del,backDel:backKey,
+function makeActs(){const ACTS={input:()=>setInput(!E.input),slur:()=>doSpan("slur","スラー"),cresc:()=>doSpan("cresc","クレッシェンド"),dim:()=>doSpan("dim","デクレッシェンド"),grace:()=>doGrace(true),ottava:()=>doSpan("8va","8va"),ottavb:()=>doSpan("8vb","8vb"),pedal:()=>doSpan("ped","ペダル"),repeat:repeatSel,esc:escKey,del,backDel:backKey,
   play:()=>play({bar:KB.set==="flat"}),playFrom:()=>play(),resume:()=>play({resume:true}),replay:()=>play({replay:true}),playStart:toStart,loop:toggleLoop,
   prev:()=>step(-1),next:()=>step(1),prevBar:()=>step(-1,{bar:true}),nextBar:()=>step(1,{bar:true}),extPrev:()=>step(-1,{extend:true}),extNext:()=>step(1,{extend:true}),extPrevBar:()=>extendBar(-1),extNextBar:()=>extendBar(1),extUp:()=>extendStaff(-1),extDown:()=>extendStaff(1),
   staffUp:()=>stepStaff(-1),staffDown:()=>stepStaff(1),headUp:()=>stepHead(1),headDown:()=>stepHead(-1),first:()=>stepEdge(-1),last:()=>stepEdge(1),goBar:gotoBar,selPart,selAll,
@@ -2506,7 +2676,7 @@ async function goHome(){closeInline(true);stopPlay(true);if(dirty)await saveNow(
 const openFile=()=>{$("#fileIn").value="";$("#fileIn").click()};$("#fileIn").addEventListener("change",e=>{const f=e.target.files[0];if(f)loadFile(f)});
 async function loadFile(f){
   const ext=(/\.(\w+)$/.exec(f.name)||["",""])[1].toLowerCase(),base=f.name.replace(/\.\w+$/,"");let S,skipped=0,what="";
-  try{const buf=await f.arrayBuffer();if(ext==="scorenoter"||ext==="json"){const o=JSON.parse(new TextDecoder().decode(buf));delete o.app;S=checkScore(o)}else if(ext==="mid"||ext==="midi"){({S,skipped}=midiToScore(buf,base));what="打楽器の音"}else if(ext==="mxl"||ext==="musicxml"||ext==="xml"){({S,skipped}=readMusicXML(ext==="mxl"?await readMXL(buf):decodeXML(buf)));what="記号"}else return toast("開けない形式です（.scorenoter・.musicxml・.mxl・.mid を選んでください）",true)}
+  try{const buf=await f.arrayBuffer();if(ext==="scorenoter"||ext==="json"){const o=JSON.parse(new TextDecoder().decode(buf));delete o.app;S=checkScore(o)}else if(ext==="mid"||ext==="midi"){({S,skipped}=midiToScore(buf,base));what="打楽器"}else if(ext==="mxl"||ext==="musicxml"||ext==="xml"){({S,skipped}=readMusicXML(ext==="mxl"?await readMXL(buf):decodeXML(buf)));what="記号"}else return toast("開けない形式です（.scorenoter・.musicxml・.mxl・.mid を選んでください）",true)}
   catch(e){console.error(e);return toast(`「${f.name}」を開けませんでした（${e.message==="timewise"?"timewise 形式には対応していません":e.message==="empty"?"音が入っていません":"ファイルが壊れているか、対応していない形式です"}）`,true)}
   if(!S.title&&ext!=="scorenoter")S.title=base;if(E.S)await goHome();openScore(S);toast(skipped?`読み込みました（対応していない${what} ${skipped} 個を除きました）`:`${S.measures.length} 小節を読み込みました`)}
 let dragN=0;const hasFile=e=>e.dataTransfer&&[...e.dataTransfer.types].includes("Files");
@@ -2556,9 +2726,9 @@ async function drawInbox(){const B=$("#hInbox"),L=Link?await Link.inbox().catch(
     up?null:link("楽譜にする",()=>Link.take(x.id)),link("受け取らない",async()=>{await Link.discard(x.id);drawInbox()},"del"))})]:[]))}
 relabel();drawRecent();
 /* Melodix に渡すと失われるものを、送る前に知らせる */
-function songNote(){const o=scoreToSong(E.S),I=o.info;return["強弱と奏法は音の強さと長さに、反復は演奏の順に展開して渡します。歌詞・コードネーム・記号は渡りません。",
-  I.tempo?`Melodix のテンポは曲を通して 1 つなので、${+o.bpm.toFixed(1)} BPM にします。「楽譜どおりの速さ」では、速さが変わるところとフェルマータから後ろの音が、Melodix の拍の目盛りからずれます。「拍をそろえる」では、速さの変化とフェルマータがなくなります。`:"",
-  I.was||I.sig?`Melodix の拍子は曲を通して 1 つで、選べる種類も決まっているため、${o.sig.join("/")} にします。${I.sig?"拍子が変わるところから後ろは、小節の区切りがずれます。":""}`:""].filter(Boolean)}
+function songNote(){const o=scoreToSong(E.S),I=o.info;return["強弱と奏法は音の強さと長さに、反復は演奏の順に展開して渡します。歌詞・コードネーム・記号は渡りません。"+(E.S.parts.some(isDrum)?"ドラム譜は、ドラムのトラックになります。":""),
+  I.tempo?"途中の速さの変化とフェルマータは、「楽譜どおりの速さ」では Melodix のテンポの変化として渡します。「一定の速さ」では、曲の頭の速さのままにします。":"",
+  I.was?`Melodix の拍子は選べる種類が決まっているため、${o.sig.join("/")} にします。`:"",scoreToSong(E.S,{tempo:"map"}).info.sig?"途中に Melodix で表せない拍子があるため、そこから後ろは小節の区切りがずれます。":""].filter(Boolean)}
 const linkPages=(part,concert=E.concert)=>layoutScore(E.S,{parts:part==null?null:[part],concert}).pages;
 /* 楽譜動画の選び方（55-film.js の filmOpts と合わせる）。when は、出すとき */
 function filmFields(last,to,when){const ly=lyricPart(E.S)>=0,no=ly?"":"歌詞がありません",f=(k,label,list,v)=>({k,label,list,v:last[k]??v,when});
@@ -2574,10 +2744,10 @@ Link?.init({app:"scorenoter",slot:"#bExport",toast,
   check(to){if(PL.on)stopPlay();closeInline(true);return to==="melodix"||to==="moxion"?noNotes():""},
   save:storeNow,
   async open(it){if(E.S&&E.id===it.doc)return true;const d=await DB.get(it.doc);if(!d)return false;if(E.S)await goHome();openScore(checkScore(d.S),it.doc);return true},
-  options(last,to){if(to==="melodix")return scoreToSong(E.S).info.tempo?[{k:"tempo",label:"途中のテンポ",v:last.tempo||"keep",list:[["keep","楽譜どおりの速さ"],["beat","拍をそろえる"]]}]:[];
+  options(last,to){if(to==="melodix")return scoreToSong(E.S).info.tempo?[{k:"tempo",label:"途中のテンポ",v:last.tempo==="beat"?"beat":"map",list:[["map","楽譜どおりの速さ"],["beat","一定の速さ"]]}]:[];
     const part=E.S.parts.length>1?[{k:"part",label:"パート",v:E.part,when:o=>to!=="moxion"&&!isFilm(o)||o.what!=="lyric",list:[[null,"総譜"],...E.S.parts.map((p,i)=>[i,p.name])]}]:[];if(to==="moxion"){const F=filmFields(last,to,()=>true);return[F[0],...part,...F.slice(1)]}
     const n=linkPages(E.part).length,page=o=>!isFilm(o);return[{k:"make",label:"渡すもの",v:last.make||"page",list:[["page","ページの画像"],["film","楽譜動画",noNotes()]]},...(n>1?[{k:"page",label:"ページ",v:0,when:page,list:Array.from({length:n},(_,i)=>[i,`${i+1} ページ`])}]:[]),...part,{k:"clear",label:"地",v:last.clear??false,when:page,list:[[false,"白"],[true,"透明"]]},...filmFields(last,to,isFilm)]},
-  async render(q,job){if(q.to==="melodix"){job.tick(.5);const score=scoreToSong(E.S,{tempo:q.opts.tempo==="beat"?"beat":"keep"});if(!score.parts.some(p=>p.notes.length))throw Link.fail("音符がありません");return{score}}
+  async render(q,job){if(q.to==="melodix"){job.tick(.5);const score=scoreToSong(E.S,{tempo:q.opts.tempo||"map"});if(!score.parts.some(p=>p.notes.length))throw Link.fail("音符がありません");return{score}}
     /* 直して戻すときも同じ譜面になるように、実音か移調譜かと、パートの ID を覚えておく */q.opts.concert??=E.concert;const part=partOf(E.S,q.opts),{page=0,clear}=q.opts;if(part!=null)q.opts.pid=E.S.parts[part].id;
     if(q.to==="moxion"||isFilm(q.opts)){if(noNotes())throw Link.fail("音符がありません");job.tick(.02);await new Promise(r=>setTimeout(r,30));return(q.to==="moxion"?filmScene:filmVideo)(E.S,q.opts,q.to==="moxion"?E.S.title||"無題":fileName(E.S.title),job)}
     job.tick(.2);await new Promise(r=>setTimeout(r,30));const L=linkPages(part,!!q.opts.concert),i=clamp(Math.round(+page)||0,0,L.length-1),blob=await pagePNG(L[i],fam(),300,clear!==true);return{blob,name:fileName(E.S.title)+(L.length>1?"-"+String(i+1).padStart(2,"0"):"")+".png"}}});

@@ -26,6 +26,17 @@ function string(f,sr,sec,bright,loss){
   let p=0,ap=0,z=0,prev=0;const M=L+1,k=Math.pow(loss,1);for(let i=0;i<N;i++){const x=d[p],y=k*(.5*x+.5*z);z=x;const o=(1-fr)*prev+fr*y+0;prev=y;b[i]=x;d[p]=fr<.001?prev:o;p=(p+1)%M;ap=o}void ap;return norm(b);
 }
 
+/* 打楽器。種を固定した乱数で作るので、いつも同じ音になる */
+function drumWave(m,sr){
+  let seed=m*7919+13;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2147483648-1},make=(sec,fn)=>{const n=Math.floor(sec*sr),o=new Float32Array(n);for(let i=0;i<n;i++)o[i]=fn(i/sr);return o},
+    hp=(a,fc)=>{const k=Math.exp(-2*Math.PI*fc/sr);let l=0;for(let i=0;i<a.length;i++){l=(1-k)*a[i]+k*l;a[i]-=l}return a},mix=(a,b,g)=>{const n=Math.max(a.length,b.length),o=new Float32Array(n);for(let i=0;i<n;i++)o[i]=(a[i]||0)+(b[i]||0)*g;return o},
+    tone=(sec,f0,f1,fd,ad,click=0)=>{let ph=0;return make(sec,t=>{ph+=2*Math.PI*(f1+(f0-f1)*Math.exp(-t/fd))/sr;return Math.sin(ph)*Math.exp(-t/ad)+(click?rnd()*Math.exp(-t/.002)*click:0)})},
+    metal=(sec,fs,dec,nz)=>{const ph=fs.map(()=>0);return make(sec,t=>{let s=0;for(let k=0;k<fs.length;k++){ph[k]=(ph[k]+fs[k]/sr)%1;s+=ph[k]<.5?1:-1}return(s/fs.length*(1-nz)+rnd()*nz)*Math.exp(-t/dec)})},noise=(sec,ad)=>make(sec,t=>rnd()*Math.exp(-t/ad)),HAT=[2050,3070,4155,5430,6110,8215];let w;
+  switch(m){case 36:w=tone(.45,165,52,.028,.13,.45);break;case 38:w=mix(tone(.3,250,185,.02,.07),hp(noise(.35,.095),1100),1.2);break;case 37:w=mix(tone(.08,1750,1650,.01,.012),hp(noise(.05,.006),2500),.6);break;
+    case 39:w=hp(make(.35,t=>{let e=0;for(const d of[0,.011,.023])if(t>=d)e=Math.max(e,Math.exp(-(t-d)/.006));if(t>=.03)e=Math.max(e,.75*Math.exp(-(t-.03)/.07));return rnd()*e}),900);break;
+    case 42:w=hp(metal(.12,HAT,.028,.5),6500);break;case 44:w=hp(metal(.09,HAT,.018,.6),5200);break;case 46:w=hp(metal(.7,HAT,.2,.5),6000);break;case 43:w=tone(.6,135,88,.05,.17,.12);break;case 47:w=tone(.55,180,122,.045,.15,.12);break;case 50:w=tone(.5,235,166,.04,.13,.12);break;
+    case 49:w=hp(mix(metal(1.9,[1310,2217,3411,4427,5871,7433],.5,.6),noise(.3,.04),.6),3000);break;case 51:w=mix(hp(metal(1.4,[2960,3787,4973,5921,7213,8819],.4,.25),4500),tone(.5,3150,3150,1,.12),.18);break;default:w=hp(mix(tone(.4,562,562,1,.09),tone(.4,845,845,1,.09),1),500)}
+  return norm(w,{36:.95,38:.8,37:.55,39:.6,42:.42,44:.36,46:.42,43:.8,47:.75,50:.72,49:.5,51:.36}[m]||.45)}
 class Player{
   constructor(){this.cx=null;this.on=false;this.rate=1;this.metro=false;this.count=false;this.bufs=new Map();this.waves={};this.mix=[];this.onEnd=()=>{}}
   init(){
@@ -38,6 +49,7 @@ class Player{
   buf(k,m){const r=Math.round(m/4)*4,key=k+r;if(!this.bufs.has(key)){const sr=this.cx.sampleRate,d=PLUCKED[k](440*2**((r-69)/12),sr),b=this.cx.createBuffer(1,d.length,sr);b.copyToChannel(d,0);this.bufs.set(key,b)}return[this.bufs.get(key),2**((m-r)/12)]}
   voice(k,m,at,dur,v,to){
     const cx=this.cx,g=cx.createGain();g.connect(to);
+    if(k==="drum"){const key="drum"+m;if(!this.bufs.has(key)){const d=drumWave(m,cx.sampleRate),b=cx.createBuffer(1,d.length,cx.sampleRate);b.copyToChannel(d,0);this.bufs.set(key,b)}const s=cx.createBufferSource();s.buffer=this.bufs.get(key);g.gain.value=.8*(.12+v*v*.95);s.connect(g);s.start(at);return s}
     if(PLUCKED[k]){const[b,r]=this.buf(k,m),s=cx.createBufferSource(),ring=["bell","mallet","timp","harp"].includes(k),f=cx.createBiquadFilter();s.buffer=b;s.playbackRate.value=r;f.type="lowpass";f.frequency.value=Math.min(18000,1200+v*v*11000);const a=.42*(.15+v*v*.95);g.gain.setValueAtTime(a,at);let end=at+b.duration/r;if(!ring){g.gain.setValueAtTime(a,at+dur);g.gain.setTargetAtTime(0,at+dur,.07);end=Math.min(end,at+dur+.5)}s.connect(f).connect(g);s.start(at);s.stop(end);return s}
     const[,atk,rel,cut,vib,amp]=SUSTAIN[k]||SUSTAIN.flute,o=cx.createOscillator(),f=cx.createBiquadFilter(),hz=440*2**((m-69)/12);o.setPeriodicWave(this.wave(SUSTAIN[k]?k:"flute"));o.frequency.value=hz;f.type="lowpass";f.frequency.value=Math.min(16000,hz*cut*(.45+v*.8)+300);
     const a=amp*(.18+v*v*.95),up=Math.min(atk,dur*.4);g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(a,at+up);g.gain.setTargetAtTime(a*.82,at+up,.25);g.gain.setTargetAtTime(0,at+dur,rel/3);o.connect(f).connect(g);
@@ -60,7 +72,7 @@ class Player{
   pump(){
     const cx=this.cx,now=cx.currentTime,lim=now+(document.hidden?1.6:.22);
     for(let guard=0;guard<50;guard++){const r=this.runs[this.runs.length-1];while(this.i<this.ev.length){const e=this.ev[this.i],at=r.t0+(e.s-r.s0)/this.rate;if(at>lim)return this.check(now);this.i++;if(at<now-.05)continue;
-          let x;if(e.c){if(!this.metro)continue;x=this.click(Math.max(at,now),e.c===2,this.bus)}else{const n=e.n,d=(tickToSec(this.P,n.t+n.dur)-e.s)/this.rate;x=this.voice(INST[this.S.parts[n.pi].inst].snd,n.m,Math.max(at,now),Math.max(.03,d),n.v,this.gains[n.pi])}
+          let x;if(e.c){if(!this.metro)continue;x=this.click(Math.max(at,now),e.c===2,this.bus)}else{const n=e.n,d=(tickToSec(this.P,noteEnd(n))-e.s)/this.rate;x=this.voice(INST[this.S.parts[n.pi].inst].snd,n.m,Math.max(at,now),Math.max(.03,d),n.v,this.gains[n.pi])}
           this.live.add(x);x.addEventListener("ended",()=>this.live.delete(x))}
       const end=r.t0+(this.B-r.s0)/this.rate;if(!this.lp||this.B-this.A<.05){this.endAt=end;return this.check(now)}if(end>lim)return;this.begin(end,this.A)}}
   check(now){if(!this.lp&&this.i>=this.ev.length&&now>this.endAt+.25){this.stop();this.onEnd()}}
@@ -72,11 +84,17 @@ class Player{
    戻り値：波形。大きすぎるときは割れないように下げる */
 async function renderSong(S,P,{sr=48000,tail=1.2,tick=()=>{},signal}={}){
   const len=Math.ceil((P.secs+tail)*sr),cx=new OfflineAudioContext(1,len,sr),pl=new Player();pl.wire(cx);pl.setMix(S.parts);const bus=S.parts.map((p,i)=>{const g=cx.createGain();g.gain.value=pl.mix[i];g.connect(pl.out);return g});
-  const ev=P.notes.map(n=>({n,s:tickToSec(P,n.t),e:tickToSec(P,n.t+n.dur)})).sort((a,b)=>a.s-b.s);let i=0;const put=to=>{for(;i<ev.length&&ev[i].s<to;i++){const{n,s,e}=ev[i];if(pl.mix[n.pi]>0)pl.voice(INST[S.parts[n.pi].inst].snd,n.m,s,Math.max(.03,e-s),n.v,bus[n.pi])}};
+  const ev=P.notes.map(n=>({n,s:tickToSec(P,n.t),e:tickToSec(P,noteEnd(n))})).sort((a,b)=>a.s-b.s);let i=0;const put=to=>{for(;i<ev.length&&ev[i].s<to;i++){const{n,s,e}=ev[i];if(pl.mix[n.pi]>0)pl.voice(INST[S.parts[n.pi].inst].snd,n.m,s,Math.max(.03,e-s),n.v,bus[n.pi])}};
   /* 長い曲でも重くならないように、4 秒ごとに止めて次の音を足す */
   const step=4;if(cx.suspend){put(step*2);for(let t=step;t<len/sr-.05;t+=step)cx.suspend(t).then(()=>{if(signal&&signal.aborted)return;put(t+step*2);tick(t*sr/len);cx.resume()})}else put(Infinity);
   const buf=await Promise.race([cx.startRendering(),new Promise((_,ng)=>signal&&signal.addEventListener("abort",()=>ng(new Error("stop")),{once:true}))]),d=buf.getChannelData(0);let m=0;for(const v of d)m=Math.max(m,Math.abs(v));if(m>.97)for(let j=0;j<d.length;j++)d[j]*=.97/m;return d;
 }
+/* MP3（モノラル）。変換のライブラリは使うときだけ取りに行き、Worker で動かす */
+const LAME={url:"https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/dist/lamejs.iife.js",hash:"sha256-C+IC7BYqowQtXFxOYoitMmz/jOxzEsKJSgqRrS+a7aE="};let lame=null;
+async function encodeMp3(d,sr,kbps,{tick=()=>{},signal}={}){
+  if(!lame){const r=await fetch(LAME.url,{integrity:LAME.hash});if(!r.ok)throw new Error("lame");lame=await r.text()}
+  const code=lame+`;onmessage=e=>{const{d,sr,k}=e.data,E=new lamejs.Mp3Encoder(1,sr,k),N=1152*40;for(let i=0;i<d.length;i+=N){const n=Math.min(N,d.length-i),o=new Int16Array(n);for(let j=0;j<n;j++)o[j]=Math.max(-32768,Math.min(32767,Math.round(d[i+j]*32767)));const m=E.encodeBuffer(o);if(m.length)postMessage({d:new Uint8Array(m)});postMessage({p:Math.min(1,(i+N)/d.length)})}const m=E.flush();if(m.length)postMessage({d:new Uint8Array(m)});postMessage({end:1})}`,url=URL.createObjectURL(new Blob([code],{type:"text/javascript"})),w=new Worker(url),out=[];
+  try{return await new Promise((ok,ng)=>{signal&&signal.addEventListener("abort",()=>ng(new Error("stop")),{once:true});w.onerror=e=>ng(new Error(e.message));w.onmessage=({data:m})=>{if(m.d)out.push(m.d);else if(m.p)tick(m.p);else ok(new Blob(out,{type:"audio/mpeg"}))};w.postMessage({d,sr,k:kbps})})}finally{w.terminate();URL.revokeObjectURL(url)}}
 /* 波形 → WAV（16 ビット） */
 function wavOf(d,sr=48000){const b=new DataView(new ArrayBuffer(44+d.length*2)),s=(o,t)=>[...t].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));s(0,"RIFF");b.setUint32(4,36+d.length*2,true);s(8,"WAVEfmt ");b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,sr,true);b.setUint32(28,sr*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);s(36,"data");b.setUint32(40,d.length*2,true);
   for(let i=0;i<d.length;i++)b.setInt16(44+i*2,Math.round(clamp(d[i],-1,1)*32767),true);return b.buffer}

@@ -53,7 +53,7 @@ const selIds=()=>uniq(E.sel.map(s=>s.id)),selObjs=()=>selIds().map(i=>E.ix.map.g
 function setSel(list,{bar=null,keep=false}={}){E.sel=list;E.bar=bar;if(!keep)E.anchor=list.length?list[0].id:null;markSel();refresh()}
 const barsOf=()=>{const L=selObjs();if(!L.length)return E.input?[Math.min(E.cur.mi,E.S.measures.length-1),Math.min(E.cur.mi,E.S.measures.length-1)]:null;return[Math.min(...L.map(o=>o.mi)),Math.max(...L.map(o=>{let m=o.mi,e=o.abs+o.dur;while(m+1<E.ix.at.length&&E.ix.at[m+1].abs<e-1)m++;return m}))]};
 const curStaff=()=>{const L=selObjs();return L.length?{pi:L[0].pi,si:L[0].si}:{pi:E.cur.pi,si:E.cur.si}};
-function eventsIn(m0,m1,s0,s1,t0=0,t1=Infinity){const out=[];for(let i=s0;i<=s1;i++){const f=E.L.F[i];if(!f)continue;for(const vi of[0,1])for(const o of E.ix.seq[f.pi+"."+f.si+"."+vi]||[])if(o.mi>=m0&&o.mi<=m1&&o.abs>=t0-1&&o.abs<t1-1)out.push({id:o.e.id})}return out}
+function eventsIn(m0,m1,s0,s1,t0=0,t1=Infinity){const out=[];for(let i=s0;i<=s1;i++){const f=E.L.F[i];if(!f||f.tab)continue;for(const vi of[0,1])for(const o of E.ix.seq[f.pi+"."+f.si+"."+vi]||[])if(o.mi>=m0&&o.mi<=m1&&o.abs>=t0-1&&o.abs<t1-1)out.push({id:o.e.id})}return out}
 function selectBars(m0,m1,s0,s1){setSel(eventsIn(m0,m1,s0,s1),{bar:{m0,m1,s0,s1}})}
 const staffNo=o=>E.L.F.findIndex(f=>f.pi===o.pi&&f.si===o.si);
 function extendTo(id){const a=E.ix.map.get(E.anchor),b=E.ix.map.get(id);if(!a||!b)return setSel([{id}]);const s=[staffNo(a),staffNo(b)].sort((x,y)=>x-y),t0=Math.min(a.abs,b.abs),t1=Math.max(a.abs+a.dur,b.abs+b.dur);setSel(eventsIn(0,1e9,s[0],s[1],t0,t1),{keep:true})}
@@ -66,7 +66,8 @@ function step(d,o={}){
   let c=d>0?L[L.length-1]:L[0];if(o.extend){const an=E.ix.map.get(E.anchor)||c;c=L[0]!==an&&L[0].abs<an.abs?L[0]:L[L.length-1];const q=E.ix.seq[c.k],n=q[c.i+d];if(n)extendTo(n.e.id);return reveal()}
   const q=E.ix.seq[c.k];let n;if(o.bar){const mi=clamp(d>0?c.mi+1:c.t>0?c.mi:c.mi-1,0,E.S.measures.length-1);n=q.find(x=>x.mi===mi)||E.ix.seq[c.pi+"."+c.si+".0"].find(x=>x.mi===mi)}else n=q[c.i+d];if(n){setSel([{id:n.e.id}]);hear(n.e,n.pi);reveal()}
 }
-function stepStaff(d){if(E.input){const i=staffNo(E.cur)+d,f=E.L.F[i];if(f){E.cur={...E.cur,pi:f.pi,si:f.si};refresh();drawOver();reveal()}return}const o=selObjs()[0];if(!o)return;const f=E.L.F[staffNo(o)+d];if(!f)return;const q=E.ix.seq[f.pi+"."+f.si+".0"];let n=q[0];for(const x of q)if(x.abs<=o.abs+1)n=x;setSel([{id:n.e.id}]);hear(n.e,n.pi);reveal()}
+const nextStaff=(i,d)=>{do i+=d;while(E.L.F[i]&&E.L.F[i].tab);return E.L.F[i]};
+function stepStaff(d){if(E.input){const f=nextStaff(staffNo(E.cur),d);if(f){E.cur={...E.cur,pi:f.pi,si:f.si};refresh();drawOver();reveal()}return}const o=selObjs()[0];if(!o)return;const f=nextStaff(staffNo(o),d);if(!f)return;const q=E.ix.seq[f.pi+"."+f.si+".0"];let n=q[0];for(const x of q)if(x.abs<=o.abs+1)n=x;setSel([{id:n.e.id}]);hear(n.e,n.pi);reveal()}
 function moveCaret(d,{bar}={}){const c=E.cur,at=E.ix.at,k=c.pi+"."+c.si+"."+c.vi,q=(E.ix.seq[k]||[]).concat(c.vi?E.ix.seq[c.pi+"."+c.si+".0"]:[]);let mi=c.mi,t=c.t;
   if(bar){if(d>0)mi=Math.min(mi+1,E.S.measures.length-1);else if(t<1)mi=Math.max(0,mi-1);t=0}else{const abs=mi<at.length?at[mi].abs+t:total(at);const B=q.flatMap(o=>o.e.mr?Array.from({length:Math.ceil(o.dur/(WHOLE/at[o.mi].ts.d))},(_,i)=>o.abs+i*WHOLE/at[o.mi].ts.d):[o.abs]);B.push(total(at));B.sort((a,b)=>a-b);const n=d>0?B.find(v=>v>abs+1):B.filter(v=>v<abs-1).pop();if(n==null)return;if(n>=total(at)-1){mi=at.length;t=0}else{mi=measureAt(at,n);t=n-at[mi].abs}}
   E.cur={...c,mi,t};drawOver();refresh();reveal()}
@@ -75,11 +76,11 @@ function fixCur(){const c=E.cur,at=E.ix?attrs(E.S):[];if(c.pi>=E.S.parts.length|
 /* ---------- 入力 ---------- */
 function setInput(on){E.input=on;ghost=null;E.acc=null;E.rest=false;$("#ed").classList.toggle("input",on);
   if(on){const o=selObjs()[0];if(o)E.cur={mi:o.mi,pi:o.pi,si:o.si,vi:o.vi,t:o.t};else{const f=E.L.F.some(f=>f.pi===E.cur.pi&&f.si===E.cur.si)?E.cur:E.L.F[0];E.cur={...E.cur,pi:f.pi,si:f.si}}E.voice=E.cur.vi;fixCur();if(o&&!o.e.mr){E.dur=o.e.d;E.dots=o.e.dots||0}E.sel=[];reveal()}markSel();refresh();work.focus({preventScroll:true})}
-function hear(e,pi,force){if(!E.sound&&!force||PL.on||!e||!e.n)return;PL.preview(e.n.map(midiOf),E.S.parts[pi].inst)}
+function hear(e,pi,force){if(!E.sound&&!force||PL.on||!e||!e.n)return;PL.preview(e.n.filter(Boolean).map(n=>noteMidi(E.S.parts[pi],n)),E.S.parts[pi].inst)}
 const trAt=(pi,mi)=>dispTr(E.S.parts[pi],E.ix.at[Math.min(mi,E.ix.at.length-1)].key,E.concert);
 /* カーソルの所に、記譜音 ws（空なら休符）を置いて進む */
 function putAt(ws,{chord=false,tie=false}={}){
-  const c=E.cur,T=trAt(c.pi,c.mi),ns=ws.map(w=>fromDisp(w,T)).filter(n=>{const m=midiOf(n);return m>=12&&m<=119});if(ws.length&&!ns.length)return;
+  const c=E.cur,T=trAt(c.pi,c.mi),dr=isDrum(E.S.parts[c.pi]),ns=ws.map(w=>dr?{p:nearDrum(w.p),a:w.a>0&&DRUM[nearDrum(w.p)][1]?1:0}:fromDisp(w,T)).filter(n=>{const m=midiOf(n);return m>=12&&m<=119});if(ws.length&&!ns.length)return;
   let id=null;edit(chord?"和音に足す":ws.length?"音を入力":"休符を入力",S=>{
     if(chord&&E.last){const o=buildIndex(S).map.get(E.last);if(o&&o.e.n){o.e.n.push(...ns);sortNotes(o.e);id=E.last;hear(o.e,o.pi);return}}
     if(c.mi>=S.measures.length)addMeasure(S);
@@ -98,12 +99,17 @@ function doAcc(a){if(E.input){E.acc=E.acc===a?null:a;refresh();return}if(!needSe
 function doTie(){if(E.input){const o=E.last&&E.ix.map.get(E.last);if(!o||!o.e.n)return toast("先に音を置いてください");const T=trAt(E.cur.pi,E.cur.mi);putAt(o.e.n.map(n=>toDisp(n,T)),{tie:true});return}if(!needSel())return;let n=0;edit("タイ",S=>{n=toggleTie(S,E.sel)});if(!n)toast("すぐ後ろに同じ高さの音がありません")}
 const needSel=()=>E.sel.length?true:(toast("先に音符か小節を選んでください"),false);
 function doArt(a){if(!needSel())return;let r;edit("奏法",S=>{r=toggleArt(S,selIds(),a)});if(!r)toast("先に音符を選んでください")}
-function doMove(kind,k){if(!needSel())return;edit("音の高さ",S=>movePitch(S,E.sel,kind,k,E.concert));const o=selObjs().find(o=>o.e.n);if(o)hear(E.sel.length===1&&E.sel[0].n!=null?{n:[o.e.n[E.sel[0].n]||o.e.n[0]]}:o.e,o.pi);reveal()}
-function doRespell(){if(!needSel())return;edit("異名同音",S=>eachNote(S,E.sel,(n,o,ix)=>{const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,E.concert),c=fromDisp(respell(toDisp(n,T)),T);n.p=c.p;n.a=c.a}))}
+function doMove(kind,k){if(!needSel())return;edit("音の高さ",S=>movePitch(S,E.sel,kind,k,E.concert));const o=selObjs().find(o=>o.e.n);if(o)hear(E.sel.length===1&&E.sel[0].n!=null?{n:[headOf(o.e,E.sel[0].n)||o.e.n[0]]}:o.e,o.pi);reveal()}
+function doRespell(){if(!needSel())return;edit("異名同音",S=>eachNote(S,E.sel,(n,o,ix)=>{if(isDrum(S.parts[o.pi]))return;const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,E.concert),c=fromDisp(respell(toDisp(n,T)),T);n.p=c.p;n.a=c.a}))}
 function doTuplet(n){
   if(E.input){const c=E.cur;let id=null;edit(n+" 連符",S=>{if(c.mi>=S.measures.length)addMeasure(S);const r=putEvent(S,c,{d:E.dur,dots:E.dots,r:1,hid:1});if(!r)return;const o=buildIndex(S).map.get(r.id);delete o.e.hid;id=makeTuplet(S,r.id,n);if(!id)putEvent(S,c,{d:E.dur,dots:E.dots,r:1});prune(S)});if(id){const e=E.ix.map.get(id).e;E.dur=e.d;E.dots=0;E.cur={...c};refresh();drawOver()}else toast("この長さは "+n+" 連符にできません");return}
   if(!needSel())return;const o=selObjs()[0];let id=null;edit(n+" 連符",S=>{id=makeTuplet(S,o.e.id,n)});if(!id)toast(o.e.mr?"先に音価を決めた音符か休符を選んでください":"この音符は "+n+" 連符にできません");else setSel([{id}])}
 function doVoice(v){E.voice=v;if(E.input){E.cur={...E.cur,vi:v};drawOver()}refresh()}
+/* 前打音。付けたあとは前打音を選んだ状態にし、↑↓ で高さを変えられるようにする */
+function doGrace(slash){const s=E.input&&E.last?[{id:E.last}]:E.sel;if(!s.length)return needSel();let r=null;edit("前打音",S=>{r=addGrace(S,s,slash)});if(!r)return toast("先に音符を選んでください");if(E.input)return;setSel([r]);const o=E.ix.map.get(r.id),h=r.n!=null&&headOf(o.e,r.n);if(h)hear({n:[h]},o.pi)}
+function doFinger(f){if(!needSel())return;let n=0;edit("運指",S=>{const L=[];eachNote(S,E.sel,(x,o)=>{if(o.e.n.includes(x))L.push(x)});const off=!f||L.every(x=>x.fg===f);for(const x of L){if(off)delete x.fg;else x.fg=f}n=L.length});if(!n)toast("先に音符を選んでください")}
+/* 打楽器を選ぶ：入力中は置き、選択中は替える */
+function doDrum(p,a){const w={p,a};if(E.input){if(!isDrum(E.S.parts[E.cur.pi]))return toast("ドラムのパートで入力を始めてください");putAt([w]);return}if(!needSel())return;let n=0;edit("打楽器",S=>eachNote(S,E.sel,(x,o)=>{if(isDrum(S.parts[o.pi])){x.p=p;x.a=a;n++}}));if(!n)return toast("ドラムのパートの音符を選んでください");const o=selObjs().find(o=>o.e.n);if(o)hear({n:[w]},o.pi)}
 function doSpan(type,name){if(!needSel())return;let n;edit(name,S=>{n=addSpan(S,type,selIds())});if(!n)toast("先に音符を 2 つ以上選んでください")}
 function setDyn(d){if(!needSel())return;edit("強弱",S=>{const L=selObjs(),o=L.find(x=>x.e.n)||L[0],e=buildIndex(S).map.get(o.e.id).e;if(e.dy===d||!d)delete e.dy;else e.dy=d})}
 function del(){if(!needSel())return;const s=E.sel;edit("削除",S=>deleteSel(S,s));if(s.some(x=>x.n!=null))setSel(uniq(s.map(x=>x.id)).filter(i=>E.ix.map.has(i)).map(id=>({id})))}
@@ -113,7 +119,7 @@ function after(r){if(r.lost)toast(`${r.lost} 個は置けませんでした（�
 function repeatSel(){if(!needSel())return;const c=copySel(E.S,selIds()),L=selObjs(),f=E.L.F[Math.min(...L.map(staffNo))],end=Math.min(...L.map(o=>o.abs))+c.len;let r;edit("くり返す",S=>{r=pasteAt(S,c,f.pi,f.si,end)});after(r)}
 const selAll=()=>selectBars(0,E.S.measures.length-1,0,E.L.F.length-1);
 const barEdit=(label,fn)=>{const b=barsOf();if(!b)return toast("先に音符か小節を選んでください");edit(label,S=>fn(S,b[0],b[1]));};
-function setClef(c){const f=curStaff();barEdit("音部記号",(S,a)=>{const p=S.parts[f.pi],cell=S.measures[a].st[p.id][f.si];cell.clef=c;if(a>0&&clefAt(S,p,f.si,a-1)===c)delete cell.clef;else if(a===0&&INST[p.inst].clefs[f.si]===c)delete cell.clef})}
+function setClef(c){const f=curStaff();if(isDrum(E.S.parts[f.pi]))return toast("ドラム譜の音部記号は変えられません");barEdit("音部記号",(S,a)=>{const p=S.parts[f.pi],cell=S.measures[a].st[p.id][f.si];cell.clef=c;if(a>0&&clefAt(S,p,f.si,a-1)===c)delete cell.clef;else if(a===0&&INST[p.inst].clefs[f.si]===c)delete cell.clef})}
 function setKey(k){const b=barsOf()||[0,0];edit("調号",S=>setBarAttr(S,b[0],"key",k))}
 function setTS(ts,len){const b=barsOf()||[0,0];let lost;edit("拍子",S=>{lost=setTimeSig(S,b[0],ts,len)});if(lost)toast(`小節線をまたぐ連符 ${lost} 個を休符にしました`)}
 function setTempo(t){const b=barsOf()||[0,0];edit("テンポ",S=>setBarAttr(S,b[0],"tempo",t))}
@@ -141,30 +147,30 @@ async function pourDialog(){const o=selObjs().find(o=>o.e.n);if(!o)return toast(
 const pt=e=>{const b=e.target.closest&&e.target.closest(".paper")||pageEls.map(p=>p.box).find(b=>{const r=b.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom});if(!b)return null;const r=b.getBoundingClientRect(),k=pxmm();return{page:+b.dataset.page,x:(e.clientX-r.left)/k,y:(e.clientY-r.top)/k}};
 function hitAt(p,tol=0){let best=null,bs=1e9;for(const[id,b]of E.L.ev){if(b.page!==p.page)continue;const inb=q=>p.x>=q[0]-tol&&p.x<=q[2]+tol&&p.y>=q[1]-tol&&p.y<=q[3]+tol;if(b.heads)for(const h of b.heads)if(inb(h.box))return{id,n:h.n,head:true};if(inb(b.box)){const a=(b.box[2]-b.box[0])*(b.box[3]-b.box[1]);if(a<bs){bs=a;best={id}}}}return best}
 /* 入力中：点に近い、置ける位置 */
-function snapAt(p){const q=locate(E.L,p.page,p.x,p.y);if(!q)return null;const vi=E.voice,seq=(E.ix.seq[q.f.pi+"."+q.f.si+"."+vi]||[]).filter(o=>o.mi===q.mi),base=seq.length?seq:[{t:0,dur:q.bar.cap,e:{r:1,mr:1}}],g=Math.min(PPQ,durTicks(E.dur,0)),c=[];for(const o of base){c.push(o.t);if(o.e.r&&!o.e.tu)for(let t=Math.ceil((o.t+1)/g)*g;t<o.t+o.dur-1;t+=g)c.push(t)}
+function snapAt(p){const q=locate(E.L,p.page,p.x,p.y);if(!q||q.f.tab)return null;const vi=E.voice,seq=(E.ix.seq[q.f.pi+"."+q.f.si+"."+vi]||[]).filter(o=>o.mi===q.mi),base=seq.length?seq:[{t:0,dur:q.bar.cap,e:{r:1,mr:1}}],g=Math.min(PPQ,durTicks(E.dur,0)),c=[];for(const o of base){c.push(o.t);if(o.e.r&&!o.e.tu)for(let t=Math.ceil((o.t+1)/g)*g;t<o.t+o.dur-1;t+=g)c.push(t)}
   let best=null,bd=1e9;for(const t of c){const x=xAt(E.L,q.mi,t).x,d=Math.abs(p.x-x-.6*E.L.sp);if(d<bd){bd=d;best={t,x}}}return{...q,...best,at:base.find(o=>Math.abs(o.t-best.t)<1)}}
 let drag=null;
 work.addEventListener("pointerdown",e=>{
   if(e.button===1||e.target.closest(".inl"))return;closeInline(true);work.focus({preventScroll:true});const p=pt(e);if(e.button===2)return;if(!p){if(!E.input)setSel([]);return}
   if(E.input){if(e.pointerType==="touch")return;placeAt(p);return}
   const h=hitAt(p,e.pointerType==="touch"?1:0);if(e.pointerType==="touch"){drag={touch:true,x:e.clientX,y:e.clientY,p,h};return}
-  if(h){if(e.shiftKey&&E.anchor){extendTo(h.id);return}const o=E.ix.map.get(h.id),multi=h.head&&o.e.n.length>1,mine=E.sel.some(s=>s.id===h.id&&(s.n==null||s.n===h.n));if(!mine||E.sel.length===1&&multi){setSel([multi?{id:h.id,n:h.n}:{id:h.id}])}hear(multi?{n:[o.e.n[h.n]]}:o.e,o.pi);if(h.head){drag={k:0,y:e.clientY,orig:snap("",E.hist[E.hp]),pid:e.pointerId};work.setPointerCapture(e.pointerId)}return}
+  if(h){if(e.shiftKey&&E.anchor){extendTo(h.id);return}const o=E.ix.map.get(h.id),multi=h.head&&(h.n<0||o.e.n.length>1),mine=E.sel.some(s=>s.id===h.id&&(s.n==null||s.n===h.n));if(!mine||E.sel.length===1&&multi){setSel([multi?{id:h.id,n:h.n}:{id:h.id}])}hear(multi?{n:[headOf(o.e,h.n)]}:o.e,o.pi);if(h.head){drag={k:0,y:e.clientY,orig:snap("",E.hist[E.hp]),pid:e.pointerId};work.setPointerCapture(e.pointerId)}return}
   drag={mq:p,x:e.clientX,y:e.clientY,shift:e.shiftKey,pid:e.pointerId};work.setPointerCapture(e.pointerId);
 });
-function placeAt(p){const q=snapAt(p);if(!q||!q.inStaff&&Math.abs(q.step-4)>14)return;E.cur={mi:q.mi,pi:q.f.pi,si:q.f.si,vi:E.voice,t:q.t};if(E.rest){putAt([]);return}const w={p:q.w.p,a:E.acc!=null?E.acc:q.w.a},o=q.at&&q.at.e;
+function placeAt(p){const q=snapAt(p);if(!q||!q.inStaff&&Math.abs(q.step-4)>14)return;E.cur={mi:q.mi,pi:q.f.pi,si:q.f.si,vi:E.voice,t:q.t};if(E.rest){putAt([]);return}const oc=octOf(E.ix,q.f.pi,q.f.si,E.ix.at[q.mi].abs+q.t),w={p:q.w.p+oc,a:E.acc!=null?E.acc:q.w.a},o=q.at&&q.at.e;
   if(o&&o.n&&o.d===E.dur&&(o.dots||0)===E.dots){E.last=o.id;const c={...E.cur};putAt([w],{chord:true});E.cur=c;moveCaret(1);return}putAt([w])}
 work.addEventListener("pointermove",e=>{
   if(!drag){if(E.input&&e.pointerType!=="touch"){const p=pt(e),q=p&&snapAt(p);ghost=q&&Math.abs(q.step-4)<=14?{page:p.page,x:q.x,y0:q.sys.ys[q.st],step:q.step}:null;drawOver()}return}
   if(drag.touch)return;
   if(drag.mq){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5&&!mq)return;const r=pageEls[drag.mq.page].box.getBoundingClientRect(),k=pxmm();mq={page:drag.mq.page,x0:drag.mq.x,y0:drag.mq.y,x1:(e.clientX-r.left)/k,y1:(e.clientY-r.top)/k};drawOver();return}
-  const k=-Math.round((e.clientY-drag.y)/(E.L.sp*pxmm()/2));if(k===drag.k)return;restore(drag.orig);drag.k=k;if(k)movePitch(E.S,E.sel,"dia",k,E.concert);relayout();markSel();const o=selObjs().find(o=>o.e.n);if(o)hear(E.sel[0].n!=null&&o.e.n[E.sel[0].n]?{n:[o.e.n[E.sel[0].n]]}:o.e,o.pi)});
+  const k=-Math.round((e.clientY-drag.y)/(E.L.sp*pxmm()/2));if(k===drag.k)return;restore(drag.orig);drag.k=k;if(k)movePitch(E.S,E.sel,"dia",k,E.concert);relayout();markSel();const o=selObjs().find(o=>o.e.n);if(o){const h=E.sel[0].n!=null&&headOf(o.e,E.sel[0].n);hear(h?{n:[h]}:o.e,o.pi)}});
 /* ドラッグの途中で、始めの状態に戻す */
 function restore(s){const h=JSON.parse(s.head);E.S.spans=h.spans;E.S.measures=s.ms.map((m,i)=>JSON.stringify(E.S.measures[i])===m?E.S.measures[i]:JSON.parse(m));E.ix=buildIndex(E.S)}
 function endDrag(e,cancel){const d=drag;drag=null;if(!d)return;
-  if(d.touch){if(!cancel&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<10){if(d.h){const o=E.ix.map.get(d.h.id);setSel([d.h.head&&o.e.n.length>1?{id:d.h.id,n:d.h.n}:{id:d.h.id}]);hear(o.e,o.pi)}else clickEmpty(d.p,false)}return}
+  if(d.touch){if(!cancel&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<10){if(d.h){const o=E.ix.map.get(d.h.id);setSel([d.h.head&&(d.h.n<0||o.e.n.length>1)?{id:d.h.id,n:d.h.n}:{id:d.h.id}]);hear(o.e,o.pi)}else clickEmpty(d.p,false)}return}
   if(d.mq){if(mq){const x0=Math.min(mq.x0,mq.x1),x1=Math.max(mq.x0,mq.x1),y0=Math.min(mq.y0,mq.y1),y1=Math.max(mq.y0,mq.y1),pg=mq.page;mq=null;const L=[];if(!cancel)for(const[id,b]of E.L.ev)if(b.page===pg){const c=b.heads?b.heads[0].box:b.box,x=(c[0]+c[2])/2,y=(c[1]+c[3])/2;if(x>=x0&&x<=x1&&y>=y0&&y<=y1)L.push({id})}setSel(L)}else if(!cancel)clickEmpty(d.mq,d.shift);return}
   if(cancel&&d.k){restore(d.orig);relayout();markSel()}else if(d.k)commit("音の高さ")}
-function clickEmpty(p,shift){const q=locate(E.L,p.page,p.x,p.y);if(!q||q.step<-4||q.step>12)return setSel([]);const b=E.bar;if(shift&&b)selectBars(Math.min(b.m0,q.mi),Math.max(b.m1,q.mi),Math.min(b.s0,q.st),Math.max(b.s1,q.st));else selectBars(q.mi,q.mi,q.st,q.st)}
+function clickEmpty(p,shift){const q=locate(E.L,p.page,p.x,p.y);if(!q||q.step<-4||q.step>12)return setSel([]);if(E.L.F[q.st].tab)q.st--;const b=E.bar;if(shift&&b)selectBars(Math.min(b.m0,q.mi),Math.max(b.m1,q.mi),Math.min(b.s0,q.st),Math.max(b.s1,q.st));else selectBars(q.mi,q.mi,q.st,q.st)}
 work.addEventListener("pointerup",e=>{if(E.input&&e.pointerType==="touch"&&!drag){const p=pt(e);if(p)placeAt(p);return}endDrag(e,false)});work.addEventListener("pointercancel",e=>endDrag(e,true));
 work.addEventListener("pointerleave",()=>{if(ghost){ghost=null;drawOver()}});
 work.addEventListener("dblclick",e=>{const p=pt(e),h=p&&!E.input&&hitAt(p);if(h)setSel([{id:h.id}])});
@@ -194,4 +200,4 @@ function follow(){
 let midi=null;const held=new Set();
 async function toggleMidi(){if(midi){for(const i of midi.inputs.values())i.onmidimessage=null;midi=null;return toast("MIDI キーボード：オフ")}if(!navigator.requestMIDIAccess)return toast("このブラウザは MIDI キーボードに対応していません（Chrome か Edge で使えます）",true);
   try{midi=await navigator.requestMIDIAccess()}catch(e){return toast("MIDI キーボードを使えませんでした（ブラウザの許可を確認してください）",true)}const bind=()=>{for(const i of midi.inputs.values())i.onmidimessage=onMidi};bind();midi.onstatechange=()=>midi&&bind();toast(midi.inputs.size?"MIDI キーボード：オン":"MIDI キーボードが見つかりません（つなぐと使えます）")}
-function onMidi(e){const[s,m,v]=e.data,c=s&240;if(c===128||c===144&&!v){held.delete(m);return}if(c!==144||E.S==null||$("#ed").hidden)return;const chord=held.size>0;held.add(m);if(!E.input){PL.preview([m],E.S.parts[curStaff().pi].inst,v/127);return}const cu=E.cur,T=trAt(cu.pi,cu.mi);putAt([spell(m+T.c,T.key)],{chord})}
+function onMidi(e){const[s,m,v]=e.data,c=s&240;if(c===128||c===144&&!v){held.delete(m);return}if(c!==144||E.S==null||$("#ed").hidden)return;const chord=held.size>0;held.add(m);const dp=E.S.parts[E.input?E.cur.pi:curStaff().pi];if(isDrum(dp)){const d=drumFromMidi(m);if(!d)return;if(!E.input)PL.preview([drumInfo(d)[0]],dp.inst,v/127);else putAt([d],{chord});return}if(!E.input){PL.preview([m],E.S.parts[curStaff().pi].inst,v/127);return}const cu=E.cur,T=trAt(cu.pi,cu.mi);putAt([spell(m+T.c,T.key)],{chord})}

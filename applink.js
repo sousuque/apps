@@ -345,16 +345,20 @@ function music(m) {
 }
 
 /* パートごとの音符（ScoreNoter ⇄ Melodix）。使う前に形を確かめる。位置と長さは 4 分音符 = 480
-   { name, bpm, sig, key: ♯の数か null, len, parts: [{ id, name, prog, vol: 0〜1, notes: [[元の印, 位置, 長さ, 高さ, 強さ]…] }], info } */
+   { name, bpm, sig, tempos?: [{ t, bpm, ramp? }], sigs?: [{ bar, sig }]（ScoreNoter → Melodix だけ。途中の変わり目）, key: ♯の数か null, len, parts: [{ id, name, prog, vol: 0〜1, drum: 打楽器か（高さは GM の番号）, notes: [[元の印, 位置, 長さ, 高さ, 強さ]…] }], info } */
 function score(m) {
   if (!m || !Array.isArray(m.parts)) return null;
   const num = (v, a, b, d) => (Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d), sig = Array.isArray(m.sig) ? m.sig : [];
   const note = n => Array.isArray(n) && n.slice(1, 5).length === 4 && n.slice(1, 5).every(Number.isFinite) && n[1] >= 0 && n[2] > 0 && n[3] >= 0 && n[3] <= 127;
   const parts = m.parts.filter(p => p && typeof p.id === 'string' && Array.isArray(p.notes)).slice(0, 200).map(p => ({
-    id: p.id.slice(0, 60), name: String(p.name || '').slice(0, 40), prog: Math.round(num(p.prog, 0, 127, 0)), vol: num(p.vol, 0, 1, .8),
+    id: p.id.slice(0, 60), name: String(p.name || '').slice(0, 40), prog: Math.round(num(p.prog, 0, 127, 0)), vol: num(p.vol, 0, 1, .8), ...(p.drum ? { drum: 1 } : {}),
     notes: p.notes.filter(note).map(n => [String(n[0]).slice(0, 40), n[1], n[2], Math.round(n[3]), num(n[4], 1, 127, 96)]),
   }));
+  const list = (a, ok) => (Array.isArray(a) ? a : []).filter(x => x && ok(x)).slice(0, 4000);
+  const tempos = list(m.tempos, x => x.t > 0 && Number.isFinite(x.t) && x.bpm >= 20 && x.bpm <= 300).map(x => ({ t: Math.round(x.t), bpm: x.bpm, ...(x.ramp ? { ramp: true } : {}) }));
+  const sigs = list(m.sigs, x => Number.isInteger(x.bar) && x.bar > 0 && Array.isArray(x.sig) && x.sig[0] > 0 && [2, 4, 8, 16].includes(x.sig[1])).map(x => ({ bar: x.bar, sig: [x.sig[0], x.sig[1]] }));
   return parts.length ? {
+    ...(tempos.length ? { tempos } : {}), ...(sigs.length ? { sigs } : {}),
     name: String(m.name || '').slice(0, 80), bpm: num(m.bpm, 20, 300, 120), len: num(m.len, 1, 1e8, 1920), parts,
     sig: Number.isInteger(sig[0]) && sig[0] > 0 && sig[0] <= 16 && [2, 4, 8, 16].includes(sig[1]) ? [sig[0], sig[1]] : [4, 4],
     key: Number.isInteger(m.key) && Math.abs(m.key) <= 7 ? m.key : null, info: m.info && typeof m.info === 'object' ? m.info : {},

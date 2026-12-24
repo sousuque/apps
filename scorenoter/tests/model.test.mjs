@@ -47,7 +47,7 @@ test('移調楽器：実音と記譜音を往復できる', () => {
   }
   assert.equal(M.dispTr({ inst: 'clarinet' }, 0).key, 2); assert.equal(M.dispTr({ inst: 'asax' }, 0).key, 3); assert.equal(M.dispTr({ inst: 'horn' }, 0).key, 1); assert.equal(M.dispTr({ inst: 'claA' }, 3).key, 0); assert.equal(M.dispTr({ inst: 'hornC' }, 2).key, 2);
   // 調に含まれる音は、移調しても調に含まれる
-  for (const id in M.INST) for (let key = -7; key <= 7; key++) { const T = M.dispTr({ inst: id }, key, false); for (let p = 28; p < 35; p++) { const w = M.toDisp({ p, a: M.keyAlter(p, key) }, T); assert.equal(w.a, M.keyAlter(w.p, T.key), id + key + p); } }
+  for (const id in M.INST) if (M.INST[id].snd !== 'drum') for (let key = -7; key <= 7; key++) { const T = M.dispTr({ inst: id }, key, false); for (let p = 28; p < 35; p++) { const w = M.toDisp({ p, a: M.keyAlter(p, key) }, T); assert.equal(w.a, M.keyAlter(w.p, T.key), id + key + p); } }
 });
 test('半音と調に沿った移動', () => {
   const S = mk({ key: 1 }), [a] = M.writeNotes(S, 0, 0, 0, 0, 'e5/4'), n = () => bar(S).split('/')[0];

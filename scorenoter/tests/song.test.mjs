@@ -78,3 +78,11 @@ test('楽譜 → 曲 → 楽譜で、音符が保たれる', () => {
   const F = M.newScore({ insts: ['flute', 'cello'], bars: 2 }); M.writeNotes(F, 0, 0, 0, 0, 'c5/4. d5/8 e5/4 r/4 | f5/8 g5/8 a5/4 g5/2'); M.writeNotes(F, 1, 0, 0, 0, 'c3/2 g2/2 | c3/1'); const V = M.songToScore(M.scoreToSong(F)); assert.equal(show(M, V, 0), show(M, F, 0)); assert.equal(show(M, V, 1), show(M, F, 1));
   const p = X => M.perform(X).notes.map(n => n.m).sort((x, y) => x - y).join(); assert.equal(p(V), p(F));
 });
+test('楽譜 → 曲：途中のテンポと拍子を、Melodix の形で渡す', () => {
+  const S = M.newScore({ insts: ['flute'], bars: 8, bpm: 120 }), ids = M.writeNotes(S, 0, 0, 0, 0, 'c5/4 c5/4 c5/4 c5/4 | c5/4 c5/4 c5/4 c5/4 | c5/1 | c5/1'); M.addSpan(S, 'rit', ids.slice(4, 8)); S.measures[2].tempo = { bpm: 90, d: 4, dots: 0, txt: '' }; M.setTimeSig(S, 4, { n: 3, d: 4 }); M.setTimeSig(S, 6, { n: 6, d: 8 });
+  const o = M.scoreToSong(S, { tempo: 'map' }), J2 = x => JSON.parse(JSON.stringify(x)); assert.equal(o.bpm, 120); assert.equal(o.info.tempo, 'map'); assert.equal(o.info.sig, false);
+  assert.deepEqual(J2(o.tempos), [{ t: 1920, bpm: 120 }, { t: 3839, bpm: 84, ramp: true }, { t: 3840, bpm: 90 }]); assert.deepEqual(J2(o.sigs)[0], { bar: 4, sig: [3, 4] }); assert.deepEqual(J2(o.sigs).at(-1).sig, [6, 8]); assert.deepEqual(J2(o.parts[0].notes.slice(0, 9).map(n => n[1])), [0, 480, 960, 1440, 1920, 2400, 2880, 3360, 3840]);
+  const b = M.scoreToSong(S, { tempo: 'beat' }); assert.ok(!b.tempos); assert.equal(b.info.tempo, 'beat'); assert.ok(b.sigs); const k = M.scoreToSong(S, { tempo: 'keep' }); assert.ok(!k.tempos && !k.sigs); assert.equal(k.info.sig, true);
+  /* 弱起は頭をそろえ、合わない長さの小節が出たら、そこでやめる */
+  const U = M.newScore({ insts: ['flute'], bars: 4, pickup: { n: 1, d: 4 } }); M.setTimeSig(U, 2, { n: 3, d: 4 }); assert.deepEqual(J2(M.scoreToSong(U, { tempo: 'map' }).sigs), [{ bar: 2, sig: [3, 4] }]); const V = M.newScore({ insts: ['flute'], bars: 4 }); M.setTimeSig(V, 1, { n: 5, d: 16 }); assert.equal(M.scoreToSong(V, { tempo: 'map' }).info.sig, false); M.setTimeSig(V, 2, { n: 4, d: 4 }); assert.equal(M.scoreToSong(V, { tempo: 'map' }).info.sig, true);
+});

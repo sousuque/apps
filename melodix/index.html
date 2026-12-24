@@ -746,13 +746,13 @@ function pairNotes(a,b){
 function mergeScore(p,L,now,mk){
   const was=L.base,R={ch:0,add:0,del:0,parts:0,gone:0,skip:0,set:[],kept:[]},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),flat=(a,b)=>!!a&&!!b&&Object.keys({...a,...b}).every(k=>a[k]===b[k]),mine=(x,id)=>!!x.src&&x.src.k===L.key&&x.src.id===id,O=new Map(was.parts.map(x=>[x.id,x])),Q=new Map(now.parts.map(x=>[x.id,x]));
   const tracksOf=id=>p.tracks.filter(t=>mine(t,id)),clipsOf=id=>p.tracks.flatMap(t=>t.clips.filter(c=>mine(c,id)));
-  if(L.own){for(const[k,n]of[["bpm","テンポ"],["sig","拍子"],["name","曲名"]])if(!same(was[k],now[k])){if(same(p[k],was[k])){p[k]=clone(now[k]);R.set.push(n)}else if(!same(p[k],now[k]))R.kept.push(n)}
+  if(L.own){for(const[k,n]of[["bpm","テンポ"],["sig","拍子"],["name","曲名"],["tempos","途中のテンポ"],["sigs","途中の拍子"]])if(!same(was[k],now[k])){if(same(p[k],was[k])){if(now[k]===undefined)delete p[k];else p[k]=clone(now[k]);R.set.push(n)}else if(!same(p[k],now[k]))R.kept.push(n)}
     if(was.key!==now.key&&now.key!==null&&(was.key===null||same(p.key,keyOfFifths(was.key)))){p.key=keyOfFifths(now.key);R.set.push("調")}}
   now.parts.forEach((n,i)=>{const o=O.get(n.id);
     if(!o){let at=p.tracks.length;for(let j=i-1;j>=0;j--){const T=tracksOf(now.parts[j].id);if(T.length){at=p.tracks.indexOf(T[T.length-1])+1;break}}if(at===p.tracks.length){const x=now.parts.slice(i+1).flatMap(q=>tracksOf(q.id))[0];if(x&&!now.parts.slice(0,i).some(q=>tracksOf(q.id).length))at=p.tracks.indexOf(x)}p.tracks.splice(at,0,mk.track(n,L.key,now));R.parts++;return}
     const T=tracksOf(n.id),A=clipsOf(n.id);if(!T.length&&!A.length){R.skip++;return}
     for(const t of T){if(o.name!==n.name&&t.name===t.src.name)t.name=t.src.name=mk.name(n.name);if(o.vol!==n.vol)t.vol=clamp(+(t.vol+volDb(n.vol)-volDb(o.vol)).toFixed(1),-60,6);
-      if(o.prog!==n.prog){if(flat(t.inst,mk.inst(o.prog)))t.inst=mk.inst(n.prog);else if(!flat(mk.inst(o.prog),mk.inst(n.prog)))R.kept.push("「"+t.name+"」の音色")}}
+      if(o.prog!==n.prog&&!n.drum){if(flat(t.inst,mk.inst(o.prog)))t.inst=mk.inst(n.prog);else if(!flat(mk.inst(o.prog),mk.inst(n.prog)))R.kept.push("「"+t.name+"」の音色")}}
     const to=pairNotes(o.notes,n.notes),old=new Set(to);R.add+=n.notes.length-new Set(to.filter(j=>j>=0)).size;to.forEach((j,k)=>{if(j<0)R.del++;else if([1,2,3,4].some(x=>o.notes[k][x]!==n.notes[j][x]))R.ch++});
     for(const c of A){const keep=[];for(const x of c.notes){if(!Number.isInteger(x.s)){keep.push(x);continue}const j=to[x.s];if(!(j>=0))continue;const a=o.notes[x.s],b=n.notes[j];
         x.t=Math.max(0,x.t+b[1]-a[1]);if(a[2]!==b[2])x.d=Math.max(1,Math.round(x.d*b[2]/a[2]));x.p=clamp(x.p+b[3]-a[3],0,127);if(a[4]!==b[4])x.v=clamp(x.v+b[4]-a[4],1,127);x.s=j;keep.push(x)}
@@ -2282,22 +2282,22 @@ function musicOf(from,to){
 const links=()=>!Link||!P?[]:(P.links||[]).filter(L=>Link.isApp(L.app)&&P.tracks.some(t=>t.src?.k===L.key||t.clips.some(c=>c.src?.k===L.key))),linkOf=t=>t.src&&links().find(L=>L.key===t.src.k);
 async function editScore(L){if(recording())return;player.stop();dirty=true;await save();const n=Link.NAMES[L.app],r=await Link.edit({app:L.app,doc:L.doc,sub:L.sub,opts:L.opts,back:{app:"melodix",project:P.id,name:P.name,media:L.key}});
   if(r==="tab")toast(`${n} でこの楽譜を開いているタブがあります。そのタブに切り替えて直してください`);else if(r==="blocked")toast("新しいタブを開けませんでした。ブラウザのポップアップの設定を確認してください",true);else if(r==="bad")toast("元のアプリが分からないため開けません",true)}
-const scoreMk={inst:g=>E.gmPreset(g),name:n=>uniq(n||"パート"),track(x,k,song){const name=uniq(x.name||"パート"),src={k,id:x.id};return newTrack("midi",{name,inst:E.gmPreset(x.prog),vol:clamp(+(C.volDb(x.vol)-1.5*Math.log2(Math.max(1,song.parts.length))).toFixed(1),-60,6),src:{...src,name},clips:[newClip(0,song.len,{src,notes:x.notes.map((n,s)=>({id:uid(),t:n[1],d:n[2],p:n[3],v:n[4],s}))})]})}};
+const scoreMk={inst:g=>E.gmPreset(g),name:n=>uniq(n||"パート"),track(x,k,song){const name=uniq(x.name||"パート"),src={k,id:x.id};return newTrack(x.drum?"drum":"midi",{name,inst:x.drum?E.drumInst():E.gmPreset(x.prog),vol:clamp(+(C.volDb(x.vol)-1.5*Math.log2(Math.max(1,song.parts.length))).toFixed(1),-60,6),src:{...src,name},clips:[newClip(0,song.len,{src,notes:x.notes.map((n,s)=>({id:uid(),t:n[1],d:n[2],p:n[3],v:n[4],s}))})]})}};
 const LATER=new Set,lostText=x=>[x.info.tempo==="keep"&&`途中の速さは音の位置で表しています（テンポは ${P.bpm} BPM のままで、変わり目から後ろは拍の目盛りとずれます）`,x.info.tempo==="beat"&&"途中の速さの変化とフェルマータは入っていません",x.info.sig&&"途中で変わる拍子は入らないため、小節の区切りがずれます"].filter(Boolean).map(t=>"。"+t).join("");
 /* 届いた楽譜を受け取る。false を返すと、届いたまま残る */
 async function receiveScore(it){
   const now=Link.score(it.score),n=Link.NAMES[it.from.app]||"",nm=it.from.docName;if(!now){toast(`${n}「${nm}」を読み込めませんでした`,true);return true}
-  now.bpm=+now.bpm.toFixed(2);if(!SIGS.includes(now.sig.join("/")))now.sig=[4,4];const from={app:it.from.app,doc:it.from.doc,docName:nm,sub:it.from.sub,opts:it.from.opts};
+  now.bpm=+now.bpm.toFixed(2);if(!SIGS.includes(now.sig.join("/")))now.sig=[4,4];if(now.sigs&&!now.sigs.every(x=>SIGS.includes(x.sig.join("/"))))delete now.sigs;const vary=()=>({...(now.tempos?{tempos:clone(now.tempos)}:{}),...(now.sigs?{sigs:clone(now.sigs)}:{})});const from={app:it.from.app,doc:it.from.doc,docName:nm,sub:it.from.sub,opts:it.from.opts};
   if(it.kind==="update"){if(!P||P.id!==it.project)return false;const L=links().find(l=>l.key===it.media),was=L&&Link.score(L.base);if(!was){toast(`${n}「${nm}」を反映するトラックが、この作品にありません`,true);return true}
     player.stop();L.base=was;const r=C.mergeScore(P,L,now,scoreMk);Object.assign(L,from);prune();commit(`${n} の変更を反映`);refresh(true);dirty=true;await save();const ok=DB.ok;
     const T=[r.ch&&`変更 ${r.ch} 音`,r.add&&`追加 ${r.add} 音`,r.del&&`削除 ${r.del} 音`,r.parts&&`トラックの追加 ${r.parts}`,r.gone&&`トラックの削除 ${r.gone}`,...r.set].filter(Boolean).join("・");toast(`${n}「${nm}」の変更を反映しました（${T||"違いなし"}）${r.kept.length?`。ここで変えた${r.kept.join("と")}は、そのままにしました`:""}${lostText(now)}`);return ok}
   const L={key:it.id,...from,own:true,base:now};const blank=P&&!C.songEnd(P)&&!P.video;let how=!P?"new":await dialog({title:"楽譜が届きました",ok:"新しい作品にする",cancel:"あとで",body:`<p>${esc(n)}「${esc(nm)}」（${now.parts.length} パート）を、どこに入れますか。今の作品は保存してあります。</p><p class="hint">この作品に足すときは、曲の頭に置き、テンポと拍子は${blank?"楽譜に合わせます":`今の作品のもの（${P.bpm} BPM・${P.sig.join("/")}）を使います`}。</p>`,setup:d=>$("[type=submit]",d).before(tbtn("この作品に足す",()=>d.end(blank?"here":"add"),"btn")),onOk:()=>"new"});
   if(!how){LATER.add(it.id);toast("届いた楽譜は、起動画面から受け取れます");return false}if(!P)how="new";
   const add=()=>{(P.links??=[]).push(L);const T=now.parts.map(x=>{const t=scoreMk.track(x,L.key,now);P.tracks.push(t);return t});return T[0].id};
-  if(how==="new"){await leave();P=newProject({name:now.name,bpm:now.bpm,sig:now.sig,...(now.key===null?{}:{key:C.keyOfFifths(now.key)})});add();await openProject(P,true)}
-  else{player.stop();if(how==="here"){Object.assign(P,{bpm:now.bpm,sig:now.sig});if(now.key!==null)P.key=C.keyOfFifths(now.key);if(P.name==="無題")P.name=now.name}else L.own=false;S.track=add();S.clips.clear();commit(`${n} から受け取り`);refresh(true);fitArr()}
+  if(how==="new"){await leave();P=newProject({name:now.name,bpm:now.bpm,sig:now.sig,...vary(),...(now.key===null?{}:{key:C.keyOfFifths(now.key)})});add();await openProject(P,true)}
+  else{player.stop();if(how==="here"){delete P.tempos;delete P.sigs;Object.assign(P,{bpm:now.bpm,sig:now.sig},vary());if(now.key!==null)P.key=C.keyOfFifths(now.key);if(P.name==="無題")P.name=now.name}else L.own=false;S.track=add();S.clips.clear();commit(`${n} から受け取り`);refresh(true);fitArr()}
   /* 保存できなかったときは、届いたものを残しておく（このタブでは、もう聞かない） */
-  LATER.add(it.id);dirty=true;await save();const ok=DB.ok;toast(`${n}「${nm}」を ${now.parts.length} 本のトラックにしました${lostText(now)}`);return ok}
+  LATER.add(it.id);dirty=true;await save();const ok=DB.ok;toast(`${n}「${nm}」を ${now.parts.length} 本のトラックにしました${lostText(now)}${how==="add"&&(now.tempos||now.sigs)?"。途中のテンポと拍子は、この作品のものを使います":""}`);return ok}
 /* 起動画面に、まだ受け取っていないものを出す */
 async function drawInbox(){const B=$("#inbox"),L=Link?await Link.inbox().catch(()=>[]):[],N=new Map(L.length?(await DB.all("projects").catch(()=>[])).map(r=>[r.id,r.name]):[]);B.hidden=!L.length;
   B.replaceChildren(...(L.length?[el(`<p>ほかのアプリから届いた楽譜が ${L.length} 件あります。</p>`),...L.map(x=>{const up=x.kind==="update",has=N.has(x.project),r=el(`<p style="display:flex;gap:6px 20px;flex-wrap:wrap;align-items:baseline;margin:0;padding:8px 0;border-bottom:1px solid var(--line)"><span style="margin-right:auto">${esc(Link.NAMES[x.from.app]||"")}「${esc(x.from.docName)}」${up?has?`：「${esc(N.get(x.project))}」を開くと、変更が反映されます`:"（反映先の作品がありません）":""}</span></p>`);

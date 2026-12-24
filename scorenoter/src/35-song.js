@@ -7,17 +7,31 @@ const TK=PPQ/480,MX_SIGS=[[4,4],[3,4],[2,4],[5,4],[6,8],[7,8],[9,8],[12,8]];
 /* Melodix にある拍子。なければ、小節の長さが合うものにする */
 function nearSig(ts){const c=s=>s[0]/s[1],w=ts.n/ts.d,by=f=>MX_SIGS.find(s=>s[1]===ts.d&&f(s))||MX_SIGS.find(f);return by(s=>s[0]===ts.n&&s[1]===ts.d)||by(s=>c(s)===w)||by(s=>Number.isInteger(c(s)/w))||by(s=>Number.isInteger(w/c(s)))||[4,4]}
 /* 楽譜 → 曲の音符。反復・強弱・奏法・タイは展開し、移調楽器は実音にする。
-   テンポは曲の頭のもの 1 つ。途中で変わるときは、tempo が "keep" なら鳴る時刻を、"beat" なら拍の位置を保つ */
+   途中のテンポは、tempo が "map" なら Melodix のテンポも変え、"beat" なら入れずに拍の位置だけを保つ。"keep" は前の版で送った曲のためのもので、鳴る時刻を音の位置で表す */
 function scoreToSong(S,{tempo="keep"}={}){
   const P=perform(S),A=attrs(S)[0],q=A.tempo.bpm*durTicks(A.tempo.d,A.tempo.dots)/PPQ,bpm=clamp(+q.toFixed(2),20,300),slow=Math.abs(q-bpm)>.01,spt=60/(q*PPQ);
-  const sig=nearSig(A.ts),bar=WHOLE*A.ts.n/A.ts.d,lead=A.cap<bar?bar-A.cap:0,vary=slow||P.segs.some(s=>Math.abs(s.spt/spt-1)>1e-6),keep=vary&&tempo!=="beat",k=(slow?bpm:q)*8;
+  const sig=nearSig(A.ts),bar=WHOLE*A.ts.n/A.ts.d,lead=A.cap<bar?bar-A.cap:0,vary=slow||P.segs.some(s=>Math.abs(s.spt/spt-1)>1e-6),keep=vary&&tempo==="keep",k=(slow?bpm:q)*8;
   const at=t=>Math.round(lead/TK+(keep?tickToSec(P,t)*k:t/TK));
+  const map=vary&&tempo==="map",tempos=map?tempoList(P,lead):[],S2=tempo==="keep"?{L:[],lost:P.bars.some(b=>WHOLE*b.ts.n/b.ts.d!==bar||b.cap===bar&&(lead+b.t)%bar!==0)}:sigList(P,sig,lead);
   /* 元の印：音符の番号と、反復の何回目か。直したあとも同じ音を見つけるため */
   const n={},nth=new Map();for(const b of P.bars){n[b.mi]=(n[b.mi]||0)+1;nth.set(b,n[b.mi])}
-  const parts=S.parts.map((p,pi)=>({id:p.id,name:p.name,prog:INST[p.inst].prog,vol:clamp(p.vol,0,1),notes:P.notes.filter(x=>x.pi===pi&&x.m>=0&&x.m<128).map(x=>{const t=at(x.t);return[x.id+"."+nth.get(barAt(P,x.t)),t,Math.max(1,at(x.t+x.dur)-t),x.m,clamp(Math.round(x.v*112)+8,1,127)]})}));
-  return{v:1,name:S.title||"無題",bpm,sig,key:A.key,len:Math.max(480,at(P.ticks)),parts,
-    info:{tempo:vary?keep?"keep":"beat":"",sig:P.bars.some(b=>WHOLE*b.ts.n/b.ts.d!==bar||b.cap===bar&&(lead+b.t)%bar!==0),was:A.ts.n+"/"+A.ts.d===sig.join("/")?"":A.ts.n+"/"+A.ts.d}};
+  const parts=S.parts.map((p,pi)=>({id:p.id,name:p.name,prog:INST[p.inst].prog,vol:clamp(p.vol,0,1),...(isDrum(p)?{drum:1}:{}),notes:P.notes.filter(x=>x.pi===pi&&x.m>=0&&x.m<128).map(x=>{const t=at(x.t);return[x.id+"."+nth.get(barAt(P,x.t)),t,Math.max(1,at(x.t+x.dur)-t),x.m,clamp(Math.round(x.v*112)+8,1,127)]})}));
+  return{v:1,name:S.title||"無題",bpm:map?clamp(+(60/(P.segs[0].spt*PPQ)).toFixed(2),20,300):bpm,sig,...(tempos.length?{tempos}:{}),...(S2.L.length?{sigs:S2.L}:{}),key:A.key,len:Math.max(480,at(P.ticks)),parts,
+    info:{tempo:vary?map?"map":keep?"keep":"beat":"",sig:S2.lost,was:A.ts.n+"/"+A.ts.d===sig.join("/")?"":A.ts.n+"/"+A.ts.d}};
 }
+
+/* 途中のテンポを、Melodix の形 [{ t, bpm, ramp? }] にする。だんだん変わるところ（同じ間隔で、同じだけ変わる並び）は 1 本の ramp にまとめる */
+function tempoList(P,lead){
+  const G=P.segs.map(s=>({t:s.tick,b:60/(s.spt*PPQ)})),end=i=>i<G.length?G[i].t:P.ticks,out=[],at=t=>Math.round((lead+t)/TK),put=(t,b,ramp)=>{b=clamp(+b.toFixed(2),20,300);if(t<=0)return;const l=out[out.length-1];if(l&&l.t>=t)out.pop();out.push({t,bpm:b,...(ramp?{ramp:true}:{})})};
+  for(let i=0;i<G.length;){let j=i;const step=end(i+1)-G[i].t,d=G[i+1]?G[i+1].b-G[i].b:0;while(j+1<G.length&&Math.abs(d)>1e-6&&Math.abs(end(j+1)-G[j].t-step)<1&&Math.abs(end(j+2)-G[j+1].t-step)<1&&Math.abs(G[j+1].b-G[j].b-d)<1e-3)j++;
+    if(j-i>=2){put(at(G[i].t),G[i].b-d/2);const e=at(end(j+1));put(j+1<G.length?e-1:e,G[j].b+d/2,true);i=j+1}else{put(at(G[i].t),G[i].b);i++}}
+  return out}
+/* 途中の拍子を [{ bar, sig }] にする。Melodix にない長さの小節で合わなくなったら、そこでやめて lost にする */
+function sigList(P,sig,lead){
+  const L=[],len=q=>WHOLE*q[0]/q[1],edge=new Set(P.bars.map(b=>Math.round(b.t)));edge.add(Math.round(P.ticks));let bar=0,pos=-lead,cur=sig;
+  while(pos<P.ticks-1){const b=barAt(P,Math.max(0,pos)),full=pos<0||b.cap===WHOLE*b.ts.n/b.ts.d,ok=q=>pos+len(q)>=P.ticks-1||edge.has(Math.round(pos+len(q)));let q=full?nearSig(b.ts):null;if(!q||!ok(q))q=MX_SIGS.find(x=>len(x)===b.cap&&x[1]===b.ts.d)||MX_SIGS.find(x=>len(x)===b.cap);if(!q)return{L,lost:true};
+    if(q[0]!==cur[0]||q[1]!==cur[1]){if(bar===0)return{L:[],lost:true};L.push({bar,sig:q.slice()});cur=q}pos+=len(q);bar++}
+  return{L,lost:false}}
 
 /* ---------- 曲の音符 → 楽譜 ---------- */
 /* 音色の番号から楽器を決める。音域の広いパートは大譜表にする */

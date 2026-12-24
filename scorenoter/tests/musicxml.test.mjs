@@ -28,7 +28,7 @@ test('弱起とすべてのひな形', () => {
 test('ほかのソフトの書き方（divisions、前打音、3 声部め、DOCTYPE）', () => {
   const note = (s, d, x = '') => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>${d}</duration>${x}</note>`;
   const r = M.readMusicXML(`<?xml version="1.0"?><!DOCTYPE score-partwise PUBLIC "x" "y"><!-- c --><score-partwise><part-list><score-part id='P1'><part-name>Flute</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><key><fifths>1</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><note><grace/><pitch><step>A</step><octave>4</octave></pitch></note>${note('G', 4, '<voice>1</voice><type>half</type>')}${note('A', 3)}${note('B', 1)}</measure></part></score-partwise>`);
-  assertFull(M, r.S); assert.equal(show(M, r.S), 'g4/2 a4/4. b4/8'); assert.equal(r.skipped, 1); assert.equal(r.S.parts[0].inst, 'flute');
+  assertFull(M, r.S); assert.equal(show(M, r.S), 'g4/2 a4/4. b4/8'); assert.equal(r.skipped, 0); assert.equal(M.buildIndex(r.S).seq['0.0.0'][0].e.gr[0].p, 33); assert.equal(r.S.parts[0].inst, 'flute');
   assert.throws(() => M.readMusicXML('<a><b></a>')); assert.throws(() => M.readMusicXML('こんにちは')); assert.throws(() => M.readMusicXML('<score-timewise/>'));
 });
 test('.mxl を読める', async () => {
