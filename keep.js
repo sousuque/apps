@@ -351,8 +351,8 @@ async function show(doc = own?.doc) {
     ...(here ? [el('div', { class: 'akp-new' }, nm, add)] : []), none, ul, msg,
     el('p', { class: 'hint', style: 'margin:14px 0 0' }, L('1 時間より前の版は 1 時間ごと、1 日より前の版は 1 日ごとに間引き、30 日で消えます。名前を付けた版は、消すまで残ります。')),
     el('div', { class: 'akp-act' }, btn(L('閉じる'), () => d.close(), true)));
-  try { await draw(); } catch (e) { console.error(e); none.textContent = L('版の履歴を読めませんでした'); }
   d.querySelector('.akp-act .btn').focus();
+  try { await draw(); } catch (e) { console.error(e); none.textContent = L('版の履歴を読めませんでした'); }
 }
 
 /* ---------- 使い始める ----------
