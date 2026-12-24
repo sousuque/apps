@@ -10,6 +10,7 @@
 | 項目 | 内容 |
 |---|---|
 | 配布形態 | `index.html` 1 ファイル（HTML・CSS・JS・記号の輪郭をすべて内包）。開くだけで動く |
+| 使い方のガイド | `guide.html` と `guide-img/`。ヘルプ > はじめてのガイド から別のタブで開く。アプリ本体はこれがなくても動く |
 | 作り方 | `src/` のファイルを `node tools/build.mjs` でつなげて `index.html` にする。npm のパッケージは使わない |
 | 外部との通信 | 画面の書体（Google Fonts の Zen Kaku Gothic New）だけ。届かなければ端末の書体で動く。楽譜は端末の外へ送らない |
 | 対象ブラウザ | Chrome・Edge・Firefox・Safari の最新版 |
