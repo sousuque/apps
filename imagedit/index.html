@@ -296,9 +296,9 @@ body.editing{overflow:auto}
 <li><span>WebP</span><small>.webp</small></li>
 <li><span>PENTAX の RAW</span><small>.pef — K-5 / K-1 Mark II</small></li>
 <li><span>Canon の RAW</span><small>.cr2 — EOS 6D</small></li>
-<li><span>Canon の CR3</span><small>.cr3 — 中の JPEG</small></li>
+<li><span>Canon の CR3</span><small>.cr3 — EOS M50 ほか</small></li>
 </ul>
-<p class="note">CR3 は、カメラが中に入れた大きい JPEG を開きます。RAW からの現像ではないので、白とびや黒つぶれは戻せません。表にない機種の RAW は、色の変換表がないため色が正しく出ないことがあります。</p>
+<p class="note">CR3 は RAW から現像し、カメラが中に入れた JPEG にも切り替えられます。C-RAW（小さく圧縮した RAW）と、色の変換表にない機種の CR3 は、JPEG を開きます。表にない機種の RAW は、色の変換表がないため色が正しく出ないことがあります。</p>
 </div></section>
 <section class="sec"><h2>Keys</h2><div>
 <ul class="rows keys">
@@ -354,7 +354,8 @@ body.editing{overflow:auto}
 <aside class="side" id="side">
 <div class="histo"><canvas id="hcv" width="600" height="224" aria-label="ヒストグラム"></canvas>
 <div class="meta"><small id="dims"></small><button class="link" type="button" id="clipBtn" aria-pressed="false" title="白とび・黒つぶれ（J）">白とび・黒つぶれ</button></div>
-<p class="exif" id="exif"></p></div>
+<p class="exif" id="exif"></p>
+<p class="exif" id="cr3Row" hidden><span id="cr3Now"></span> · <button class="link" type="button" id="cr3Btn" title="CR3 に入っている、RAW の本体とカメラの JPEG を切り替える。補正の値は引き継ぐ"></button></p></div>
 <div id="panels" class="accs"></div>
 <div id="cropPanel" hidden></div>
 <div id="healPanel" hidden></div>
@@ -500,6 +501,19 @@ const CAMS = {
   "PENTAX K-1 Mark II": { m: [8596,-2981,-639,-4202,12046,2431,-685,1424,6122] },
   "Canon EOS 6D": { m: [7034,-804,-1014,-4420,12564,2058,-851,1994,5758], white: 15490 }
 };
+for (const [names, ...m] of [
+  ["M50|Kiss M", 8532,-701,-1167,-4095,11879,2508,-797,2424,7010], ["M50 Mark II|Kiss M2|M200", 10463,-2173,-1437,-4856,12635,2482,-1216,2915,7237],
+  ["M6 Mark II|90D", 11498,-3759,-1516,-5073,12954,2349,-892,1867,6118], ["250D|200D II|Kiss X10|Rebel SL3|850D|Kiss X10i|Rebel T8i", 9079,-1923,-1236,-4677,12454,2492,-922,2319,5565],
+  ["R", 8293,-1789,-1094,-5025,12925,2327,-1199,2769,6108], ["RP", 8608,-2097,-1178,-5425,13265,2383,-1149,2238,5680], ["Ra", 22880,-11531,-2223,-2034,10469,1809,316,1401,5769],
+  ["R1", 9020,-2275,-1209,-4916,12856,2284,-923,1953,5928], ["R3", 9423,-2839,-1195,-4532,12377,2415,-483,1374,5276], ["R5|R5 C", 9766,-2953,-1254,-4276,12116,2433,-437,1336,5131], ["R5 Mark II", 9396,-2598,-1207,-4408,12296,2369,-505,1575,6077],
+  ["R6", 8293,-1611,-1132,-4759,12711,2275,-1013,2415,5509], ["R6 Mark II|R8", 9539,-2795,-1224,-4175,11998,2458,-465,1755,6048], ["R7", 10424,-3138,-1300,-4221,11938,2584,-547,1658,6183],
+  ["R10|R50", 9269,-2012,-1107,-3990,11762,2527,-569,2093,4913], ["R100", 8230,-1515,-1032,-4179,12005,2454,-649,2076,4711], ["1D X Mark III", 8971,-2022,-1242,-5405,13249,2380,-1280,2483,6072]
+]) for (const n of names.split("|")) CAMS["Canon EOS " + n] = { m };
+CAMS["Canon EOS-1D X Mark III"] = CAMS["Canon EOS 1D X Mark III"];
+CAMS["Canon PowerShot G5 X Mark II"] = CAMS["Canon PowerShot G7 X Mark III"] = { m: [11629,-5713,-914,-2706,11090,1842,-206,1225,5515] };
+CAMS["Canon PowerShot SX70 HS"] = { m: [18285,-8907,-1951,-1845,10688,1323,364,1101,5139] };
+// 「EOS R6m2」のように書く機種がある
+const camOf = model => CAMS[model] || CAMS[String(model || "").replace(/m(\d)$/, (_, n) => " Mark " + "I".repeat(n))] || null;
 function inv3(m) {
   const [a,b,c,d,e,f,g,h,i] = m, A = e*i-f*h, B = -(d*i-f*g), C = d*h-e*g, det = a*A + b*B + c*C;
   return [A/det, -(b*i-c*h)/det, (b*f-c*e)/det, B/det, (a*i-c*g)/det, -(a*f-c*d)/det, C/det, -(a*h-b*g)/det, (a*e-b*d)/det];
@@ -654,7 +668,7 @@ function decodeRaw(buf, name) {
   const u8 = new Uint8Array(buf);
   const le = u8[0] === 0x49;
   if (!(u8[0] === 0x49 && u8[1] === 0x49) && !(u8[0] === 0x4d && u8[1] === 0x4d)) {
-    if (u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70) throw new Error("CR3 にはまだ対応していません。");
+    if (u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70) throw new Error("CR3 の拡張子（.cr3）が付いていないため、開けませんでした。");
     throw new Error("RAW ファイルとして読めませんでした。");
   }
   const T = new Tiff(buf, 0, le);
@@ -770,7 +784,10 @@ function decodeRaw(buf, name) {
     if (cropX & 1 || cropY & 1) { const p = [0,1,1,2], q = []; for (let c = 0; c < 4; c++) { const y = (c >> 1) + cropY, x = (c & 1) + cropX; q[c] = p[(y & 1) * 2 + (x & 1)]; } cfa = q; }
     else { cfa = [0, 1, 1, 2]; }
   } else throw new Error("このカメラ（" + (info.make || "不明") + "）の RAW にはまだ対応していません。");
-
+  return finishRaw({ raw, W, H, cropX, cropY, cropW, cropH, black, wb, cfa, bps, info, cam: CAMS[model] || null });
+}
+// 展開した値 → 現像に渡すもの（切り抜き・白レベル・色の変換）
+function finishRaw({ raw, W, H, cropX, cropY, cropW, cropH, black, wb, cfa, bps, info, cam }) {
   // 切り抜いた CFA
   let cfaData = raw;
   if (cropX || cropY || cropW !== W || cropH !== H) {
@@ -778,8 +795,7 @@ function decodeRaw(buf, name) {
     for (let y = 0; y < cropH; y++) cfaData.set(raw.subarray((y + cropY) * W + cropX, (y + cropY) * W + cropX + cropW), y * cropW);
   }
   // 白レベル：飽和の塊があればそこを使う
-  const cam = CAMS[model] || null;
-  let maxv = 0; const hist = new Uint32Array(65536);
+  let maxv = 0, white; const hist = new Uint32Array(65536);
   for (let i = 0; i < cfaData.length; i += 3) { const v = cfaData[i]; hist[v]++; if (v > maxv) maxv = v; }
   white = (cam && cam.white) || ((1 << bps) - 1);
   let top = 0; for (let v = maxv; v > maxv * 0.98; v--) top += hist[v];
@@ -795,10 +811,130 @@ function decodeRaw(buf, name) {
   };
 }
 
+/* ---------- CR3 の RAW の本体（CRX 圧縮） ----------
+   可逆のものだけ。2×2 の色を 4 つの面に分け、横に 1〜2 枚のタイルにしてある。1 つの面は JPEG-LS（ITU T.87）に似ていて、
+   左・上・左上からの予測（MED）、同じ値の続き、ゴロム・ライス符号で書いてある。
+   大きさや見出しの並びは https://github.com/lclevy/canon_cr3 の説明による */
+const CRX_RUN = Uint8Array.of(0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,5,5,6,6,7,7,8,9,10,11,12,13,14,15);
+function crxPlane(u8,p,end,w,h,out,o,stride,mid){
+  const max=mid*2-1;let buf=0,n=0,k=0,run=0,up=new Int32Array(w+2),cur=new Int32Array(w+2);   // buf の上から n ビットが、まだ読んでいない分
+  for(let y=0;y<h;y++){
+    if(y){const t=up;up=cur;cur=t;cur[0]=up[1]}else cur[0]=0;
+    let a=cur[0],b=y?up[1]:0,c=up[0];
+    for(let x=0;x<w;){
+      const d=y?up[x+2]:0;let pred;
+      if(w-x>1&&(y?a===b&&a===d:a===0)){
+        // 同じ値の続き。長さは、段階を上げながら読む
+        if(n<1){buf=(u8[p]<<24|u8[p+1]<<16|u8[p+2]<<8);p+=3;n=24}
+        let one=buf<0;buf<<=1;n--;
+        if(one){
+          const left=w-x;let r=1;
+          for(;;){
+            if(n<1){buf=(u8[p]<<24|u8[p+1]<<16|u8[p+2]<<8);p+=3;n=24}
+            one=buf<0;buf<<=1;n--;if(!one)break;
+            r+=1<<CRX_RUN[run];if(r>left){r=left;break}
+            if(run<31)run++;if(r===left)break;
+          }
+          if(r<left){
+            const j=CRX_RUN[run];if(run>0)run--;
+            if(j){while(n<=24){buf|=u8[p++]<<(24-n);n+=8}r+=buf>>>(32-j);buf<<=j;n-=j}
+            if(r>left)return-1;
+          }
+          cur.fill(a,x+1,x+r+1);x+=r;if(x>=w)break;
+          if(y){c=up[x];b=up[x+1]}
+        }
+        pred=y?b:0;
+      }else if(!y)pred=a;
+      else{const g=a+b-c;pred=a<b?(g<=a?a:g>=b?b:g):(g<=b?b:g>=a?a:g)}
+      // ゴロム・ライス符号
+      while(n<=24){buf|=u8[p++]<<(24-n);n+=8}
+      let z=Math.clz32(buf),v;
+      if(z<n){buf=buf<<z<<1;n-=z+1}
+      else{z=0;for(;;){const q=Math.clz32(buf);if(q<n){z+=q;buf=buf<<q<<1;n-=q+1;break}z+=n;buf=n=0;if(p>end+8)return-1;while(n<=24){buf|=u8[p++]<<(24-n);n+=8}}}
+      if(z>=41){while(n<=24){buf|=u8[p++]<<(24-n);n+=8}v=buf>>>11;buf<<=21;n-=21}
+      else if(k){if(n<k)while(n<=24){buf|=u8[p++]<<(24-n);n+=8}v=z<<k|buf>>>(32-k);buf<<=k;n-=k}
+      else v=z;
+      a=cur[x+1]=pred+(v>>>1^-(v&1));
+      if(y&&w-x>1){const e=up[x+2]-up[x+1];v=v+2*(e<0?-e:e)>>>1}
+      const q=v>>>k;if(v<(1<<k>>1))k--;else if(q>2){k+=q>5?2:1;if(k>15)k=15}
+      x++;c=b;b=y?up[x+1]:0;
+    }
+    cur[w+1]=cur[w]+1;
+    for(let x=1,q=o+y*stride;x<=w;x++,q+=2){const v=cur[x]+mid;out[q]=v<0?0:v>max?max:v}
+  }
+  return p-(n>>3);
+}
+function decodeCrx(u8, t) {
+  const dv = new DataView(u8.buffer), c = t.cmp, W = dv.getUint32(c + 8), H = dv.getUint32(c + 12), TW = dv.getUint32(c + 16), bps = u8[c + 24], planes = u8[c + 25] >> 4, lay = u8[c + 25] & 15;
+  if (u8[c + 26] & 15) throw new Error("C-RAW（小さく圧縮した RAW）");
+  if (u8[c + 26] >> 4 || planes !== 4 || bps < 10 || bps > 14 || W & 1 || H & 1 || TW & 1 || !TW || W * H > 2e8 || dv.getUint32(c + 20) < H) throw new Error("この形の RAW");
+  // 見出し（FF01 タイル・FF02 面・FF03 帯）を読み、面ごとの場所を並べる
+  const raw = new Uint16Array(W * H), head = dv.getUint32(c + 28), end = t.off + t.size;
+  let p = t.off, data = t.off + head, tile = -1, plane = 0, done = 0;
+  while (p < t.off + head) {
+    const tag = dv.getUint16(p) & 0xffef, len = dv.getUint16(p + 2);
+    if (tag === 0xff01) tile++;
+    else if (tag === 0xff02) plane = u8[p + 8] >> 4;
+    else if (tag === 0xff03) {
+      const n = dv.getUint32(p + 4), x0 = tile * TW, w = Math.min(TW, W - x0) >> 1;
+      if (tile < 0 || plane > 3 || w < 2 || n < 1 || data + n > end) throw new Error("見出しの違う RAW");
+      const at = plane ^ lay, q = crxPlane(u8, data, data + n, w, H >> 1, raw, (at >> 1) * W + x0 + (at & 1), W * 2, 1 << (bps - 1));
+      // 終わりまでちょうど読めていれば、正しく展開できている（余りは、そろえるための数バイトだけ）
+      if (q < 0 || q > data + n || data + n - q > 16) throw new Error("展開できない RAW");
+      data += n; done += w;
+    } else break;
+    p += 4 + len;
+  }
+  if (done !== W * 2) throw new Error("足りない所のある RAW");
+  return { raw, W, H, bps, lay };
+}
+// 撮影したときのホワイトバランス。CTMD の中のメーカーノート（0x4001）にある。置き場所は、記録の版で違う
+function crxWb(buf, t) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf), end = t.off + t.size;
+  for (let p = t.off; p + 12 < end;) {
+    const n = dv.getUint32(p, true), kind = dv.getUint16(p + 4, true);
+    if (n < 12 || p + n > end) break;
+    if (kind >= 7 && kind <= 9) for (let q = p + 12; q + 16 < p + n;) {
+      const len = dv.getUint32(q, true); if (len < 16 || q + len > p + n) break;
+      const T = new Tiff(buf, q + 8, u8[q + 8] === 0x49), t1 = dv.getUint32(q + 4, true) === 0x927c && T.ifd(q + 8 + T.u32(q + 12))[0x4001];
+      if (t1) {
+        const v = i => T.u16(t1.off + i * 2), ver = v(0), ok = i => i + 4 < t1.cnt && v(i) > 200 && v(i + 1) >= 512 && v(i + 1) === v(i + 2) && v(i + 3) > 200 && v(i + 4) > 1500 && v(i + 4) < 20000;
+        let i = ver < 32 ? 71 : ver < 34 ? 85 : 105; if (!ok(i)) for (i = 60; i < 160 && !ok(i); i++);
+        return ok(i) ? [v(i), v(i + 1), v(i + 3)] : null;
+      }
+      q += len;
+    }
+    p += n;
+  }
+  return null;
+}
+function developCr3(buf, r) {
+  const cam = camOf(r.info.model), t = r.raw, u8 = new Uint8Array(buf);
+  if (!t) throw new Error("RAW の入っていない CR3");
+  if (!cam) throw new Error("色の変換表にない機種（" + (r.info.model || "不明") + "）");
+  const wb = r.meta && crxWb(buf, r.meta), { raw, W, H, bps, lay } = decodeCrx(u8, t);
+  if (!wb) throw new Error("ホワイトバランスの記録が読めない CR3");
+  // 写真の範囲と、左の遮光部（IAD1）
+  let [cropX, cropY, x1, y1] = [0, 0, W - 1, H - 1], black = null;
+  if (t.iad) {
+    const dv = new DataView(buf), v = i => dv.getUint16(t.iad + 4 + i * 2), a = [v(8), v(9), v(10), v(11)];
+    if (a[0] < a[2] && a[1] < a[3] && a[2] < W && a[3] < H) [cropX, cropY, x1, y1] = a;
+    const bx = v(12) + 8, bw = Math.min(v(14), cropX) - 8;
+    if (bw - bx >= 16) {
+      const s = [0,0,0,0], n = [0,0,0,0];
+      for (let y = cropY; y <= y1; y++) for (let x = bx; x < bw; x++) { const c = ((y - cropY) & 1) * 2 + ((x - cropX) & 1); s[c] += raw[y * W + x]; n[c]++; }
+      black = s.map((q, i) => q / n[i]);
+    }
+  }
+  if (!black) black = [0,0,0,0].fill(1 << (bps - 3));
+  const cfa = [0,1,2,3].map(c => [0,1,1,2][((((c >> 1) + cropY) & 1) * 2 + (((c & 1) + cropX) & 1)) ^ lay]);
+  return finishRaw({ raw, W, H, cropX, cropY, cropW: (x1 - cropX + 1) & ~1, cropH: (y1 - cropY + 1) & ~1, black, wb, cfa, bps, info: r.info, cam });
+}
+
 /* ---------- CR3（ISO BMFF） ----------
-   RAW の本体（CRX 圧縮）の展開にはまだ対応していないので、カメラが中に入れた、いちばん大きい JPEG と撮影情報を取り出す */
+   撮影情報と、カメラが中に入れた、いちばん大きい JPEG の場所、RAW の本体の場所を調べる */
 function readCr3(buf) {
-  const dv = new DataView(buf), u8 = new Uint8Array(buf), tag = o => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]), jpegs = [], cmt = {};
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), tag = o => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]), jpegs = [], cmt = {}; let raw = null, meta = null;
   const jpeg = (o, n) => {
     if (o < 0 || n < 100 || o + n > u8.length || u8[o] !== 0xff || u8[o + 1] !== 0xd8) return;
     for (let p = o + 2; p < o + n - 9;) {
@@ -817,7 +953,18 @@ function readCr3(buf) {
       if (n === 1) { n = dv.getUint32(p + 8) * 4294967296 + dv.getUint32(p + 12); h = 16; } else if (n === 0) n = to - p;
       if (n < h || p + n > to) break;
       const q = p + h, e = p + n;
-      if (t === "trak") { track.size = track.off = null; walk(q, e, depth + 1); if (track.off != null && track.size) jpeg(track.off, track.size); }
+      if (t === "trak") {
+        track.size = track.off = track.cmp = track.iad = track.ctmd = null; walk(q, e, depth + 1);
+        if (track.off != null && track.size && track.off + track.size <= u8.length) {
+          if (track.cmp) { const w = dv.getUint32(track.cmp + 8); if (!raw || w > raw.w) raw = { ...track, w }; }   // いちばん大きい RAW
+          else if (track.ctmd) meta = { ...track };
+          else jpeg(track.off, track.size);
+        }
+      }
+      else if (t === "stsd") {
+        track.ctmd = tag(q + 12) === "CTMD";
+        for (let k = q + 16; k + 4 < e; k++) if (tag(k) === "CMP1" && k + 40 <= e) track.cmp = k + 4; else if (tag(k) === "IAD1" && dv.getUint32(k - 4) >= 56 && k + 52 <= e) track.iad = k;
+      }
       else if (["moov", "mdia", "minf", "stbl"].includes(t)) walk(q, e, depth + 1);
       else if (t === "uuid") {
         const id = u8[q].toString(16) + u8[q + 1].toString(16);
@@ -841,7 +988,7 @@ function readCr3(buf) {
     const [T1, i0] = open(cmt.CMT1); info = readExif(T1, i0, null); orientation = info.orientation || 1;
     if (cmt.CMT2) { const [T2, i2] = open(cmt.CMT2), x = readExif(T2, {}, i2); for (const k in x) if (x[k] && !(k === "orientation")) info[k] = x[k]; }
   } catch (er) { }
-  return { jpeg: buf.slice(best.o, best.o + best.n), w: best.w, h: best.h, info, orientation };
+  return { best, info, orientation, raw, meta };
 }
 
 self.onmessage = function (e) {
@@ -851,8 +998,11 @@ self.onmessage = function (e) {
       const r = decodeRaw(buf, name);
       self.postMessage({ id, ok: true, result: r }, [r.cfaData.buffer]);
     } else if (type === "cr3") {
-      const r = readCr3(buf);
-      self.postMessage({ id, ok: true, result: r }, [r.jpeg]);
+      // base が "raw" なら RAW から現像する。できなければ、理由（why）を付けて JPEG を返す
+      const r = readCr3(buf); let dev = null, why = "";
+      if (e.data.base === "raw") try { dev = developCr3(buf, r); } catch (er) { why = er.message; }
+      const jpeg = dev ? null : buf.slice(r.best.o, r.best.o + r.best.n);
+      self.postMessage({ id, ok: true, result: { dev, why, jpeg, info: r.info, orientation: r.orientation } }, [dev ? dev.cfaData.buffer : jpeg]);
     } else if (type === "exif") {
       let info = null; try { info = parseJpegExif(buf); } catch (er) { info = null; }
       self.postMessage({ id, ok: true, result: info });
@@ -945,7 +1095,7 @@ document.addEventListener("keydown", e => {
 const worker = new Worker(URL.createObjectURL(new Blob([$("#worker-src").textContent], { type: "text/javascript" })));
 let wseq = 0; const wcb = new Map();
 worker.onmessage = e => { const c = wcb.get(e.data.id); wcb.delete(e.data.id); if (e.data.ok) c.res(e.data.result); else c.rej(new Error(e.data.error)); };
-const work = (type, buf, name) => new Promise((res, rej) => { const id = ++wseq; wcb.set(id, { res, rej }); worker.postMessage({ id, type, buf, name }, [buf]); });
+const work = (type, buf, name, base) => new Promise((res, rej) => { const id = ++wseq; wcb.set(id, { res, rej }); worker.postMessage({ id, type, buf, name, base }, [buf]); });
 
 /* =========================================================
    WebGL2
@@ -1612,10 +1762,12 @@ async function openFile(file, opt) {
   document.body.classList.add("editing");
   setBusy("読み込み中…");
   try {
-    const src = await decodeFile(file);
+    const src = await decodeFile(file, await cr3Base(opt?.key || fileKey(file)));
     if (opt?.name) src.name = opt.name;
     await loadSource(src);
     await restoreEdits(file, opt);
+    if (S === src && src.cr3 === "raw") await cr3Keep(S.root, "raw");
+    if (src.cr3) toast(src.cr3 === "raw" ? "CR3 を RAW から現像しました" : src.why ? src.why + "は現像できないため、カメラの JPEG を開きました" : "CR3 の中の、カメラの JPEG を開きました");
   } catch (err) {
     console.error(err);
     setBusy(null);
@@ -1623,20 +1775,64 @@ async function openFile(file, opt) {
     if (!S) document.body.classList.remove("editing");
   }
 }
-// ファイル → 元データ（画面には触れない）
-async function decodeFile(file) {
+/* CR3 には、RAW の本体と、カメラが作った JPEG が入っている。どちらから直すかを写真ごとに覚える（コピーも同じ）。
+   覚えがなければ RAW。ただし、JPEG しか開けなかった版で補正した写真は、見た目が変わらないように JPEG のまま開く */
+async function cr3Base(key) {
+  const rec = await idbGet("edits", key), root = (rec && rec.src) || key, was = ((await idbGet("kv", "cr3")) || {})[root];
+  if (was) return was;
+  for (const k of new Set([key, root, ...((await idbGet("kv", "recent")) || []).filter(x => rootOf(x) === root).map(x => x.key)])) { const e = await idbGet("edits", k); if (e && e.hist && e.hist.length > 1) return "jpeg"; }
+  return "raw";
+}
+async function cr3Keep(root, base) {
+  const m = (await idbGet("kv", "cr3")) || {}; delete m[root]; m[root] = base;
+  const k = Object.keys(m); for (const x of k.slice(0, Math.max(0, k.length - 300))) delete m[x];
+  await idbPut("kv", "cr3", m);
+}
+// 開いている CR3 を、もう一方から開き直す。補正の値は引き継ぎ、シャープとノイズ軽減は、触っていなければ新しいほうのはじめの値にする
+async function cr3Switch(base) {
+  if (!S || !S.cr3 || S.cr3 === base) return;
+  if (UI.mode !== "edit") setMode("edit");
+  await saveNow();
+  const s0 = S, { key, root, name, file } = S;
+  setBusy(base === "raw" ? "RAW を現像中…" : "読み込み中…");
+  try {
+    const src = await decodeFile(file, base);
+    if (S !== s0) return;
+    if (src.cr3 !== base) { S.why = src.why; drawCr3(); setBusy(null); toast(src.why + "は現像できません", true); return; }
+    const a = defaults(S.kind), b = defaults(src.kind);
+    for (const { key: k } of await siblings()) {
+      const rec = await idbGet("edits", k); if (!rec || !rec.hist) continue;
+      for (const h of rec.hist) for (const g of ["sharp", "nr"]) if (!h.p[g] || JSON.stringify(h.p[g]) === JSON.stringify(a[g])) h.p[g] = clone(b[g]);
+      await idbPut("edits", k, rec);
+    }
+    await cr3Keep(root, base);
+    src.name = name;
+    await loadSource(src);
+    await restoreEdits(file, { key, quiet: true });
+    toast(base === "raw" ? "RAW からの現像に切り替えました" : "カメラの JPEG に切り替えました");
+  } catch (err) { console.error(err); setBusy(null); toast(err.message || "写真を開けませんでした。", true); }
+}
+function drawCr3() {
+  const c = S && S.cr3; $("#cr3Row").hidden = !c; if (!c) return;
+  $("#cr3Now").textContent = c === "raw" ? "RAW から現像" : S.why ? S.why + "のため、カメラの JPEG" : "カメラの JPEG";
+  $("#cr3Btn").hidden = !!S.why; $("#cr3Btn").textContent = c === "raw" ? "カメラの JPEG にする" : "RAW から現像する";
+}
+$("#cr3Btn").addEventListener("click", () => cr3Switch(S.cr3 === "raw" ? "jpeg" : "raw"));
+
+// ファイル → 元データ（画面には触れない）。base は、CR3 をどちらから開くか（raw / jpeg）
+async function decodeFile(file, base) {
     const buf = await file.arrayBuffer();
     const u8 = new Uint8Array(buf, 0, Math.min(16, buf.byteLength));
     const isTiff = (u8[0] === 0x49 && u8[1] === 0x49) || (u8[0] === 0x4d && u8[1] === 0x4d);
     const isCr3 = u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70 && /\.cr3$/i.test(file.name || "");
+    const cr3 = isCr3 ? await work("cr3", buf, file.name, base) : null;
     let src;
-    if (isTiff) {
-      const r = await work("raw", buf, file.name);
+    if (isTiff || (cr3 && cr3.dev)) {
+      const r = isTiff ? await work("raw", buf, file.name) : cr3.dev;
       const k = { 1: 0, 3: 2, 6: 1, 8: 3 }[r.orientation] || 0;
       src = { kind: "raw", W: r.width, H: r.height, data: r.cfaData, info: r.info, known: r.known, rot: k,
-        cfa: r.cfa, black: r.black, scale: r.black.map((b, i) => r.wb[r.cfa[i]] / (r.white - b)), mat: r.mat };
+        cfa: r.cfa, black: r.black, scale: r.black.map((b, i) => r.wb[r.cfa[i]] / (r.white - b)), mat: r.mat, cr3: cr3 ? "raw" : "" };
     } else {
-      const cr3 = isCr3 ? await work("cr3", buf, file.name) : null;
       const exifP = cr3 ? cr3.info : work("exif", buf.slice(0), file.name).catch(() => null);
       const bmp = await createImageBitmap(cr3 ? new Blob([cr3.jpeg], { type: "image/jpeg" }) : file, { imageOrientation: cr3 ? "none" : "from-image", premultiplyAlpha: "none" }).catch(() => { throw new Error("写真として読めませんでした"); });
       const W = bmp.width, H = bmp.height;
@@ -1646,7 +1842,7 @@ async function decodeFile(file) {
       x.drawImage(bmp, 0, 0); bmp.close();
       const id = x.getImageData(0, 0, W, H);
       const alpha = !cr3 && file.type !== "image/jpeg" && fillClear(id.data, W, H);
-      src = { kind: "rgb", W, H, data: new Uint8Array(id.data.buffer), info: (await exifP) || {}, known: true, rot: cr3 ? { 1: 0, 3: 2, 6: 1, 8: 3 }[cr3.orientation] || 0 : 0, alpha, cr3: !!cr3 };
+      src = { kind: "rgb", W, H, data: new Uint8Array(id.data.buffer), info: (await exifP) || {}, known: true, rot: cr3 ? { 1: 0, 3: 2, 6: 1, 8: 3 }[cr3.orientation] || 0 : 0, alpha, cr3: cr3 ? "jpeg" : "", why: cr3 ? cr3.why : "" };
       if (c.width) { c.width = 1; c.height = 1; }
     }
     src.name = file.name || "image";
@@ -1700,7 +1896,7 @@ async function loadSource(src, quiet) {
   $("#fname").textContent = S.name;
   $("#dims").textContent = S.W + " × " + S.H;
   $("#exif").textContent = exifLine(S.info);
-  if (S.cr3) toast("CR3 は、カメラが中に入れた JPEG（" + S.W + " × " + S.H + "）を開きます");
+  drawCr3();
   if (S.kind === "raw" && !S.known) toast("この機種の色の変換表がないため、色が正しく出ないことがあります。", true);
   setBusy(null);
   syncUI(); setMode("edit", true);
@@ -3781,7 +3977,7 @@ async function runBatch() {
       const f = B.files[i];
       setBStatus(i, "読み込み中…"); $("#bProg").textContent = `${i + 1} / ${B.files.length} 枚目`;
       try {
-        const src = await decodeFile(f.file);
+        const src = await decodeFile(f.file, await cr3Base(fileKey(f.file)));
         await loadSource(src, true);
         if (settings) applySettings(settings);
         else {

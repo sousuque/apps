@@ -1,0 +1,85 @@
+// テスト用の CR3 を作る。圧縮する側を、アプリの展開とは別に書いてある
+const RUN = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+// 1 つの面（値は、真ん中を 0 とした数）を、可逆の CRX の符号にする
+export function encodePlane(at, w, h) {
+  const out = []; let acc = 0, n = 0, k = 0, s = 0;
+  const bit = b => { acc = acc << 1 | b; if (++n === 8) { out.push(acc); acc = n = 0; } }, bits = (v, c) => { for (let i = c - 1; i >= 0; i--) bit(Math.floor(v / 2 ** i) % 2); };
+  const golomb = (d, extra) => {
+    const v = d < 0 ? -2 * d - 1 : 2 * d, q = Math.floor(v / 2 ** k);
+    if (q >= 41) { for (let i = 0; i < 41; i++) bit(0); bit(1); bits(v, 21); } else { for (let i = 0; i < q; i++) bit(0); bit(1); bits(v % 2 ** k, k); }
+    const t = extra == null ? v : Math.floor((v + 2 * extra) / 2), r = Math.floor(t / 2 ** k);
+    k = Math.min(15, k - (t < Math.floor(2 ** k / 2) ? 1 : 0) + (r > 2 ? 1 : 0) + (r > 5 ? 1 : 0));
+  };
+  // 続きの長さ（r 個）を書く。left は、行の残り
+  const run = (r, left) => {
+    if (!r) { bit(0); return; }
+    bit(1); let sum = 1;
+    for (;;) {
+      if (sum === left) return;
+      const step = 2 ** RUN[s];
+      if (r - sum >= step || r === left) { bit(1); sum += step; if (sum > left) return; if (s < 31) s++; if (sum === left) return; } else break;
+    }
+    bit(0); bits(r - sum, RUN[s]); if (s > 0) s--;
+  };
+  for (let y = 0; y < h; y++) {
+    const up = x => (x < 0 ? (y > 1 ? at(0, y - 2) : 0) : x < w ? at(x, y - 1) : at(w - 1, y - 1) + 1), left = x => (x ? at(x - 1, y) : y ? up(0) : 0);
+    for (let x = 0; x < w;) {
+      let flat = false;
+      if (w - x > 1 && (y ? left(x) === up(x) && left(x) === up(x + 1) : left(x) === 0)) {
+        const a = left(x); let r = 0; while (x + r < w && at(x + r, y) === a) r++;
+        run(r, w - x); x += r; if (x >= w) break; flat = true;
+      }
+      let p;
+      if (!y) p = flat ? 0 : left(x);
+      else if (flat) p = up(x);
+      else { const a = left(x), b = up(x), c = up(x - 1); p = Math.max(Math.min(a, b), Math.min(Math.max(a, b), a + b - c)); }
+      golomb(at(x, y) - p, y && w - x > 1 ? Math.abs(up(x + 1) - up(x)) : null); x++;
+    }
+  }
+  while (n) bit(0);
+  return Uint8Array.from(out);
+}
+
+const te = new TextEncoder(), cat = a => { const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
+const be = (n, v) => { const o = new Uint8Array(n); for (let i = n - 1, x = v; i >= 0; i--, x = Math.floor(x / 256)) o[i] = x % 256; return o; };
+const box = (t, ...a) => { const d = cat(a); return cat([be(4, d.length + 8), te.encode(t), d]); }, hex = s => Uint8Array.from(s.match(/../g), x => parseInt(x, 16));
+// リトルエンディアンの TIFF。ents は [番号, 型, 値の並びか文字]
+function tiff(ents) {
+  const head = 8 + 2 + ents.length * 12 + 4, more = [], u8 = []; let off = head;
+  const le = (n, v) => { for (let i = 0; i < n; i++) u8.push(Math.floor(v / 256 ** i) % 256); };
+  u8.push(0x49, 0x49); le(2, 42); le(4, 8); le(2, ents.length);
+  for (const [tag, type, val] of ents) {
+    const v = typeof val === "string" ? [...te.encode(val), 0] : val, size = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1 }[type], d = [];
+    for (const x of v) { const [a, b] = type === 5 ? x : [x]; for (const [q, w] of type === 5 ? [[a, 4], [b, 4]] : [[a, size]]) for (let i = 0; i < w; i++) d.push(Math.floor(q / 256 ** i) % 256); }
+    le(2, tag); le(2, type); le(4, v.length);
+    if (d.length <= 4) { while (d.length < 4) d.push(0); u8.push(...d); } else { le(4, off); if (d.length & 1) d.push(0); more.push(...d); off += d.length; }
+  }
+  le(4, 0); return Uint8Array.from([...u8, ...more]);
+}
+
+/* raw(x, y)：センサーの値（0〜16383、RGGB）。W × H は遮光部も入れた大きさ、crop は [左, 上, 右, 下]。
+   jpeg：カメラの JPEG。levels を 0 でなくすると、C-RAW のふりをする */
+export function makeCr3({ W, H, tile = W, crop = [0, 0, W - 1, H - 1], raw, jpeg, model = "Canon EOS M50", wb = [2000, 1024, 1024, 1600, 5200], orientation = 1, levels = 0, version = 16, wbAt = 71, layout = 0 }) {
+  const parts = [], heads = [], nt = Math.ceil(W / tile);
+  for (let t = 0; t < nt; t++) {
+    const w = Math.min(tile, W - t * tile) >> 1, bands = [];
+    for (let p = 0; p < 4; p++) { const q = p ^ layout, d = encodePlane((x, y) => raw(t * tile + x * 2 + (q & 1), y * 2 + (q >> 1)) - 8192, w, H >> 1), pad = (8 - d.length % 8) % 8; bands.push([d, pad]); }
+    const sum = bands.reduce((s, [d, pad]) => s + d.length + pad, 0);
+    heads.push(hex("ff010008"), be(4, sum), be(4, t * 65536));
+    bands.forEach(([d, pad], p) => { const n = d.length + pad; heads.push(hex("ff020008"), be(4, n), be(4, (p << 28 >>> 0) + 0x8000000), hex("ff030008"), be(4, n), be(4, 0x200000 + pad)); parts.push(d, new Uint8Array(pad)); });
+  }
+  const headLen = heads.reduce((s, x) => s + x.length, 0) + 4, rawData = cat([...heads, new Uint8Array(4), ...parts]);
+  const color = Array(400).fill(0); color[0] = version; wb.forEach((v, i) => { color[wbAt + i] = v; });
+  const mn = tiff([[0x4001, 3, color]]), rec = cat([leb(12 + 8 + mn.length), Uint8Array.of(8, 0), hex("01010001ffff"), leb(8 + mn.length), hex("7c920000"), mn]);
+  const cmp = cat([be(2, 0xffff), be(2, 0x30), be(2, 0x100), be(2, 0), be(4, W), be(4, H), be(4, tile), be(4, H), Uint8Array.of(14, 0x40 | layout, levels, nt > 1 ? 0x80 : 0), be(4, headLen), new Uint8Array(20)]);
+  const iad = cat([0, 0, W, H, 1, 2, 1, 0, ...crop, 0, 0, Math.max(0, crop[0] - 1), H - 1, crop[0], 0, W - 1, Math.max(0, crop[1] - 1), ...crop].map(v => be(2, v)));
+  const trak = (entry, n, off) => box("trak", box("mdia", box("minf", box("stbl", box("stsd", be(4, 0), be(4, 1), entry), box("stsz", be(4, 0), be(4, n), be(4, 1)), box("co64", be(4, 0), be(4, 1), be(8, off))))));
+  const id = tiff([[0x10f, 2, "Canon"], [0x110, 2, model], [0x112, 3, [orientation]]]), ex = tiff([[0x829a, 5, [[1, 100]]], [0x829d, 5, [[56, 10]]], [0x8827, 3, [400]], [0x9003, 2, "2026:12:24 10:00:00"], [0x920a, 5, [[35, 1]]]]);
+  const file = off => {
+    const moov = box("moov", box("uuid", hex("85c0b687820f11e08111f4ce462b6a48"), box("CMT1", id), box("CMT2", ex)), trak(box("CRAW", new Uint8Array(82)), jpeg.length, off), trak(box("CRAW", new Uint8Array(82), box("CMP1", cmp), box("CDI1", be(4, 0), box("IAD1", iad))), rawData.length, off + jpeg.length), trak(box("CTMD", new Uint8Array(8)), rec.length, off + jpeg.length + rawData.length));
+    return cat([box("ftyp", te.encode("crx "), be(4, 1), te.encode("crx isom")), moov, box("mdat", jpeg, rawData, rec)]);
+  };
+  const probe = file(0); return file(probe.length - jpeg.length - rawData.length - rec.length);
+}
+const leb = v => be(4, v).reverse();

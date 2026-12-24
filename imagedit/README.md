@@ -15,9 +15,21 @@ https://apps.sousuque.com/imagedit/ を開き、写真を選ぶかドラッグ�
 | JPEG / PNG / WebP | ブラウザで展開 |
 | PEF（PENTAX） | K-5（確認済み）、K-1 Mark II（確認済み） |
 | CR2（Canon） | EOS 6D（確認済み） |
-| CR3（Canon） | 中の JPEG（いちばん大きいもの）と撮影情報を取り出して開く。RAW の本体（CRX 圧縮）の現像は未対応。実物の CR3 では未確認 |
+| CR3（Canon） | 可逆の RAW を現像する。EOS M50（確認済み）。ほかの機種（R・Kiss・PowerShot など、色の変換表にあるもの）は実物で未確認。写真ごとに、カメラの JPEG にも切り替えられる。C-RAW と、表にない機種は JPEG を開く |
 
 機種を増やすときは、`index.html` の `CAMS`（Worker 内）に色の変換表（LibRaw の `colordata.cpp` の値）を足す。
+
+### CR3 の開き方
+
+- RAW の本体（CRX 圧縮）は `crxPlane` と `decodeCrx` で展開する。面ごとに、データの終わりまでちょうど読めたかを確かめ、合わなければ使わない。だから、知らない形でも、崩れた絵にはならず JPEG になる
+- 写真の範囲と遮光部は `IAD1`、ホワイトバランスは CTMD の中のメーカーノート（0x4001）、黒レベルは遮光部の平均から決める。JPEG と違い、明るさやレンズの補正はかからないので、カメラの JPEG より暗く見えることがある（自動補正で近づく）
+- どちらから開くかは、IndexedDB の `kv` の `cr3` に、写真ごと（コピーも同じ）に覚える。覚えがなければ RAW。ただし、JPEG しか開けなかった版で補正した写真は、見た目が変わらないように JPEG のまま開く（`cr3Base`）
+- 展開できないのは、C-RAW（ウェーブレットを使う非可逆の圧縮）、連写から取り出したもの、HDR の一部
+
+### テスト
+
+- `node --test imagedit/tests/cr3.test.mjs`：展開した値が元に戻るか。写真はリポジトリに置けないので、`cr3file.mjs` が中で CR3 を作る。実物も調べるときは `CR3=(ファイル)` を付ける
+- `node imagedit/tests/cr3.browser.mjs`：画面での切り替え・保存・コピー・まとめて書き出し（Chrome を使う。土台は `moviedit/tests/lib.mjs`）
 
 ## 機能（A）
 
