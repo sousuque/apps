@@ -294,7 +294,7 @@
 
 ### 4.0 ほかのアプリから届く素材
 
-Moxion（透過 WebM か MP4）・Melodix（WAV）・atelia（PNG）・Imagedit（JPEG）・ScoreNoter（PNG）の「moviedit に送る」で届いた素材を受け取る。しくみは `../applink.js` にあり、決まりはリポジトリ直下の `CLAUDE.md` を見る。
+Moxion（透過 WebM か MP4）・Melodix（WAV）・atelia（PNG）・Imagedit（JPEG）・ScoreNoter（PNG か、楽譜動画の MP4・透過 WebM）の「moviedit に送る」で届いた素材を受け取る。しくみは `../applink.js` にあり、決まりはリポジトリ直下の `CLAUDE.md` を見る。
 
 - プロジェクトを開いていれば、そのまま素材ビンに入る。開いていなければ起動画面に出し、プロジェクトを開くか作ったときに入れる。「受け取らない」で捨てられる
 - 素材は作ったアプリと作品を覚えている（`media.link`）。素材ビンに「Moxion で作成」のように出す
@@ -304,7 +304,7 @@ Moxion（透過 WebM か MP4）・Melodix（WAV）・atelia（PNG）・Imagedit�
   - 入れ替えた中身は別のファイル名（`media.file`）で保存するので、複製したプロジェクトの素材は変わらない
   - 素材の入れ替えそのものは、元に戻す（Ctrl+Z）の対象ではない
 - 透過のある動画（VP9 のアルファ）は、プレビューでも書き出しでも透過のまま重ねる
-- **曲の拍をマーカーにする**: Melodix から届いた曲は、拍と音の時刻を持つ（`media.music`）。曲のクリップの右クリックか「マーカー」メニューから、合わせる音（小節の頭・拍・ドラムの各音・トラック）と間引き（すべて・2 回に 1 回・4 回に 1 回）を選んでマーカーにする。クリップの位置・トリム・速度を反映する
+- **曲の拍をマーカーにする**: Melodix から届いた曲と ScoreNoter から届いた楽譜動画は、拍と音の時刻を持つ（`media.music`。楽譜動画は歌詞の音節も）。そのクリップの右クリックか「マーカー」メニューから、合わせる音（小節の頭・拍・ドラムの各音・トラック）と間引き（すべて・2 回に 1 回・4 回に 1 回）を選んでマーカーにする。クリップの位置・トリム・速度を反映する
   - もう一度付けると、その曲から付けたマーカーだけを入れ替える。手で付けたマーカーは残す
   - 曲を Melodix で直して戻すと、同じ選び方で付け直す。クリップを動かしただけでは付け直さない
 
@@ -649,7 +649,7 @@ project = {
   media: [ { id, name, type: "video"|"audio"|"image", duration, width, height, fps, size,
              file,                       // 中身を入れ替えた素材だけ。保存したファイルの名前（なければ id）
              link: { app, doc, docName, sub, opts },   // ほかのアプリから届いた素材だけ
-             music, marks: { clip, line, every } } ],  // Melodix の曲だけ。拍と音の時刻と、マーカーの付け方
+             music, marks: { clip, line, every } } ],  // Melodix の曲と ScoreNoter の楽譜動画だけ。拍と音の時刻と、マーカーの付け方
   tracks: [ { id, type: "video"|"audio"|"subtitle", name, hidden, muted, solo, locked, height, volume, pan,
               subtitleStyle } ],   // subtitleStyle は字幕トラックのときだけ（text と同じ形）
   clips: [ {

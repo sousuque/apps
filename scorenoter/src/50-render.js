@@ -54,8 +54,8 @@ function textPath(t,st,fam){return textChars(t,st,fam).flatMap(([ch,x])=>charPat
 
 /* ---------- PNG（canvas） ---------- */
 const path2d={};
-function drawPage(cx,pg,fam,scale,bg){
-  cx.setTransform(1,0,0,1,0,0);if(bg){cx.fillStyle="#fff";cx.fillRect(0,0,cx.canvas.width,cx.canvas.height)}cx.fillStyle=cx.strokeStyle="#000";
+function drawPage(cx,pg,fam,scale,bg,ink="#000"){
+  cx.setTransform(1,0,0,1,0,0);if(bg){cx.fillStyle="#fff";cx.fillRect(0,0,cx.canvas.width,cx.canvas.height)}cx.fillStyle=cx.strokeStyle=ink;
   for(const g of pg.items){const S=()=>cx.setTransform(scale*g.s,0,0,scale*g.s,scale*g.x,scale*g.y);S();runOps(g.ops,{
     glyph:(n,m)=>{cx.transform(...m);cx.fill(path2d[n]=path2d[n]||new Path2D(GLYPHS[n][5]));S()},line:(a,b,c,d,w)=>{cx.lineWidth=w;cx.beginPath();cx.moveTo(a,b);cx.lineTo(c,d);cx.stroke()},rect:(x,y,w,h)=>cx.fillRect(x,y,w,h),
     path:p=>{cx.beginPath();for(const c of p)c[0]==="M"?cx.moveTo(c[1],c[2]):c[0]==="L"?cx.lineTo(c[1],c[2]):c[0]==="C"?cx.bezierCurveTo(...c.slice(1)):cx.closePath();cx.fill()},

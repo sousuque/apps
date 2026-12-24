@@ -24,6 +24,7 @@
 - 再生（追従するカーソル、くり返し、メトロノーム、ミュート・ソロ・音量、速さ）
 - 読み込み: `.scorenoter`・MusicXML（`.mxl` も）・MIDI
 - [Melodix](https://apps.sousuque.com/melodix/) との行き来: 楽譜を Melodix の音色で鳴らして音声に書き出す。Melodix で打ち込んだ曲を楽譜にする
+- 楽譜動画と歌詞動画: 今の音の位置に線が動く譜面と、歌う時刻に出る歌詞を、[Moxion](https://apps.sousuque.com/moxion/)（レイヤーのまま）か [moviedit](https://apps.sousuque.com/moviedit/)（動画）に送る
 
 TAB 譜・ドラム譜・リアルタイム入力は、まだありません。範囲と決めごとは [SPEC.md](SPEC.md) にあります。
 

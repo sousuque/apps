@@ -125,7 +125,7 @@ function refresh(){if(!E.S)return;refreshBar();refreshStatus();refreshLeft();ref
 
 /* ---------- メニュー ---------- */
 const Link=window.AppLink?.ok?window.AppLink:null,linkName=()=>{const L=E.S&&E.S.link;return Link&&L&&Link.isApp(L.app)?Link.NAMES[L.app]:""};
-const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],["書き出し…","export",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()],["Melodix に送る…","",()=>Link.send("melodix")],...(linkName()?[[`元の曲を ${linkName()} で直す`,"",editSource]]:[])]:[]),["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
+const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],["書き出し…","export",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()],["Moxion に送る…","",()=>Link.send("moxion")],["Melodix に送る…","",()=>Link.send("melodix")],...(linkName()?[[`元の曲を ${linkName()} で直す`,"",editSource]]:[])]:[]),["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
 ["編集",()=>[["取り消し"+(E.hp?"："+E.hist[E.hp].label:""),"undo",undo,{off:!E.hp}],["やり直し"+(E.hist[E.hp+1]?"："+E.hist[E.hp+1].label:""),"redo",redo,{off:!E.hist[E.hp+1]}],"-",...clipItems(),"-",["すべてを選択","selAll",selAll],["移調…","transpose",transposeDlg,{off:!E.sel.length}],["連符","",null,{sub:tupletMenu()}]]],
 ["追加",()=>{const o={off:!E.sel.length};return[["入力","input",()=>setInput(!E.input),{on:E.input}],"-",["スラー","slur",()=>doSpan("slur","スラー"),o],["クレッシェンド","cresc",()=>doSpan("cresc","クレッシェンド"),o],["デクレッシェンド","dim",()=>doSpan("dim","デクレッシェンド"),o],["タイ","tie",doTie,o],"-",["歌詞","ly",()=>startText("ly"),o],["歌詞をまとめて流し込む…","",pourDialog,o],["コードネーム","ch",()=>startText("ch"),o],["文字","tx",()=>startText("tx"),o],"-",["小節","",null,{sub:barItems()}],["パート…","addPart",addPartDlg]]}],
 ["表示",()=>[["ページ","",()=>setView({view:"page"}),{on:E.view==="page"}],["横に流す","scrollView",()=>setView({view:"scroll"}),{on:E.view==="scroll"}],"-",["実音で表示","",()=>setView({concert:!E.concert}),{on:E.concert}],["表示するパート","",null,{sub:[["総譜","",()=>setView({part:null}),{on:E.part==null}],"-",...E.S.parts.map((p,i)=>[p.name,"",()=>setView({part:i,sel:[]}),{on:E.part===i}])]}],"-",["拡大","zoomIn",()=>setZoom(E.zoom*1.2)],["縮小","zoomOut",()=>setZoom(E.zoom/1.2)],["幅に合わせる","fit",fitZoom],["100%","zoom100",()=>setZoom(1)],"-",["パネルを隠す","panels",togglePanels,{on:$("#ed").classList.contains("bare")}],["入力した音を鳴らす","",()=>{E.sound=!E.sound;LS.set("sound",E.sound)},{on:E.sound}],["MIDI キーボードを使う","",toggleMidi,{on:!!midi}]]],
@@ -298,19 +298,26 @@ function songNote(){const o=scoreToSong(E.S),I=o.info;return["強弱と奏法は
   I.tempo?`Melodix のテンポは曲を通して 1 つなので、${+o.bpm.toFixed(1)} BPM にします。「楽譜どおりの速さ」では、速さが変わるところとフェルマータから後ろの音が、Melodix の拍の目盛りからずれます。「拍をそろえる」では、速さの変化とフェルマータがなくなります。`:"",
   I.was||I.sig?`Melodix の拍子は曲を通して 1 つで、選べる種類も決まっているため、${o.sig.join("/")} にします。${I.sig?"拍子が変わるところから後ろは、小節の区切りがずれます。":""}`:""].filter(Boolean)}
 const linkPages=(part,concert=E.concert)=>layoutScore(E.S,{parts:part==null?null:[part],concert}).pages;
+/* 楽譜動画の選び方（55-film.js の filmOpts と合わせる）。when は、出すとき */
+function filmFields(last,to,when){const ly=lyricPart(E.S)>=0,no=ly?"":"歌詞がありません",f=(k,label,list,v)=>({k,label,list,v:last[k]??v,when});
+  return[f("what","内容",[["both","譜面と歌詞",no],["score","譜面"],["lyric","歌詞",no]],"both"),f("size","画面",[["wide","横 16:9"],["tall","縦 9:16"],["square","正方形"]],"wide"),{...f("big","譜面の大きさ",[["s","小さい"],["m","標準"],["l","大きい"]],"m"),when:o=>when(o)&&o.what!=="lyric"},
+    f("look","色",[["paper","白地に黒"],["dark","黒地に白"],...(to==="moviedit"?[["clear","透明に黒"],["light","透明に白"]]:[])],"paper"),f("sound","演奏の音",[[true,"入れる"],[false,"入れない"]],true)]}
+const isFilm=o=>o.make==="film",noNotes=()=>perform(E.S).notes.length?"":"先に音符を入れてください";
 Link?.init({app:"scorenoter",slot:"#bExport",toast,
   current:()=>E.S?{doc:E.id,name:E.S.title||"無題",solo:true}:null,
   canTake:it=>!!E.S&&!!it.score&&it.kind==="update"&&it.project===E.id&&!drag&&!$("dialog[open]"),
   receive:receiveSong,changed(){if(!E.S)drawInbox()},
-  score:to=>to==="melodix",
-  note:to=>to==="melodix"?songNote():[],
-  check(to){if(PL.on)stopPlay();closeInline(true);return to==="melodix"&&!perform(E.S).notes.length?"先に音符を入れてください":""},
+  score:to=>to==="melodix",scene:to=>to==="moxion",
+  note:(to,o)=>to==="melodix"?songNote():to==="moxion"?["譜面は画面ごとの画像、今の音の位置を示す線と歌詞の各行は、時刻の付いたレイヤーになります。直して戻すと、変わったところだけを反映します。"]:o&&isFilm(o)?["譜面を画面の大きさに組み直し、今の音の位置に線を出します。曲の長さの動画を作るので、時間がかかります。"]:[],
+  check(to){if(PL.on)stopPlay();closeInline(true);return to==="melodix"||to==="moxion"?noNotes():""},
   save:storeNow,
   async open(it){if(E.S&&E.id===it.doc)return true;const d=await DB.get(it.doc);if(!d)return false;if(E.S)await goHome();openScore(checkScore(d.S),it.doc);return true},
   options(last,to){if(to==="melodix")return scoreToSong(E.S).info.tempo?[{k:"tempo",label:"途中のテンポ",v:last.tempo||"keep",list:[["keep","楽譜どおりの速さ"],["beat","拍をそろえる"]]}]:[];
-    const n=linkPages(E.part).length;return[...(n>1?[{k:"page",label:"ページ",v:0,list:Array.from({length:n},(_,i)=>[i,`${i+1} ページ`])}]:[]),...(E.S.parts.length>1?[{k:"part",label:"内容",v:E.part,list:[[null,"総譜"],...E.S.parts.map((p,i)=>[i,p.name])]}]:[]),{k:"clear",label:"地",v:last.clear??false,list:[[false,"白"],[true,"透明"]]}]},
+    const part=E.S.parts.length>1?[{k:"part",label:"パート",v:E.part,when:o=>to!=="moxion"&&!isFilm(o)||o.what!=="lyric",list:[[null,"総譜"],...E.S.parts.map((p,i)=>[i,p.name])]}]:[];if(to==="moxion"){const F=filmFields(last,to,()=>true);return[F[0],...part,...F.slice(1)]}
+    const n=linkPages(E.part).length,page=o=>!isFilm(o);return[{k:"make",label:"渡すもの",v:last.make||"page",list:[["page","ページの画像"],["film","楽譜動画",noNotes()]]},...(n>1?[{k:"page",label:"ページ",v:0,when:page,list:Array.from({length:n},(_,i)=>[i,`${i+1} ページ`])}]:[]),...part,{k:"clear",label:"地",v:last.clear??false,when:page,list:[[false,"白"],[true,"透明"]]},...filmFields(last,to,isFilm)]},
   async render(q,job){if(q.to==="melodix"){job.tick(.5);const score=scoreToSong(E.S,{tempo:q.opts.tempo==="beat"?"beat":"keep"});if(!score.parts.some(p=>p.notes.length))throw Link.fail("音符がありません");return{score}}
-    /* 直して戻すときも同じ譜面になるように、実音か移調譜かを覚えておく */q.opts.concert??=E.concert;const{part=null,page=0,clear}=q.opts,ok=Number.isInteger(part)&&part>=0&&part<E.S.parts.length;job.tick(.2);await new Promise(r=>setTimeout(r,30));
-    const L=linkPages(ok?part:null,!!q.opts.concert),i=clamp(Math.round(+page)||0,0,L.length-1),blob=await pagePNG(L[i],fam(),300,clear!==true);return{blob,name:fileName(E.S.title)+(L.length>1?"-"+String(i+1).padStart(2,"0"):"")+".png"}}});
+    /* 直して戻すときも同じ譜面になるように、実音か移調譜かと、パートの ID を覚えておく */q.opts.concert??=E.concert;const part=partOf(E.S,q.opts),{page=0,clear}=q.opts;if(part!=null)q.opts.pid=E.S.parts[part].id;
+    if(q.to==="moxion"||isFilm(q.opts)){if(noNotes())throw Link.fail("音符がありません");job.tick(.02);await new Promise(r=>setTimeout(r,30));return(q.to==="moxion"?filmScene:filmVideo)(E.S,q.opts,q.to==="moxion"?E.S.title||"無題":fileName(E.S.title),job)}
+    job.tick(.2);await new Promise(r=>setTimeout(r,30));const L=linkPages(part,!!q.opts.concert),i=clamp(Math.round(+page)||0,0,L.length-1),blob=await pagePNG(L[i],fam(),300,clear!==true);return{blob,name:fileName(E.S.title)+(L.length>1?"-"+String(i+1).padStart(2,"0"):"")+".png"}}});
 if(Link){/* 書き込み中などで受け取れなかったものは、この画面に戻ったときに受け取る */addEventListener("focus",()=>Link.drain());
   const u=new URL(location.href),id=u.searchParams.get("project");if(id){u.searchParams.delete("project");history.replaceState(history.state,"",u);DB.get(id).then(d=>{if(d&&!E.S)openScore(checkScore(d.S),id)}).catch(e=>console.error(e))}}

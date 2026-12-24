@@ -1555,10 +1555,10 @@ async function exportDialog(){if(EXJ)return;stop();if(document.activeElement?.bl
 async function exportStill(){const c=comp(),f=S.f;try{await allFonts();const nd=needs(c,f),cv=await locked(async()=>{const media=nd.length?await fetchMedia(nd):null;renderComp(c,f,{s:1,w:c.w,h:c.h,trans:S.trans,hq:true,media});const b=G.cv.transferToImageBitmap(),v=new OffscreenCanvas(c.w,c.h);v.getContext('2d').drawImage(b,0,0);b.close();return v});const n=fileName(S.p.name)+'_'+String(f).padStart(4,'0')+'.png';download(await cv.convertToBlob({type:'image/png'}),n);toast(`「${n}」を書き出しました`)}catch(e){console.error(e);toast('フレームを書き出せませんでした',true)}}
 
 /* ---------- 曲に合わせた動き ----------
-   Melodix から届いた曲は、拍と音符の時刻（ミリ秒）と強さを持つ（RT の music）。それをキーフレームにする。
+   Melodix と ScoreNoter から届いた曲は、拍と音符の時刻（ミリ秒）と強さを持つ（RT の music）。それをキーフレームにする。
    付けた動きは layer.beat に覚え、元の値（orig）から作り直したり、外したりできる */
 const okMusic=m=>window.AppLink?.ok?AppLink.music(m):null;
-const songs=()=>S.p.assets.filter(a=>a.kind==='audio'&&RT.get(a.id)?.music),songKey=a=>a.link?.key||a.id;
+const songs=()=>S.p.assets.filter(a=>a.kind==='audio'&&RT.get(a.id)?.music),songKey=a=>a.link?.key||a.part||a.id;
 const ACTS={scale:{label:'弾む',what:'大きさ',pid:()=>'tr.scale',unit:'%',max:100,def:()=>15,peak:(v,a)=>v.map(x=>x*(1+a/100))},
   up:{label:'跳ねる',what:'高さ',pid:()=>'tr.pos',unit:'px',max:1000,def:c=>Math.round(c.h*.05),peak:(v,a)=>[v[0],v[1]-a]},
   rot:{label:'揺れる',what:'角度',pid:()=>'tr.rot',unit:'°',max:90,def:()=>6,peak:(v,a,n)=>[v[0]+(n%2?-a:a)]},
@@ -1583,18 +1583,21 @@ function pulseKeys(orig,hits,act,amt,atk,len,d){const A=ACTS[act],lim=v=>v.map(x
   return{v:v0,k:K,n:H.length}}
 /* 曲の中の音を、コンポジションのフレームに直す */
 function songHits(a,sl,c,q){const L=RT.get(a.id)?.music?.lines.find(x=>x.id===q.line);if(!L)return null;const out=[];L.t.forEach((ms,i)=>{if(i%q.every)return;const f=Math.round(sl.start+ms/1000*c.fps);if(f>=sl.in&&f<sl.out)out.push({f,v:q.vel?L.v[i]/100:1})});return out}
-function unbeat(l,act){const b=l.beat?.find(x=>x.act===act);if(!b)return;if(act==='glow')l.fx=l.fx.filter(e=>!e.beat);else{const p=getProp(l,ACTS[act].pid(l)),o=origOf(b);p.v=o.v;if(o.k)p.k=o.k;else delete p.k}l.beat=l.beat.filter(x=>x!==b);if(!l.beat.length)delete l.beat}
+function unbeat(l,act,fps=comp().fps){const b=l.beat?.find(x=>x.act===act);if(!b)return;if(act==='glow')l.fx=l.fx.filter(e=>!e.beat);else{const p=getProp(l,ACTS[act].pid(l)),o=origOf(b,fps);p.v=o.v;if(o.k)p.k=o.k;else delete p.k}l.beat=l.beat.filter(x=>x!==b);if(!l.beat.length)delete l.beat}
 /* 覚えておいた元の値。フレームレートが変わっていたら、キーの時刻を直す */
 const origOf=(b,fps=comp().fps)=>{const o=clone(b.orig),r=fps/(b.fps||fps);if(o.k&&r!==1)o.k.forEach(k=>k.t=Math.round(k.t*r));return o};
 function putBeat(l,c,q,hits,i,n){const A=ACTS[q.act],old=l.beat?.find(x=>x.act===q.act);if(q.act==='glow'&&!l.fx.some(e=>e.beat)){const e=newFx('glow');e.beat=true;e.p.amt=P(0);e.p.th=P(20);l.fx.push(e)}
   const pid=A.pid(l),p=getProp(l,pid),orig=q.act==='glow'?{v:[0]}:old?origOf(old,c.fps):{v:clone(p.v),...(p.k?{k:clone(p.k)}:{})},len=Math.max(2,Math.round(LENS[q.len]*c.fps)),atk=Math.max(1,Math.round(.04*c.fps));
   const mine=hits.filter((x,j)=>j%n===i&&x.f>=l.in&&x.f<l.out).map(x=>({t:x.f-l.start,a:q.amt*x.v})),r=pulseKeys(orig,mine,q.act,q.amt,atk,len,getDef(l,pid));p.v=r.v;if(r.k.length)p.k=r.k;else delete p.k;
   l.beat=[...(l.beat||[]).filter(x=>x.act!==q.act),{...q,i,n,fps:c.fps,orig}];return r.n}
-/* 曲が変わったとき：付けてある動きを、新しい曲で作り直す */
-function redoBeats(key){let n=0,miss=0;for(const c of S.p.comps)for(const l of c.layers)for(const b of[...(l.beat||[])]){if(b.song!==key||!ACTS[b.act])continue;const a=songs().find(x=>songKey(x)===key),sl=a&&c.layers.find(x=>x.asset===a.id),hits=sl&&songHits(a,sl,c,b);if(!hits){miss++;continue}const{i,n:m,fps,orig,...q}=b;putBeat(l,c,q,hits,i,m);n++}return{n,miss}}
+/* 曲が変わったとき：付けてある動きを、コンポジションに置いてある曲で作り直す。曲か合わせる音がなければ false */
+function redoBeat(l,c,b){const L=songs().filter(a=>songKey(a)===b.song),sl=c.layers.find(x=>L.some(a=>a.id===x.asset)),hits=sl&&ACTS[b.act]&&songHits(asset(sl.asset),sl,c,b);if(!hits)return false;const{i,n,fps,orig,...q}=b;putBeat(l,c,q,hits,i,n);return true}
+function redoBeats(key){let n=0,miss=0;for(const c of S.p.comps)for(const l of c.layers)for(const b of[...(l.beat||[])])if(b.song===key&&ACTS[b.act])redoBeat(l,c,b)?n++:miss++;return{n,miss}}
+async function askRedo(key,n,name,b,hand){if(await dialog({title:'曲が変わりました',cls:'confirm',body:[h('p',{},`${n}「${name}」の内容に差し替えました。この曲に合わせた動きが${hand?'、手で直したものも含めて':''} ${b} 個あります。新しい曲に合わせて作り直しますか？`),h('p',{class:'hint'},'あとからキーを手で直していた場合、その変更は消えます。取り消し（Ctrl+Z）で戻せます。')],acts:[{label:'そのまま',v:''},{label:'作り直す',c:'pri',v:'ok'}]})!=='ok')return;
+  const r=redoBeats(key);inspKey='';commit('曲に合わせた動きを作り直す');toast(`${r.n} 個の動きを作り直しました${r.miss?`。${r.miss} 個は、合わせる音が曲からなくなったため、そのままにしました`:''}`)}
 const beatCount=key=>S.p.comps.reduce((s,c)=>s+c.layers.reduce((t,l)=>t+(l.beat||[]).filter(b=>b.song===key).length,0),0);
 async function beatDialog(act){stop();const c=comp(),T=selected().filter(l=>l.type!=='audio'&&!l.lock),M0=songs();
-  if(!M0.length){await dialog({title:'曲に合わせて動かす',body:[h('p',{},'使える曲がまだありません。'),h('p',{class:'hint'},'Melodix で曲を開き、「ファイル」の「Moxion に送る…」を選ぶと、拍や音符の時刻が付いた曲がここに届きます。ふつうの音声ファイルには時刻の情報がないため、使えません。')],acts:[{label:'閉じる',c:'pri',v:''}]});return}
+  if(!M0.length){await dialog({title:'曲に合わせて動かす',body:[h('p',{},'使える曲がまだありません。'),h('p',{class:'hint'},'Melodix か ScoreNoter で「ファイル」の「Moxion に送る…」を選ぶと、拍や音符の時刻が付いた曲がここに届きます。ふつうの音声ファイルには時刻の情報がないため、使えません。')],acts:[{label:'閉じる',c:'pri',v:''}]});return}
   if(!T.length){toast('先に動かすレイヤーを選んでください');return}
   const last=T[0].beat?.find(b=>b.act===act)||T[0].beat?.[0],q={line:'pad:36',every:1,act:'scale',len:'m',vel:true,split:false,...LS.get('beat',{}),...(last?{song:last.song,line:last.line,every:last.every,act:last.act,amt:last.amt,len:last.len,vel:last.vel,split:last.n>1}:{})};if(!M0.some(a=>songKey(a)===q.song))q.song=songKey(M0[0]);if(!last)q.amt=ACTS[q.act].def(c);
   const song=()=>M0.find(a=>songKey(a)===q.song),lines=()=>RT.get(song().id).music.lines,vis=T.some(visual),body=h('div'),F=(l,...e)=>h('div',{class:'field'},h('span',{},l),...e),sel=(list,v,on,label)=>{const s=h('select',{class:'in','aria-label':label},list.map(([k,n])=>h('option',{value:k,selected:k===v},n)));s.addEventListener('change',()=>on(s.value));return s};
@@ -1634,43 +1637,72 @@ async function receiveItem(it){if(it.scene)return receiveScene(it);const pid=S.p
 async function swapAsset(old,m,n){stop();const base=s=>s.replace(/\.[^.]+$/,'');S.p.assets[S.p.assets.indexOf(old)]=m;
   for(const c of S.p.comps)for(const l of c.layers)if(l.asset===old.id){l.asset=m.id;if(l.name===base(old.name))l.name=base(m.name);if(m.dur&&(l.type==='audio'||l.type==='video')){const end=d=>l.start+Math.max(1,Math.floor(d*c.fps+1e-6)),full=l.out>=end(old.dur);l.out=Math.max(l.in+1,full?end(m.dur):Math.min(l.out,end(m.dur)))}}
   inspKey='';commit('素材の更新');const k=m.link.key,b=RT.get(m.id).music?beatCount(k):0;
-  if(b&&await dialog({title:'曲が変わりました',cls:'confirm',body:[h('p',{},`${n}「${m.link.docName}」の内容に差し替えました。この曲に合わせた動きが ${b} 個あります。新しい曲に合わせて作り直しますか？`),h('p',{class:'hint'},'あとからキーを手で直していた場合、その変更は消えます。取り消し（Ctrl+Z）で戻せます。')],acts:[{label:'そのまま',v:''},{label:'作り直す',c:'pri',v:'ok'}]})==='ok'){const r=redoBeats(k);inspKey='';commit('曲に合わせた動きを作り直す');toast(`${r.n} 個の動きを作り直しました${r.miss?`。${r.miss} 個は、合わせる音が曲からなくなったため、そのままにしました`:''}`)}
-  else if(!b)toast(`${n}「${m.link.docName}」の内容に差し替えました`)}
-/* ---------- atelia のアートボードを、レイヤーに分けて受け取る ----------
-   scene.layers は手前から順。届いたときの形を l.src = { id, d } に覚え、直して戻ってきたら、atelia で変わったところだけを反映する */
+  if(b)await askRedo(k,n,m.link.docName,b);else toast(`${n}「${m.link.docName}」の内容に差し替えました`)}
+/* ---------- atelia のアートボードと ScoreNoter の楽譜を、レイヤーに分けて受け取る ----------
+   scene.layers は手前から順。届いたときの形を l.src = { id, d } に覚え、直して戻ってきたら、元のアプリで変わったところだけを反映する。
+   楽譜のレイヤーは時刻（ミリ秒）も持つ：d.t = 出ている間、d.keys.pos = 位置のキー、d.like = 仲間（歌詞の行・譜面の画面）、d.alt = 行に入っている音節 */
+const sceneT=(d,c)=>{const F=x=>Math.round(x/1000*c.fps),a=F(d.t[0]);return[a,Math.max(a+1,F(d.t[1]))]},sceneDur=(ms,c)=>clamp(Math.ceil(ms/1000*c.fps-1e-6),1,Math.round(600*c.fps));
+/* 届いたキー [[時刻, 値, 次まで止めるか]…] を、始まりが s フレームのレイヤーのキーにする。止めるキーは、次のキーの 1 フレーム前までに置く */
+function sceneKeys(L,c,s){const F=L.map(k=>Math.round(k[0]/1000*c.fps)-s),out=[];L.forEach(([,v,stop],i)=>{const t=stop&&i+1<L.length?Math.min(F[i],F[i+1]-1):F[i],p=out[out.length-1];if(p&&t<=p.t){if(stop)p.h=1;else if(p.h){p.v=v.map(x=>round(x));p.h=0}return}out.push({t,v:v.map(x=>round(x)),o:[...LIN_O],i:[...LIN_I],h:stop?1:0})});return out}
 const sceneTr=(d,a)=>({ap:a?[a.w/2,a.h/2]:[0,0],pos:[d.x,d.y],scale:[d.flip[0]?-1:1,d.flip[1]?-1:1].map((v,i)=>v*(a?[d.w/a.w,d.h/a.h][i]:1)*100),rot:[d.rot],op:[d.op]});
 function sceneLayer(d,c,A){const a=d.kind==='image'?A.get(d.pic):null,t=sceneTr(d,a),r=v=>P(...v.map(x=>round(x))),o={name:d.name,blend:d.blend in BLEND_ID?d.blend:'normal',tr:{ap:r(t.ap),pos:r(t.pos),scale:r(t.scale),rot:r(t.rot),op:r(t.op)},src:{id:d.id,d}};
   if(d.kind==='text'){const x=d.text;o.text={s:x.s,font:x.font,weight:x.weight,italic:x.italic,align:x.align,size:P(round(x.size)),track:P(round(x.track)),lead:P(round(x.lead)),fillOn:!!x.fill,fill:P(...(x.fill||[255,255,255])),strokeOn:!!x.stroke&&x.sw>0,stroke:P(...(x.stroke||[0,0,0])),sw:P(round(x.sw||8)),...(x.web?{web:{font:x.font,w:x.web}}:{})}}
   if(d.kind==='shape'){const x=d.shape;o.shape={kind:x.kind,closed:x.closed!==false,fillOn:!!x.fill,fill:P(...(x.fill||[217,180,138])),strokeOn:!!x.stroke&&x.sw>0,stroke:P(...(x.stroke||[255,255,255])),sw:P(round(x.sw||8)),join:x.join,cap:x.cap,...(x.rule?{rule:x.rule}:{}),...(x.kind==='path'?{path:P(...x.path.map(v=>round(v)))}:{size:P(round(x.w),round(x.h)),...(x.kind==='rect'?{round:P(round(x.round))}:{})})}}
+  if(d.t)[o.in,o.out]=sceneT(d,c),o.start=o.in;for(const k in d.keys||{})if(TR[k]){const K=sceneKeys(d.keys[k],c,o.start||0);o.tr[k]={v:K[0].v,k:K}}
+  if(d.kind==='audio'){const m=A.get(d.pic);o.asset=m.id;o.audio={vol:P(0)};o.out=Math.min(o.out,o.start+Math.max(1,Math.floor(m.dur*c.fps+1e-6)))}
   if(a)o.asset=a.id;return newLayer(d.kind,o,c)}
 /* 項目の値を、キーと「曲に合わせた動き」の元の値も含めて直す */
 function shiftProp(l,pid,fn){const p=getProp(l,pid),f=v=>fn(v).map(x=>round(x));p.v=f(p.v);p.k?.forEach(k=>{k.v=f(k.v)});for(const b of l.beat||[])if(b.act!=='glow'&&ACTS[b.act]?.pid(l)===pid){b.orig.v=f(b.orig.v);b.orig.k?.forEach(k=>{k.v=f(k.v)})}}
 const sameV=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-function mergeLayer(l,d,c,A,old){const o=l.src.d,n=sceneLayer(d,c,A),b=sceneLayer(o,c,o.kind!=='image'||old.has(o.pic)?old:new Map([[o.pic,asset(l.asset)||A.get(d.pic)]])),R={ch:false,kept:0},t1=n.tr,t0=b.tr;if(sameV(o,d))return R;R.ch=true;
+/* 届いたキーを入れ替える。Moxion で全体を同じだけずらしていたら、その分も残す。キーを 1 つでも直していたら触らず、false を返す */
+function mergeKeys(l,k,b,n){const bt=beatOn(l,'tr.'+k),p=bt?bt.orig:l.tr[k],X=p.k||[],B=b.k||[],D=(X[0]?.v||p.v).map((v,i)=>v-(B[0]?.v||b.v)[i]);
+  if(X.length!==B.length||!X.every((x,i)=>Math.abs(x.t-B[i].t)<=1&&x.h===B[i].h&&isLin(x.o)&&isLin(x.i)&&!x.so&&!x.si&&x.v.every((v,j)=>Math.abs(v-B[i].v[j]-D[j])<.01)))return false;
+  const f=v=>v.map((x,i)=>round(x+D[i]));p.v=f(n.v);if(n.k)p.k=n.k.map(q=>({...q,v:f(q.v)}));else delete p.k;return true}
+/* その項目に付いている「曲に合わせた動き」 */
+const beatOn=(l,pid)=>l.beat?.find(b=>ACTS[b.act]&&(b.act!=='glow'||l.fx.some(e=>e.beat))&&ACTS[b.act].pid(l)===pid);
+/* 出ている間が [s0,e0) から [s1,e1) に変わったとき：近いほうの端からの間を保って、レイヤーの端と、Moxion で付けたキーを動かす。縮んでキーが重なるときは、割合で詰める */
+function moveTime(l,s0,e0,s1,e1,skip,keep){const at=l.start,ks=[];for(const q of listProps(l)){if(skip[q.pid.slice(3)]&&q.pid.startsWith('tr.'))continue;const b=beatOn(l,q.pid);if(b?.orig.k)ks.push(b.orig.k);if(q.p.k&&(!b||keep.has(b)))ks.push(q.p.k)}
+  const T=[...new Set([l.in,l.out,...ks.flat().map(k=>k.t+at)])].sort((a,b)=>a-b),near=x=>x-s0<=e0-x?x-s0+s1:x-e0+e1,M=T.every((x,i)=>!i||near(x)>near(T[i-1]))?near:x=>Math.round(s1+(x-s0)*(e1-s1)/(e0-s0));
+  l.start=at+s1-s0;l.in=M(l.in);l.out=Math.max(l.in+1,M(l.out));for(const K of ks){const m=new Map;for(const k of K){k.t=M(k.t+at)-l.start;m.set(k.t,k)}K.splice(0,K.length,...[...m.values()].sort((a,b)=>a.t-b.t))}}
+/* W.redo には、曲に合わせて作り直す動き [レイヤー, 動き] を足す。W.keep は、手で直してある動き。作り直さず、ほかのキーと同じように扱う */
+function mergeLayer(l,d,c,A,old,W={redo:[],keep:new Set}){const again=x=>{if(!W.keep.has(x)&&!W.redo.some(y=>y[1]===x))W.redo.push([l,x])};const o=l.src.d,n=sceneLayer(d,c,A),b=sceneLayer(o,c,!o.pic||old.has(o.pic)?old:new Map([[o.pic,asset(l.asset)||A.get(d.pic)]])),R={ch:false,kept:0},t1=n.tr,t0=b.tr;if(sameV(o,d))return R;R.ch=true;
+  if(d.t&&o.t){for(const x of l.beat||[]){x.orig=origOf(x,c.fps);x.fps=c.fps}if(b.in!==n.in||b.out!==n.out){moveTime(l,b.in,b.out,n.in,n.out,{...o.keys,...d.keys},W.keep);(l.beat||[]).forEach(again)}}
+  const keyed=new Set(Object.keys({...o.keys,...d.keys}).filter(k=>TR[k]));for(const k of keyed)if(!sameV(t0[k],t1[k])){if(mergeKeys(l,k,t0[k],t1[k])){const x=beatOn(l,'tr.'+k);if(x)again(x)}else R.kept++}
   if(o.name!==d.name&&l.name===o.name)l.name=d.name;if(o.blend!==d.blend)l.blend=n.blend;
-  if(!sameV(t0.pos.v,t1.pos.v))shiftProp(l,'tr.pos',v=>[v[0]+t1.pos.v[0]-t0.pos.v[0],v[1]+t1.pos.v[1]-t0.pos.v[1]]);
-  if(!sameV(t0.scale.v,t1.scale.v))shiftProp(l,'tr.scale',v=>v.map((x,i)=>x*(t0.scale.v[i]?t1.scale.v[i]/t0.scale.v[i]:1)));
-  if(!sameV(t0.rot.v,t1.rot.v))shiftProp(l,'tr.rot',v=>[v[0]+t1.rot.v[0]-t0.rot.v[0]]);
-  if(!sameV(t0.op.v,t1.op.v))shiftProp(l,'tr.op',v=>[t0.op.v[0]?clamp(v[0]*t1.op.v[0]/t0.op.v[0],0,100):t1.op.v[0]]);
+  if(!keyed.has('pos')&&!sameV(t0.pos.v,t1.pos.v))shiftProp(l,'tr.pos',v=>[v[0]+t1.pos.v[0]-t0.pos.v[0],v[1]+t1.pos.v[1]-t0.pos.v[1]]);
+  if(!keyed.has('scale')&&!sameV(t0.scale.v,t1.scale.v))shiftProp(l,'tr.scale',v=>v.map((x,i)=>x*(t0.scale.v[i]?t1.scale.v[i]/t0.scale.v[i]:1)));
+  if(!keyed.has('rot')&&!sameV(t0.rot.v,t1.rot.v))shiftProp(l,'tr.rot',v=>[v[0]+t1.rot.v[0]-t0.rot.v[0]]);
+  if(!keyed.has('op')&&!sameV(t0.op.v,t1.op.v))shiftProp(l,'tr.op',v=>[t0.op.v[0]?clamp(v[0]*t1.op.v[0]/t0.op.v[0],0,100):t1.op.v[0]]);
   if(!sameV(t0.ap.v,t1.ap.v))l.tr.ap=n.tr.ap;
   if(o.kind!==d.kind||o.kind==='shape'&&o.shape.kind!==d.shape.kind){l.type=n.type;for(const k of['text','shape','asset'])if(n[k])l[k]=n[k];else delete l[k]}
-  else if(d.kind==='image')l.asset=n.asset;
+  else if(d.pic)l.asset=n.asset;
   else{const X=l[d.kind],N=n[d.kind],B=b[d.kind];if(N)for(const k of new Set([...Object.keys(N),...Object.keys(B)])){if(sameV(N[k],B[k]))continue;if(N[k]?.v&&X[k]?.k)R.kept++;else if(k in N)X[k]=N[k];else delete X[k]}}
   l.src={id:d.id,d};return R}
-const animated=l=>!!(l.beat||l.fx.length||l.masks.length||listProps(l).some(q=>q.p.k));
+/* 曲に合わせた動きのキーを、付けたあとで手で直してあるか。曲が見つからず確かめられないときも、直してあるとみなす */
+const beatEdited=(l,c,b)=>{const x=clone(l),k=y=>JSON.stringify(getProp(y,ACTS[b.act].pid(y))?.k);return!redoBeat(x,c,b)||k(x)!==k(l)};
+/* Moxion で動きや効果を付けたレイヤーか。はじめから付いてきたキーは数えない */
+const animated=l=>!!(l.beat||l.fx.length||l.masks.length||listProps(l).some(q=>q.p.k&&!(q.pid.startsWith('tr.')&&l.src?.d.keys?.[q.pid.slice(3)])));
+/* 仲間（歌詞の行どうし、譜面の画面どうし）が増えたとき：近くの仲間 s を写し、見た目と付けた動きを引き継いで中身だけを替える */
+function likeLayer(s,d,c,A,old,W){const x=freshIds(clone(s));for(const b of[...(x.beat||[])]){W.redo.push([x,b]);unbeat(x,b.act,c.fps)}mergeLayer(x,d,c,A,old);return Object.assign(x,{name:d.name,on:true,solo:false,lock:false})}
 async function receiveScene(it){const pid=S.p.id,Q=it.scene,n=Link.NAMES[it.from.app]||'',find=()=>it.kind==='update'?[comp(),...S.p.comps].find(c=>c.link?.key===it.media):null,key=find()?.link.key||uid(),A=new Map,fresh=[];
-  /* 画像を先に用意する。前と同じ画像は使い回す */
-  try{for(const d of Q.layers){if(d.kind!=='image'||A.has(d.pic))continue;const had=S.p.assets.find(a=>a.part===key&&a.pic===d.pic&&RT.has(a.id));if(had){A.set(d.pic,had);continue}
-    const f=it.files[d.pic],m={id:uid(),kind:'image',name:f.name,mime:f.type,size:f.size,part:key,pic:d.pic};await loadAsset(m,f);await DB.put('assets',{id:m.id,blob:f,t:Date.now()}).catch(()=>{Save.bad=true;state('保存されません',true)});A.set(d.pic,m);fresh.push(m)}}catch(e){console.error(e);toast(`${n}「${it.from.docName}」を読み込めませんでした`,true);return true}
+  /* 画像と音を先に用意する。前と同じものは使い回す */
+  try{for(const d of Q.layers){if(!d.pic||A.has(d.pic))continue;const had=S.p.assets.find(a=>a.part===key&&a.pic===d.pic&&RT.has(a.id));if(had){A.set(d.pic,had);continue}
+    const f=it.files[d.pic],m={id:uid(),kind:d.kind,name:f.name,mime:f.type,size:f.size,part:key,pic:d.pic};await loadAsset(m,f);const mu=d.kind==='audio'?okMusic(Q.music):null;if(mu)RT.get(m.id).music=mu;await DB.put('assets',{id:m.id,blob:f,t:Date.now(),...(mu?{music:mu}:{})}).catch(()=>{Save.bad=true;state('保存されません',true)});A.set(d.pic,m);fresh.push(m)}}catch(e){console.error(e);toast(`${n}「${it.from.docName}」を読み込めませんでした`,true);return true}
   if(S.p?.id!==pid){for(const m of fresh){const r=RT.get(m.id);if(r){closeRT(r);RT.delete(m.id)}}return false}
-  stop();const made=Q.layers.filter(d=>d.made).length,link={...it.from,key};let c=find();S.p.assets.push(...fresh);
+  stop();const made=Q.layers.filter(d=>d.made).length,link={...it.from,key,...(Q.dur?{dur:Q.dur}:{})};let c=find();S.p.assets.push(...fresh);
   if(!c){const o=comp(),use=S.p.comps.length===1&&!o.layers.length;c=use?o:newComp({fps:o.fps,dur:o.dur});if(!use)S.p.comps.push(c);
-    Object.assign(c,{name:Q.name,w:clamp(Q.w,16,4096),h:clamp(Q.h,16,4096),bg:Q.bg,link:{...link,size:[Q.w,Q.h],bg:Q.bg,name:Q.name,ids:Q.layers.map(d=>d.id)}});if(use&&S.p.name==='無題'&&S.p.comps.length===1){S.p.name=it.from.docName;$('#dname').value=S.p.name;title()}const id=new Map;c.layers=Q.layers.map(d=>{const l=sceneLayer(d,c,A);id.set(d.id,l.id);return l});c.layers.forEach((l,i)=>{l.parent=id.get(Q.layers[i].parent)||null});
+    Object.assign(c,{name:Q.name,w:clamp(Q.w,16,4096),h:clamp(Q.h,16,4096),bg:Q.bg,link:{...link,size:[Q.w,Q.h],bg:Q.bg,name:Q.name,ids:Q.layers.map(d=>d.id)}});if(Q.dur){c.dur=sceneDur(Q.dur,c);c.work=[0,c.dur]}if(use&&S.p.name==='無題'&&S.p.comps.length===1){S.p.name=it.from.docName;$('#dname').value=S.p.name;title()}const id=new Map;c.layers=Q.layers.map(d=>{const l=sceneLayer(d,c,A);id.set(d.id,l.id);return l});c.layers.forEach((l,i)=>{l.parent=id.get(Q.layers[i].parent)||null});
     S.cid=c.id;S.p.active=c.id;S.f=0;S.sel.clear();S.ksel.clear();S.psel.clear();S.edit=null;inspKey='';TL.fit=true;commit(`${n} から受け取り`);V.fit=true;fitView();allFonts();
-    toast(`${n}「${Q.name}」を ${c.layers.length} 個のレイヤーで受け取りました${made?`。${made} 個は、同じ見た目にするため画像にしています`:''}`)}
-  else{const old=new Map(S.p.assets.filter(a=>a.part===key).map(a=>[a.pic,a])),by=new Map([...c.layers].reverse().filter(l=>l.src).map(l=>[l.src.id,l])),was=[...new Set(c.layers.filter(l=>l.src).map(l=>l.src.id))],want=Q.layers.map(d=>d.id);let ch=0,add=0,del=0,hid=0,kept=0;
+    toast(`${n}「${Q.name}」を ${c.layers.length} 個のレイヤーで受け取りました${made?`。${made} 個は、同じ見た目にするため画像にしています`:''}${Q.music?'。レイヤーを選んで「アニメーション > 曲に合わせて動かす」で、音符や歌詞に合わせられます':''}`)}
+  else{const old=new Map(S.p.assets.filter(a=>a.part===key).map(a=>[a.pic,a])),by=new Map([...c.layers].reverse().filter(l=>l.src).map(l=>[l.src.id,l])),was=[...new Set(c.layers.filter(l=>l.src).map(l=>l.src.id))],want=Q.layers.map(d=>d.id),W={redo:[],keep:new Set(c.layers.flatMap(l=>(l.beat||[]).filter(b=>ACTS[b.act]&&beatEdited(l,c,b))))},song=()=>c.layers.find(l=>l.src?.d.kind==='audio')?.asset,song0=song();let ch=0,add=0,del=0,hid=0,kept=0;
+    /* 長さ。Moxion で変えていなければ合わせる */
+    if(Q.dur&&Q.dur!==c.link.dur){if(Math.abs(c.dur-sceneDur(c.link.dur||0,c))<=1){const d=sceneDur(Q.dur,c),full=c.work[1]>=c.dur;c.dur=d;c.work=[Math.min(c.work[0],d-1),full?d:Math.min(c.work[1],d)]}}
+    /* 行の頭の音が変わると番号も変わるので、同じ音節を多く含む行を、同じレイヤーとみなす。Moxion で消した行は、消したままにする */
+    const was0=[...was],ids0=new Set(c.link.ids||was);for(const d of Q.layers){if(!d.alt||ids0.has(d.id))continue;let hit=null,n=0;for(const l of c.layers){const o=l.src;if(!o?.d.alt||want.includes(o.id))continue;const k=o.d.alt.filter(x=>d.alt.includes(x)).length;if(k>n){n=k;hit=o.id}}
+      if(hit){for(const l of c.layers)if(l.src?.id===hit)l.src.id=d.id;by.set(d.id,by.get(hit));by.delete(hit);was[was.indexOf(hit)]=d.id;ids0.add(d.id)}else if(d.alt.some(x=>ids0.has(x)&&!was0.includes(x)&&!want.includes(x)))ids0.add(d.id)}
     /* 親は atelia の番号で比べ、レイヤーの番号に直すのは最後にまとめて行う */
-    const reparent=new Set;Q.layers.forEach((d,i)=>{const l=by.get(d.id);if(l)for(const x of c.layers.filter(y=>y.src?.id===d.id)){if(x.src.d.parent!==d.parent)reparent.add(x);const r=mergeLayer(x,d,c,A,old);ch+=r.ch&&x===l;kept+=r.kept}else if(!c.link.ids?.includes(d.id)){/* 前に届いていて今ないものは、Moxion で消したもの。戻さない */const x=sceneLayer(d,c,A);by.set(d.id,x);reparent.add(x);add++;
+    const reparent=new Set;Q.layers.forEach((d,i)=>{const l=by.get(d.id);if(l)for(const x of c.layers.filter(y=>y.src?.id===d.id)){if(x.src.d.parent!==d.parent)reparent.add(x);const r=mergeLayer(x,d,c,A,old,W);ch+=r.ch&&x===l;kept+=r.kept}else if(!ids0.has(d.id)){/* 前に届いていて今ないものは、Moxion で消したもの。戻さない */const near=j=>{const s=Q.layers[j]?.like===d.like&&by.get(want[j]);return s&&s.on?s:null};let s=null;if(d.like)for(let k=1;k<want.length&&!s;k++)s=near(i-k)||near(i+k);
+      const x=s?likeLayer(s,d,c,A,old,W):sceneLayer(d,c,A);by.set(d.id,x);reparent.add(x);add++;
       /* 1 つ手前の仲間のすぐ後ろへ。先頭なら次の仲間の手前へ */
       const pv=i&&c.layers.indexOf(by.get(want[i-1])),nx=want.slice(i+1).map(k=>c.layers.indexOf(by.get(k))).find(j=>j>=0);c.layers.splice(i&&pv>=0?pv+1:nx??0,0,x)}});
     for(const l of c.layers)if(reparent.has(l))l.parent=by.get(l.src.d.parent)?.id||null;
@@ -1678,8 +1710,13 @@ async function receiveScene(it){const pid=S.p.id,Q=it.scene,n=Link.NAMES[it.from
     /* atelia で重なりの順番を変えたときだけ、並べ直す */
     const both=was.filter(k=>want.includes(k)),now=want.filter(k=>was.includes(k));if(!sameV(both,now)){const S1=c.layers.map((l,i)=>l.src&&want.includes(l.src.id)?i:-1).filter(i=>i>=0),L=want.flatMap(k=>c.layers.filter(l=>l.src?.id===k));S1.forEach((i,j)=>{c.layers[i]=L[j]});ch++}
     if(!sameV(c.link.size,[Q.w,Q.h])){c.w=clamp(Q.w,16,4096);c.h=clamp(Q.h,16,4096);ch++}if(!sameV(c.link.bg,Q.bg)){c.bg=Q.bg;ch++}if(c.name===c.link.name)c.name=Q.name;c.link={...link,size:[Q.w,Q.h],bg:Q.bg,name:Q.name,ids:want};
-    const used=new Set(S.p.comps.flatMap(x=>x.layers.map(l=>l.asset)));S.p.assets=S.p.assets.filter(a=>a.part!==key||used.has(a.id));fixSel();inspKey='';S.rev++;commit(`${n} の変更を反映`);fitView();allFonts();
-    const T=[ch&&`変更 ${ch}`,add&&`追加 ${add}`,del&&`削除 ${del}`].filter(Boolean).join('・');toast(`${n}「${Q.name}」の変更を反映しました（${T||'違いなし'}）${hid?`。${hid} 個は動きが付いているため、消さずに非表示にしました`:''}${kept?`。キーのある ${kept} 項目は、そのままにしました`:''}`)}
+    const used=new Set(S.p.comps.flatMap(x=>x.layers.map(l=>l.asset)));S.p.assets=S.p.assets.filter(a=>a.part!==key||used.has(a.id));
+    /* 曲に合わせた動きを、新しい時刻で作り直す */
+    const moved=song()!==song0;if(moved)for(const l of c.layers)for(const b of l.beat||[])if(b.song===key&&!W.keep.has(b)&&!W.redo.some(y=>y[1]===b))W.redo.push([l,b]);
+    let redo=0;for(const[l,b]of W.redo)if(c.layers.includes(l))if(redoBeat(l,c,b))redo++;else unbeat(l,b.act,c.fps);fixSel();inspKey='';S.rev++;commit(`${n} の変更を反映`);fitView();allFonts();
+    const T=[ch&&`変更 ${ch}`,add&&`追加 ${add}`,del&&`削除 ${del}`].filter(Boolean).join('・');toast(`${n}「${Q.name}」の変更を反映しました（${T||'違いなし'}）${hid?`。${hid} 個は動きが付いているため、消さずに非表示にしました`:''}${redo?`。曲に合わせた動き ${redo} 個を、新しい時刻に合わせて作り直しました`:''}${kept?`。キーのある ${kept} 項目は、そのままにしました`:''}`);
+    /* 手で直した動きは、作り直すかを尋ねる */
+    if(moved&&c.layers.some(l=>l.beat?.some(b=>b.song===key&&W.keep.has(b))))await askRedo(key,n,Q.name,beatCount(key),true)}
   await Save.now();return true}
 
 /* 起動画面に、まだ受け取っていないものを出す */

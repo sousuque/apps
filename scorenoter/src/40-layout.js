@@ -80,10 +80,11 @@ function prepCell(S,ix,mi,f,concert,tsum){
   return{f,clef,key:T.key,T,V,two,cols};
 }
 
-function layoutScore(S,{parts=null,scroll=false,concert=false}={}){
+/* page：用紙の代わりの大きさ [幅, 高さ]（mm）。楽譜動画で使う */
+function layoutScore(S,{parts=null,scroll=false,concert=false,page=null}={}){
   const O=S.layout,sp=O.staff/4,fam=O.font,ix=buildIndex(S),at=ix.at,M=S.measures,nM=M.length;
   let F=flatStaves(S);if(parts)F=F.filter(f=>parts.includes(f.pi));if(!F.length)F=flatStaves(S);
-  let[pw,ph]=PAGES[O.page]||PAGES.A4;if(O.land)[pw,ph]=[ph,pw];const mar=O.margin;
+  let[pw,ph]=page||PAGES[O.page]||PAGES.A4;if(O.land&&!page)[pw,ph]=[ph,pw];const mar=O.margin;
   /* 1. 小節の中身と柱 */
   const P=M.map((m,mi)=>{
     const cells=F.map(f=>prepCell(S,ix,mi,f,concert)),A=at[mi],by=new Map();
@@ -283,7 +284,7 @@ function layoutScore(S,{parts=null,scroll=false,concert=false}={}){
     Y.st.forEach((s,i)=>{const oy=y+Y.ys[i]*sp;for(let mi=Y.a;mi<=Y.b;mi++)for(const row of P[mi].cells[i].V)for(const q of row){if(!q.box)continue;const f=b=>[toMm(Y,b[0]),oy+b[1]*sp,toMm(Y,b[2]),oy+b[3]*sp];evBox.set(q.id,{up:!!q.up,page:Y.page,sys:Y.i,st:i,mi,vi:q.vi,x:toMm(Y,q.x),box:f(q.box),heads:q.heads?q.heads.map(h=>({n:h[4],box:f(h)})):null})}});
     R.sys.push({page:Y.page,i:Y.i,a:Y.a,b:Y.b,x0:toMm(Y,Y.ind),x1:toMm(Y,Y.right),y0:y,y1:y+Y.h*sp,ys:Y.ys.map(v=>y+v*sp),top:y-Y.topExt*sp,bot:y+(Y.h+Y.botExt)*sp,bars:Y.bars.map(b=>({mi:b.mi,x0:toMm(Y,b.x0),x1:toMm(Y,b.x1),bx:toMm(Y,b.bx),xe:toMm(Y,b.xe),cap:b.cap,cols:b.cols.map(c=>({t:c.t,x:toMm(Y,c.x)}))}))})};
   if(scroll){const Y=sys[0],pg={w:mar*2+Y.right*sp,h:20+(Y.topExt+Y.h+Y.botExt)*sp,items:[]};R.pages.push(pg);place(pg,Y,10+Y.topExt*sp);R.stats={clefs:P.map(p=>p.cells.map(c=>c.clef))};finish();return R}
-  let q=[],pg=null,y=0;const bottom=ph-mar-5,flush=(full)=>{if(!pg)return;const L=q.length?q[q.length-1]:null,left=L?bottom-(L.y+(L.Y.h+L.Y.botExt)*sp):0,add=full&&q.length>1&&left>0?Math.min(left/(q.length-1),sp*4):0;q.forEach((o,i)=>place(pg,o.Y,o.y+add*i));q=[]};
+  let q=[],pg=null,y=0;const bottom=ph-mar-(page?0:5),flush=(full)=>{if(!pg)return;const L=q.length?q[q.length-1]:null,left=L?bottom-(L.y+(L.Y.h+L.Y.botExt)*sp):0,add=full&&q.length>1&&left>0?Math.min(left/(q.length-1),sp*4):0;q.forEach((o,i)=>place(pg,o.Y,o.y+add*i));q=[]};
   const newPage=()=>{pg={w:pw,h:ph,items:[]};R.pages.push(pg);y=mar;const T=(t,x,yy,z,a,st)=>{if(t)pg.items.push({x:0,y:0,s:1,cls:"title",ops:[["t",t,x,yy,z,a,st||""]]})};
     if(R.pages.length===1){if(S.title){T(S.title,pw/2,y+8,8,.5);y+=10}if(S.subtitle){T(S.subtitle,pw/2,y+5,4.2,.5);y+=7}const pn=parts&&parts.length===1&&S.parts.length>1?S.parts[parts[0]].name:"";if(S.composer||S.lyricist||pn){T(S.composer,pw-mar,y+4.5,3.8,1);T(pn||S.lyricist,mar,y+4.5,3.8,0,pn?"b":"");if(pn&&S.lyricist){T(S.lyricist,mar,y+9.5,3.8,0);y+=5}y+=6}if(y>mar)y+=2}
     else T(String(R.pages.length),pw/2,ph-mar+2,3.4,.5)};

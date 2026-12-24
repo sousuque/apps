@@ -148,10 +148,10 @@ const el = (tag, at = {}, ...c) => {
   return e;
 };
 const btn = (label, on, pri) => el('button', { type: 'button', class: 'btn' + (pri ? ' pri' : ''), on }, label);
-const css = `dialog.alk{width:min(480px,calc(100vw - 32px))}dialog.alk .field>div{padding-top:6px}dialog.alk .alk-act{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margin-top:28px}
+const css = `dialog.alk{width:min(480px,calc(100vw - 32px))}dialog.alk .field>div{padding-top:6px}dialog.alk:has(.alk-2){width:min(720px,calc(100vw - 32px))}dialog.alk .alk-2{display:grid;grid-template-columns:1fr 1fr;gap:0 32px;align-items:start}dialog.alk .alk-act{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margin-top:28px}
 dialog.alk .alk-p{height:2px;margin:14px 0 8px;background:var(--line);overflow:hidden}dialog.alk .alk-p i{display:block;height:100%;width:0;background:var(--acc)}
 .alk-bar{display:inline-flex;align-items:center;gap:10px;min-width:0;margin:0 10px}.alk-bar span{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mute)}.alk-bar .btn{flex:none;height:28px;min-height:0;padding:0 14px;font-size:12px;line-height:26px;white-space:nowrap}
-@media(max-width:1599px){.alk-bar span{display:none}}@media(max-width:480px){.alk-bar{margin:0 4px}}`;
+@media(max-width:1599px){.alk-bar span{display:none}}@media(max-width:640px){dialog.alk .alk-2{display:block}}@media(max-width:480px){.alk-bar{margin:0 4px}}`;
 const names = (o = {}) => { try { return JSON.parse(localStorage.getItem(cfg.app + '.link')) || o; } catch { return o; } };
 
 function sheet(title) {
@@ -242,23 +242,30 @@ async function send(to = 'moviedit') {
       if (f.list.length > 5) {
         c = el('select', { class: 'in', 'aria-label': f.label });
         f.list.forEach(([v, l], i) => { const o = el('option', { value: i }, l); o.selected = v === opts[f.k]; c.append(o); });
-        c.addEventListener('change', () => { opts[f.k] = f.list[+c.value][0]; });
+        c.addEventListener('change', () => { opts[f.k] = f.list[+c.value][0]; match(); });
       } else {
         c = el('div', { class: 'chips' });
         for (const [v, l, no] of f.list) {
           const b = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(v === opts[f.k]) }, l);
           if (no) { b.disabled = true; b.title = no; }
-          b.addEventListener('click', () => { opts[f.k] = v; for (const x of c.children) x.setAttribute('aria-pressed', String(x === b)); });
+          b.addEventListener('click', () => { opts[f.k] = v; for (const x of c.children) x.setAttribute('aria-pressed', String(x === b)); match(); });
           c.append(b);
         }
       }
-      return el('div', { class: 'field' }, el('span', {}, f.label), el('div', {}, c));
+      return f.row = el('div', { class: 'field' }, el('span', {}, f.label), el('div', {}, c));
     });
-    d.show_([...rows, para(L(T.note, NAMES[cfg.app]), true), ...[].concat(cfg.note?.(to) || []).map(s => para(s, true))], btn(L('キャンセル'), () => d.close()), btn(L('送る'), go, true));
+    d.show_([...(rows.length > 4 ? [el('div', { class: 'alk-2' }, ...rows)] : rows), para(L(T.note, NAMES[cfg.app]), true), notes], btn(L('キャンセル'), () => d.close()), btn(L('送る'), go, true));
+    match();
+  };
+  /* ほかの項目の選び方しだいで、使わない項目を隠し、注意書きを替える */
+  const notes = el('div'), used = f => !f.when || f.when(opts);
+  const match = () => {
+    for (const f of F) f.row.style.display = used(f) ? '' : 'none';
+    notes.replaceChildren(...[].concat(cfg.note?.(to, opts) || []).map(s => para(s, true)));
   };
   const go = async () => {
     try { localStorage.setItem(cfg.app + '.link', JSON.stringify({ ...last, ...opts })); } catch { }
-    const r = await make(d, { sub: null, opts: { ...opts } }, { kind: 'media' });
+    const r = await make(d, { sub: null, opts: Object.fromEntries(F.filter(used).map(f => [f.k, opts[f.k]])) }, { kind: 'media' });
     result(d, r, way === 'score' ? { take: r.id } : null, { took: n => L(T.took, n), wait: () => L(T.wait) }, form);
   };
   form();
@@ -346,8 +353,8 @@ function score(m) {
 
 /* ---------- 使い始める ----------
    共通   app, current() → { doc, name, home?, solo?, key? } か null（solo は、開いている作品に新しいものを足せないアプリ）, toast(文, 失敗か)
-   送る側 slot, check(送り先), options(前回, 送り先), scene(送り先) → レイヤーに分けて送るか, score(送り先) → 音符で送るか,
-          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先) → 文か文の並び
+   送る側 slot, check(送り先), options(前回, 送り先) → [{ k, label, v, list: [[値, 名前, 選べない理由]], when(選んだ値) → 出すか }], scene(送り先) → レイヤーに分けて送るか, score(送り先) → 音符で送るか,
+          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先, 選んだ値) → 文か文の並び
    受け側 canTake(もの), receive(もの), changed() */
 function init(c) {
   cfg = c;

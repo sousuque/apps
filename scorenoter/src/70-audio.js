@@ -29,9 +29,11 @@ function string(f,sr,sec,bright,loss){
 class Player{
   constructor(){this.cx=null;this.on=false;this.rate=1;this.metro=false;this.count=false;this.bufs=new Map();this.waves={};this.mix=[];this.onEnd=()=>{}}
   init(){
-    if(!this.cx){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw new Error("audio");const cx=this.cx=new C({latencyHint:"interactive"});this.out=cx.createDynamicsCompressor();this.out.threshold.value=-14;this.out.ratio.value=5;const g=cx.createGain();g.gain.value=.85;this.out.connect(g).connect(cx.destination);
-      this.vib=cx.createOscillator();this.vib.frequency.value=5.3;this.vib.start()}
+    if(!this.cx){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw new Error("audio");this.wire(new C({latencyHint:"interactive"}))}
     if(this.cx.state==="suspended")this.cx.resume();return this.cx}
+  /* 音の出口を作る */
+  wire(cx){this.cx=cx;this.out=cx.createDynamicsCompressor();this.out.threshold.value=-14;this.out.ratio.value=5;const g=cx.createGain();g.gain.value=.85;this.out.connect(g).connect(cx.destination);
+    this.vib=cx.createOscillator();this.vib.frequency.value=5.3;this.vib.start()}
   wave(k){if(!this.waves[k]){const h=SUSTAIN[k][0],im=new Float32Array(h.length+1);h.forEach((v,i)=>im[i+1]=v);this.waves[k]=this.cx.createPeriodicWave(new Float32Array(h.length+1),im)}return this.waves[k]}
   buf(k,m){const r=Math.round(m/4)*4,key=k+r;if(!this.bufs.has(key)){const sr=this.cx.sampleRate,d=PLUCKED[k](440*2**((r-69)/12),sr),b=this.cx.createBuffer(1,d.length,sr);b.copyToChannel(d,0);this.bufs.set(key,b)}return[this.bufs.get(key),2**((m-r)/12)]}
   voice(k,m,at,dur,v,to){
@@ -66,3 +68,15 @@ class Player{
   pos(){if(!this.on)return null;const t=this.cx.currentTime-(this.cx.outputLatency||0);let r=this.runs[0];for(const q of this.runs)if(q.t0<=t)r=q;return clamp(secToTick(this.P,clamp(r.s0+Math.max(0,t-r.t0)*this.rate,this.lp?this.A:0,this.B)),0,this.P.ticks)}
   stop(){if(!this.on)return;this.on=false;clearInterval(this.timer);const b=this.bus,n=this.cx.currentTime;b.gain.setTargetAtTime(0,n,.02);const L=this.live;setTimeout(()=>{L.forEach(x=>{try{x.stop()}catch(e){}});b.disconnect()},150)}
 }
+/* 曲の頭から終わりまでを、待たずに音にする（モノラル）。P = perform() の結果。ミュート・ソロ・音量は再生と同じ。
+   戻り値：波形。大きすぎるときは割れないように下げる */
+async function renderSong(S,P,{sr=48000,tail=1.2,tick=()=>{},signal}={}){
+  const len=Math.ceil((P.secs+tail)*sr),cx=new OfflineAudioContext(1,len,sr),pl=new Player();pl.wire(cx);pl.setMix(S.parts);const bus=S.parts.map((p,i)=>{const g=cx.createGain();g.gain.value=pl.mix[i];g.connect(pl.out);return g});
+  const ev=P.notes.map(n=>({n,s:tickToSec(P,n.t),e:tickToSec(P,n.t+n.dur)})).sort((a,b)=>a.s-b.s);let i=0;const put=to=>{for(;i<ev.length&&ev[i].s<to;i++){const{n,s,e}=ev[i];if(pl.mix[n.pi]>0)pl.voice(INST[S.parts[n.pi].inst].snd,n.m,s,Math.max(.03,e-s),n.v,bus[n.pi])}};
+  /* 長い曲でも重くならないように、4 秒ごとに止めて次の音を足す */
+  const step=4;if(cx.suspend){put(step*2);for(let t=step;t<len/sr-.05;t+=step)cx.suspend(t).then(()=>{if(signal&&signal.aborted)return;put(t+step*2);tick(t*sr/len);cx.resume()})}else put(Infinity);
+  const buf=await Promise.race([cx.startRendering(),new Promise((_,ng)=>signal&&signal.addEventListener("abort",()=>ng(new Error("stop")),{once:true}))]),d=buf.getChannelData(0);let m=0;for(const v of d)m=Math.max(m,Math.abs(v));if(m>.97)for(let j=0;j<d.length;j++)d[j]*=.97/m;return d;
+}
+/* 波形 → WAV（16 ビット） */
+function wavOf(d,sr=48000){const b=new DataView(new ArrayBuffer(44+d.length*2)),s=(o,t)=>[...t].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));s(0,"RIFF");b.setUint32(4,36+d.length*2,true);s(8,"WAVEfmt ");b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,sr,true);b.setUint32(28,sr*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);s(36,"data");b.setUint32(40,d.length*2,true);
+  for(let i=0;i<d.length;i++)b.setInt16(44+i*2,Math.round(clamp(d[i],-1,1)*32767),true);return b.buffer}
