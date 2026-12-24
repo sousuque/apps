@@ -123,6 +123,7 @@ body.editing #app{display:grid}
 .ov .sline{stroke:var(--acc);stroke-width:2}
 .ov .spot{fill:none;stroke:#fff;stroke-width:1.5;filter:drop-shadow(0 0 1px rgba(0,0,0,.6))}
 .ov .spot.src{stroke-dasharray:5 4}
+.ov .wipe{fill:none;stroke:#fff;stroke-opacity:.22;stroke-linecap:round;stroke-linejoin:round}.ov .wipe.src{stroke-opacity:.1}.ov .wipe.sel{stroke:var(--acc);stroke-opacity:.38}.ov .wipe.src.sel{stroke-opacity:.18}
 .ov .spot.sel{stroke:var(--acc);stroke-width:2.5}
 .ov .spot.hov{stroke-opacity:.6;stroke-dasharray:2 4}
 .ov .link-l{stroke:#fff;stroke-opacity:.7;stroke-width:1}
@@ -295,15 +296,16 @@ body.editing{overflow:auto}
 <li><span>WebP</span><small>.webp</small></li>
 <li><span>PENTAX の RAW</span><small>.pef — K-5 / K-1 Mark II</small></li>
 <li><span>Canon の RAW</span><small>.cr2 — EOS 6D</small></li>
+<li><span>Canon の CR3</span><small>.cr3 — 中の JPEG</small></li>
 </ul>
-<p class="note">CR3 にはまだ対応していません。表にない機種の RAW は、色の変換表がないため色が正しく出ないことがあります。</p>
+<p class="note">CR3 は、カメラが中に入れた大きい JPEG を開きます。RAW からの現像ではないので、白とびや黒つぶれは戻せません。表にない機種の RAW は、色の変換表がないため色が正しく出ないことがあります。</p>
 </div></section>
 <section class="sec"><h2>Keys</h2><div>
 <ul class="rows keys">
 <li><span>写真を開く</span><kbd>Ctrl + O</kbd></li>
 <li><span>取り消し／やり直し</span><kbd>Ctrl + Z ／ Ctrl + Shift + Z</kbd></li>
 <li><span>切り抜き</span><kbd>R</kbd></li>
-<li><span>スポット修復</span><kbd>Q</kbd></li>
+<li><span>修復（クリック・なぞる）</span><kbd>Q</kbd></li>
 <li><span>マスク／マスクの表示</span><kbd>M ／ O</kbd></li>
 <li><span>表示を動かす（道具を使っている間）</span><kbd>スペース + ドラッグ</kbd></li>
 <li><span>選んだスポット・マスクを削除</span><kbd>Delete</kbd></li>
@@ -364,6 +366,9 @@ body.editing{overflow:auto}
 <form method="dialog" id="exportForm">
 <h2>書き出し<small id="exSize"></small></h2>
 <p class="hint" style="margin:-14px 0 18px"><button class="link" type="button" id="toBatch">ほかの写真もまとめて書き出す</button></p>
+<div class="field"><span>設定</span><div class="chips" id="epList"></div>
+<div class="row" style="margin-top:8px;gap:14px"><button class="link" type="button" id="epAdd">今の設定を保存</button><button class="link del" type="button" id="epDel" hidden>この設定を削除</button></div>
+<div class="row" id="epNew" hidden style="margin-top:8px;flex-wrap:nowrap;gap:14px"><input class="in" id="epName" placeholder="設定の名前（例：ブログ用）" maxlength="40" autocomplete="off" spellcheck="false"><button class="btn" type="button" id="epSave" style="flex:none">保存</button></div></div>
 <label class="field"><span>ファイル名</span><input class="in" id="exName" autocomplete="off" spellcheck="false"></label>
 <div class="field"><span>形式</span><div class="chips" id="exFmt"><button type="button" class="chip" data-v="jpeg" aria-pressed="true">JPEG</button><button type="button" class="chip" data-v="png" aria-pressed="false">PNG</button><button type="button" class="chip" data-v="webp" aria-pressed="false">WebP</button></div></div>
 <div class="field" id="exQRow"><span>品質</span><div class="sl" style="grid-template-columns:1fr 50px"><input type="range" id="exQ" min="50" max="100" step="1" value="92"><input class="num" id="exQn" value="92" inputmode="numeric"></div></div>
@@ -790,12 +795,64 @@ function decodeRaw(buf, name) {
   };
 }
 
+/* ---------- CR3（ISO BMFF） ----------
+   RAW の本体（CRX 圧縮）の展開にはまだ対応していないので、カメラが中に入れた、いちばん大きい JPEG と撮影情報を取り出す */
+function readCr3(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), tag = o => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]), jpegs = [], cmt = {};
+  const jpeg = (o, n) => {
+    if (o < 0 || n < 100 || o + n > u8.length || u8[o] !== 0xff || u8[o + 1] !== 0xd8) return;
+    for (let p = o + 2; p < o + n - 9;) {
+      if (u8[p] !== 0xff) return;
+      const m = u8[p + 1];
+      if (m === 0xff) { p++; continue; }
+      if (m >= 0xc0 && m <= 0xc2) { jpegs.push({ o, n, h: dv.getUint16(p + 5), w: dv.getUint16(p + 7) }); return; }
+      if (m === 0xda || m === 0xc3) return;   // C3 は可逆圧縮（RAW の本体）
+      p += 2 + dv.getUint16(p + 2);
+    }
+  };
+  const track = {};
+  const walk = (from, to, depth) => {
+    for (let p = from; p + 8 <= to;) {
+      let n = dv.getUint32(p), h = 8; const t = tag(p + 4);
+      if (n === 1) { n = dv.getUint32(p + 8) * 4294967296 + dv.getUint32(p + 12); h = 16; } else if (n === 0) n = to - p;
+      if (n < h || p + n > to) break;
+      const q = p + h, e = p + n;
+      if (t === "trak") { track.size = track.off = null; walk(q, e, depth + 1); if (track.off != null && track.size) jpeg(track.off, track.size); }
+      else if (["moov", "mdia", "minf", "stbl"].includes(t)) walk(q, e, depth + 1);
+      else if (t === "uuid") {
+        const id = u8[q].toString(16) + u8[q + 1].toString(16);
+        if (id === "85c0") walk(q + 16, e, depth + 1);
+        else if (id === "eaf4") walk(q + 24, e, depth + 1);   // 見本の画像（PRVW）
+      }
+      else if (/^CMT[1-4]$/.test(t)) cmt[t] = buf.slice(q, e);
+      else if (t === "PRVW") { for (let k = q; k < Math.min(q + 32, e - 2); k++) if (u8[k] === 0xff && u8[k + 1] === 0xd8) { jpeg(k, e - k); break; } }
+      else if (t === "stsz") { const one = dv.getUint32(q + 4); track.size = one || dv.getUint32(q + 12); }
+      else if (t === "co64") track.off = dv.getUint32(q + 8) * 4294967296 + dv.getUint32(q + 12);
+      else if (t === "stco") track.off = dv.getUint32(q + 8);
+      p = e;
+    }
+  };
+  walk(0, u8.length, 0);
+  const best = jpegs.sort((x, y) => y.w * y.h - x.w * x.h)[0];
+  if (!best) throw new Error("この CR3 の中に、開ける画像がありませんでした。");
+  let info = {}, orientation = 1;
+  try {
+    const open = b => { const T = new Tiff(b, 0, new Uint8Array(b)[0] === 0x49); return [T, T.ifd(T.u32(4))]; };
+    const [T1, i0] = open(cmt.CMT1); info = readExif(T1, i0, null); orientation = info.orientation || 1;
+    if (cmt.CMT2) { const [T2, i2] = open(cmt.CMT2), x = readExif(T2, {}, i2); for (const k in x) if (x[k] && !(k === "orientation")) info[k] = x[k]; }
+  } catch (er) { }
+  return { jpeg: buf.slice(best.o, best.o + best.n), w: best.w, h: best.h, info, orientation };
+}
+
 self.onmessage = function (e) {
   const { id, type, buf, name } = e.data;
   try {
     if (type === "raw") {
       const r = decodeRaw(buf, name);
       self.postMessage({ id, ok: true, result: r }, [r.cfaData.buffer]);
+    } else if (type === "cr3") {
+      const r = readCr3(buf);
+      self.postMessage({ id, ok: true, result: r }, [r.jpeg]);
     } else if (type === "exif") {
       let info = null; try { info = parseJpegExif(buf); } catch (er) { info = null; }
       self.postMessage({ id, ok: true, result: info });
@@ -812,6 +869,7 @@ self.onmessage = function (e) {
 /* =========================================================
    Imagedit — 写真編集（単一 HTML）
    ・読み込み：JPEG / PNG / WebP（ブラウザで展開）、PEF / CR2（Worker で展開）
+   ・CR3 は、中の JPEG を取り出して開く
    ・処理：WebGL2。元画像は保持したまま、パラメータから毎回描き直す（非破壊）
    ・表示：縮小プレビュー（proxy）＋拡大時は見えている範囲だけ原寸で処理
    ・書き出し：原寸をタイルに分けて処理し、2D キャンバスに組み立てる
@@ -1023,6 +1081,39 @@ void main(){
   }
   o = vec4(c, texture(uSrc, p / uSize).a);
 }`,
+// なぞって直す：線のまわり（uRing）で、直す所とコピー元の明るさ・色の比を、縮小した写真から求めておく
+ring: `
+uniform sampler2D uSrc, uRing; uniform vec2 uSize; uniform float uTileS; uniform vec4 uOff[24], uPar[24];
+vec3 at(vec2 g){ return max(texture(uSrc, g * uTileS / uSize).rgb, 0.); }
+vec3 avg(vec2 q, float r){ vec3 s = at(q) * 2.; for (int k = 0; k < 6; k++) { float a = float(k) * 1.0471976; s += at(q + vec2(cos(a), sin(a)) * r); } return s / 8.; }
+void main(){
+  ivec2 p = ivec2(gl_FragCoord.xy); vec4 q = texelFetch(uRing, p, 0); float r = uPar[p.y].x * 0.14;
+  o = q.z < .5 ? vec4(0.) : vec4(clamp(log2((avg(q.xy, r) + 1e-4) / (avg(q.xy + uOff[p.y].xy, r) + 1e-4)), -4., 4.), 1.);
+}`,
+// なぞった線の中を、ずらした場所の画素で置き換える。境目の比を内側へなめらかに広げて、明るさと色をなじませる
+stroke: `
+uniform sampler2D uSrc, uSeg, uRing, uLr; uniform vec2 uSize, uTileO; uniform float uTileS; uniform int uN; uniform vec4 uBox[24], uOff[24], uPar[24];
+void main(){
+  vec2 p = gl_FragCoord.xy, g = uTileO + p / uTileS; vec4 c0 = texture(uSrc, p / uSize); vec3 c = c0.rgb;
+  for (int i = 0; i < 24; i++) { if (i >= uN) break;
+    vec4 b = uBox[i]; if (any(lessThan(g, b.xy)) || any(greaterThan(g, b.zw))) continue;
+    float d = 1e9, r = uPar[i].x;
+    for (int j = 0; j < 64; j++) { if (j >= int(uOff[i].z)) break; vec4 s = texelFetch(uSeg, ivec2(j, i), 0); vec2 e = s.zw - s.xy, w = g - s.xy; d = min(d, distance(w, e * clamp(dot(w, e) / max(dot(e, e), 1e-6), 0., 1.))); }
+    if (d >= r) continue;
+    vec3 v = max(texture(uSrc, (g + uOff[i].xy - uTileO) * uTileS / uSize).rgb, 0.);
+    if (uPar[i].w < .5) {
+      vec3 acc = vec3(0.); float ws = 1e-9;
+      for (int k = 0; k < 48; k++) { vec4 l = texelFetch(uLr, ivec2(k, i), 0); if (l.a < .5) continue; vec2 e = g - texelFetch(uRing, ivec2(k, i), 0).xy; float w = 1. / (dot(e, e) + r * r * .03); acc += w * l.rgb; ws += w; }
+      v *= exp2(acc / ws);
+    }
+    c = mix(c, v, (1. - smoothstep(r * (1. - max(uPar[i].y, .02)), r, d)) * uPar[i].z);
+  }
+  o = vec4(c, c0.a);
+}`,
+// 自動で作ったマスクの絵を、ブラシの面に写す
+map: `
+uniform sampler2D uMap; uniform vec2 uSize;
+void main(){ o = vec4(texture(uMap, gl_FragCoord.xy / uSize).r); }`,
 // ブラシの 1 打
 dab: `
 uniform vec2 uC; uniform float uR, uFea, uFlow;
@@ -1539,23 +1630,23 @@ async function decodeFile(file) {
     const isTiff = (u8[0] === 0x49 && u8[1] === 0x49) || (u8[0] === 0x4d && u8[1] === 0x4d);
     const isCr3 = u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70 && /\.cr3$/i.test(file.name || "");
     let src;
-    if (isCr3) throw new Error("CR3 にはまだ対応していません。");
     if (isTiff) {
       const r = await work("raw", buf, file.name);
       const k = { 1: 0, 3: 2, 6: 1, 8: 3 }[r.orientation] || 0;
       src = { kind: "raw", W: r.width, H: r.height, data: r.cfaData, info: r.info, known: r.known, rot: k,
         cfa: r.cfa, black: r.black, scale: r.black.map((b, i) => r.wb[r.cfa[i]] / (r.white - b)), mat: r.mat };
     } else {
-      const exifP = work("exif", buf.slice(0), file.name).catch(() => null);
-      const bmp = await createImageBitmap(file, { imageOrientation: "from-image", premultiplyAlpha: "none" }).catch(() => { throw new Error("写真として読めませんでした"); });
+      const cr3 = isCr3 ? await work("cr3", buf, file.name) : null;
+      const exifP = cr3 ? cr3.info : work("exif", buf.slice(0), file.name).catch(() => null);
+      const bmp = await createImageBitmap(cr3 ? new Blob([cr3.jpeg], { type: "image/jpeg" }) : file, { imageOrientation: cr3 ? "none" : "from-image", premultiplyAlpha: "none" }).catch(() => { throw new Error("写真として読めませんでした"); });
       const W = bmp.width, H = bmp.height;
       if (Math.max(W, H) > 30000) throw new Error("写真が大きすぎます。");
       const c = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(W, H) : Object.assign(document.createElement("canvas"), { width: W, height: H });
       const x = c.getContext("2d", { willReadFrequently: true });
       x.drawImage(bmp, 0, 0); bmp.close();
       const id = x.getImageData(0, 0, W, H);
-      const alpha = file.type !== "image/jpeg" && fillClear(id.data, W, H);
-      src = { kind: "rgb", W, H, data: new Uint8Array(id.data.buffer), info: (await exifP) || {}, known: true, rot: 0, alpha };
+      const alpha = !cr3 && file.type !== "image/jpeg" && fillClear(id.data, W, H);
+      src = { kind: "rgb", W, H, data: new Uint8Array(id.data.buffer), info: (await exifP) || {}, known: true, rot: cr3 ? { 1: 0, 3: 2, 6: 1, 8: 3 }[cr3.orientation] || 0 : 0, alpha, cr3: !!cr3 };
       if (c.width) { c.width = 1; c.height = 1; }
     }
     src.name = file.name || "image";
@@ -1609,6 +1700,7 @@ async function loadSource(src, quiet) {
   $("#fname").textContent = S.name;
   $("#dims").textContent = S.W + " × " + S.H;
   $("#exif").textContent = exifLine(S.info);
+  if (S.cr3) toast("CR3 は、カメラが中に入れた JPEG（" + S.W + " × " + S.H + "）を開きます");
   if (S.kind === "raw" && !S.known) toast("この機種の色の変換表がないため、色が正しく出ないことがあります。", true);
   setBusy(null);
   syncUI(); setMode("edit", true);
@@ -1698,11 +1790,19 @@ function buildLow() {
 function prepTile(lin, s, pre, p, o) {
   o = o || [0, 0];
   let src = lin, base = lin.key;
-  const sp = p.spots || [];
+  const sp = (p.spots || []).filter(q => !q.pts), lines = (p.spots || []).filter(q => q.pts).slice(0, MAXSTROKE);
   if (sp.length) {
     const hk = "|" + JSON.stringify(sp), Hh = pooled(pre + "H", lin.w, lin.h, "f16");
     if (Hh.key !== base + hk) { run(PR.heal, Hh, [0, 0, lin.w, lin.h], spotUniforms(sp, lin, s, o), { uSrc: lin }); Hh.key = base + hk; }
     src = Hh; base = Hh.key;
+  }
+  if (lines.length) {
+    const lk = "|L" + JSON.stringify(lines), Sh = pooled(pre + "S", lin.w, lin.h, "f16");
+    if (Sh.key !== base + lk) {
+      const R = strokeData(lines, lk);
+      run(PR.stroke, Sh, [0, 0, lin.w, lin.h], { uSize: [lin.w, lin.h], uTileO: o, uTileS: s, ...R.U }, { uSrc: src, uSeg: R.seg, uRing: R.ring, uLr: R.lr }); Sh.key = base + lk;
+    }
+    src = Sh; base = Sh.key;
   }
   const key = "|" + [p.nr.lum, p.nr.color].join();
   let D = src;
@@ -1723,7 +1823,51 @@ function prepTile(lin, s, pre, p, o) {
   }
   return { D, M };
 }
-const MAXSPOT = 64;
+const MAXSPOT = 64, MAXSTROKE = 24;
+/* なぞって直した線。点は、はじめの点（x・y）からの差で持つ。長さは元の写真の画素で返す */
+const strokePts = q => { const out = []; for (let i = 0; i < q.pts.length; i += 2) out.push([(q.x + q.pts[i]) * S.W, (q.y + q.pts[i + 1]) * S.H]); return out; };
+const strokeOff = q => [(q.sx - q.x) * S.W, (q.sy - q.y) * S.H];
+function lineDist(T, x, y) {
+  if (T.length === 1) return Math.hypot(x - T[0][0], y - T[0][1]);
+  let d = Infinity;
+  for (let i = 1; i < T.length; i++) { const [ax, ay] = T[i - 1], ex = T[i][0] - ax, ey = T[i][1] - ay, t = clamp(((x - ax) * ex + (y - ay) * ey) / Math.max(ex * ex + ey * ey, 1e-6), 0, 1); d = Math.min(d, Math.hypot(x - ax - ex * t, y - ay - ey * t)); }
+  return d;
+}
+// 線のすぐ外側をひと回りする点（最大 n 個）
+function strokeRing(T, r, n = 48) {
+  const R = r * 1.1, C = [];
+  for (let i = 1; i < T.length; i++) {
+    const [ax, ay] = T[i - 1], [bx, by] = T[i], L = Math.hypot(bx - ax, by - ay); if (!L) continue;
+    const nx = -(by - ay) / L * R, ny = (bx - ax) / L * R, m = Math.max(1, Math.round(L / (r * 0.5)));
+    for (let k = 0; k < m; k++) { const t = (k + 0.5) / m, x = ax + (bx - ax) * t, y = ay + (by - ay) * t; C.push([x + nx, y + ny], [x - nx, y - ny]); }
+  }
+  for (const [x, y] of [T[0], T[T.length - 1]]) for (let k = 0; k < 12; k++) C.push([x + Math.cos(k * Math.PI / 6) * R, y + Math.sin(k * Math.PI / 6) * R]);
+  const ok = C.filter(([x, y]) => x >= 0 && y >= 0 && x < S.W && y < S.H && lineDist(T, x, y) > r * 1.04);
+  return ok.length <= n ? ok : Array.from({ length: n }, (_, i) => ok[Math.floor((i + 0.5) * ok.length / n)]);
+}
+function floatTex(w, h, d) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, d);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+  t.w = w; t.h = h; return t;
+}
+/* 線の形・まわりの点・明るさの比を、描くための絵にする。比はいつも縮小した写真から求めるので、分けて書き出しても境目が出ない */
+let STROKES = null;
+function strokeData(lines, key) {
+  if (STROKES && STROKES.key === key && STROKES.src === S.proxy) return STROKES;
+  if (STROKES) for (const t of [STROKES.seg, STROKES.ring, STROKES.lr]) delTex(t);
+  const n = lines.length, L = Math.max(S.W, S.H), seg = new Float32Array(64 * n * 4), ring = new Float32Array(48 * n * 4), box = new Float32Array(MAXSTROKE * 4), off = new Float32Array(MAXSTROKE * 4), par = new Float32Array(MAXSTROKE * 4);
+  lines.forEach((q, i) => {
+    const T = strokePts(q), r = q.r * L, [ox, oy] = strokeOff(q), xs = T.map(t => t[0]), ys = T.map(t => t[1]), m = Math.max(1, Math.min(64, T.length - 1));
+    for (let j = 0; j < m; j++) seg.set([...T[j], ...(T[j + 1] || T[j])], (i * 64 + j) * 4);
+    strokeRing(T, r).forEach(([x, y], k) => ring.set([x, y, x + ox >= 0 && y + oy >= 0 && x + ox < S.W && y + oy < S.H ? 1 : 0, 0], (i * 48 + k) * 4));
+    box.set([Math.min(...xs) - r, Math.min(...ys) - r, Math.max(...xs) + r, Math.max(...ys) + r], i * 4);
+    off.set([ox, oy, m, 0], i * 4); par.set([r, q.feather / 100, q.opacity / 100, q.mode === "clone" ? 1 : 0], i * 4);
+  });
+  const R = { key, src: S.proxy, seg: floatTex(64, n, seg), ring: floatTex(48, n, ring), lr: tex(48, n, "f16"), U: { uN: n, uBox: box, uOff: off, uPar: par } };
+  run(PR.ring, R.lr, [0, 0, 48, n], { uSize: [S.proxy.w, S.proxy.h], uTileS: S.sP, uOff: off, uPar: par }, { uSrc: S.proxy, uRing: R.ring });
+  return STROKES = R;
+}
 function spotUniforms(sp, lin, s, o) {
   const a = new Float32Array(MAXSPOT * 4), b = new Float32Array(MAXSPOT * 4), L = Math.max(S.W, S.H), n = Math.min(sp.length, MAXSPOT);
   for (let i = 0; i < n; i++) {
@@ -1738,6 +1882,11 @@ function spotBox(b, sp) {
   if (!sp || !sp.length) return b;
   let x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h; const L = Math.max(S.W, S.H);
   for (const q of sp) {
+    if (q.pts) { // 線の中のうち、この範囲に入るところのコピー元だけがあればよい
+      const T = strokePts(q), r = q.r * L + 2, [ox, oy] = strokeOff(q), ax = Math.max(b.x, Math.min(...T.map(t => t[0])) - r), ay = Math.max(b.y, Math.min(...T.map(t => t[1])) - r), bx = Math.min(b.x + b.w, Math.max(...T.map(t => t[0])) + r), by = Math.min(b.y + b.h, Math.max(...T.map(t => t[1])) + r);
+      if (ax < bx && ay < by) { x0 = Math.min(x0, ax + ox - 2); y0 = Math.min(y0, ay + oy - 2); x1 = Math.max(x1, bx + ox + 2); y1 = Math.max(y1, by + oy + 2); }
+      continue;
+    }
     const dx = q.x * S.W, dy = q.y * S.H, r = q.r * L * 1.35 + 4;
     if (dx + r < x0 || dx - r > x1 || dy + r < y0 || dy - r > y1) continue;
     const sx = q.sx * S.W, sy = q.sy * S.H;
@@ -1839,14 +1988,35 @@ function maskUniforms(p) {
 }
 // ブラシのマスク：プレビューと同じ大きさの 2 枚の RGBA に、マスクごとに 1 チャンネルずつ描く
 const strokesKey = st => st.length + ":" + st.reduce((n, s) => n + s.pts.length, 0) + ":" + (st.length ? st[st.length - 1].pts.slice(-2).join() : "");
+const maskKey = m => (m.map ? m.map.id + "|" : "") + strokesKey(m.strokes);
+/* 自動で作ったマスクの絵。16 段階にして、同じ値の続く長さで縮め、補正の値と一緒に持つ
+   { id, w, h, d }。向きは元の写真と同じ（回転や反転の前）。1 つの値は 上位 4 ビットが濃さ、下位 12 ビットが長さ */
+function packMap(a, w, h) {
+  const out = [], q = i => Math.round(clamp(a[i], 0, 1) * 15);
+  for (let i = 0; i < a.length;) { const v = q(i); let n = 1; while (i + n < a.length && n < 4095 && q(i + n) === v) n++; out.push(v << 12 | n); i += n; }
+  const b = new Uint8Array(new Uint16Array(out).buffer); let s = ""; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), w, h, d: btoa(s) };
+}
+function openMap(m) {
+  const s = atob(m.d), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  const r = new Uint16Array(b.buffer), out = new Uint8Array(m.w * m.h * 4); let p = 0;
+  for (const v of r) for (let n = v & 4095, c = (v >> 12) * 17; n > 0 && p < out.length; n--, p += 4) out[p] = c;
+  return out;
+}
+function drawMap(i, map) {
+  const t = tex(map.w, map.h, "u8"); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.w, map.h, gl.RGBA, gl.UNSIGNED_BYTE, openMap(map));
+  const b = brushTarget(i); run(PR.map, b, [0, 0, b.w, b.h], { uSize: [b.w, b.h] }, { uMap: t }); gl.colorMask(true, true, true, true); delTex(t);
+}
 function ensureBrushes(p) {
   const ms = p.masks || [];
   if (!ms.some(m => m.type === "brush")) return;
   if (!S.br) { S.br = [tex(S.proxy.w, S.proxy.h, "u8"), tex(S.proxy.w, S.proxy.h, "u8")]; S.brKey = []; for (const t of S.br) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(t)); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
   for (let i = 0; i < MAXMASK; i++) {
-    const m = ms[i], key = m && m.type === "brush" ? strokesKey(m.strokes) : "";
+    const m = ms[i], key = m && m.type === "brush" ? maskKey(m) : "";
     if (S.brKey[i] === key) continue;
     brushClear(i);
+    if (m && m.map) drawMap(i, m.map);
     if (m && m.type === "brush") for (const s of m.strokes) brushStroke(i, s, 0);
     S.brKey[i] = key;
   }
@@ -2139,6 +2309,8 @@ $("#panels").innerHTML =
     `<div class="sub"><span>周辺光量</span></div>${["vig.amount", "vig.mid", "vig.round", "vig.feather"].map(k => slider(k)).join("")}
      <div class="sub"><span>粒子</span></div>${["grain.amount", "grain.size", "grain.rough"].map(k => slider(k)).join("")}
      <div class="tail"><span></span><button class="link del" type="button" data-reset="fx">効果をリセット</button></div>`) +
+  acc("copies", "コピー", "copies", `<p class="hint" style="margin-top:0">写真は 1 枚のまま、別の仕上がりを作れます。</p><ul class="hist-list" id="copyList" style="margin-top:10px"></ul>
+     <div class="tail"><button class="link" type="button" id="copyNow">今の仕上がりからコピー</button><button class="link" type="button" id="copyNew">何もしていない状態からコピー</button></div>`) +
   acc("history", "履歴", "history", `<ul class="hist-list" id="histList"></ul>
      <div class="tail"><button class="link" type="button" id="verBtn" hidden>版の履歴…</button><span></span><button class="link del" type="button" id="resetAll">すべての補正をリセット</button></div>`);
 
@@ -2161,12 +2333,12 @@ $("#cropPanel").innerHTML = `
   </div></div></div></div></div>`;
 
 $("#healPanel").innerHTML = `
-  <div class="accs"><div class="acc open"><h3><button class="grp" type="button" aria-expanded="true" tabindex="-1"><span>スポット修復</span><small>heal</small></button></h3>
+  <div class="accs"><div class="acc open"><h3><button class="grp" type="button" aria-expanded="true" tabindex="-1"><span>修復</span><small>heal</small></button></h3>
   <div class="pn"><div><div class="inner">
   <div class="sub"><span>方法</span></div>
   <div class="chips" id="healMode"><button class="chip" type="button" data-v="heal" aria-pressed="true">修復</button><button class="chip" type="button" data-v="clone" aria-pressed="false">コピー</button></div>
   ${slider("spot.size")}${slider("spot.feather")}${slider("spot.opacity")}
-  <p class="hint">直したいところをクリック（タップ）すると、まわりから似た場所を選んで直します。円はドラッグで動かせます。点線の円がコピー元です。Delete キーで選んだスポットを消します。スペースキーを押しながらドラッグで表示を動かせます。</p>
+  <p class="hint">小さいものはクリック（タップ）、電線や傷のように長いものはなぞると、まわりから似た場所を選んで直します。円はドラッグで動かせます。点線の円がコピー元です。Delete キーで選んだスポットを消します。スペースキーを押しながらドラッグで表示を動かせます。</p>
   <div class="tail"><small id="spotCount"></small><span class="row"><button class="link del" type="button" id="spotDel">選んだものを削除</button><button class="link del" type="button" id="spotClear">すべて削除</button></span></div>
   <div class="tail" style="margin-top:24px"><span></span><button class="btn" type="button" id="healDone">完了</button></div>
   </div></div></div></div></div>`;
@@ -2175,7 +2347,7 @@ $("#maskPanel").innerHTML = `
   <div class="accs"><div class="acc open"><h3><button class="grp" type="button" aria-expanded="true" tabindex="-1"><span>マスク</span><small>masks</small></button></h3>
   <div class="pn"><div><div class="inner">
   <div class="sub"><span>新しいマスク</span></div>
-  <div class="chips" id="maskAdd"><button class="chip" type="button" data-t="brush">ブラシ</button><button class="chip" type="button" data-t="linear">線形</button><button class="chip" type="button" data-t="radial">円形</button><button class="chip" type="button" data-t="lum">輝度範囲</button><button class="chip" type="button" data-t="color">色範囲</button></div>
+  <div class="chips" id="maskAdd"><button class="chip" type="button" data-t="person">人物</button><button class="chip" type="button" data-t="sky">空</button><button class="chip" type="button" data-t="brush">ブラシ</button><button class="chip" type="button" data-t="linear">線形</button><button class="chip" type="button" data-t="radial">円形</button><button class="chip" type="button" data-t="lum">輝度範囲</button><button class="chip" type="button" data-t="color">色範囲</button></div>
   <ul class="hist-list" id="maskList" style="margin-top:12px"></ul>
   <div id="maskEdit" hidden>
     <div class="sub" style="margin-top:22px"><span id="maskTitle"></span><span class="row"><button class="link" type="button" id="maskOv" aria-pressed="true" title="O">表示</button><button class="link" type="button" id="maskInv" aria-pressed="false">反転</button></span></div>
@@ -2192,7 +2364,7 @@ $("#maskPanel").innerHTML = `
     ${MASK_ADJ.map(k => slider("M.adj." + k)).join("")}
     <div class="tail"><button class="link del" type="button" id="maskDel">このマスクを削除</button><button class="btn" type="button" id="maskDone">完了</button></div>
   </div>
-  <p class="hint" id="maskEmpty">ブラシ・線形・円形で場所を決めて、その部分だけ明るさや色を変えられます。輝度範囲と色範囲は、写真全体から条件に合うところを選びます。</p>
+  <p class="hint" id="maskEmpty">人物と空は、写真から自動で選びます。ブラシ・線形・円形で場所を決めて、その部分だけ明るさや色を変えられます。輝度範囲と色範囲は、写真全体から条件に合うところを選びます。</p>
   </div></div></div></div></div>`;
 
 /* アコーディオン */
@@ -2754,13 +2926,19 @@ function drawSpots() {
   const m = srcMap(), L = Math.max(S.W, S.H);
   let s = "";
   P.spots.forEach((q, i) => {
+    if (q.pts) {
+      const T = strokePts(q), [ox, oy] = strokeOff(q), path = (x, y) => "M" + T.map(t => toScreen(m, t[0] + x, t[1] + y).map(v => v.toFixed(1)).join(" ")).join("L") + (T.length < 2 ? "h.01" : ""), z = toScreen(m, ...T[0]), e = toScreen(m, T[0][0] + q.r * L, T[0][1]), w = Math.max(3, Math.hypot(e[0] - z[0], e[1] - z[1])) * 2, on = i === UI.spotSel ? " sel" : "";
+      s += `<path class="wipe src${on}" d="${path(ox, oy)}" stroke-width="${w}"/><path class="wipe${on}" d="${path(0, 0)}" stroke-width="${w}"/><path class="spot src${on}" d="${path(ox, oy)}"/><path class="spot${on}" d="${path(0, 0)}"/>`;
+      return;
+    }
     const [dx, dy] = toScreen(m, q.x * S.W, q.y * S.H), [sx, sy] = toScreen(m, q.sx * S.W, q.sy * S.H);
     const e = toScreen(m, q.x * S.W + q.r * L, q.y * S.H), r = Math.max(3, Math.hypot(e[0] - dx, e[1] - dy));
     const sel = i === UI.spotSel ? " sel" : "", dd = Math.hypot(sx - dx, sy - dy);
     if (dd > r * 2) { const ux = (sx - dx) / dd, uy = (sy - dy) / dd; s += `<line class="link-l" x1="${dx + ux * r}" y1="${dy + uy * r}" x2="${sx - ux * r}" y2="${sy - uy * r}"/>`; }
     s += `<circle class="spot src${sel}" cx="${sx}" cy="${sy}" r="${r}"/><circle class="spot${sel}" cx="${dx}" cy="${dy}" r="${r}"/>`;
   });
-  if (UI.hover && !UI.hoverSpot) {
+  if (UI.wipe) { const e = toSrc(m, 0, 0), k = toSrc(m, 1, 0), w = UI.spotDef.size / 100 * L * 2 / Math.max(1e-6, Math.hypot(k[0] - e[0], k[1] - e[1])); s += `<path class="wipe sel" d="M${UI.wipe.map(p => p.join(" ")).join("L")}" stroke-width="${Math.max(6, w)}"/>`; }
+  else if (UI.hover && !UI.hoverSpot) {
     const g = toSrc(m, UI.hover[0], UI.hover[1]), [hx, hy] = toScreen(m, g[0], g[1]), e = toScreen(m, g[0] + UI.spotDef.size / 100 * L, g[1]);
     s += `<circle class="spot hov" cx="${hx}" cy="${hy}" r="${Math.max(3, Math.hypot(e[0] - hx, e[1] - hy))}"/>`;
   }
@@ -2796,6 +2974,35 @@ function autoSource(x, y, r) {
   if (!best) { const a = cx > pr.w / 2 ? -1 : 1; best = [(cx + a * rp * 2.4) / sP, cy / sP]; }
   return best;
 }
+/* なぞった線のコピー元を選ぶ。線と重ならない向きのうち、まわりの明るさと色がいちばん似ているところ */
+function autoStroke(q) {
+  const L = Math.max(S.W, S.H), T = strokePts(q), r = q.r * L, sP = S.sP, pr = S.proxy, R = strokeRing(T, r, 32), px = v => v * sP;
+  const xs = T.map(t => t[0]), ys = T.map(t => t[1]), M = r * 6.5, x0 = clamp(Math.floor(px(Math.min(...xs) - M)), 0, pr.w - 1), y0 = clamp(Math.floor(px(Math.min(...ys) - M)), 0, pr.h - 1), x1 = clamp(Math.ceil(px(Math.max(...xs) + M)), x0 + 1, pr.w), y1 = clamp(Math.ceil(px(Math.max(...ys) + M)), y0 + 1, pr.h), w = x1 - x0, h = y1 - y0;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(pr)); const d = new Float32Array(w * h * 4); gl.readPixels(x0, y0, w, h, gl.RGBA, gl.FLOAT, d);
+  const f = (x, y) => { const i = (clamp(Math.round(px(y)) - y0, 0, h - 1) * w + clamp(Math.round(px(x)) - x0, 0, w - 1)) * 4, Y = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2] + 1e-4; return [Math.log2(Y), (d[i] - d[i + 2]) / Y * 0.3, (d[i + 1] - (d[i] + d[i + 2]) / 2) / Y * 0.3]; };
+  const step = Math.max(1, Math.floor(T.length / 24)), mid = T.filter((_, i) => i % step === 0), here = R.map(p => f(...p)), inside = (x, y) => x >= 0 && y >= 0 && x < S.W && y < S.H;
+  let best = null, low = Infinity;
+  for (const apart of [2.05, 1.3]) {
+    for (const k of [2.3, 3.2, 4.6]) for (let a = 0; a < 24; a++) {
+      const ox = Math.cos(a * Math.PI / 12) * r * k, oy = Math.sin(a * Math.PI / 12) * r * k;
+      if (!R.every(p => inside(p[0] + ox, p[1] + oy)) || !mid.every(p => lineDist(T, p[0] + ox, p[1] + oy) > r * apart)) continue;
+      let s = 0; R.forEach((p, i) => { const v = f(p[0] + ox, p[1] + oy); for (let c = 0; c < 3; c++) s += (v[c] - here[i][c]) ** 2 / R.length; });
+      /* コピー元の線の上と、そのまわりとの違い。はっきりした別のものが写っているところを避ける */
+      let t = 0; for (const p of mid) { const v = f(p[0] + ox, p[1] + oy); let near = Infinity; for (const o of R) { const u = f(o[0] + ox, o[1] + oy); near = Math.min(near, (u[0] - v[0]) ** 2 + (u[1] - v[1]) ** 2 + (u[2] - v[2]) ** 2); } t += near / mid.length; }
+      s += t * 1.5 + k * 0.004; if (s < low) { low = s; best = [ox, oy]; }
+    }
+    if (best) break;
+  }
+  return best || [T[0][0] > S.W / 2 ? -r * 2.4 : r * 2.4, 0];
+}
+// 画面でなぞった点の並びを、間引いて 64 個までの線にする
+function strokeFrom(scr) {
+  const m = srcMap(), L = Math.max(S.W, S.H), r = UI.spotDef.size / 100 * L, A = scr.map(p => toSrc(m, ...p)).map(([x, y]) => [clamp(x, 0, S.W), clamp(y, 0, S.H)]);
+  const thin = (P0, eps) => { if (P0.length < 3) return P0; let k = 0, d = 0; for (let i = 1; i < P0.length - 1; i++) { const v = lineDist([P0[0], P0[P0.length - 1]], ...P0[i]); if (v > d) { d = v; k = i; } } return d > eps ? [...thin(P0.slice(0, k + 1), eps).slice(0, -1), ...thin(P0.slice(k), eps)] : [P0[0], P0[P0.length - 1]]; };
+  let eps = r * 0.08, T = thin(A, eps); while (T.length > 64) { eps *= 1.5; T = thin(A, eps); }
+  const [x, y] = [T[0][0] / S.W, T[0][1] / S.H], d = UI.spotDef;
+  return { x, y, r: d.size / 100, sx: x, sy: y, pts: T.flatMap(t => [t[0] / S.W - x, t[1] / S.H - y]), mode: d.mode, feather: d.feather, opacity: d.opacity };
+}
 $$("#healMode .chip").forEach(c => c.addEventListener("click", () => {
   UI.spotDef.mode = c.dataset.v; const s = spotCur();
   if (s) { s.mode = c.dataset.v; requestRender(); commit("スポット " + (s.mode === "clone" ? "コピー" : "修復")); }
@@ -2812,6 +3019,7 @@ $("#healDone").addEventListener("click", () => setMode("edit"));
     const m = srcMap(), L = Math.max(S.W, S.H);
     for (let i = P.spots.length - 1; i >= 0; i--) {
       const q = P.spots[i];
+      if (q.pts) { const T = strokePts(q), [ox, oy] = strokeOff(q), g = toSrc(m, mx, my), r = Math.max(q.r * L, 8 * V.dpr / V.zoom); if (lineDist(T, ...g) <= r) return { i, which: "d" }; if (lineDist(T, g[0] - ox, g[1] - oy) <= r) return { i, which: "s" }; continue; }
       for (const which of ["d", "s"]) {
         const [cx, cy] = toScreen(m, (which === "d" ? q.x : q.sx) * S.W, (which === "d" ? q.y : q.sy) * S.H), e = toScreen(m, q.x * S.W + q.r * L, q.y * S.H);
         if (Math.hypot(mx - cx, my - cy) <= Math.max(10, Math.hypot(e[0] - toScreen(m, q.x * S.W, q.y * S.H)[0], e[1] - toScreen(m, q.x * S.W, q.y * S.H)[1]))) return { i, which };
@@ -2824,14 +3032,15 @@ $("#healDone").addEventListener("click", () => setMode("edit"));
     const [mx, my] = pos(e); ov.setPointerCapture(e.pointerId);
     const h = hit(mx, my);
     if (h) { UI.spotSel = h.i; const q = P.spots[h.i]; drag = { ...h, mx, my, x: q.x, y: q.y, sx: q.sx, sy: q.sy, moved: false }; syncUI(); drawSpots(); }
-    else drag = { create: true, mx, my, moved: false };
+    else drag = { create: true, mx, my, moved: false, scr: [[mx, my]] };
   });
   ov.addEventListener("pointermove", e => {
     if (UI.mode !== "heal") return;
     const [mx, my] = pos(e);
     if (!drag) { UI.hover = e.pointerType === "mouse" ? [mx, my] : null; UI.hoverSpot = !!hit(mx, my); drawSpots(); return; }
     if (Math.hypot(mx - drag.mx, my - drag.my) > 5) drag.moved = true;
-    if (drag.create || !drag.moved) return;
+    if (drag.create) { const l = drag.scr[drag.scr.length - 1]; if (Math.hypot(mx - l[0], my - l[1]) > 2) drag.scr.push([mx, my]); if (drag.moved) { UI.wipe = drag.scr; drawSpots(); } return; }
+    if (!drag.moved) return;
     const m = srcMap(), a = toSrc(m, drag.mx, drag.my), b = toSrc(m, mx, my), dx = (b[0] - a[0]) / S.W, dy = (b[1] - a[1]) / S.H, q = P.spots[drag.i];
     if (drag.which === "d") { q.x = clamp(drag.x + dx, 0, 1); q.y = clamp(drag.y + dy, 0, 1); }
     else { q.sx = clamp(drag.sx + dx, 0, 1); q.sy = clamp(drag.sy + dy, 0, 1); }
@@ -2842,31 +3051,139 @@ $("#healDone").addEventListener("click", () => setMode("edit"));
     if (drag.create && !drag.moved) {
       const m = srcMap(), g = toSrc(m, drag.mx, drag.my);
       if (g[0] >= 0 && g[1] >= 0 && g[0] <= S.W && g[1] <= S.H) {
-        if (P.spots.length >= MAXSPOT) toast(`スポットは ${MAXSPOT} か所までです`, true);
+        if (P.spots.filter(q => !q.pts).length >= MAXSPOT) toast(`スポットは ${MAXSPOT} か所までです`, true);
         else {
           const d = UI.spotDef, r = d.size / 100, [sx, sy] = autoSource(g[0], g[1], r * Math.max(S.W, S.H));
           P.spots.push({ x: g[0] / S.W, y: g[1] / S.H, r, sx: sx / S.W, sy: sy / S.H, mode: d.mode, feather: d.feather, opacity: d.opacity });
           UI.spotSel = P.spots.length - 1; syncUI(); requestRender(); commit("スポット修復");
         }
       }
+    } else if (drag.create) {
+      UI.wipe = null;
+      if (P.spots.filter(q => q.pts).length >= MAXSTROKE) toast(`なぞって直せるのは ${MAXSTROKE} か所までです`, true);
+      else { const q = strokeFrom(drag.scr), [ox, oy] = autoStroke(q); q.sx = q.x + ox / S.W; q.sy = q.y + oy / S.H; P.spots.push(q); UI.spotSel = P.spots.length - 1; syncUI(); requestRender(); commit("なぞって修復"); }
     } else if (drag.moved) commit("スポットを移動");
     drag = null; drawSpots();
   };
-  ov.addEventListener("pointerup", end); ov.addEventListener("pointercancel", () => { drag = null; });
-  ov.addEventListener("toolcancel", () => { if (drag && drag.moved && !drag.create) { Object.assign(P.spots[drag.i], { x: drag.x, y: drag.y, sx: drag.sx, sy: drag.sy }); requestRender(); } drag = null; });
+  ov.addEventListener("pointerup", end); ov.addEventListener("pointercancel", () => { drag = null; UI.wipe = null; });
+  ov.addEventListener("toolcancel", () => { UI.wipe = null; if (drag && drag.moved && !drag.create) { Object.assign(P.spots[drag.i], { x: drag.x, y: drag.y, sx: drag.sx, sy: drag.sy }); requestRender(); } drag = null; });
   ov.addEventListener("pointerleave", () => { UI.hover = null; if (UI.mode === "heal") drawSpots(); });
 })();
 
 /* =========================================================
    マスク
    ========================================================= */
-const MTYPE = { brush: "ブラシ", linear: "線形", radial: "円形", lum: "輝度範囲", color: "色範囲" };
+const MTYPE = { person: "人物", sky: "空", brush: "ブラシ", linear: "線形", radial: "円形", lum: "輝度範囲", color: "色範囲" };
+const AUTO = ["person", "sky"];
 function newMask(t) {
   const n = P.masks.filter(m => m.kind === t).length + 1;
-  return { name: MTYPE[t] + " " + n, kind: t, type: t === "lum" || t === "color" ? "full" : t, invert: false, amount: 100,
+  return { name: MTYPE[t] + " " + n, kind: t, type: t === "lum" || t === "color" ? "full" : AUTO.includes(t) ? "brush" : t, invert: false, amount: 100,
     lin: null, radc: null, rad: { feather: 50, ang: 0 }, strokes: [],
     range: { kind: t === "lum" ? "lum" : t === "color" ? "color" : "none", lo: t === "lum" ? 60 : 0, hi: 100, smooth: 20, tol: 30, col: null },
     adj: Object.fromEntries(MASK_ADJ.map(k => [k, 0])) };
+}
+/* ---------- 自動マスク ----------
+   向きをそろえた小さな絵で場所を求め、写真の輪郭に合わせてから、元の写真の向きの絵にして持つ */
+function uprightImage(max) {
+  const p = clone(P); p.masks = []; p.spots = []; p.vig.amount = 0; p.grain.amount = 0; Object.assign(p.geo, { angle: 0, crop: { x: 0, y: 0, w: 1, h: 1 }, persp: clone(DEF.geo.persp) });
+  const oi = outInfo(p.geo, false), pw = Math.max(1, Math.round(oi.w * S.sP)), ph = Math.max(1, Math.round(oi.h * S.sP)), k = Math.min(1, max / Math.max(pw, ph)), w = Math.max(1, Math.round(pw * k)), h = Math.max(1, Math.round(ph * k));
+  const t = prepTile(S.proxy, S.sP, "p", p), big = pooled("autoB", pw, ph, "u8"), small = pooled("autoS", w, h, "u8");
+  renderMain(big, [0, 0, pw, ph], oi, 0, 0, S.sP, { D: t.D, M: t.M, o: [0, 0], s: S.sP }, p, {}); down(big, small, [0, 0, w, h], pw / w, [0, 0], [0, 0]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(small)); const d = new Uint8ClampedArray(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d);
+  for (const n of ["autoB", "autoS"]) { delTex(POOL[n]); delete POOL[n]; }
+  return { w, h, d, oi };
+}
+// 四角い範囲の平均（まとめて求める）
+function boxMean(a, w, h, r) {
+  const t = new Float32Array(w * h), o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) { let s = 0, n = 0; for (let x = 0; x < Math.min(r, w); x++) { s += a[y * w + x]; n++; } for (let x = 0; x < w; x++) { if (x + r < w) { s += a[y * w + x + r]; n++; } if (x - r - 1 >= 0) { s -= a[y * w + x - r - 1]; n--; } t[y * w + x] = s / n; } }
+  for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let y = 0; y < Math.min(r, h); y++) { s += t[y * w + x]; n++; } for (let y = 0; y < h; y++) { if (y + r < h) { s += t[(y + r) * w + x]; n++; } if (y - r - 1 >= 0) { s -= t[(y - r - 1) * w + x]; n--; } o[y * w + x] = s / n; } }
+  return o;
+}
+// マスク m の境目を、写真 g の輪郭に合わせる（ガイデッドフィルター）
+function snapEdges(g, m, w, h, r, eps) {
+  const N = w * h, mul = (a, b) => { const o = new Float32Array(N); for (let i = 0; i < N; i++) o[i] = a[i] * b[i]; return o; };
+  const G = boxMean(g, w, h, r), M = boxMean(m, w, h, r), GG = boxMean(mul(g, g), w, h, r), GM = boxMean(mul(g, m), w, h, r), A = new Float32Array(N), B = new Float32Array(N);
+  for (let i = 0; i < N; i++) { A[i] = (GM[i] - G[i] * M[i]) / (GG[i] - G[i] * G[i] + eps); B[i] = M[i] - A[i] * G[i]; }
+  const a = boxMean(A, w, h, r), b = boxMean(B, w, h, r), o = new Float32Array(N); for (let i = 0; i < N; i++) o[i] = clamp(a[i] * g[i] + b[i], 0, 1);
+  return o;
+}
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const luma = (d, n) => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255; return o; };
+const det3 = m => m[0] * (m[3] * m[5] - m[4] * m[4]) - m[1] * (m[1] * m[5] - m[4] * m[2]) + m[2] * (m[1] * m[4] - m[3] * m[2]); // [rr, rg, rb, gg, gb, bb]
+/* 空を探す。上から見て最初の輪郭までを空の候補にし、空と地面の色がそれぞれいちばんまとまる輪郭の強さを選ぶ。
+   そのあと、空の色（高さで変わる）に近いところだけを残す。見つからなければ null */
+function findSky({ w, h, d }) {
+  const N = w * h, Y = luma(d, N), g = boxMean(Y, w, h, 1), E = new Float32Array(N);
+  for (let y = 1; y < h - 1; y++) for (let x = 0; x < w; x++) { const l = Math.max(0, x - 1), r = Math.min(w - 1, x + 1), a = (y - 1) * w, b = y * w, c = (y + 1) * w; E[b + x] = Math.hypot(g[a + r] + 2 * g[b + r] + g[c + r] - g[a + l] - 2 * g[b + l] - g[c + l], g[c + l] + 2 * g[c + x] + g[c + r] - g[a + l] - 2 * g[a + x] - g[a + r]) * 255; }
+  // 列ごとの足し上げ（色 3 つと、その積 6 つ）
+  const C = Array.from({ length: 9 }, () => new Float64Array(w * (h + 1)));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, r = d[i], G = d[i + 1], b = d[i + 2], v = [r, G, b, r * r, r * G, r * b, G * G, G * b, b * b]; for (let k = 0; k < 9; k++) C[k][(y + 1) * w + x] = C[k][y * w + x] + v[k]; }
+  const cov = (s, n) => { const m = [s[0] / n, s[1] / n, s[2] / n]; return [s[3] / n - m[0] * m[0], s[4] / n - m[0] * m[1], s[5] / n - m[0] * m[2], s[6] / n - m[1] * m[1], s[7] / n - m[1] * m[2], s[8] / n - m[2] * m[2]]; };
+  const top = c => { let v = [1, 1, 1], l = 0; for (let k = 0; k < 12; k++) { const u = [c[0] * v[0] + c[1] * v[1] + c[2] * v[2], c[1] * v[0] + c[3] * v[1] + c[4] * v[2], c[2] * v[0] + c[4] * v[1] + c[5] * v[2]]; l = Math.hypot(...u); if (!l) return 0; v = u.map(q => q / l); } return l; };
+  const all = Array.from({ length: 9 }, (_, k) => { let s = 0; for (let x = 0; x < w; x++) s += C[k][h * w + x]; return s; });
+  let best = null, J = -1;
+  for (let k = 0; k < 60; k++) {
+    const t = 6 + k * k * 0.16, b = new Int32Array(w), s = new Float64Array(9); let n = 0;
+    for (let x = 0; x < w; x++) { let y = 1; while (y < h && E[y * w + x] <= t) y++; b[x] = y; n += y; for (let c = 0; c < 9; c++) s[c] += C[c][y * w + x]; }
+    if (n < N * 0.02 || n > N * 0.92) continue;
+    // 空は、下の景色より明るく、緑がいちばん強い色にはならない
+    const o = all.map((v, c) => v - s[c]), lum = v => 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2]; if (lum(s) / n < lum(o) / (N - n) * 1.05 || s[1] > Math.max(s[0], s[2]) * 1.06) continue;
+    const cs = cov(s, n), cg = cov(o, N - n), j = 1 / (2 * Math.abs(det3(cs)) + Math.abs(det3(cg)) + 2 * top(cs) + top(cg) + 1e-6);
+    if (j > J) { J = j; best = b; }
+  }
+  if (!best) return null;
+  let mean = 0, jump = 0; for (let x = 0; x < w; x++) { mean += best[x] / w; if (x) jump += Math.abs(best[x] - best[x - 1]) / (w - 1); }
+  if (mean < h / 30 || mean < h / 4 && jump > h / 24) return null;
+  // 空の色：高さの 1 次式。輪郭の近くは混ざっているので少し内側だけを使う
+  const fit = [0, 1, 2].map(() => [0, 0, 0, 0, 0]); let n = 0; const use = (x, y) => y < best[x] - Math.max(2, h * 0.01);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (use(x, y)) { n++; const u = y / h; for (let c = 0; c < 3; c++) { const v = d[(y * w + x) * 4 + c], f = fit[c]; f[0] += u; f[1] += u * u; f[2] += v; f[3] += u * v; } }
+  if (n < N * 0.015) return null;
+  const line = fit.map(f => { const q = n * f[1] - f[0] * f[0], a = q > 1e-6 ? (n * f[3] - f[0] * f[2]) / q : 0; return [a, (f[2] - a * f[0]) / n]; }), S9 = new Float64Array(9);
+  const res = (i, u) => [0, 1, 2].map(c => d[i * 4 + c] - line[c][0] * u - line[c][1]);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (use(x, y)) { const [r, G, b] = res(y * w + x, y / h), v = [r, G, b, r * r, r * G, r * b, G * G, G * b, b * b]; for (let k = 0; k < 9; k++) S9[k] += v[k]; }
+  const c = cov(S9, n); if (Math.sqrt(top(c)) > 66) return null;   // 色のばらつきが大きすぎるものは、空ではない
+  c[0] += 30; c[3] += 30; c[5] += 30;
+  const D = det3(c), I = [c[3] * c[5] - c[4] * c[4], c[2] * c[4] - c[1] * c[5], c[1] * c[4] - c[2] * c[3], c[0] * c[5] - c[2] * c[2], c[1] * c[2] - c[0] * c[4], c[0] * c[3] - c[1] * c[1]].map(v => v / D);
+  // 木の枝などの向こうにも空があるので、近くの列の空の下端より少し下まで調べる
+  const reach = new Int32Array(w), R = Math.round(w * 0.12); for (let x = 0; x < w; x++) { let m = 0; for (let k = Math.max(0, x - R); k <= Math.min(w - 1, x + R); k += 2) m = Math.max(m, best[k]); reach[x] = Math.min(h, m + h * 0.02); }
+  const out = new Float32Array(N); let sum = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (y > reach[x]) continue; const i = y * w + x, [r, G, b] = res(i, y / h), q = r * (I[0] * r + 2 * I[1] * G + 2 * I[2] * b) + G * (I[3] * G + 2 * I[4] * b) + b * b * I[5], v = 1 - (y < best[x] ? smooth(16, 40, q) : smooth(7, 15, q)); out[i] = v; sum += v; }
+  return sum < N * 0.015 || sum > N * 0.94 ? null : out;
+}
+/* 人物を探す。Google の MediaPipe（端末の中で動く）を、使うときだけ読み込む。写真は送らない */
+const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14", MP_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite";
+let seg = null;
+async function segmenter() {
+  if (seg) return seg;
+  const { FilesetResolver, ImageSegmenter } = await import(MP + "/vision_bundle.mjs");
+  let store = null, res = null; try { store = await caches.open("imagedit-model"); res = await store.match(MP_MODEL); } catch (e) { }
+  if (!res) { res = await fetch(MP_MODEL); if (!res.ok) throw new Error("model"); try { await store?.put(MP_MODEL, res.clone()); } catch (e) { } }
+  return seg = await ImageSegmenter.createFromOptions(await FilesetResolver.forVisionTasks(MP + "/wasm"), { baseOptions: { modelAssetBuffer: new Uint8Array(await res.arrayBuffer()), delegate: "CPU" }, runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false });
+}
+async function findPerson({ w, h, d }) {
+  const s = await segmenter(), r = s.segment(new ImageData(new Uint8ClampedArray(d), w, h)), b = r.confidenceMasks[0], mw = b.width, mh = b.height, a = b.getAsFloat32Array(), out = new Float32Array(w * h); let sum = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const fx = clamp((x + 0.5) * mw / w - 0.5, 0, mw - 1), fy = clamp((y + 0.5) * mh / h - 0.5, 0, mh - 1), x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(mw - 1, x0 + 1), y1 = Math.min(mh - 1, y0 + 1), u = fx - x0, v = fy - y0;
+    const bg = (a[y0 * mw + x0] * (1 - u) + a[y0 * mw + x1] * u) * (1 - v) + (a[y1 * mw + x0] * (1 - u) + a[y1 * mw + x1] * u) * v; sum += out[y * w + x] = smooth(0.25, 0.75, 1 - bg);
+  }
+  r.close(); return sum < w * h * 0.003 ? null : out;
+}
+async function autoMask(t) {
+  if (UI.autoBusy) return;
+  const s0 = S, first = t === "person" && !seg; UI.autoBusy = true;
+  setBusy(t === "sky" ? "空を探しています…" : first ? "人物を見分ける部品を読み込んでいます（はじめは約 25 MB）…" : "人物を探しています…"); await new Promise(r => setTimeout(r, 40));
+  try {
+    const im = uprightImage(768), raw = t === "sky" ? findSky(im) : await findPerson(im);
+    if (S !== s0) return;
+    if (!raw) { toast(t === "sky" ? "空が見つかりませんでした。ブラシか、色範囲のマスクをお試しください" : "人物が見つかりませんでした。ブラシで塗ってください", true); return; }
+    const { w, h, d, oi } = im, n = w * h, Y = luma(d, n), r = Math.max(2, Math.round(Math.max(w, h) / (t === "sky" ? 128 : 96))), fine = snapEdges(Y, raw, w, h, r, t === "sky" ? 0.0006 : 0.002).map(v => smooth(0.12, 0.88, v));
+    // 元の写真の向きに直す
+    const k = 768 / Math.max(S.W, S.H), mw = Math.max(1, Math.round(S.W * Math.min(1, k))), mh = Math.max(1, Math.round(S.H * Math.min(1, k))), inv = mInv(aMul(oi.fr.G, aT(oi.O[0], oi.O[1]))), out = new Float32Array(mw * mh);
+    for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) { const [ox, oy] = aApply(inv, (x + 0.5) / mw * S.W, (y + 0.5) / mh * S.H); out[y * mw + x] = fine[clamp(Math.floor(oy / oi.h * h), 0, h - 1) * w + clamp(Math.floor(ox / oi.w * w), 0, w - 1)]; }
+    const m = newMask(t); m.map = packMap(out, mw, mh); P.masks.push(m); UI.maskSel = P.masks.length - 1; UI.maskOverlay = true; syncUI(); requestRender(); commit("マスクを追加（" + MTYPE[t] + "）");
+  } catch (e) { console.error(e); toast(t === "person" ? "人物を見分ける部品を読み込めませんでした（インターネットの接続を確かめてください）" : "空を探せませんでした", true); }
+  finally { UI.autoBusy = false; setBusy(null); }
 }
 function maskLeave() { if (UI.maskPick) setMaskPick(false); UI.hover = null; }
 function setMaskPick(on) { UI.maskPick = on; $("#maskPickCol").setAttribute("aria-pressed", on); $("#view").classList.toggle("pick", on); }
@@ -2884,13 +3201,14 @@ function maskUI() {
   $$("#brushMode .chip").forEach(c => c.setAttribute("aria-pressed", (c.dataset.v === "erase") === UI.brush.erase));
   $$("#rangeKind .chip").forEach(c => c.setAttribute("aria-pressed", c.dataset.v === m.range.kind));
   $("#rangeLum").hidden = m.range.kind !== "lum"; $("#rangeCol").hidden = m.range.kind !== "color"; $("#maskPickCol").hidden = m.range.kind !== "color";
-  $("#maskHint").textContent = m.type === "brush" ? "写真の上をなぞって塗ります。Alt キーを押しながらなぞると消せます。"
+  $("#maskHint").textContent = m.map ? "自動で選んだところに効きます。はみ出しや抜けは、なぞって足すか、「消す」で減らします。まわりだけに効かせるときは「反転」を押します。" : m.type === "brush" ? "写真の上をなぞって塗ります。Alt キーを押しながらなぞると消せます。"
     : m.type === "linear" ? (m.lin ? "線をドラッグで動かします。両端の点で向きと幅を変えます。" : "写真の上でドラッグして、効かせ始める位置から終わる位置まで線を引きます。")
     : m.type === "radial" ? (m.radc ? "中をドラッグで動かし、まわりの点で大きさを変えます。" : "写真の上でドラッグして円を描きます。")
     : m.range.kind === "color" ? (m.range.col ? "「色を選ぶ」で別の色を選び直せます。" : "「色を選ぶ」を押してから、写真の中の選びたい色をクリックします。") : "明るさで写真全体から選びます。";
 }
 $$("#maskAdd .chip").forEach(c => c.addEventListener("click", () => {
   if (!P || P.masks.length >= MAXMASK) return;
+  if (AUTO.includes(c.dataset.t)) { autoMask(c.dataset.t); return; }
   const m = newMask(c.dataset.t); P.masks.push(m); UI.maskSel = P.masks.length - 1; UI.maskOverlay = true;
   syncUI(); requestRender(); commit("マスクを追加（" + MTYPE[c.dataset.t] + "）");
   if (c.dataset.t === "color") setMaskPick(true);
@@ -2964,7 +3282,7 @@ function drawMaskOverlay() {
     if (m.type === "brush") {
       const b = UI.brush, st = { r: b.size / 100, feather: b.feather, flow: b.flow, erase: b.erase || e.altKey, pts: nrm(g) };
       m.strokes.push(st); ensureBrushes(P); const i = UI.maskSel;
-      drag = { brush: true, i, st, carry: 0 }; S.brKey[i] = strokesKey(m.strokes); requestRender(); return;
+      drag = { brush: true, i, st, carry: 0 }; S.brKey[i] = maskKey(m); requestRender(); return;
     }
     const h = maskHandles(m, mp), near = p => p && Math.hypot(p[0] - mx, p[1] - my) < 14;
     if (m.type === "linear") {
@@ -2988,7 +3306,7 @@ function drawMaskOverlay() {
       if (Math.hypot((x - lx) * S.W, (y - ly) * S.H) < st.r * L * 0.1) return;
       st.pts.push(x, y);
       drag.carry = brushStroke(drag.i, st, from, drag.carry);
-      S.brKey[drag.i] = strokesKey(P.masks[drag.i].strokes);
+      S.brKey[drag.i] = maskKey(P.masks[drag.i]);
       UI.hover = e.pointerType === "mouse" ? [mx, my] : null; drawMaskOverlay(); requestRender(); return;
     }
     if (drag.lin) {
@@ -3144,9 +3462,10 @@ function updateExportInfo() {
 function openExport() {
   if (!S) return;
   if (UI.mode === "crop") setMode("edit");
-  $("#exName").value = S.name.replace(/\.[^.]+$/, "") + "_edit";
+  $("#exName").value = exBase() + "_edit"; $("#epNew").hidden = true;
+  if (EP.last) epApply({ ...EP.last, wm: null });   // 透かしは、いつも今の設定を使う
   $("#exProg").textContent = ""; $("#exGo").disabled = false;
-  updateExportInfo(); wmSync(); $("#exportDlg").showModal(); wmPreviewSoon();
+  updateExportInfo(); wmSync(); epUI(); $("#exportDlg").showModal(); wmPreviewSoon();
 }
 $("#exportBtn").addEventListener("click", openExport);
 $("#exCancel").addEventListener("click", () => { EX.cancel = true; $("#exportDlg").close(); });
@@ -3158,12 +3477,42 @@ $("#exQ").addEventListener("input", () => { $("#exQn").value = $("#exQ").value; 
 $("#exQn").addEventListener("change", () => { $("#exQ").value = clamp(+$("#exQn").value || 92, 50, 100); $("#exQ").dispatchEvent(new Event("input")); });
 slFill($("#exQ"), { min: 50, max: 100 }, 92, 50);
 if (!(() => { const c = document.createElement("canvas"); c.width = c.height = 1; return c.toDataURL("image/webp").startsWith("data:image/webp"); })()) $('#exFmt [data-v="webp"]').hidden = true;
+/* ---------- 書き出しの設定を名前を付けて覚える ----------
+   形式・品質・大きさ・撮影情報・透かしと枠・ファイル名の後ろに付ける文字。最後に使った設定も覚えて、次に開いたときに使う */
+const EP = (() => { try { const o = JSON.parse(localStorage.getItem("imagedit-export") || "{}"); return { list: Array.isArray(o.list) ? o.list : [], last: o.last || null }; } catch (e) { return { list: [], last: null }; } })();
+const epStore = () => { try { localStorage.setItem("imagedit-export", JSON.stringify(EP)); } catch (e) { } };
+const exBase = () => (S ? S.name.replace(/\.[^.]+$/, "") : "");
+const exSuffix = () => { const v = $("#exName").value, b = exBase(); return b && v.startsWith(b) ? v.slice(b.length) : "_edit"; };
+const epNow = () => ({ fmt: EX.fmt, q: clamp(Math.round(+$("#exQ").value) || 92, 50, 100), size: EX.size, px: $("#exPx").value.trim(), meta: EX.meta, suffix: exSuffix(), wm: { ...WM } });
+const epSame = (a, b) => JSON.stringify([a.fmt, a.fmt === "png" ? 0 : a.q, a.size, a.size === "c" ? a.px : "", a.meta, a.suffix, a.wm.style === "none" ? "none" : a.wm]) === JSON.stringify([b.fmt, b.fmt === "png" ? 0 : b.q, b.size, b.size === "c" ? b.px : "", b.meta, b.suffix, b.wm.style === "none" ? "none" : b.wm]);
+function epApply(o) {
+  const has = (sel, v) => $$(sel + " .chip").some(c => c.dataset.v === String(v) && !c.hidden);
+  EX.fmt = has("#exFmt", o.fmt) ? o.fmt : "jpeg"; EX.size = has("#exSz", o.size) ? String(o.size) : "0"; EX.meta = has("#exMeta", o.meta) ? o.meta : "keep"; $("#exPx").value = o.px || "";
+  for (const [sel, v] of [["#exFmt", EX.fmt], ["#exSz", EX.size], ["#exMeta", EX.meta]]) $$(sel + " .chip").forEach(c => c.setAttribute("aria-pressed", c.dataset.v === v));
+  $("#exQ").value = clamp(+o.q || 92, 50, 100); $("#exQ").dispatchEvent(new Event("input"));
+  if (o.wm && typeof o.wm === "object") { WM = Object.assign({}, WM_DEF, o.wm); saveWM(); }
+  if (S) $("#exName").value = exBase() + String(o.suffix ?? "_edit").slice(0, 40);
+  if (S) updateExportInfo(); wmSync(); wmPreviewSoon();
+}
+function epUI() {
+  const now = epNow(), at = EP.list.findIndex(o => epSame(o, now));
+  $("#epList").innerHTML = EP.list.map((o, i) => `<button type="button" class="chip" data-ep="${i}" aria-pressed="${i === at}">${esc(o.name)}</button>`).join(""); $("#epList").hidden = !EP.list.length;
+  $$("#epList .chip").forEach(c => c.addEventListener("click", () => { epApply(EP.list[+c.dataset.ep]); epUI(); }));
+  $("#epDel").hidden = at < 0; $("#epDel").dataset.i = at; $("#epAdd").hidden = at >= 0;
+}
+$("#epAdd").addEventListener("click", () => { $("#epNew").hidden = !$("#epNew").hidden; if (!$("#epNew").hidden) $("#epName").focus(); });
+function epSave() { const name = $("#epName").value.trim(); if (!name) { $("#epName").focus(); return; } const o = { name, ...epNow() }, i = EP.list.findIndex(x => x.name === name); if (i >= 0) EP.list[i] = o; else if (EP.list.length >= 20) { toast("設定は 20 個までです", true); return; } else EP.list.push(o); epStore(); $("#epName").value = ""; $("#epNew").hidden = true; epUI(); }
+$("#epSave").addEventListener("click", epSave);
+$("#epName").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); epSave(); } });
+$("#epDel").addEventListener("click", () => { EP.list.splice(+$("#epDel").dataset.i, 1); epStore(); epUI(); });
+for (const ev of ["click", "input", "change"]) $("#exportForm").addEventListener(ev, e => { if (!e.target.closest("#epNew,#epList,#epAdd,#epDel")) setTimeout(epUI); });
 $("#exportForm").addEventListener("submit", async e => {
   e.preventDefault();
   $("#exGo").disabled = true; EX.cancel = false;
   try {
     const blob = await renderExport(t => $("#exProg").textContent = t);
     if (!blob) return;
+    EP.last = epNow(); epStore();
     const ext = { jpeg: ".jpg", png: ".png", webp: ".webp" }[EX.fmt];
     const name = ($("#exName").value.trim() || "image").replace(/[\\/:*?"<>|]/g, "_") + ext;
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -3201,7 +3550,7 @@ async function renderExport(progress, wm = true) {
     ctx.putImageData(new ImageData(px, tw, th), tx, ty);
     k++;
   }
-  for (const n2 of ["eL", "eD", "eM", "eT", "exF", "exT"]) { delTex(POOL[n2]); delete POOL[n2]; }
+  for (const n2 of ["eL", "eH", "eS", "eD", "eM", "eT", "exF", "exT"]) { delTex(POOL[n2]); delete POOL[n2]; }
   progress("ファイルを作成中…");
   await new Promise(r => setTimeout(r, 0));
   if (S.alpha && EX.fmt === "jpeg") onWhite(ctx);
@@ -3421,7 +3770,7 @@ $("#bClose").addEventListener("click", () => { if (B.running) { EX.cancel = true
 $("#batchForm").addEventListener("submit", async e => { e.preventDefault(); if (!B.running) await runBatch(); });
 async function runBatch() {
   B.running = true; EX.cancel = false; batchUI(); $("#bClose").textContent = "止める";
-  const editing = S && document.body.classList.contains("editing"), orig = editing ? S.file : null, origKey = editing ? S.key : null;
+  const editing = S && document.body.classList.contains("editing"), orig = editing ? S.file : null, origKey = editing ? S.key : null, origName = editing ? S.name : null;
   if (editing) await saveNow();
   const settings = B.mode === "current" && editing ? pick(P, SET_KEYS) : null;
   const ext = { jpeg: ".jpg", png: ".png", webp: ".webp" }[EX.fmt], used = new Set(), done = [];
@@ -3460,7 +3809,7 @@ async function runBatch() {
   } finally {
     UI.batch = false; B.running = false; $("#bClose").textContent = "閉じる"; batchUI();
     // 開いていた写真に戻す（補正は自動保存から復元される）
-    if (orig) await openFile(orig, { key: origKey });
+    if (orig) await openFile(orig, { key: origKey, name: origName });
     else { freePool(); delTex(S && S.proxy); delTex(S && S.low); if (S && S.br) S.br.forEach(delTex); S = null; P = null; }
   }
 }
@@ -3513,7 +3862,8 @@ async function restoreEdits(file, { key: own, fresh, quiet } = {}) {
   if (!S) return;
   S.key = own || fileKey(file);
   if (fresh) await idbDel("edits", S.key);
-  const rec = await idbGet("edits", S.key);
+  const rec = await idbGet("edits", S.key), src = rec && rec.src;
+  S.root = src || S.key;
   if (rec && rec.hist && rec.hist.length > 1) {
     loadHist(rec);
     if (!quiet) toast("前回の補正を復元しました");
@@ -3522,13 +3872,15 @@ async function restoreEdits(file, { key: own, fresh, quiet } = {}) {
   const key = S.key, name = S.name;
   await recentUpdate(async list => {
     const old = list.find(r => r.key === key);
-    if (!old || fresh) await idbPut("files", key, file);
+    if (!src && (!old || fresh) || src && !(await idbGet("files", src))) await idbPut("files", src || key, file);
     list = list.filter(r => r.key !== key);
-    list.unshift({ key, name, t: Date.now(), thumb: old && !fresh ? old.thumb : null });
-    const keep = (await idbGet("kv", "linked")) || [];
-    for (const d of list.splice(RECENT_MAX)) if (!keep.includes(d.key)) idbDel("files", d.key);
-    return list;
+    list.unshift({ key, name, t: Date.now(), thumb: old && !fresh ? old.thumb : null, ...(src ? { src, made: old?.made || Date.now() } : {}) });
+    // 10 枚まで（コピーは、元の写真と合わせて 1 枚と数える）
+    const keep = (await idbGet("kv", "linked")) || [], roots = [...new Set(list.map(rootOf))], out = roots.slice(RECENT_MAX);
+    for (const r of out) if (!keep.includes(r)) idbDel("files", r);
+    return list.filter(r => !out.includes(rootOf(r)));
   });
+  drawCopies();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
   setTimeout(() => { if (S && S.key === key) saveThumb(key); }, 800);
 }
@@ -3544,7 +3896,7 @@ function keepLinked(key) {
   return recentUpdate(async list => {
     const L = [key, ...((await idbGet("kv", "linked")) || []).filter(k => k !== key)], out = L.splice(LINKED_MAX);
     await idbPut("kv", "linked", L);
-    for (const k of out) if (!list.some(r => r.key === k)) idbDel("files", k);
+    for (const k of out) if (!list.some(r => rootOf(r) === k)) idbDel("files", k);
     return list;
   });
 }
@@ -3568,14 +3920,36 @@ let saveTimer = 0;
 /* 編集するタブを 1 つにする・版の履歴（../keep.js）。版には、補正の値だけを残す。写真そのものは変わらない */
 const Keep = window.AppKeep?.ok ? window.AppKeep : null;
 const heldElsewhere = async key => { const b = !!await Keep?.busy(key); if (b) toast("別のタブで編集しています。先にそのタブで閉じてください", true); return b; };
-// 同じ写真を、別の名前と補正で開く。rec は補正の履歴
-async function openCopy(file, name, rec) {
+/* コピー（仮想コピー）：写真のファイルは 1 つだけ持ち、補正と名前を別に持つ。src は、ファイルを置いてあるキー */
+const rootOf = r => r.src || r.key;
+async function fileOf(key) { return await idbGet("files", key) || await idbGet("files", ((await idbGet("edits", key)) || {}).src || "-"); }
+async function siblings() { const list = (await idbGet("kv", "recent")) || []; return list.filter(r => rootOf(r) === S.root).sort((a, b) => !!a.src - !!b.src || (a.made || 0) - (b.made || 0)); }
+// 開いている写真の、別の仕上がりに移る。写真は読み込み直さない
+async function switchTo(key, name) {
+  if (UI.mode !== "edit") setMode("edit");
+  await saveNow(); const s0 = S, file = S.file; S.name = name; UI.maskSel = UI.spotSel = -1; presetBase = null;
+  P = clone(DEF); hist = [{ label: "読み込み", p: clone(P) }]; hi = 0; $("#fname").textContent = name;
+  await restoreEdits(file, { key, quiet: true }); if (S === s0) { syncUI(); fitView(); requestRender(); }
+}
+async function drawCopies() {
+  const ul = $("#copyList"); if (!S || !S.key) { ul.innerHTML = ""; return; }
+  const key = S.key, L = await siblings(); if (!S || S.key !== key) return;
+  ul.innerHTML = L.map((r, i) => `<li class="prow">${r.key === key && r.src ? `<input class="in" data-cn value="${esc(r.name)}" maxlength="80" spellcheck="false" aria-label="コピーの名前" style="font-size:14px;padding:6px 0">` : `<button type="button" data-ck="${i}"${r.key === key ? ' aria-current="step"' : ""}><span>${esc(r.name)}</span></button>`}${r.src && r.key !== key ? `<button class="link del" type="button" data-cd="${i}" style="flex:none">削除</button>` : ""}</li>`).join("");
+  $$("[data-ck]", ul).forEach(b => b.addEventListener("click", () => { const r = L[+b.dataset.ck]; if (r.key !== S.key) switchTo(r.key, r.name); }));
+  $$("[data-cd]", ul).forEach(b => b.addEventListener("click", async () => { const r = L[+b.dataset.cd]; if (await heldElsewhere(r.key)) return; if (await confirmBox("コピーを削除", `「${r.name}」の補正の記録と版の履歴を消します。写真と、ほかの仕上がりは消えません。`, "削除する")) { await recentRemove(r.key, true); drawCopies(); } }));
+  $("[data-cn]", ul)?.addEventListener("change", async e => { const v = e.target.value.trim(); if (!v) { e.target.value = S.name; return; } S.name = v; $("#fname").textContent = v; await recentUpdate(list => { const r = list.find(x => x.key === S.key); if (r) r.name = v; return list; }); saveNow(); });
+  $("[data-cn]", ul)?.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") e.target.blur(); });
+}
+$("#copyNow").addEventListener("click", async () => { if (!S) return; if (UI.mode === "crop") setMode("edit"); if (await openCopy(S.file, S.name, { hi: 1, hist: [{ label: "読み込み", p: clone(DEF) }, { label: "コピーを作成", p: clone(P) }] })) toast("「" + S.name + "」を作りました"); });
+$("#copyNew").addEventListener("click", async () => { if (S && await openCopy(S.file, S.name, null)) toast("「" + S.name + "」を作りました"); });
+// 同じ写真を、別の名前と補正で開く。rec は補正の履歴、root は写真のファイルを置いてあるキー
+async function openCopy(file, name, rec, root = S.root) {
   const names = new Set(((await idbGet("kv", "recent")) || []).map(r => r.name)), m = /^(.*?)(?: コピー(?: \d+)?)?(\.[^.]+)?$/.exec(name);
   let nm, n = 1;
   do { nm = m[1] + " コピー" + (n > 1 ? " " + n : "") + (m[2] || ""); n++; } while (names.has(nm));
   const key = "cp:" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  if (rec) await idbPut("edits", key, { ...rec, name: nm, t: Date.now() });
-  await openFile(file, { key, name: nm, quiet: true });
+  await idbPut("edits", key, { hi: 0, hist: [], ...rec, name: nm, t: Date.now(), src: root });
+  if (S && S.root === root) await switchTo(key, nm); else await openFile(file, { key, name: nm, quiet: true });
   return !!S && S.key === key;
 }
 Keep?.init({
@@ -3599,9 +3973,9 @@ Keep?.init({
     return true;
   },
   async restore({ doc, title, data }, copy) {
-    const p = upgrade(JSON.parse(data).p), here = S && S.key === doc, file = here ? S.file : await idbGet("files", doc);
+    const p = upgrade(JSON.parse(data).p), here = S && S.key === doc, file = here ? S.file : await fileOf(doc);
     if (!file) throw new Error("写真が見つかりません");
-    if (copy) return openCopy(file, title, { hi: 1, hist: [{ label: "読み込み", p: clone(p) }, { label: "版から作成", p }] });
+    if (copy) return openCopy(file, title, { hi: 1, hist: [{ label: "読み込み", p: clone(p) }, { label: "版から作成", p }] }, here ? S.root : ((await idbGet("edits", doc)) || {}).src || doc);
     if (!here) { await openFile(file, { key: doc, name: title, quiet: true }); if (!S || S.key !== doc) return false; }
     P = p; presetBase = null; commit("版に戻す"); syncUI(); fitView(); requestRender(); await saveNow();
   },
@@ -3612,7 +3986,7 @@ async function saveNow() {
   clearTimeout(saveTimer); saveTimer = 0;
   if (!S || !S.key || Keep?.away) return;
   const from = Math.max(0, hist.length - 60), key = S.key;
-  await idbPut("edits", key, { name: S.name, t: Date.now(), hi: hi - from, hist: hist.slice(from) });
+  await idbPut("edits", key, { name: S.name, t: Date.now(), hi: hi - from, hist: hist.slice(from), ...(S.root !== key ? { src: S.root } : {}) });
   // 古い写真の記録は 100 件まで
   const idx = ((await idbGet("kv", "editKeys")) || []).filter(k => k !== key); idx.push(key);
   while (idx.length > 100) idbDel("edits", idx.shift());
@@ -3630,7 +4004,7 @@ async function renderRecent() {
   const list = (await idbGet("kv", "recent")) || [];
   recentUrls.forEach(u => URL.revokeObjectURL(u)); recentUrls = [];
   $("#recent").hidden = !list.length;
-  $("#recentCount").textContent = list.length + " / " + RECENT_MAX + " 枚";
+  $("#recentCount").textContent = new Set(list.map(rootOf)).size + " / " + RECENT_MAX + " 枚";
   $("#recentList").innerHTML = list.map((r, i) => {
     const u = r.thumb ? URL.createObjectURL(r.thumb) : ""; if (u) recentUrls.push(u);
     return `<li class="rrow"><button class="rthumb" type="button" data-rk="${i}" aria-label="${esc(r.name)}を開く">${u ? `<img src="${u}" alt="">` : ""}</button>
@@ -3638,7 +4012,7 @@ async function renderRecent() {
       <span class="row"><button class="link del" type="button" data-rdel="${i}">削除</button>${Keep ? `<button class="link" type="button" data-rver="${i}">版の履歴</button>` : ""}<button class="btn" type="button" data-rk="${i}">続きから編集</button></span></li>`;
   }).join("");
   $$("#recentList [data-rk]").forEach(b => b.addEventListener("click", async () => {
-    const r = list[+b.dataset.rk], file = await idbGet("files", r.key);
+    const r = list[+b.dataset.rk], file = await fileOf(r.key);
     if (!file) { toast("写真が見つかりませんでした。一覧から外します。", true); await recentRemove(r.key, false); return; }
     openFile(file, { key: r.key, name: r.name });
   }));
@@ -3653,8 +4027,9 @@ async function renderRecent() {
   }));
 }
 async function recentRemove(key, withEdits) {
-  await recentUpdate(list => list.filter(r => r.key !== key));
-  await idbDel("files", key);
+  let root = key, used = false;
+  await recentUpdate(list => { root = rootOf(list.find(r => r.key === key) || { key }); list = list.filter(r => r.key !== key); used = list.some(r => rootOf(r) === root); return list; });
+  if (!used) await idbDel("files", root);   // 同じ写真のコピーが残っていれば、写真は消さない
   if (withEdits) { Keep?.drop(key).catch(e => console.warn(e)); await idbDel("edits", key); const idx = ((await idbGet("kv", "editKeys")) || []).filter(k => k !== key); await idbPut("kv", "editKeys", idx); }
   renderRecent();
 }
@@ -3695,7 +4070,7 @@ Link?.init({
   async open(it) {
     const doc = it.doc || "ln:" + it.key;
     if (S && S.key === doc) return { doc };
-    const file = await idbGet("files", doc);
+    const file = await fileOf(doc);
     if (!file && it.file) {
       // photo.orig：まだ一度も直していない写真。前に開いたときの補正があれば、そのまま使える
       const key = "ln:" + it.key, orig = !!(it.photo && it.photo.orig);
@@ -3706,7 +4081,7 @@ Link?.init({
       return { doc: key };
     }
     if (!file) { toast("元の写真がこの端末に残っていません。同じ写真（" + it.doc.replace(/:\d+:\d+$/, "") + "）を開くと、続きから直せます", true); return "wait"; }
-    await openFile(file, { key: doc });
+    await openFile(file, { key: doc, name: doc.startsWith("cp:") ? ((await idbGet("edits", doc)) || {}).name : undefined });
     return S && S.key === doc ? { doc } : false;
   },
   lut: (to, o) => to !== "atelia" && o.make === "color",
@@ -3720,11 +4095,11 @@ Link?.init({
   },
   // 書き出しと同じ処理を使う。書き出しの設定は、終わったら元に戻す
   async render(q, job) {
-    if (q.to !== "atelia" && q.opts.make === "color") { job.tick(0.3); await keepLinked(S.key); return { lut: colorLut() }; }
+    if (q.to !== "atelia" && q.opts.make === "color") { job.tick(0.3); await keepLinked(S.root || S.key); return { lut: colorLut() }; }
     // atelia に渡すときは、大きさの指定がなければ元のまま。透かし・枠は付けない。PNG は PNG のまま返す
     const design = q.to === "atelia", size = [0, 1920, 3840].includes(q.opts.size) ? q.opts.size : design ? 0 : 3840;
     const fmt = S.alpha || design && S.mime === "image/png" ? "png" : "jpeg", base = S.name.replace(/\.[^.]+$/, "");
-    await keepLinked(S.key);
+    await keepLinked(S.root || S.key);
     // 何も変えていなければ、画質を落とさないように写真をそのまま渡す
     if (design && !size && S.kind === "rgb" && /^image\/(jpeg|png|webp)$/.test(S.mime) && JSON.stringify(P) === JSON.stringify(DEF)) return { blob: S.file, name: base + { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" }[S.mime] };
     const keep = { fmt: EX.fmt, size: EX.size, meta: EX.meta }, px = $("#exQ").value;
