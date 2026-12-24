@@ -18,6 +18,8 @@ const old = new Map(), git = p => { if (!old.has(p)) old.set(p, execFileSync('gi
 const hook = html => html.replace(/\r\n/g, '\n').replace('\ninit();\nwindow.atelia=', '\nwindow.__e=s=>eval(s);\ninit();\nwindow.atelia=');
 
 export async function serve() {
+  // テストの途中で index.html を書き換えても結果が変わらないように、始めに読んでおく
+  const now = hook(fs.readFileSync(path.join(ROOT, 'atelia/index.html'), 'utf8'));
   const srv = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const send = (d, type) => { res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(d); };
@@ -28,8 +30,8 @@ export async function serve() {
       if (p.endsWith('/')) p += 'index.html';
       const f = path.join(ROOT, p);
       if (!f.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
-      let d = base ? git(p.slice(1)) : fs.readFileSync(f);
-      if (p === '/atelia/index.html') d = hook(d.toString('utf8'));
+      const own = p === '/atelia/index.html';
+      const d = base ? (own ? hook(git(p.slice(1)).toString('utf8')) : git(p.slice(1))) : own ? now : fs.readFileSync(f);
       send(d, TYPES[path.extname(f)] || 'application/octet-stream');
     } catch { res.writeHead(404); res.end('not found'); }
   });
