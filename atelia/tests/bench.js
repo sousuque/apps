@@ -1,8 +1,8 @@
 // 性能と見た目の確認用。開発サーバーの画面のコンソール（または自動操作）で
 //   await import('/tests/bench.js'); await bench.run()
-// のように使う。index.html を読み直して内部の関数に触れるようにするので、確認が終わったら再読み込みする。
-const src = await (await fetch('/index.html', { cache: 'no-store' })).text();
-const hooked = src.replace(/\}\)\(\);\s*<\/script>/, 'window.__e=s=>eval(s);})();</script>');
+// のように使う（前の版と比べるときは node atelia/tests/perf.mjs）。index.html を読み直して内部の関数に触れるようにするので、確認が終わったら再読み込みする。
+const src = await (await fetch(location.pathname.replace(/[^/]*$/, 'index.html'), { cache: 'no-store' })).text();
+const hooked = src.replace(/window\.__e=s=>eval\(s\);\n/, '').replace(/\}\)\(\);\s*<\/script>/, 'window.__e=s=>eval(s);})();</script>');
 document.open(); document.write(hooked); document.close();
 await new Promise(r => setTimeout(r, 1500));
 
