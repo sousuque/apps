@@ -347,8 +347,8 @@ Imagedit の「moviedit に送る…」で「写真の色」を選ぶと、色�
 
 - 種類: **映像トラック（V）**、**音声トラック（A）**、**字幕トラック**（SRT / VTT 用。§6.6）
 - 並び順は §2.2 のとおり: 上から 字幕 → V3・V2・V1 → A1・A2・A3
-- 本数は自由に追加・削除・並べ替え。上にあるトラックほど前面に描画
-- トラックごとの操作: 名前変更 / 非表示（目）/ ミュート / ソロ / ロック / 高さ変更。音声トラックには録音ボタン（§6.3.1）も置く
+- 本数は自由に追加・削除（並べ替えは未作成。§15）。上にあるトラックほど前面に描画
+- トラックごとの操作: 非表示（目）/ ミュート / ソロ / ロック（名前と高さの変更は未作成。§15）。音声トラックには録音ボタン（§6.3.1）も置く
 - 映像付き動画を映像トラックに置くと、音声部分は対応する音声トラックに「リンククリップ」として自動配置（リンク解除可）
 - 映像トラックに置けるもの: 動画、画像、**テキスト（§6.4）**、図形、カラークリップ（§6.7）、モザイク・ぼかしクリップ（§6.8）
 
@@ -471,7 +471,7 @@ Imagedit の「moviedit に送る…」で「写真の色」を選ぶと、色�
 ### 6.6 字幕ファイル（SRT / VTT）
 
 - **読み込み**: SRT / VTT ファイルを開くと、新しい字幕トラックを作り、字幕 1 件ごとに 1 つの字幕クリップとして配置する
-  - 書式は字幕トラック単位で持ち（既定は「字幕風」プリセット）、トラック内の全クリップに一括で効く。クリップごとに上書きもできる
+  - 書式は字幕トラック単位で持ち（既定は「字幕風」プリセット）、トラック内の全クリップに一括で効く。クリップごとの上書きは未作成（§15）
   - 字幕トラックの上で `Ctrl+K` などの分割・トリミング・移動は通常のクリップと同じように使える
   - 字幕トラックは新規作成もでき、手で字幕を打ち込める
   - 文字コードは UTF-8 を基本とし、Shift_JIS も自動判別して読める
@@ -491,7 +491,7 @@ Imagedit の「moviedit に送る…」で「写真の色」を選ぶと、色�
 ### 6.8 モザイク・ぼかし（範囲指定）
 
 - 顔や文字を隠すための専用クリップ。映像トラックに置き、**それより下のトラックの映像**のうち、指定した範囲だけにモザイクかぼかしをかける
-- 設定: 種類（モザイク / ぼかし / 塗りつぶし）、形（四角 / 楕円）、強さ（モザイクの粗さ・ぼかしの量）、範囲の位置と大きさ、角のぼかし
+- 設定: 種類（モザイク / ぼかし / 塗りつぶし）、形（四角 / 楕円）、強さ（モザイクの粗さ・ぼかしの量）、範囲の位置と大きさ（角のぼかしは未作成。§15）
 - 範囲はプレビュー上でドラッグして決める。位置と大きさにキーフレームを打てるので、動く対象には手作業で追いかけさせる（自動追跡は対象外）
 
 ## 7. トランジション
@@ -666,7 +666,7 @@ project = {
              link: { app, doc, docName, sub, opts },   // ほかのアプリから届いた素材だけ
              music, marks: { clip, line, every } } ],  // Melodix の曲と ScoreNoter の楽譜動画だけ。拍と音の時刻と、マーカーの付け方
   luts: [ { id, name, file, link } ],   // 写真の色（§4.0.2）
-  tracks: [ { id, type: "video"|"audio"|"subtitle", name, hidden, muted, solo, locked, height, volume, pan,
+  tracks: [ { id, type: "video"|"audio"|"subtitle", hidden, muted, solo, locked, volume, pan,
               subtitleStyle } ],   // subtitleStyle は字幕トラックのときだけ（text と同じ形）
   clips: [ {
     id, trackId,
@@ -688,7 +688,7 @@ project = {
     text: { content, font, size, bold, italic, color, stroke, shadow, box, align, lineHeight, letterSpacing },
     shape: { type, fill, fillOpacity, stroke, strokeWidth, radius, lineCap },
     color: "#000000",
-    censor: { mode: "mosaic"|"blur"|"fill", form: "rect"|"ellipse", strength, x, y, w, h, feather },
+    censor: { mode: "mosaic"|"blur"|"fill", form: "rect"|"ellipse", strength, x, y, w, h },
     animation: { in: { type, duration }, out: { type, duration } },
     keyframes: { "transform.x": [ { t, v, ease } ], ... }
   } ],
@@ -759,8 +759,9 @@ project = {
 
 ## 15. 実装状況（v1.0）
 
-M1〜M8 をすべて実装した（公開先: https://apps.sousuque.com/moviedit/ ）。仕様のうち、まだ実装していないもの:
+M1〜M8 をすべて実装した（公開先: https://apps.sousuque.com/moviedit/ ）。仕様のうち、まだ作っていないもの（2026-12-24 時点）:
 
 - 字幕の書式のクリップ単位の上書き（今はトラック単位のみ）（§6.6）
 - モザイク・ぼかしの「角のぼかし」（§6.8）
+- トラックの名前の変更、並べ替え、高さの変更（§5.1）。名前は種類と順番から `V1`・`A1` のように決まる
 - §13 の将来候補（EDL / FCPXML 書き出しなど）
