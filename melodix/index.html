@@ -509,7 +509,7 @@ canvas{display:block}
 <tr><td>再生・停止</td><td>Space</td></tr><tr><td>録音</td><td>R</td></tr><tr><td>くり返し</td><td>L</td></tr><tr><td>道具の切り替え</td><td>V・B・C・E</td></tr></tbody></table>
 <table class="kt"><tbody><tr><td>鍵盤入力</td><td>P</td></tr><tr><td>取り消し</td><td data-key="Ctrl+Z"></td></tr><tr><td>複製</td><td data-key="Ctrl+D"></td></tr><tr><td>ショートカット一覧</td><td>?</td></tr></tbody></table></div></section>
 <section class="sec"><h2>Formats</h2><div><table class="kt"><tbody>
-<tr><td>読み込む</td><td>MIDI・WAV・MP3・OGG・SoundFont（.sf2）</td></tr>
+<tr><td>読み込む</td><td>MIDI・WAV・MP3・OGG・SoundFont（.sf2・.sf3）</td></tr>
 <tr><td>書き出す</td><td>WAV・MP3・OGG・MIDI</td></tr>
 <tr><td>作品ファイル</td><td>.melodix（素材も一緒に入ります）</td></tr></tbody></table></div></section>
 <footer class="foot-site">© 2026 Sousuqué</footer>
@@ -542,7 +542,7 @@ canvas{display:block}
 <footer class="sbar" id="sbar"></footer>
 </div>
 <input type="file" id="fopen" hidden accept=".melodix,.mid,.midi">
-<input type="file" id="fimp" hidden multiple accept=".mid,.midi,.wav,.mp3,.ogg,.oga,.m4a,.flac,.sf2,.melodix,audio/*">
+<input type="file" id="fimp" hidden multiple accept=".mid,.midi,.wav,.mp3,.ogg,.oga,.m4a,.flac,.sf2,.sf3,.melodix,audio/*">
 <section class="vwin" id="vwin" aria-label="映像" hidden></section>
 <div class="toasts" id="toasts" role="status"></div>
 <noscript><p style="padding:24px">Melodix を使うには JavaScript を有効にしてください。</p></noscript>
@@ -936,10 +936,22 @@ function unzip(buf){
   return out;
 }
 
-/* ---------- SoundFont（SF2） ---------- */
-const G={startOff:0,endOff:1,loopStartOff:2,loopEndOff:3,startC:4,fc:8,q:9,endC:12,pan:17,delay:33,attack:34,hold:35,decay:36,sustain:37,release:38,inst:41,key:43,vel:44,loopStartC:45,att:48,loopEndC:50,coarse:51,fine:52,sample:53,modes:54,scale:56,excl:57,root:58};
+/* ---------- SoundFont（SF2・SF3） ---------- */
+const G={startOff:0,endOff:1,loopStartOff:2,loopEndOff:3,startC:4,mlP:5,vlP:6,meP:7,fc:8,q:9,mlF:10,meF:11,endC:12,mlV:13,cho:15,rev:16,pan:17,mlDel:21,mlHz:22,vlDel:23,vlHz:24,meDel:25,meA:26,meH:27,meD:28,meS:29,meR:30,meKH:31,meKD:32,delay:33,attack:34,hold:35,decay:36,sustain:37,release:38,keyHold:39,keyDecay:40,inst:41,key:43,vel:44,loopStartC:45,keyn:46,veln:47,att:48,loopEndC:50,coarse:51,fine:52,sample:53,modes:54,scale:56,excl:57,root:58};
 /* 音色の層で足し算してはいけない項目 */
 const NOADD=new Set([0,1,2,3,4,12,45,46,47,50,54,57,58]);
+/* 初めからあるモジュレーター [元, 行き先, 量, 量の元, 変え方]。元の番号は SoundFont 2.04 の 8.2 */
+const SFMODS=[[0x0502,G.att,960,0,0],[0x0102,G.fc,-2400,0,0],[0x000d,G.vlP,50,0,0],[0x0081,G.vlP,50,0,0],[0x0587,G.att,960,0,0],[0x028a,G.pan,1000,0,0],[0x058b,G.att,960,0,0],[0x00db,G.rev,200,0,0],[0x00dd,G.cho,200,0,0]];
+const sameMod=(a,b)=>a[0]===b[0]&&a[1]===b[1]&&a[3]===b[3]&&a[4]===b[4];
+/* 元 op の今の値（0〜1 か −1〜1）。cc は CC の番号 → 0〜127。決めていないものは、つないだ直後の楽器と同じ値にする */
+const CCDEF={7:127,11:127,10:64,8:64,71:64,72:64,73:64,74:64,75:64,76:64,77:64,78:64};
+function modValue(op,key,vel,cc={}){
+  const i=op&127,isCC=op&128,neg=op&256,bi=op&512,ty=op>>10&63;let v;
+  if(isCC)v=cc[i]??CCDEF[i]??0;else if(i===0)return 1;else if(i===2)v=vel;else if(i===3)v=key;else if(i===14)v=64;else if(i===16)v=2/127*128;else v=0;
+  /* へこんだ曲線。0 dB から −96 dB までを、まっすぐに感じるように分ける */
+  const hollow=x=>x<=0?0:x>=127?1:Math.min(1,-400/960*Math.log10((127-x)/127)),bulge=x=>1-hollow(127-x),f=ty===1?hollow:ty===2?bulge:x=>x/128;
+  if(ty===3){const on=neg?v<64:v>=64;return bi?on?1:-1:on?1:0}
+  if(!bi)return ty?f(neg?127-v:v):neg?1-v/128:v/128;const s=neg?-1:1;return ty?s*(v>=64?f((v-64)*2):-f((64-v)*2)):s*(v/64-1)}
 function parseSf2(buf){
   const u=new Uint8Array(buf),d=new DataView(u.buffer,u.byteOffset,u.byteLength),tag=o=>String.fromCharCode(u[o],u[o+1],u[o+2],u[o+3]);
   if(u.length<12||tag(0)!=="RIFF"||tag(8)!=="sfbk")throw new Error("SoundFont ではありません");
@@ -947,29 +959,61 @@ function parseSf2(buf){
   const walk=(o,e)=>{while(o+8<=e){const id=tag(o),l=d.getUint32(o+4,true);if(id==="LIST")walk(o+12,Math.min(e,o+8+l));else C[id]={o:o+8,l:Math.min(l,e-o-8)};o+=8+l+(l&1)}};walk(12,end);
   for(const k of["smpl","phdr","pbag","pgen","inst","ibag","igen","shdr"])if(!C[k])throw new Error("SoundFont の中身が足りません");
   const str=(o,n)=>{let s="";for(let i=0;i<n&&u[o+i];i++)s+=String.fromCharCode(u[o+i]);return s.trim()};
-  const shdr=[];for(let o=C.shdr.o,e=o+C.shdr.l-46;o<e;o+=46)shdr.push({name:str(o,20),start:d.getUint32(o+20,true),end:d.getUint32(o+24,true),ls:d.getUint32(o+28,true),le:d.getUint32(o+32,true),sr:d.getUint32(o+36,true)||44100,root:u[o+40],corr:d.getInt8(o+41),type:d.getUint16(o+44,true)});
-  if(shdr.some(s=>s.type&0x10))throw new Error("圧縮された SoundFont（SF3）には対応していません");
-  const u16=o=>d.getUint16(o,true);
-  const zones=(bag,gen,b0,b1,last)=>{let glob={};const out=[];for(let b=b0;b<b1;b++){const g0=u16(C[bag].o+b*4),g1=u16(C[bag].o+b*4+4),z={};for(let g=g0;g<g1;g++){const o=C[gen].o+g*4,op=u16(o);z[op]=op===G.key||op===G.vel?[u[o+2],u[o+3]]:op===G.inst||op===G.sample?u16(o+2):d.getInt16(o+2,true)}
+  /* 圧縮された音（SF3）は、start と end が smpl の中のバイトの位置で、くり返しの位置は音の頭から数える */
+  const shdr=[];for(let o=C.shdr.o,e=o+C.shdr.l-46;o<e;o+=46){const zip=!!(d.getUint16(o+44,true)&0x10),q={name:str(o,20),start:d.getUint32(o+20,true),end:d.getUint32(o+24,true),ls:d.getUint32(o+28,true),le:d.getUint32(o+32,true),sr:d.getUint32(o+36,true)||44100,root:u[o+40],corr:d.getInt8(o+41),type:d.getUint16(o+44,true)};if(zip){q.zip=[q.start,q.end];q.start=0;q.end=Infinity}shdr.push(q)}
+  const sf3=shdr.some(s=>s.zip);
+  const u16=o=>d.getUint16(o,true),s16=o=>d.getInt16(o,true);
+  const zones=(bag,gen,b0,b1,last)=>{let glob={};const out=[];for(let b=b0;b<b1;b++){const g0=u16(C[bag].o+b*4),g1=u16(C[bag].o+b*4+4),z={};for(let g=g0;g<g1;g++){const o=C[gen].o+g*4,op=u16(o);z[op]=op===G.key||op===G.vel?[u[o+2],u[o+3]]:op===G.inst||op===G.sample?u16(o+2):s16(o+2)}
     if(z[last]===undefined){if(b===b0)glob=z}else out.push({...glob,...z})}return out};
-  const insts=[],ni=C.inst.l/22-1;const inst=i=>insts[i]??=(o=>zones("ibag","igen",u16(o+20),u16(o+42),G.sample))(C.inst.o+i*22);
+  /* モジュレーターも読む形。全体の設定にあるものは、同じ元と行き先のものがその層になければ使う */
+  const layers=(bag,gen,mod,b0,b1,last)=>{let glob={g:{},m:[]};const out=[];for(let b=b0;b<b1;b++){const at=C[bag].o+b*4,g={},m=[];for(let i=u16(at);i<u16(at+4);i++){const o=C[gen].o+i*4,op=u16(o);g[op]=op===G.key||op===G.vel?[u[o+2],u[o+3]]:op===G.inst||op===G.sample?u16(o+2):s16(o+2)}
+    if(C[mod])for(let i=u16(at+2);i<u16(at+6);i++){const o=C[mod].o+i*10;if(o+10>C[mod].o+C[mod].l)break;const x=[u16(o),u16(o+2),s16(o+4),u16(o+6),u16(o+8)];if(x[1]&0x8000)continue;/* モジュレーターどうしのつなぎには対応しない */const k=m.findIndex(y=>sameMod(x,y));if(k<0)m.push(x);else m[k]=x}
+    if(g[last]===undefined){if(b===b0)glob={g,m}}else out.push({g:{...glob.g,...g},m:[...glob.m.filter(x=>!m.some(y=>sameMod(x,y))),...m]})}return out};
+  const insts=[],instL=[],ni=C.inst.l/22-1;const inst=i=>insts[i]??=(o=>zones("ibag","igen",u16(o+20),u16(o+42),G.sample))(C.inst.o+i*22),instOf=i=>instL[i]??=(o=>layers("ibag","igen","imod",u16(o+20),u16(o+42),G.sample))(C.inst.o+i*22);
   const presets=[];for(let i=0;i<C.phdr.l/38-1;i++){const o=C.phdr.o+i*38;presets.push({name:str(o,20)||"名前なし",prog:u16(o+20),bank:u16(o+22),b0:u16(o+24),b1:u16(o+62)})}
   presets.sort((a,b)=>a.bank-b.bank||a.prog-b.prog);
   const cut=(a=[0,127],b=[0,127])=>[Math.max(a[0],b[0]),Math.min(a[1],b[1])];
-  /* 音色 1 つ分の領域を、足し算をすませた形で返す */
+  /* 音色 1 つ分の領域を、足し算をすませた形で返す（第 6 回より前の鳴らし方） */
   function regions(p){const out=[];for(const z of zones("pbag","pgen",p.b0,p.b1,G.inst)){if(z[G.inst]>=ni)continue;
     for(const y of inst(z[G.inst])){const k=cut(z[G.key],y[G.key]),v=cut(z[G.vel],y[G.vel]),s=shdr[y[G.sample]];if(!s||k[0]>k[1]||v[0]>v[1]||s.end<=s.start)continue;
       const g={...y};for(const op in z){const n=+op;if(n===G.key||n===G.vel||n===G.inst||NOADD.has(n))continue;g[n]=(g[n]??DEF[n]??0)+z[n]}
       const G0=n=>g[n]??DEF[n]??0;
       out.push({k0:k[0],k1:k[1],v0:v[0],v1:v[1],s,si:y[G.sample],root:G0(G.root)>=0?G0(G.root):s.root<128?s.root:60,tune:G0(G.coarse)*100+G0(G.fine)+s.corr,scale:G0(G.scale),att:G0(G.att),pan:clamp(G0(G.pan)/500,-1,1),
         a:tc(G0(G.attack)),h:tc(G0(G.hold)),d:tc(G0(G.decay)),sus:10**(-clamp(G0(G.sustain),0,1440)/200),r:tc(G0(G.release)),del:tc(G0(G.delay)),fc:G0(G.fc),q:G0(G.q)/10,loop:G0(G.modes)&3,excl:G0(G.excl),
-        start:s.start+G0(G.startOff)+G0(G.startC)*32768,end:s.end+G0(G.endOff)+G0(G.endC)*32768,ls:s.ls+G0(G.loopStartOff)+G0(G.loopStartC)*32768,le:s.le+G0(G.loopEndOff)+G0(G.loopEndC)*32768})}}return out}
-  /* サンプルを -1〜1 の実数で取り出す */
-  function pcm(a,b){const max=C.smpl.l>>1;a=clamp(a,0,max);b=clamp(b,a,max);const f=new Float32Array(b-a);for(let i=0;i<f.length;i++)f[i]=d.getInt16(C.smpl.o+(a+i)*2,true)/32768;return f}
-  return{presets,regions,pcm,samples:shdr.length};
+        ...spanOf(s,G0)})}}return out}
+  const spanOf=(s,G0)=>({start:s.start+G0(G.startOff)+G0(G.startC)*32768,end:s.end+G0(G.endOff)+G0(G.endC)*32768,ls:s.ls+G0(G.loopStartOff)+G0(G.loopStartC)*32768,le:s.le+G0(G.loopEndOff)+G0(G.loopEndC)*32768});
+  /* 新しい鳴らし方の領域。項目 g とモジュレーター m を持ち、鳴らすときに sfVoice で値にする */
+  function zonesOf(p){const out=[];for(const z of layers("pbag","pgen","pmod",p.b0,p.b1,G.inst)){if(z.g[G.inst]>=ni)continue;
+    for(const y of instOf(z.g[G.inst])){const k=cut(z.g[G.key],y.g[G.key]),v=cut(z.g[G.vel],y.g[G.vel]),si=y.g[G.sample],s=shdr[si];if(!s||k[0]>k[1]||v[0]>v[1]||s.end<=s.start||s.type&0x8000)continue;
+      const g={...y.g};for(const op in z.g){const n=+op;if(n===G.key||n===G.vel||n===G.inst||NOADD.has(n))continue;g[n]=(g[n]??DEF[n]??0)+z.g[n]}
+      const m=[...SFMODS.filter(x=>!y.m.some(q=>sameMod(x,q))),...y.m].map(x=>[...x]);for(const x of z.m){const q=m.find(q=>sameMod(q,x));if(q)q[2]+=x[2];else m.push([...x])}
+      const G0=n=>g[n]??DEF[n]??0;out.push({k0:k[0],k1:k[1],v0:v[0],v1:v[1],s,si,g,m,root:G0(G.root)>=0?G0(G.root):s.root<128?s.root:60,loop:G0(G.modes)&3,excl:G0(G.excl),...spanOf(s,G0)})}}return out}
+  /* サンプルを -1〜1 の実数で取り出す。fine なら、24bit の下の桁も使う */
+  const lo=C.sm24&&C.sm24.l>=C.smpl.l>>1?C.sm24.o:0;
+  function pcm(a,b,fine){const max=C.smpl.l>>1;a=clamp(a,0,max);b=clamp(b,a,max);const f=new Float32Array(b-a);for(let i=0;i<f.length;i++){const x=d.getInt16(C.smpl.o+(a+i)*2,true);f[i]=fine&&lo?(x*256+u[lo+a+i])/8388608:x/32768}return f}
+  /* 圧縮された音の中身。壊れていれば null */
+  const zipped=si=>{const z=shdr[si]?.zip;return z&&z[1]>z[0]&&z[1]<=C.smpl.l?u.slice(C.smpl.o+z[0],C.smpl.o+z[1]):null};
+  /* 鳴らすときになって止まらないよう、どの音色も読めることを先に確かめ、読めないものは外す */
+  let any=0;const all=presets.length,okay=presets.filter(p=>{try{regions(p);const L=zonesOf(p);any+=L.length;p.wet=sfWet(L);return true}catch(e){return false}});if(!any)throw new Error(all?"SoundFont の中身が壊れていて、鳴らせる音がありません":"SoundFont に音色がありません");
+  return{presets:okay,bad:all-okay.length,regions,zonesOf,pcm,zipped,sf3,samples:shdr.length};
 }
-const DEF={8:13500,33:-12000,34:-12000,35:-12000,36:-12000,38:-12000,56:100,58:-1};
-const tc=c=>c<=-12000?.001:Math.min(100,2**(c/1200));
+const DEF={8:13500,21:-12000,23:-12000,25:-12000,26:-12000,27:-12000,28:-12000,30:-12000,33:-12000,34:-12000,35:-12000,36:-12000,38:-12000,56:100,58:-1};
+const tc=c=>c<=-12000?.001:Math.min(100,2**(c/1200)),lfoHz=c=>8.176*2**(clamp(c,-16000,4500)/1200);
+/* 領域 r を、高さ key・強さ vel で鳴らすときの値。cc はつまみで決めた CC */
+function sfVoice(r,key,vel,cc){
+  const add={},g0=n=>r.g[n]??DEF[n]??0;if(g0(G.keyn)>0||r.g[G.keyn]===0)key=clamp(r.g[G.keyn],0,127);if(g0(G.veln)>0)vel=clamp(r.g[G.veln],1,127);
+  for(const[src,to,amt,by,tr]of r.m){if(!amt)continue;let v=modValue(src,key,vel,cc)*(by?modValue(by,key,vel,cc):1)*amt;if(tr===2)v=Math.abs(v);add[to]=(add[to]||0)+v}
+  const v=n=>g0(n)+(add[n]||0),far=60-key,t=(n,k=0)=>tc(clamp(v(n)+(k?v(k)*far:0),-12000,8000)),cents=(n,a=12000)=>clamp(v(n),-a,a);
+  return{cents:(key-r.root)*v(G.scale)+v(G.coarse)*100+v(G.fine)+r.s.corr,
+    /* 元のハードウェアに合わせ、項目の減衰は 0.4 倍で効かせる。モジュレーターの分はそのまま */att:clamp(g0(G.att)*.4+(add[G.att]||0),0,1440),pan:clamp(v(G.pan)/500,-1,1),
+    env:{del:t(G.delay),a:t(G.attack),h:t(G.hold,G.keyHold),d:t(G.decay,G.keyDecay),s:clamp(v(G.sustain),0,1440),r:t(G.release)},
+    me:{del:t(G.meDel),a:t(G.meA),h:t(G.meH,G.meKH),d:t(G.meD,G.meKD),s:1-clamp(v(G.meS),0,1000)/1000,r:t(G.meR),p:cents(G.meP),f:cents(G.meF)},
+    ml:{del:t(G.mlDel),hz:lfoHz(v(G.mlHz)),p:cents(G.mlP),f:cents(G.mlF),v:clamp(v(G.mlV),-960,960)},vl:{del:t(G.vlDel),hz:lfoHz(v(G.vlHz)),p:cents(G.vlP)},
+    fc:clamp(v(G.fc),1500,13500),q:clamp(v(G.q),0,960)/10,rev:clamp(v(G.rev)/1000,0,1),cho:clamp(v(G.cho)/1000,0,1)}}
+/* つまみが 0 のままでも、音色がリバーブとコーラスへ送るか */
+function sfWet(L){const o={rev:false,cho:false};for(const r of L)for(const v of[40,127]){const x=sfVoice(r,clamp(60,r.k0,r.k1),v);if(x.rev>.005)o.rev=true;if(x.cho>.005)o.cho=true}return o}
+/* 圧縮された音（Ogg の Vorbis か Opus）の、1 秒あたりの標本の数。分からなければ 0 */
+function oggRate(u){if(u.length<48||u[0]!==79||u[1]!==103)return 0;const o=27+u[26],t=String.fromCharCode(...u.subarray(o,o+8));if(t.slice(1,7)==="vorbis")return u[o+12]|u[o+13]<<8|u[o+14]<<16;return t==="OpusHead"?48000:0}
 
 /* ---------- リズムとコードのひな形 ---------- */
 /* 1 文字が 16 分。X 強、x 中、o 弱 */
@@ -1001,7 +1045,7 @@ function voicing(root,type,prev){const pc=CH[type].map(x=>(root+x)%12),c=prev?pr
   let best=null,bd=1e9;for(let inv=0;inv<pc.length;inv++)for(const base of[36,48,60]){let last=base+pc[inv];const v=[last];for(let i=1;i<pc.length;i++){let n=base+pc[(inv+i)%pc.length];while(n<=last)n+=12;v.push(n);last=n}const m=v.reduce((a,b)=>a+b,0)/v.length,dd=Math.abs(m-c);if(dd<bd){bd=dd;best=v}}return best}
 function progNotes(def,root,bar){const o=[];let prev=null;def[1].forEach(([r,ty],i)=>{const v=voicing(root+r,ty,prev);prev=v;for(const p of v)o.push({id:uid(),p,t:i*bar,d:bar-20,v:84})});return o}
 
-return{secAt,tickAt,bpmAt,tempoSteps,varies,sigMap,barOf,barNo,barCeil,snapAt,floorAt,beatsIn,posTick,AUTOS,autoDef,autoAt,autoSteps,nodesOf,sendKey,reaches,tidyBuses,removeBus,upstream,routes,stemRoutes,stemList,heard,setStretch,resync,stretch,PPQ,clamp,uid,clone,fitFade,barTicks,beatTicks,secToTick,tickToSec,posText,timeText,snapTo,snapFloor,GRIDS,NOTE,noteName,isBlack,SCALES,inScale,midiHz,dbGain,gainDb,posDb,dbPos,dbText,PADS,PADNAME,padOf,KITS,drumWave,clipLen,clipEnd,songEnd,swingAt,expandClip,splitClip,trimLeft,quantize,compile,tempoFit,fitTempo,keyOfFifths,fifthsOf,volDb,pairNotes,mergeScore,scoreOf,calc,parseMidi,writeMidi,encodeWav,muxOpus,crc32,zipParts,unzip,crcBlob,parseSf2,RHYTHMS,rhythmNotes,PROGS,progNotes,voicing};
+return{secAt,tickAt,bpmAt,tempoSteps,varies,sigMap,barOf,barNo,barCeil,snapAt,floorAt,beatsIn,posTick,AUTOS,autoDef,autoAt,autoSteps,nodesOf,sendKey,reaches,tidyBuses,removeBus,upstream,routes,stemRoutes,stemList,heard,setStretch,resync,stretch,PPQ,clamp,uid,clone,fitFade,barTicks,beatTicks,secToTick,tickToSec,posText,timeText,snapTo,snapFloor,GRIDS,NOTE,noteName,isBlack,SCALES,inScale,midiHz,dbGain,gainDb,posDb,dbPos,dbText,PADS,PADNAME,padOf,KITS,drumWave,clipLen,clipEnd,songEnd,swingAt,expandClip,splitClip,trimLeft,quantize,compile,tempoFit,fitTempo,keyOfFifths,fifthsOf,volDb,pairNotes,mergeScore,scoreOf,calc,parseMidi,writeMidi,encodeWav,muxOpus,crc32,zipParts,unzip,crcBlob,parseSf2,modValue,sfVoice,oggRate,RHYTHMS,rhythmNotes,PROGS,progNotes,voicing};
 })();
 </script>
 <script id="engine">
@@ -1051,7 +1095,7 @@ function gmOf(t){const i=t.inst;if(!i)return 0;if(i.kind==="sf2")return i.prog;c
 
 /* ---------- 素材（読み込んだ音）と、計算で作る音の置き場 ---------- */
 class Bank{
-  constructor(){this.audio=new Map();this.str=new Map();this.job=new Map();this.sf=new Map();this.drum=new Map();this.noise=null;this.ir=new Map();this.sfb=new Map()}
+  constructor(){this.audio=new Map();this.str=new Map();this.job=new Map();this.sf=new Map();this.drum=new Map();this.noise=null;this.ir=new Map();this.sfb=new Map();/* .sf3 を展開した音と、まだできていないもの */this.sfz=new Map();this.unzip=new Map()}
   noiseBuf(ctx){if(!this.noise){const n=ctx.sampleRate*2,b=ctx.createBuffer(1,n,ctx.sampleRate),d=b.getChannelData(0);let s=1;for(let i=0;i<n;i++){s=(s*1664525+1013904223)>>>0;d[i]=s/2147483648-1}this.noise=b}return this.noise}
   drumBuf(ctx,kit,p){const k=kit+p;if(!this.drum.has(k)){const w=drumWave(p,kit,44100),b=new AudioBuffer({length:w.length,sampleRate:44100});b.copyToChannel(w,0);this.drum.set(k,b)}return this.drum.get(k)}
   /* 鳴らす瞬間に計算で詰まらないよう、キットの音を 1 つずつ先に作っておく */
@@ -1061,14 +1105,18 @@ class Bank{
     const pre=Math.floor(r.pre/1000*sr),n=pre+Math.floor(r.size*sr),b=ctx.createBuffer(2,n,sr);let e=0;
     for(let c=0;c<2;c++){const d=b.getChannelData(c);let s=c*99991+7,l=0,a=0,v=1;const k=Math.exp(-6.9/(n-pre)),at=sr*.004;for(let i=pre;i<n;i++){const j=i-pre;if(!(j&63))a=1-Math.exp(-2*Math.PI*r.tone*(1-.75*j/(n-pre))/sr);s=(s*1664525+1013904223)>>>0;l+=a*(s/2147483648-1-l);const x=l*v*(j<at?j/at:1);v*=k;d[i]=x;e+=x*x}}
     const g=1/Math.sqrt(e/2);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]*=g}this.ir.set(k,b)}return this.ir.get(k)}
-  sfSample(ctx,id,r){const k=[id,r.si,r.start,r.end].join();if(!this.sfb.has(k)){const f=this.sf.get(id).pcm(r.start,r.end+4);if(f.length<2)return null;const b=ctx.createBuffer(1,f.length,clamp(r.s.sr,8000,96000));b.copyToChannel(f,0);this.sfb.set(k,b)}return this.sfb.get(k)}
-  sfRegions(id,bank,prog){const s=this.sf.get(id);if(!s)return null;s.cache??=new Map();const k=bank+":"+prog;if(!s.cache.has(k)){const p=s.presets.find(x=>x.bank===bank&&x.prog===prog)||s.presets[0];s.cache.set(k,p?s.regions(p):[])}return s.cache.get(k)}
+  sfSample(ctx,id,r,fine){const f=this.sf.get(id);if(r.s.zip)return this.sfz.get(id+","+r.si)||null;const k=[id,r.si,r.start,r.end,+!!fine].join();if(!this.sfb.has(k)){const x=f.pcm(r.start,r.end+4,fine);if(x.length<2)return null;const b=ctx.createBuffer(1,x.length,clamp(r.s.sr,8000,96000));b.copyToChannel(x,0);this.sfb.set(k,b)}return this.sfb.get(k)}
+  /* v が 2 なら新しい鳴らし方の領域。読めない音色は空にする */
+  sfRegions(id,bank,prog,v){const s=this.sf.get(id);if(!s)return null;s.cache??=new Map();const k=bank+":"+prog+":"+(v||1);if(!s.cache.has(k)){const p=s.presets.find(x=>x.bank===bank&&x.prog===prog)||s.presets[0];let L=[];try{L=p?v===2?s.zonesOf(p):s.regions(p):[]}catch(e){console.warn(e)}s.cache.set(k,L)}return s.cache.get(k)}
+  /* .sf3 の、この音色が使う音を展開する。すんでいれば null */
+  prepSf(i){const f=i?.kind==="sf2"&&this.sf.get(i.asset);if(!f||!f.sf3)return null;const L=[...new Set((this.sfRegions(i.asset,i.bank,i.prog,2)||[]).filter(r=>r.s.zip).map(r=>r.si))].filter(si=>!this.sfz.has(i.asset+","+si));if(!L.length)return null;
+    const key=i.asset+":"+i.bank+":"+i.prog;if(!this.unzip.has(key))this.unzip.set(key,(async()=>{let bad=0;await Promise.all(L.map(async si=>{const k=i.asset+","+si,u=f.zipped(si);let b=null;try{if(u)b=await new OfflineAudioContext(1,1,clamp(Core.oggRate(u)||44100,8000,96000)).decodeAudioData(u.buffer)}catch(e){}if(!b)bad++;this.sfz.set(k,b)}));if(bad)this.onbad?.(i.asset,bad===L.length)})().finally(()=>this.unzip.delete(key)));return this.unzip.get(key)}
   /* 伸ばした音。R は作り直す長さの倍率、rate は鳴らす速さ（高さを変えるぶん）。まだできていなければ、速さだけを変えて鳴らす */
   clip(c){const buf=this.audio.get(c.asset),st=c.st||1,rate=2**((c.sh||0)/12),R=st*rate;if(!buf||Math.abs(R-1)<1e-4)return{buf,rate,ok:true};const s=this.str.get(c.asset+"|"+R.toFixed(4));return s?{buf:s,rate,ok:true}:{buf,rate:1/st,ok:false}}
   prep(c){const buf=this.audio.get(c.asset),R=(c.st||1)*2**((c.sh||0)/12),k=c.asset+"|"+R.toFixed(4);if(!buf||Math.abs(R-1)<1e-4||this.str.has(k))return null;
     if(!this.job.has(k))this.job.set(k,stretchIn(buf,R).then(b=>{if(this.str.size>40)this.str.delete(this.str.keys().next().value);this.str.set(k,b)}).finally(()=>this.job.delete(k)));return this.job.get(k)}
-  prepAll(p){return Promise.all(p.tracks.flatMap(t=>t.clips).filter(c=>c.kind==="audio"&&(c.st||c.sh)).map(c=>this.prep(c)).filter(Boolean))}
-  drop(id){this.audio.delete(id);for(const k of this.str.keys())if(k.startsWith(id+"|"))this.str.delete(k);this.sf.delete(id);for(const k of this.sfb.keys())if(k.startsWith(id+","))this.sfb.delete(k)}
+  prepAll(p){return Promise.all([...p.tracks.flatMap(t=>t.clips).filter(c=>c.kind==="audio"&&(c.st||c.sh)).map(c=>this.prep(c)),...p.tracks.map(t=>this.prepSf(t.inst))].filter(Boolean))}
+  drop(id){this.audio.delete(id);for(const k of this.str.keys())if(k.startsWith(id+"|"))this.str.delete(k);this.sf.delete(id);for(const m of[this.sfb,this.sfz])for(const k of m.keys())if(k.startsWith(id+","))m.delete(k)}
 }
 
 /* 伸縮は重いので Worker で行う */
@@ -1118,6 +1166,34 @@ function bufVoice(ctx,out,{buf,rate,gain,pan=0,a=.001,h=0,d=.1,s=1,r=.1,cut=0,q=
   const nat=loop?Infinity:t+(buf.duration-offset)/rate;b.onended=()=>last.disconnect();
   const vo={end:nat,off(x,fast){if(oneShot&&!fast)return;if(fast&&x<=t){last.disconnect();vo.end=x;b.stop(x);return}const R=fast?.02:r;off(x,R);vo.end=Math.min(nat,Math.max(x,t)+R*1.8+.03);b.stop(vo.end)}};return vo;
 }
+/* SoundFont の決まりのエンベロープ。立ち上がりはまっすぐ、減るときは db なら dB でまっすぐ（音量）、そうでなければ値でまっすぐ（音程とフィルター）。s は db なら減衰の cB、そうでなければ残る割合 */
+function sfEnv(pm,t,amt,{del,a,h,d,s,r},db){
+  const t0=t+(del>.0011?del:0),ta=t0+a,th=ta+(h>.0011?h:0),low=db?amt*1e-5:0,sus=db?Math.max(low,amt*10**(-s/200)):amt*s,td=th+(db?d*Math.min(1,s/1000):d*(1-s)),fall=(v,x)=>db?pm.exponentialRampToValueAtTime(v,x):pm.linearRampToValueAtTime(v,x);
+  pm.setValueAtTime(0,t0);pm.linearRampToValueAtTime(amt,ta);const down=td>th+.0005&&sus!==amt;if(down){pm.setValueAtTime(amt,th);fall(sus,td)}
+  let rl=null;const val=x=>x<=t0?0:x<ta?amt*(x-t0)/a:x<=th||!down?amt:x<td?db?amt*(sus/amt)**((x-th)/(td-th)):amt+(sus-amt)*(x-th)/(td-th):sus;
+  return{dead:db&&s>=1000?td:Infinity,off(x,R=r){let v=val(x);if(rl&&x>=rl.x){if(x>=rl.e)return rl.e;v=db?rl.v*(low/rl.v)**((x-rl.x)/(rl.e-rl.x)):rl.v*(1-(x-rl.x)/(rl.e-rl.x))}const down2=rl&&x>rl.x;pm.cancelScheduledValues(x);
+    if(!down2&&x<ta)pm.linearRampToValueAtTime(v,x);else if(down2||x>th&&x<td&&down)fall(v,x);else pm.setValueAtTime(v,x);
+    /* 100 dB 下がるのにかかる時間が r。すでに小さくなっていれば、その分だけ早く終わる */
+    const e=x+Math.max(.004,R*(db?v>low?Math.log10(v/low)/5:0:amt?Math.abs(v/amt):0));if(db){if(v>low)pm.exponentialRampToValueAtTime(low,e);pm.setValueAtTime(0,e)}else pm.linearRampToValueAtTime(0,e);rl={x,v,e};return e}}}
+/* 新しい鳴らし方の SoundFont の音 1 つ */
+function sfPlay(ctx,out,buf,r,q,gain,t,strip){
+  const b=ctx.createBufferSource(),g=ctx.createGain(),src=[b],nodes=[g],T=t,cents=q.cents,peak=gain*10**(-q.att/200)*(q.q>0?10**(-q.q/40):1);if(!(peak>1e-7))return NOV;b.buffer=buf;b.playbackRate.value=2**(cents/1200)*(r.s.zip?1:r.s.sr/buf.sampleRate);
+  let last=b;const lfo=(o,f)=>{if(!f)return null;const x=ctx.createOscillator();x.type="triangle";x.frequency.value=o.hz;x.start(T+(o.del>.0011?o.del:0));src.push(x);return x},to=(x,pm,k)=>{if(!x||!k)return;const y=ctx.createGain();y.gain.value=k;x.connect(y);y.connect(pm);nodes.push(y)};
+  let head=null;const ml=lfo(q.ml,q.ml.p||q.ml.f||q.ml.v),vl=lfo(q.vl,q.vl.p),rel=[];to(ml,b.detune,q.ml.p);to(vl,b.detune,q.vl.p);if(q.me.p)rel.push(sfEnv(b.detune,T,q.me.p,q.me));
+  /* 上に動くフィルターもあるので、動きがあれば、いちばん明るいときも通す */
+  if(q.fc<13400||q.q>0||q.ml.f||q.me.f){const f=ctx.createBiquadFilter();f.type="lowpass";for(const k of["frequency","detune","Q"])f[k].automationRate="k-rate";f.frequency.value=Math.min(8.176*2**(q.fc/1200),ctx.sampleRate*.45);f.Q.value=q.q;last.connect(f);last=f;nodes.push(f);to(ml,f.detune,q.ml.f);if(q.me.f)rel.push(sfEnv(f.detune,T,q.me.f,q.me))}
+  head=last===b?g:last;last.connect(g);last=g;g.gain.value=0;const amp=sfEnv(g.gain,T,peak,q.env,true);
+  if(q.ml.v){/* 音量の揺れは dB でまっすぐなので、曲線を通して倍率にする */const s=ctx.createWaveShaper(),c=new Float32Array(257),y=ctx.createGain();for(let i=0;i<257;i++)c[i]=10**(q.ml.v*(i/128-1)/200)-1;s.curve=c;ml.connect(s);s.connect(y.gain);last.connect(y);last=y;nodes.push(s,y)}
+  if(q.pan){const p=ctx.createStereoPanner();p.pan.value=q.pan;last.connect(p);last=p;nodes.push(p)}
+  last.connect(out);for(const k of["rev","cho"])if(q[k]>.0005&&strip?.x?.[k]){const y=ctx.createGain();y.gain.value=q[k];last.connect(y);y.connect(strip.x[k].in);nodes.push(y)}
+  /* くり返しの位置は、音の頭からの秒にする。k は、標本の数が端末の扱える範囲を超えて読み替えたときの倍率 */
+  const base=r.s.zip?0:r.start,k=r.s.zip?1:r.s.sr/buf.sampleRate,rate=b.playbackRate.value,off=r.s.zip?Math.max(0,r.start/r.s.sr):0,ls=(r.ls-base)/r.s.sr*k,le=Math.min((r.le-base)/r.s.sr*k,buf.duration),loop=(r.loop&1)&&le-ls>4/r.s.sr&&ls>=0,st=T+(q.env.del>.0011?q.env.del:0);if(loop){b.loop=true;b.loopStart=ls;b.loopEnd=le}
+  const down=Math.max(0,-q.me.p)+Math.abs(q.ml.p)+Math.abs(q.vl.p),nat=loop?Infinity:st+Math.max(0,buf.duration-off)/rate*2**(down/1200),done=()=>{for(const n of nodes)n.disconnect()};b.start(st,off);b.onended=done;
+  const stop=x=>{for(const s of src)try{s.stop(x)}catch(e){}},vo={end:Math.min(nat,amp.dead),off(x,fast){
+    if(fast&&x<=T){done();vo.end=x;stop(x);return}x=Math.max(x,T+.001);const R=fast?.02:undefined,e=amp.off(x,R);for(const z of rel)z.off(x,R);vo.end=Math.min(nat,Math.max(e,x))+.01;
+    /* 離したらくり返しを抜ける音（種類 3）は、その時刻の位置から終わりまでを、別に鳴らしてつなぐ */
+    if(loop&&r.loop===3&&!fast&&!down&&!q.me.p&&src[0]===b&&x>st){let p=off+(x-st)*rate;if(p>le)p=ls+(p-ls)%(le-ls);const b2=ctx.createBufferSource();b2.buffer=buf;b2.playbackRate.value=rate;b2.connect(head);b2.start(x,p);b.onended=null;b.stop(x);b2.onended=done;src[0]=b2}stop(vo.end)}};
+  if(amp.dead<Infinity)stop(amp.dead+.05);return vo}
 function playNote(ctx,bank,out,inst,note,vel,t,strip){
   if(!inst)return NOV;
   if(inst.kind==="synth")return synthVoice(ctx,bank,out,inst,note,vel,t);
@@ -1126,6 +1202,10 @@ function playNote(ctx,bank,out,inst,note,vel,t,strip){
     if(strip&&(p===42||p===46)){if(strip.hat&&strip.hat.t<t)strip.hat.v.off(t,true);strip.hat={v,t}}return v}
   if(inst.kind==="sampler"){const buf=bank.audio.get(inst.asset);if(!buf)return NOV;const st=clamp(inst.start,0,.99)*buf.duration;
     return bufVoice(ctx,out,{buf,rate:2**((note-inst.root+inst.tune/100)/12),gain:.7*dbGain(inst.gain)*(vel/127)**1.5,a:inst.a,d:inst.d,s:inst.s,r:inst.r,cut:inst.cut>=19900?0:inst.cut,offset:st,loop:inst.loop?[st,buf.duration]:null},t)}
+  if(inst.kind==="sf2"&&inst.v===2){const rs=bank.sfRegions(inst.asset,inst.bank,inst.prog,2);if(!rs)return NOV;const vs=[],cc={1:inst.mw||0,91:inst.rv||0,93:inst.ch||0},gain=.5*dbGain(inst.gain||0),V=Math.round(vel);
+    for(const r of rs){if(note<r.k0||note>r.k1||V<r.v0||V>r.v1)continue;const buf=bank.sfSample(ctx,inst.asset,r,true);if(!buf)continue;const v=sfPlay(ctx,out,buf,r,Core.sfVoice(r,note,V,cc),gain,t,strip);
+      if(r.excl&&strip){strip.ex??=new Map();const o=strip.ex.get(r.excl);if(o&&o.t<t)for(const x of o.v)x.off(t,true);if(!o||o.t<t)strip.ex.set(r.excl,{t,v:[v]});else o.v.push(v)}vs.push(v)}
+    return vs.length?{get end(){return Math.max(...vs.map(v=>v.end))},off(x,f){vs.forEach(v=>v.off(x,f))}}:NOV}
   if(inst.kind==="sf2"){const rs=bank.sfRegions(inst.asset,inst.bank,inst.prog);if(!rs)return NOV;const vs=[];
     for(const r of rs){if(note<r.k0||note>r.k1||vel<r.v0||vel>r.v1)continue;const buf=bank.sfSample(ctx,inst.asset,r);if(!buf)continue;
       const cents=(note-r.root)*r.scale+r.tune,lp=(r.loop&1)&&r.le-r.ls>4&&r.ls>=r.start?[(r.ls-r.start)/buf.sampleRate,(r.le-r.start)/buf.sampleRate]:null;
@@ -1281,6 +1361,7 @@ class Player{
   update(){for(const k of new Set(this.p.tracks.filter(t=>t.type==="drum").map(t=>t.inst.kit)))this.bank.warm(k);const a=this.asig;this.ev=compile(this.p);const au=this.ev.filter(e=>e.k==="a");this.asig=JSON.stringify([tkey(this.p),au.map(e=>[e.tr,e.c,this.bank.clip(e.c).ok])]);this.live();
     /* 伸縮の計算が終わったら、できた音に替える */
     for(const e of au){const j=this.bank.prep(e.c);if(j&&!j.told){j.told=true;j.then(()=>{if(this.p){this.update();this.onready()}},x=>console.error(x))}}
+    for(const t of this.p.tracks){const j=this.bank.prepSf(t.inst);if(j&&!j.told){j.told=true;j.then(()=>{if(this.p)this.onready()},x=>console.error(x))}}
     if(this.playing&&a!==this.asig)this.reseek(this.now())}
   live(){if(this.g)this.g.sync(this.p,this.playing?null:this.pos,bpmAt(this.p,this.playing?this.now():this.pos))}
   /* 位置を動かしたとき。止まっている間のオートメーションの値を合わせる */
@@ -1324,9 +1405,9 @@ class Player{
   note(tid,p,v=96){const c=this.ready(),s=this.g.strips.get(tid);if(!s)return NOV;const vo=playNote(c,this.bank,s.in,s.inst,p,v,c.currentTime+.003,s);this.hold(vo);return{off:()=>vo.off(c.currentTime+.003)}}
   blip(tid,p,v=96,sec=.18){const n=this.note(tid,p,v);setTimeout(()=>n.off(),sec*1000)}
   /* ライブラリの試し弾き：[待ち, 高さ, 強さ, 長さ] の並び */
-  audition(inst,seq){const c=this.ready();this.hush();this.pv.sync(FX(),120);this.pvs=seq.map(([w,p,v,d])=>{const t=c.currentTime+.03+w,x=playNote(c,this.bank,this.pv.in,inst,p,v,t,this.pv);x.off(t+d);return x})}
+  audition(inst,seq){const c=this.ready();this.hush();const j=this.bank.prepSf(inst);if(j){const n=this.pvn;j.then(()=>{if(this.pvn===n)this.audition(inst,seq)});return}this.pv.sync(FX(),120);this.pvs=seq.map(([w,p,v,d])=>{const t=c.currentTime+.03+w,x=playNote(c,this.bank,this.pv.in,inst,p,v,t,this.pv);x.off(t+d);return x})}
   sample(id){const c=this.ready(),b=this.bank.audio.get(id);this.hush();this.pv.sync(FX(),120);if(b)this.pvs=[playClip(c,this.bank,this.pv,{asset:id,off:0,dur:b.duration,gain:-3},0,c.currentTime+.02)]}
-  hush(){if(this.pvs)for(const v of this.pvs)v.off(this.ctx.currentTime+.005,true);this.pvs=null}
+  hush(){this.pvn=(this.pvn||0)+1;if(this.pvs)for(const v of this.pvs)v.off(this.ctx.currentTime+.005,true);this.pvs=null}
 }
 
 /* ---------- 書き出し用の音を作る ---------- */
@@ -1334,7 +1415,7 @@ class Player{
 /* only はトラックかバスの ID。その 1 本だけを鳴らす。raw はマスターを通さない */
 async function render(p,bank,{from=0,to,tail=2,sr=44100,progress=()=>{},signal,only=null,raw=false}={}){
   await bank.prepAll(p);await measure(sr);
-  const S0=secAt(p,from),len=secAt(p,to)-S0+tail,ctx=new OfflineAudioContext(2,Math.max(1,Math.ceil(len*sr)),sr),b=new Bank();b.audio=bank.audio;b.str=bank.str;b.sf=bank.sf;b.ir=bank.ir;b.drum=bank.drum;b.sfb=bank.sfb;
+  const S0=secAt(p,from),len=secAt(p,to)-S0+tail,ctx=new OfflineAudioContext(2,Math.max(1,Math.ceil(len*sr)),sr),b=new Bank();b.audio=bank.audio;b.str=bank.str;b.sf=bank.sf;b.ir=bank.ir;b.drum=bank.drum;b.sfb=bank.sfb;b.sfz=bank.sfz;
   const g=new Graph(ctx,b,false,raw,only);g.sync(p,from);g.phase(p,p,from,0);const ev=compile(p).filter(e=>g.strips.has(e.tr)&&e.t<to&&(e.k==="a"?e.t+e.d>from+1:e.t>=from-.5)),at=t=>secAt(p,t)-S0,lim=at(to);let i=0;g.run(p,p,from,to,at);
   const put=until=>{for(;i<ev.length;i++){const e=ev[i],t=Math.max(0,at(e.t));if(t>=until)break;const s=g.strips.get(e.tr);
     if(e.k==="a")playClip(ctx,b,s,e.c,Math.max(0,-at(e.t)),t,lim);else playNote(ctx,b,s.in,s.inst,e.p,e.v,t,s).off(Math.min(at(e.t+e.d),lim))}};
@@ -2181,8 +2262,9 @@ function instSec(t){
     slot.addEventListener("dragover",e=>{if(DRAG&&DRAG.k==="sample"||e.dataTransfer.types.includes("Files")){e.preventDefault();slot.classList.add("over")}});slot.addEventListener("dragleave",()=>slot.classList.remove("over"));slot.addEventListener("drop",async e=>{e.preventDefault();slot.classList.remove("over");if(DRAG){const d=DRAG;DRAG=null;useSample(t,d.id);return}e.stopPropagation();hideDrop();const f=[...e.dataTransfer.files][0],id=f&&await addAudio(f);if(id)useSample(t,id)});
     return[section("smp","サンプラー","Sampler",[slot,flab("素材",select([["","選んでください"],...aud.map(([k,a])=>[k,a.name])],i.asset||"",v=>{i.asset=v||null;commit("サンプラーの素材")},"素材")),slider("元の高さ",{get:()=>i.root,set:v=>i.root=v,min:0,max:127,def:60,fmt:noteName,live}),s("tune","調律",-100,100,{d:0,fmt:v=>signed(v)}),s("start","始まり",0,.99,{d:0,step:.01,fmt:v=>pct(v*100)}),(()=>{const c=el(`<div class="chips"></div>`);c.append(tchip("くり返し",i.loop,v=>{i.loop=v;commit("くり返し："+(v?"オン":"オフ"))}));return c})()],{open:true}),
       section("smpe","音量と明るさ","Envelope",[time("a","アタック",6,.002),time("d","ディケイ",6,.1),s("s","サステイン",0,1,{d:1,step:.01,fmt:v=>pct(v*100)}),time("r","リリース",6,.15),s("cut","ローパス",100,20000,{log:true,d:20000,fmt:v=>v>=19900?"切":hz(v)}),s("gain","音源の音量",-24,12,{d:0,step:.5,fmt:dbs})])]}
-  if(i.kind==="sf2"){const f=player.bank.sf.get(i.asset);i.gain??=0;if(!f)return[section("sf","SoundFont","SF2",[el(`<p class="empty">素材が見つかりません</p>`)],{open:true})];const cur=i.bank+":"+i.prog;
-    return[section("sf","SoundFont","SF2",[kv([["ファイル",P.assets[i.asset]?.name||""]]),flab("音色",select(f.presets.map(p=>[p.bank+":"+p.prog,`${p.bank}:${p.prog} ${p.name}`]),cur,v=>{[i.bank,i.prog]=v.split(":").map(Number);commit("音色 "+(f.presets.find(p=>p.bank===i.bank&&p.prog===i.prog)?.name||""))},"音色")),s("gain","音源の音量",-24,12,{d:0,step:.5,fmt:dbs})],{open:true})]}
+  if(i.kind==="sf2"){const f=player.bank.sf.get(i.asset);i.gain??=0;if(!f)return[section("sf","SoundFont","SF2",[el(`<p class="empty">素材が見つかりません</p>`)],{open:true})];const cur=i.bank+":"+i.prog,cc=(k,l,title)=>slider(l,{get:()=>i[k]||0,set:v=>{if(v)i[k]=v;else delete i[k];sfWire(t)},min:0,max:127,def:0,fmt:v=>Math.round(v)+"",live,title:title+"。ダブルクリックで初期値に戻す"});
+    return[section("sf","SoundFont","SF2",[kv([["ファイル",P.assets[i.asset]?.name||""]]),flab("音色",select(f.presets.map(p=>[p.bank+":"+p.prog,`${p.bank}:${p.prog} ${p.name}`]),cur,v=>{[i.bank,i.prog]=v.split(":").map(Number);sfWire(t);commit("音色 "+(f.presets.find(p=>p.bank===i.bank&&p.prog===i.prog)?.name||""))},"音色")),s("gain","音源の音量",-24,12,{d:0,step:.5,fmt:dbs}),...(i.v===2?[cc("mw","モジュレーション","音の揺れ（ビブラート）など、音色がモジュレーションホイールに割り当てた変化の量"),cc("rv","リバーブ","リターンの「リバーブ」へ送る量。0 でも、音色が決めた分は送る"),cc("ch","コーラス","リターンの「コーラス」へ送る量。0 でも、音色が決めた分は送る")]:[]),
+      ...(f.sf3?[]:[flab("鳴らし方",chips([[2,"SoundFont どおり"],[1,"前の版と同じ"]],i.v||1,v=>{if(v===2)i.v=2;else delete i.v;sfWire(t);commit("鳴らし方");renderIns(true)},"鳴らし方"))])],{open:true})]}
   return[]}
 async function savePreset(i){const n=await askName("音色を保存",i.preset||"音色");if(!n)return;const l=store.get("presets",[]).filter(x=>x.name!==n);l.push({name:n,inst:{...i,preset:n}});store.set("presets",l);renderLib();toast(`「${n}」を保存しました`)}
 
@@ -2194,8 +2276,16 @@ const row=(ic,name,mt,{play,add,drag:d,rm,rmT="外す"})=>{const r=el(`<div clas
   r.addEventListener("click",e=>{if(!e.target.closest("button"))play&&play()});r.addEventListener("dblclick",e=>{if(!e.target.closest("button"))add()});r.addEventListener("keydown",e=>{if(e.target!==r)return;if(e.key==="Enter"){e.preventDefault();add()}else if(e.key===" "){e.preventDefault();e.stopPropagation();play&&play()}});
   r.addEventListener("dragstart",e=>{DRAG=d;e.dataTransfer.setData("text/plain",name);e.dataTransfer.effectAllowed="copy"});r.addEventListener("dragend",()=>{DRAG=null;if(A.ghost){A.ghost=null;drawArr()}});return r};
 const AUD={ベース:[[0,36,105,.35],[.4,36,90,.15],[.6,43,100,.4]],パッド:[[0,53,90,1.8],[0,57,90,1.8],[0,60,90,1.8]],効果:[[0,60,100,2]],drum:[[0,36,115,.2],[.2,42,80,.2],[.4,38,110,.2],[.6,42,80,.2],[.8,36,100,.2],[.9,36,100,.2],[1,46,90,.2],[1.2,38,115,.2]]},CHORD=[[0,60,96,.5],[.18,64,92,.5],[.36,67,96,.7]];
-function setInst(t,inst){const drum=inst.kind==="drum";if(t.type==="audio")return toast("楽器のトラックに落としてください");if(drum!==(t.type==="drum")&&!(inst.kind==="sf2"))return toast(drum?"ドラムのトラックに落としてください":"楽器のトラックに落としてください");t.inst=clone(inst);S.track=t.id;commit("音色 "+instName(inst))}
-function addInst(inst,name){const drum=inst.kind==="drum";addTrack(drum?"drum":"midi",{inst:clone(inst),name:uniq(name)})}
+function setInst(t,inst){const drum=inst.kind==="drum";if(t.type==="audio")return toast("楽器のトラックに落としてください");if(drum!==(t.type==="drum")&&!(inst.kind==="sf2"))return toast(drum?"ドラムのトラックに落としてください":"楽器のトラックに落としてください");t.inst=clone(inst);sfWire(t);S.track=t.id;commit("音色 "+instName(inst))}
+/* SoundFont の音色が決めたリバーブとコーラスの送りを、リターンにつなぐ。リターンがなければ作る */
+function sfWire(t){
+  const i=t.inst,on=i?.kind==="sf2"&&i.v===2,p=on&&player.bank.sf.get(i.asset)?.presets.find(p=>p.bank===i.bank&&p.prog===i.prog),made=[];
+  if(!on){if((t.sends||[]).some(q=>q.tap==="rev"||q.tap==="cho")){t.sends=t.sends.filter(q=>q.tap!=="rev"&&q.tap!=="cho");C.tidyBuses(P)}return}
+  for(const[k,n]of[["rev","rv"],["cho","ch"]]){if(!(p?.wet?.[k]||i[n]>0)||(t.sends||[]).some(q=>q.tap===k))continue;let b=(P.buses||[]).find(b=>b.role===k);if(!b){b=newBus("ret",k,{role:k});(P.buses??=[]).push(b);made.push(b.name)}(t.sends??=[]).push({to:b.id,amt:0,tap:k})}
+  if(made.length)toast($t`音色の響きのために、リターン「${made.join("」「")}」をミキサーに足しました`)}
+const sfInst=(id,p)=>({kind:"sf2",...(P.assets[id]?.v===2?{v:2}:{}),asset:id,bank:p.bank,prog:p.prog,gain:0});
+player.bank.onbad=(id,all)=>toast($t`「${P?.assets[id]?.name||"SoundFont"}」${all?"の圧縮された音を、このブラウザでは読めませんでした（.sf2 なら読めます）":"に、壊れていて鳴らない音があります"}`,true);
+function addInst(inst,name){const drum=inst.kind==="drum",t=addTrack(drum?"drum":"midi",{inst:clone(inst),name:uniq(name)},null);sfWire(t);commit("トラックを追加");ascr.scrollTop=1e6}
 function renderLib(){
   tabs($("#ltabs"),[["inst","音源"],["smp","サンプル"],["tpl","ひな形"]],UI.ltab,k=>{UI.ltab=k;saveUI();$("#lib").scrollTop=0;renderLib()});
   const box=$("#lib"),q=$("#find").value.trim().toLowerCase(),hit=n=>!q||n.toLowerCase().includes(q),a=[],w=el(`<div class="accs"></div>`);let n=0;
@@ -2204,9 +2294,9 @@ function renderLib(){
     for(const c of cats)sec(c,c,EN[c],E.PRESETS.filter(p=>p.cat===c&&hit(p.name)).map(p=>row("wave",p.name,"",{play:()=>player.audition(p.inst,AUD[c]||CHORD),add:()=>addInst(p.inst,p.name),drag:{k:"inst",inst:p.inst}})),c==="鍵盤"||c==="ベース");
     sec("drum","ドラムキット","Drums",Object.entries(C.KITS).filter(k=>hit(k[1])).map(([k,nm])=>row("drum",nm,"",{play:()=>player.audition(E.drumInst(k),AUD.drum),add:()=>addInst(E.drumInst(k),nm),drag:{k:"inst",inst:E.drumInst(k)}})),true);
     sec("smp","サンプラー","Sampler",hit("サンプラー")?[row("audio","空のサンプラー","",{add:()=>addInst(E.samplerInst(null),"サンプラー"),drag:{k:"inst",inst:E.samplerInst(null)}})]:[]);
-    for(const[id,as]of Object.entries(P.assets)){if(as.kind!=="sf2")continue;const f=player.bank.sf.get(id);const pr=f?f.presets.filter(p=>hit(p.name)):[];sec("sf"+id,as.name,"SF2",pr.slice(0,400).map(p=>{const inst={kind:"sf2",asset:id,bank:p.bank,prog:p.prog,gain:0};return row("font",p.name,p.bank+":"+p.prog,{play:()=>player.audition(inst,p.bank===128?AUD.drum:CHORD),add:()=>addInst(inst,p.name),drag:{k:"inst",inst}})}))}
+    for(const[id,as]of Object.entries(P.assets)){if(as.kind!=="sf2")continue;const f=player.bank.sf.get(id);const pr=f?f.presets.filter(p=>hit(p.name)):[];sec("sf"+id,as.name,"SF2",pr.slice(0,400).map(p=>{const inst=sfInst(id,p);return row("font",p.name,p.bank+":"+p.prog,{play:()=>player.audition(inst,p.bank===128?AUD.drum:CHORD),add:()=>addInst(inst,p.name),drag:{k:"inst",inst}})}))}
     const mine=store.get("presets",[]).filter(p=>hit(p.name));if(mine.length)sec("mine","保存した音色","Saved",mine.map(p=>row("wave",p.name,"",{play:()=>player.audition(p.inst,CHORD),add:()=>addInst(p.inst,p.name),drag:{k:"inst",inst:p.inst},rm:()=>{store.set("presets",store.get("presets",[]).filter(x=>x.name!==p.name));renderLib()},rmT:"削除"})),true);
-    if(!q)w.append(el(`<p class="hint" style="padding:12px 0">SoundFont（.sf2）を読み込むと、ここに音色が並びます。</p>`))}
+    if(!q)w.append(el(`<p class="hint" style="padding:12px 0">SoundFont（.sf2・.sf3）を読み込むと、ここに音色が並びます。</p>`))}
   else if(UI.ltab==="smp"){const l=Object.entries(P.assets).filter(([,x])=>x.kind==="audio"&&hit(x.name));n=l.length;if(l.length){const d=el(`<div style="padding-top:8px"></div>`);d.append(...l.map(([id,x])=>row("audio",x.name,C.timeText(x.dur||0).slice(0,5),{play:()=>player.sample(id),add:()=>placeAudio(id),drag:{k:"sample",id},rm:()=>rmAsset(id)})));w=null;a.push(d)}else if(!q){a.push(el(`<p class="empty">WAV・MP3・OGG を<br>ここにドロップするか、<br>「読み込む」から選んでください</p>`),(()=>{const d=el(`<div style="text-align:center"></div>`);d.append(tbtn("読み込む",()=>$("#fimp").click()));return d})());n=1}}
   else{sec("rh","リズム","Rhythm",C.RHYTHMS.map((r,i)=>[r,i]).filter(([r])=>hit(r[0])).map(([r,i])=>row("drum",r[0],"",{play:()=>player.audition(E.drumInst("std"),C.rhythmNotes(r).map(x=>[C.swingAt(x.t,r[2]||0)/PPQ*60/P.bpm,x.p,x.v,.2])),add:()=>placeRhythm(i),drag:{k:"rh",i}})),true);
     sec("pr","コード進行","Chords",C.PROGS.map((r,i)=>[r,i]).filter(([r])=>hit(r[0])).map(([r,i])=>row("chord",r[0],r[1].length+" 小節",{play:()=>player.audition(E.synth("エレピ"),C.progNotes(r,keyRoot(),480).map(x=>[x.t/PPQ*.55,x.p,x.v,.5])),add:()=>placeProg(i),drag:{k:"pr",i}})),true)}
@@ -2246,7 +2336,8 @@ async function busy(fn,text="読み込み中…"){let b=null;const t=setTimeout(
 const BLOB=new Map();
 async function keepAsset(id,blob){BLOB.set(id,blob);try{await DB.put("assets",{id,blob,t:Date.now()})}catch(e){console.error(e);DB.ok=false;state("ng");toast("素材を保存できませんでした（「ファイルに保存」で残してください）",true)}}
 async function addAudio(f){try{const blob=new Blob([await f.arrayBuffer()],{type:f.type}),b=await decode(blob),id=uid();player.bank.audio.set(id,b);P.assets[id]={name:f.name,kind:"audio",size:f.size,dur:b.duration};await keepAsset(id,blob);return id}catch(e){console.error(e);toast(`「${f.name}」を読み込めませんでした（対応していない形式です）`,true);return null}}
-async function addSf2(f){try{const blob=new Blob([await f.arrayBuffer()]),s=C.parseSf2(await blob.arrayBuffer()),id=uid();player.bank.sf.set(id,s);P.assets[id]={name:f.name,kind:"sf2",size:f.size,dur:0};await keepAsset(id,blob);UI.ltab="inst";UI.acc["lib-sf"+id]=true;return s.presets.length}catch(e){console.error(e);toast(`「${f.name}」を読み込めませんでした（${/[ぁ-ん]/.test(e.message)?e.message:"ファイルが壊れています"}）`,true);return null}}
+/* v: 2 は、新しい鳴らし方で使う印。印のない SoundFont は、前の版で読み込んだもの */
+async function addSf2(f){try{const blob=new Blob([await f.arrayBuffer()]),s=C.parseSf2(await blob.arrayBuffer()),id=uid();player.bank.sf.set(id,s);P.assets[id]={name:f.name,kind:"sf2",v:2,size:f.size,dur:0};if(s.bad)toast($t`${s.bad} 個の音色は、壊れているため読み込みませんでした`,true);await keepAsset(id,blob);UI.ltab="inst";UI.acc["lib-sf"+id]=true;return s.presets.length}catch(e){console.error(e);toast(`「${f.name}」を読み込めませんでした（${/[ぁ-ん]/.test(e.message)?e.message:"ファイルが壊れています"}）`,true);return null}}
 function midiTracks(m){return m.tracks.map(x=>{const drum=x.ch===9,inst=drum?E.drumInst():E.gmPreset(x.prog),end=Math.max(...x.notes.map(n=>n.t+n.d)),c=newClip(0,Math.max(C.barNo(P,1).t,C.barCeil(P,end)),{notes:x.notes});const t=newTrack(drum?"drum":"midi",{inst,vol:x.vol===null?0:+C.gainDb((x.vol/100)**2).toFixed(1),pan:x.pan===null?0:clamp(Math.round((x.pan-64)/.63),-100,100)});t.vol=Math.min(6,t.vol);t.name=uniq(x.name||(drum?"ドラム":inst.preset));t.clips=[c];P.tracks.push(t);return t})}
 /* 開いている作品に足すときは、作品のテンポと拍子を使う */
 const midiNote=m=>{const w=[m.tempoChanges&&"テンポ",m.sigChanges&&"拍子"].filter(Boolean).join("と");if(w)toast(`${w}は、この作品のものを使います（途中の変更も読み込むには、起動画面から開いてください）`)};
@@ -2273,13 +2364,13 @@ function normal(p){
   const q={...D,...p,id:okId(p.id),name:String(p.name||"無題").slice(0,80),bpm:num(p.bpm,120,20,300),sig:SIGS.includes((p.sig||[]).join("/"))?p.sig:[4,4],key:{root:num(p.key?.root,0,0,11)|0,scale:C.SCALES[p.key?.scale]?p.key.scale:"none"},tempos:undefined,sigs:undefined,loop:{on:!!p.loop?.on,start:num(p.loop?.start,0,0),end:num(p.loop?.end,1920,0)},metro:{...D.metro,...p.metro},master:{vol:num(p.master?.vol,0,-60,6),fx:fx(p.master?.fx),...auto(p.master)},assets:{}};
   const arr=a=>Array.isArray(a)?a:[],T=arr(p.tempos).map(x=>({t:Math.round(num(x?.t,0,0)),bpm:num(x?.bpm,120,20,300),...(x?.ramp?{ramp:true}:{})})).filter(x=>x.t>0).sort((a,b)=>a.t-b.t).filter((x,i,l)=>!i||x.t>l[i-1].t).slice(0,4000),G=arr(p.sigs).filter(x=>x&&x.bar>0&&SIGS.includes((x.sig||[]).join("/"))).map(x=>({bar:Math.round(x.bar),sig:x.sig})).sort((a,b)=>a.bar-b.bar).filter((x,i,l)=>!i||x.bar>l[i-1].bar);
   delete q.tempos;delete q.sigs;if(T.length)q.tempos=T;if(G.length)q.sigs=G;
-  for(const k in p.assets||{})if(/^[\w-]+$/.test(k))q.assets[k]={name:String(p.assets[k].name),kind:["sf2","video"].includes(p.assets[k].kind)?p.assets[k].kind:"audio",size:num(p.assets[k].size,0),dur:num(p.assets[k].dur,0)};
+  for(const k in p.assets||{})if(/^[\w-]+$/.test(k))q.assets[k]={name:String(p.assets[k].name),kind:["sf2","video"].includes(p.assets[k].kind)?p.assets[k].kind:"audio",...(p.assets[k].kind==="sf2"&&p.assets[k].v===2?{v:2}:{}),size:num(p.assets[k].size,0),dur:num(p.assets[k].dur,0)};
   /* 出力先と送り。相手がないものと輪になるものは、下の tidyBuses で外す */
   const wire=x=>({...(typeof x.out==="string"&&x.out?{out:x.out}:{}),...(Array.isArray(x.sends)&&x.sends.length?{sends:x.sends.filter(s=>s&&typeof s.to==="string").slice(0,64).map(s=>({to:s.to,amt:num(s.amt,-12,-60,6),...(["pre","rev","cho"].includes(s.tap)?{tap:s.tap}:{})}))}:{})});
   delete q.buses;if(Array.isArray(p.buses)&&p.buses.length)q.buses=p.buses.filter(b=>b&&b.kind in BKIND).slice(0,64).map(b=>({id:okId(b.id),name:String(b.name||BKIND[b.kind][0]).slice(0,80),kind:b.kind,...(b.role==="rev"||b.role==="cho"?{role:b.role}:{}),vol:num(b.vol,0,-60,6),pan:num(b.pan,0,-100,100),mute:!!b.mute,solo:!!b.solo,fx:fx(b.fx),...auto(b),...wire(b)}));
   const V=p.video;if(V&&q.assets[V.asset]?.kind==="video")q.video={asset:V.asset,key:String(V.key||""),name:String(V.name||""),dur:num(V.dur,0,0,36e3),marks:(Array.isArray(V.marks)?V.marks:[]).slice(0,2000).map(m=>({t:num(m.t,0,0),name:String(m.name||"").slice(0,60)}))};else delete q.video;
   q.links=(Array.isArray(p.links)?p.links:[]).filter(l=>l&&typeof l.key==="string"&&l.base).slice(0,50);if(!q.links.length)delete q.links;const src=x=>x.src&&typeof x.src.k==="string"&&typeof x.src.id==="string"?{src:{k:x.src.k,id:x.src.id,...(x.src.name?{name:String(x.src.name)}:{})}}:{};
-  q.tracks=p.tracks.map(t=>{const type=TNAMES[t.type]?t.type:"midi";let inst=type==="audio"?null:t.inst||{};if(inst){if(inst.kind==="synth")inst={...E.SYN,...inst};else if(inst.kind==="sampler")inst={...E.samplerInst(null),...inst};else if(inst.kind==="drum")inst={kind:"drum",kit:C.KITS[inst.kit]?inst.kit:"std",pads:inst.pads||{}};else if(inst.kind!=="sf2")inst=type==="drum"?E.drumInst():E.synth("エレピ")}
+  q.tracks=p.tracks.map(t=>{const type=TNAMES[t.type]?t.type:"midi";let inst=type==="audio"?null:t.inst||{};if(inst){if(inst.kind==="synth")inst={...E.SYN,...inst};else if(inst.kind==="sampler")inst={...E.samplerInst(null),...inst};else if(inst.kind==="drum")inst={kind:"drum",kit:C.KITS[inst.kit]?inst.kit:"std",pads:inst.pads||{}};else if(inst.kind==="sf2"){const o={kind:"sf2",...(inst.v===2?{v:2}:{}),asset:inst.asset,bank:num(inst.bank,0,0,65535)|0,prog:num(inst.prog,0,0,65535)|0,gain:num(inst.gain,0,-60,24)};if(inst.v===2)for(const k of["mw","rv","ch"])if(inst[k])o[k]=num(inst[k],0,0,127);inst=o}else inst=type==="drum"?E.drumInst():E.synth("エレピ")}
     return{id:okId(t.id),name:String(t.name||TNAMES[type]),type,inst,vol:num(t.vol,0,-60,6),pan:num(t.pan,0,-100,100),mute:!!t.mute,solo:!!t.solo,fx:fx(t.fx),...auto(t),...wire(t),...src(t),clips:(t.clips||[]).filter(c=>(c.kind==="audio")===(type==="audio")).map(c=>c.kind==="audio"?{id:okId(c.id),kind:"audio",name:String(c.name||""),start:num(c.start,0,0),asset:c.asset,off:num(c.off,0,0),dur:num(c.dur,1,.01),gain:num(c.gain,0),fi:num(c.fi,0,0),fo:num(c.fo,0,0),...(c.st&&c.st!==1?{st:num(c.st,1,.25,4)}:{}),...(c.sh?{sh:num(c.sh,0,-12,12)}:{}),...(c.sb?{sb:num(c.sb,120,1,2000)}:{})}:{id:okId(c.id),kind:"notes",name:String(c.name||""),start:num(c.start,0,0),len:num(c.len,1920,1),off:num(c.off,0,0),loop:num(c.loop,0,0),swing:num(c.swing,0,0,100),...src(c),...(typeof c.of==="string"?{of:c.of}:{}),notes:(c.notes||[]).map(n=>({id:okId(n.id),p:num(n.p,60,0,127)|0,t:num(n.t,0,0),d:num(n.d,120,1),v:num(n.v,96,1,127),...(Number.isInteger(n.s)?{s:n.s}:{})}))})}});
   if(q.buses||q.tracks.some(t=>t.out||t.sends))C.tidyBuses(q);return q}
 

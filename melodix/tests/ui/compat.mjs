@@ -17,10 +17,15 @@ export default {
   async 以前の作品が同じ音(R, open) {
     const a = await ready(open, '/__base/melodix/');
     await load(a); const b = await ready(open); await load(b);
-    for (const k of ['fx', 'fx ディレイなし', 'auto', 'audio', 'demo', 'demo ディレイなし']) {
+    for (const k of ['fx ディレイなし', 'auto', 'audio', 'demo ディレイなし']) {
       let ta = 1e9, tb = 1e9; for (let i = 0; i < (k.startsWith('demo') ? 1 : 2); i++) { ta = Math.min(ta, await a.ev(k => X.take(k), k)); tb = Math.min(tb, await b.ev(k => X.take(k), k)); }
       const x = await send(a, k), y = await send(b, k);
-      for (const c of [0, 1]) { const u = f32(x[c]), v = f32(y[c]), d = far(u, v), loose = k === 'fx' || k === 'demo'; R.is(`${k} の${c ? '右' : '左'}が同じ`, u.length === v.length && (loose ? levels(u, v) < .3 : d.top < 1e-4 && d.rel < 1e-4), [d, levels(u, v)]); if (!c) R.note(`${k}：差の最大 ${d.top.toExponential(1)}、書き出し 前 ${Math.round(ta)} ms・今 ${Math.round(tb)} ms`); }
+      for (const c of [0, 1]) { const u = f32(x[c]), v = f32(y[c]), d = far(u, v); R.is(`${k} の${c ? '右' : '左'}が同じ`, u.length === v.length && d.top < 1e-4 && d.rel < 1e-4, d); if (!c) R.note(`${k}：差の最大 ${d.top.toExponential(1)}、書き出し 前 ${Math.round(ta)} ms・今 ${Math.round(tb)} ms`); }
+    }
+    // 左右交互のディレイが入ったものは、前の版を何度か書き出して揺れる幅を測り、今の版がその幅の中にあるかを見る
+    for (const k of ['fx', 'demo']) {
+      const L = []; for (let i = 0; i < 5; i++) { await a.ev(k => X.take(k), k); L.push((await send(a, k)).map(f32)); } await b.ev(k => X.take(k), k); const y = (await send(b, k)).map(f32);
+      for (const c of [0, 1]) { let wide = 0; for (const p of L) for (const q of L) wide = Math.max(wide, levels(p[c], q[c])); const near = Math.min(...L.map(p => levels(p[c], y[c]))); R.is(`${k} の${c ? '右' : '左'}が、前の版の揺れの中にある`, y[c].length === L[0][c].length && near <= Math.max(wide, .05), [near, wide]); if (!c) R.note(`${k}：前の版どうしの違い ${wide.toFixed(3)} dB、今の版との違い ${near.toFixed(3)} dB`); }
     }
   },
 };

@@ -237,3 +237,38 @@ test("バス：輪になるつなぎ方を見分け、ファイルにあれば�
   q.buses[0].out = "T"; q.buses.push(BUS("T", "bus")); C.removeBus(q, "B"); assert.equal(q.tracks[0].out, "T"); C.removeBus(q, "R"); assert.ok(!q.tracks[0].sends && !q.tracks[0].auto); C.removeBus(q, "T"); C.removeBus(q, "Q"); assert.ok(!q.buses && !q.tracks[0].out && !q.tracks[2].sends);
   const self = { tracks: [TR("a")], buses: [BUS("B", "bus", { out: "B" }), BUS("R", "ret", { sends: [to("R")] })] }; C.tidyBuses(self); assert.ok(!self.buses[0].out && !self.buses[1].sends);
 });
+
+/* ---------- SoundFont の新しい鳴らし方 ---------- */
+const { makeFont } = await import("./util.mjs"), SINE = { name: "s", pcm: Int16Array.from({ length: 1000 }, (_, i) => Math.sin(i / 100 * 2 * Math.PI) * 20000), sr: 44100, ls: 100, le: 900, root: 69 };
+const font = (inst, preset = [], m = [], pm = []) => C.parseSf2(makeFont({ samples: [SINE], insts: [{ name: "i", zones: [{ g: [...inst, [53, 0]], m }] }], presets: [{ name: "p", prog: 0, bank: 0, zones: [{ g: [...preset, [41, 0]], m: pm }] }] }));
+const voice = (f, key = 69, vel = 127, cc) => C.sfVoice(f.zonesOf(f.presets[0])[0], key, vel, cc);
+test("SoundFont：初めからあるモジュレーター", () => {
+  const f = font([]), v = voice(f), h = voice(f, 69, 64); near(v.att, 0, 1e-9); /* 強さ 64 で −11.9 dB（強さの 2 乗） */ near(10 ** (-h.att / 200), (64 / 127) ** 2, 1e-6);
+  near(v.fc, 13500 - 2400 / 128, 1e-6); near(h.fc, 13500 - 1200, 1e-6); assert.equal(v.pan, 0); assert.equal(v.vl.p, 0); near(voice(f, 69, 100, { 1: 127 }).vl.p, 50 * 127 / 128, 1e-6); assert.deepEqual([v.rev, v.cho], [0, 0]); near(voice(f, 69, 100, { 91: 127 }).rev, .2 * 127 / 128, 1e-6); near(voice(f, 69, 100, { 93: 64 }).cho, .1, 1e-6);
+});
+test("SoundFont：曲線の形", () => {
+  const V = (op, v) => C.modValue(op, 60, v); near(V(0x0002, 64), .5); near(V(0x0102, 64), .5); near(V(0x0202, 0), -1); near(V(0x0202, 96), .5); near(V(0x0302, 96), -.5); assert.equal(V(0x0402, 0), 0); assert.equal(V(0x0402, 127), 1); assert.equal(V(0x0802, 0), 0); near(V(0x0802, 127), 1, 1e-9);
+  assert.ok(V(0x0402, 64) < .2 && V(0x0802, 64) > .8); /* へこんだ曲線と、ふくらんだ曲線 */ assert.deepEqual([V(0x0c02, 63), V(0x0c02, 64), V(0x0d02, 63), V(0x0e02, 10)], [0, 1, 1, -1]); assert.equal(V(0, 5), 1); near(C.modValue(3, 30, 100), 30 / 128);
+});
+test("SoundFont：ファイルのモジュレーターが、初めのものを上書きし、音色の層では足される", () => {
+  /* 強さ → 音量を 0 にし、強さ → フィルターを −1200 にする */
+  const f = font([], [], [[0x0502, 48, 0], [0x0102, 8, -1200]]); near(voice(f, 69, 1).att, 0, 1e-9); near(voice(f, 69, 64).fc, 13500 - 600, 1e-6);
+  const g = font([], [], [[0x0102, 8, -1200]], [[0x0102, 8, -1200], [0x0003, 51, 12]]); near(voice(g, 69, 64).fc, 13500 - 1200, 1e-6); near(voice(g, 64, 100).cents, -500 + 12 * 64 / 128 * 100, 1e-6); /* 鍵盤の高さ → 半音 */
+  /* 元が「なし」のものは、いつも効く。絶対値と、量の元 */ const h = font([], [], [[0, 52, 30], [0x0202, 5, 100, 0, 2], [0x0002, 6, 100, 0x81]]); near(voice(h).cents, 30); near(voice(h, 69, 32).ml.p, 50, 1e-6); near(voice(h, 69, 64, { 1: 64 }).vl.p, 100 * .5 * .5 + 50 * .5, 1e-6);
+});
+test("SoundFont：層の足し算、0.4 倍の減衰、鍵盤で変わる長さ、24bit", () => {
+  const f = font([[48, 100], [43, [0, 80]], [35, 0], [39, 100], [37, 200], [17, -250], [16, 300], [15, 50]], [[48, 50], [17, 100], [16, 100], [51, 1]]), v = voice(f, 48);
+  near(v.att, 60); near(v.pan, -.3); near(v.rev, .4); near(v.cho, .05); near(v.env.s, 200); near(v.env.h, 2 ** (1200 / 1200), 1e-9); near(v.cents, -2100 + 100); assert.deepEqual(f.presets[0].wet, { rev: true, cho: true }); assert.deepEqual(font([]).presets[0].wet, { rev: false, cho: false });
+  const z = C.parseSf2(makeFont({ samples: [{ ...SINE, lo: new Uint8Array(1000).fill(128) }], insts: [{ name: "i", zones: [{ g: [[53, 0]] }] }], presets: [{ name: "p", prog: 0, bank: 0, zones: [{ g: [[41, 0]] }] }] })); near(z.pcm(0, 1, true)[0], 128 / 8388608, 1e-12); assert.equal(z.pcm(0, 1)[0], 0);
+});
+test("SoundFont：全体の設定とモジュレーター、離すとくり返しを抜ける種類", () => {
+  const f = C.parseSf2(makeFont({ samples: [SINE], insts: [{ name: "i", zones: [{ g: [[38, 0], [54, 3]], m: [[0x0502, 48, 0], [0x0002, 5, 10]] }, { g: [[43, [0, 60]], [53, 0]] }, { g: [[43, [61, 127]], [53, 0]], m: [[0x0002, 5, 90]] }] }], presets: [{ name: "p", prog: 0, bank: 0, zones: [{ g: [[41, 0]] }] }] })), L = f.zonesOf(f.presets[0]);
+  assert.equal(L.length, 2); assert.equal(L[0].loop, 3); near(C.sfVoice(L[0], 60, 64).ml.p, 5); near(C.sfVoice(L[1], 70, 64).ml.p, 45); near(C.sfVoice(L[1], 70, 1).att, 0);
+});
+test("SoundFont：壊れたファイルは、理由のある失敗になる", () => {
+  const ok = makeSf2(), bad = f => { const u = ok.slice(); f(u, new DataView(u.buffer)); return u; }, at = id => { for (let i = 0; i < ok.length; i++) if (String.fromCharCode(...ok.subarray(i, i + 4)) === id) return i + 8; };
+  assert.throws(() => C.parseSf2(new Uint8Array(4)), /ではありません/); assert.throws(() => C.parseSf2(ok.slice(0, 200)), /足りません/);
+  assert.throws(() => C.parseSf2(bad((u, d) => { for (let i = at("pbag"); i < at("pbag") + 12; i += 2) d.setUint16(i, 60000, true); })), /[ぁ-ん]/);
+  for (let k = 0; k < 300; k++) { /* どこを壊しても、止まらず、知らない種類の失敗にもならない */ const u = ok.slice(), base = at("phdr") - 20; for (let i = 0; i < 4; i++) u[base + (k * 7919 + i * 104729) % (u.length - base)] = (k * 31 + i * 97) & 255; try { const f = C.parseSf2(u); for (const p of f.presets) { for (const r of f.zonesOf(p)) C.sfVoice(r, 60, 100); f.regions(p); } } catch (e) { assert.ok(/SoundFont|RangeError|Offset/.test(e.message + e.name), String(e)); } }
+  assert.equal(C.oggRate(new Uint8Array([79, 103, 103, 83, ...new Array(22).fill(0), 1, 30, 1, ...new TextEncoder().encode("vorbis"), 0, 0, 0, 0, 1, 0x80, 0xbb, 0, 0, ...new Array(20).fill(0)])), 48000);
+});

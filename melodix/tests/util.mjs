@@ -1,6 +1,6 @@
 // index.html の <script id="core"> を取り出して、Node で使えるようにする
 import fs from "node:fs";
-export { makeSf2 } from "./sf2.mjs";
+export { makeSf2, makeFont } from "./sf2.mjs";
 const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
 export const part = id => html.split(`<script id="${id}">`)[1].split("</script>")[0];
 export const Core = new Function(part("core") + ";return Core")();
