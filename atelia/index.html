@@ -430,6 +430,7 @@ dialog h2{font-size:15px;font-weight:500;letter-spacing:.12em;margin-bottom:20px
 <dialog id="dlg"></dialog>
 <div id="toasts" role="status" aria-live="polite"></div>
 <input type="file" id="fileIn" hidden>
+<script src="../applink.js"></script>
 <script>
 (()=>{'use strict';
 /* =========================================================
@@ -1638,7 +1639,35 @@ const I18N=EN?{
 "言語の切り替え":"Change language",
 "画面を読み込み直して言語を切り替えます。取り消しの履歴は消えます。":"The page will reload to switch languages. Undo history will be lost.",
 "切り替える":"Switch",
-"保存できなかったため、言語を切り替えませんでした":"Couldn't save, so the language wasn't changed"
+"保存できなかったため、言語を切り替えませんでした":"Couldn't save, so the language wasn't changed",
+"moviedit に送る…":"Send to moviedit…",
+"背景":"Background",
+"背景つき":"With background",
+"透明":"Transparent",
+"1 倍":"1x",
+"2 倍":"2x",
+"止める":"Stop",
+"moviedit に渡す素材を作っています":"Preparing the image for moviedit",
+"ブラウザの保存領域が足りません":"Not enough browser storage",
+"大きさか設定を変えてお試しください":"Try a different size or setting",
+"moviedit に渡せませんでした（{}）":"Couldn't send to moviedit ({})",
+"やり直す":"Try again",
+"編集を続ける":"Keep editing",
+"moviedit に移る":"Go to moviedit",
+"開いている moviedit のタブに切り替えてください。":"Switch to the open moviedit tab.",
+"moviedit を開く":"Open moviedit",
+"準備中…":"Preparing…",
+"素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。":"It goes to the media bin. Choose “{} で直す” in moviedit later to come back here and edit it.",
+"送る":"Send",
+"moviedit の「{}」の素材ビンに入りました。":"Added to the media bin of “{}” in moviedit.",
+"送りました。moviedit でプロジェクトを開くか作ると、素材ビンに入ります。":"Sent. Open or create a project in moviedit to add it to the media bin.",
+"編集の依頼が見つかりませんでした。moviedit からもう一度開いてください":"Couldn't find the edit request. Open it again from moviedit",
+"元の作品がこの端末に見つかりませんでした":"Couldn't find the original document on this device",
+"moviedit「{}」の素材":"Media in moviedit “{}”",
+"moviedit に戻す":"Return to moviedit",
+"moviedit に置いた素材を、今の内容に差し替えます":"Replace the media in moviedit with the current version",
+"moviedit の「{}」の素材を差し替えました。":"Updated the media in “{}” in moviedit.",
+"できました。moviedit で「{}」を開くと差し替わります。":"Done. Open “{}” in moviedit to update the media."
 }:{};
 function tr(s){
   if(!EN||typeof s!=='string')return s;
@@ -3985,7 +4014,7 @@ function openKeymap(){
 }
 CMDS.keymap={label:'ショートカットの設定…',key:'Mod+Alt+Shift+K',run:()=>openKeymap()};
 const MENUS=[
-  ['ファイル',['newDoc','open','home','-','save','saveAs','saveTemplate','-','placeImage','export','copyPng']],
+  ['ファイル',['newDoc','open','home','-','save','saveAs','saveTemplate','-','placeImage','export','toMoviedit','copyPng']],
   ['編集',['undo','redo','-','cut','copy','paste','pasteInPlace','dup','del','-',['変形',['distort','perspective','-','resetWarp']]]],
   ['オブジェクト',['group','ungroup','-',['重ね順',['front','forward','backward','back']],['整列',['alignL','alignC','alignR','-','alignT','alignM','alignB','-','distH','distV']],['反転',['flipH','flipV']],'lock','hide','-','makeMask','releaseMask','-',['パス',['toPath','outlineStroke','offsetPath','simplify']],['パスファインダー',['pfUnite','pfMinus','pfIntersect','pfExclude','pfDivide']],['シンボル',['makeSymbol','editSymbol','detachSymbol']],['グラフ',['chartData','chartExpand']],'-','saveStyle','addArtboard']],
   ['書式',['addText',['組み方向',['textH','textV']],'-','bold','italic','underline','-','sizeUp','sizeDown','-','tAlignL','tAlignC','tAlignR','-','outlineText','-','loadFont','localFonts']],
@@ -5159,6 +5188,31 @@ async function doExport(st){
   }catch(err){console.error(err);toast(tr('書き出せませんでした: ')+(err.message||err),true)}
 }
 
+
+/* ---------- moviedit との受け渡し（../applink.js） ---------- */
+const Link=window.AppLink?.ok?window.AppLink:null;
+function startLink(){
+  if(!Link)return;
+  CMDS.toMoviedit={label:'moviedit に送る…',key:'',run:()=>{exitSymbol(true);Link.send()}};
+  Link.init({app:'atelia',slot:'#docName',toast,tr,
+    current:()=>S.doc?{doc:S.doc.id,name:S.doc.name}:null,
+    check:()=>{exitSymbol(true);finishTextEdit();endCrop();return artboards().length?'':'書き出すものがありません'},
+    /* 自動保存の途中なら、終わってから保存し直す */
+    async save(){for(let i=0;i<50&&S.saving;i++)await new Promise(r=>setTimeout(r,100));S.dirty=true;await autosave()},
+    async open(it){if(S.doc?.id===it.doc)return true;const r=await dbGet(it.doc);if(!r)return false;await flushSave();loadDoc(r.doc);return true},
+    options:last=>{const abs=artboards(),cab=currentArtboard()||abs[0];return[
+      ...(abs.length>1?[{k:'ab',label:'アートボード',v:cab.id,list:abs.map(a=>[a.id,a.name])}]:[]),
+      {k:'transparent',label:'背景',v:last.transparent??false,list:[[false,'背景つき'],[true,'透明']]},
+      {k:'scale',label:'倍率',v:last.scale??1,list:[[1,'1 倍'],[2,'2 倍']]}]},
+    async render(q,job){
+      const ab=artboards().find(a=>a.id===(q.sub||q.opts.ab))||(q.sub?null:currentArtboard()||artboards()[0]);
+      if(!ab)throw Link.fail(tr('元の作品がこの端末に見つかりませんでした'));
+      await imagesReady();job.tick(.3);
+      const c=await renderWarm(()=>renderArtboardCanvas(ab,q.opts.scale===2?2:1,q.opts.transparent===true,null));job.tick(.8);
+      const blob=await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('canvas')),'image/png'));
+      return{blob,sub:ab.id,name:(artboards().length>1?`${safeName(S.doc.name)}-${safeName(ab.name)}`:safeName(S.doc.name))+'.png'};
+    }});
+}
 
 /* =========================================================
    P2a: 効果（レイヤースタイル）・グラフィックスタイル・Web フォント・SVG 書き出し
@@ -11527,7 +11581,7 @@ function chartGroupProps(ns){
 
 
 function init(){
-  readColors();applyTheme();buildToolbar();applyKeyOverrides();buildMenus();initPanels();
+  readColors();applyTheme();buildToolbar();applyKeyOverrides();buildMenus();initPanels();startLink();
   document.addEventListener('click',e=>{
     const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;
     const a=b.dataset.act;

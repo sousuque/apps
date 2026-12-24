@@ -525,6 +525,7 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
     <section class="hsec"><h2>Projects</h2><div>
       <p class="intro">ブラウザだけで動く動画編集。素材のファイルは端末の外に送られず、編集内容はこのブラウザに自動で保存されます。</p>
       <div class="row" style="margin-bottom:32px"><button class="btn pri" type="button" id="homeNew">新規プロジェクト</button><button class="btn" type="button" id="homeOpen">プロジェクトファイルを開く…</button></div>
+      <div id="homeInbox" hidden style="margin-bottom:32px"></div>
       <div class="cards" id="projList"></div>
       <p class="hint" id="homeQuota" style="margin-top:16px"></p>
     </div></section>
@@ -537,6 +538,7 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
 <div class="dd ctx" id="ctx" role="menu"></div>
 <div class="recbar" id="recBar" role="status"><span class="dot"></span><span>録音中</span><span class="mono" id="recTime">0:00</span><button class="btn del" type="button" data-act="record">停止</button></div>
 
+<script src="../applink.js"></script>
 <script type="module">
 /* =========================================================
    moviedit — M2
@@ -727,7 +729,7 @@ async function initMedia(m, file, persist) {
   renderBin();
   renderInspector();
   if (rt.status === 'ready') {
-    if (persist) persistMedia(m.id, file); // ブラウザ内に保存（次に開いたときに使う）
+    if (persist) persistMedia(fileKeyOf(m), file); // ブラウザ内に保存（次に開いたときに使う）
     if (S.project.clips.some(c => c.mediaId === m.id)) { renderTimeline(); if (!P.playing) renderStill(); }
   }
   if (rt.status === 'ready' && m.hasAudio) decodeAudio(m, rt); // 音声は裏で解析（波形・再生用）
@@ -829,11 +831,12 @@ async function probeAV(m, rt) {
         try { const st = await vt.computePacketStats(120); m.fps = Math.round(st.averagePacketRate * 100) / 100; } catch { }
         rt.input = input;
         rt.firstTs = await vt.getFirstTimestamp();
-        rt.sink = new MB.CanvasSink(vt, { poolSize: 6 });
+        rt.alpha = await vt.canBeTransparent().catch(() => false);
+        rt.sink = new MB.CanvasSink(vt, { poolSize: 6, alpha: rt.alpha });
         rt.vtrack = vt;
         const posterT = rt.firstTs + Math.min(1, (m.duration - rt.firstTs) / 3);
         const w = (await rt.sink.getCanvas(posterT)) || (await rt.sink.getCanvas(rt.firstTs));
-        if (w) { rt.thumbBmp = await createImageBitmap(w.canvas); rt.thumbURL = thumbDataURL(rt.thumbBmp); }
+        if (w) { rt.thumbBmp = await createImageBitmap(w.canvas); rt.thumbURL = thumbDataURL(rt.thumbBmp, rt.alpha); }
         rt.strip = rt.thumbBmp ? [{ t: posterT, bmp: rt.thumbBmp }] : [];
         makeStrip(m, rt, vt).then(() => drawStrips()).catch(e => console.warn('サムネイル列の作成に失敗', e));
         return;
@@ -856,7 +859,7 @@ async function makeStrip(m, rt, vt) {
   const span = Math.max(0.001, m.duration - rt.firstTs);
   const n = clamp(Math.ceil(span), 1, 60);
   const times = Array.from({ length: n }, (_, i) => rt.firstTs + (i + 0.5) * span / n);
-  const sink = new MB.CanvasSink(vt, { height: 96 });
+  const sink = new MB.CanvasSink(vt, { height: 96, alpha: rt.alpha });
   const out = [];
   let i = 0;
   for await (const w of sink.canvasesAtTimestamps(times)) {
@@ -910,11 +913,13 @@ async function probeWithElement(m, rt) {
   }
 }
 
-function thumbDataURL(src) {
+// 透過する動画は、白い文字も見えるようにプロジェクトの背景色の上に描く
+function thumbDataURL(src, back) {
   const c = document.createElement('canvas');
   c.width = 240; c.height = 160;
   const x = c.getContext('2d');
   const sw = src.width, sh = src.height, s = Math.max(240 / sw, 160 / sh);
+  if (back) { x.fillStyle = S.project.settings.background; x.fillRect(0, 0, 240, 160); }
   x.drawImage(src, (240 - sw * s) / 2, (160 - sh * s) / 2, sw * s, sh * s);
   return c.toDataURL('image/webp', 0.85);
 }
@@ -959,7 +964,7 @@ function renderBin() {
     return `<div class="card${S.selMedia === m.id ? ' sel' : ''}" data-id="${m.id}" draggable="${canAdd}" title="${esc(m.name)}">
       <div class="th">${th}${badge}</div>
       <div class="nm">${esc(m.name)}</div>
-      <div class="mt"><span>${TYPE_NAME[m.type]}${meta ? ' · ' + meta : ''}</span>${canAdd ? '<button class="link" type="button" data-add>追加</button>' : rt.status === 'missing' || rt.status === 'error' ? '<button class="link" type="button" data-relink>再リンク</button>' : ''}</div>
+      <div class="mt"><span>${TYPE_NAME[m.type]}${meta ? ' · ' + meta : ''}</span>${canAdd ? '<button class="link" type="button" data-add>追加</button>' : rt.status === 'missing' || rt.status === 'error' ? '<button class="link" type="button" data-relink>再リンク</button>' : ''}</div>${linkName(m) ? `<div class="mt"><span>${linkName(m)} で作成</span></div>` : ''}
     </div>`;
   }).join('');
 }
@@ -1034,6 +1039,7 @@ $('#binGrid').addEventListener('contextmenu', e => {
   showCtx(e.clientX, e.clientY, [
     ['タイムラインに追加', '', () => addClip(m.id, null), rt.status !== 'ready'],
     ['再リンク…', '', () => { relinkOne = m; $('#relinkIn').click(); }],
+    ...(linkName(m) ? [[`${linkName(m)} で直す`, '', () => editSource(m)]] : []),
     '-',
     [inUse ? '素材ビンから外す（使用中のため不可）' : '素材ビンから外す', '', () => detachMedia([m.id]), inUse],
   ]);
@@ -3732,7 +3738,7 @@ function makeReader(c) {
   if (!rt || rt.status !== 'ready') return { get: async () => null, close() { } };
   if (m.type === 'image') return { get: async () => rt.bitmap, close() { } };
   if (rt.vtrack && MB) {
-    const sink = new MB.CanvasSink(rt.vtrack, { poolSize: 0 });
+    const sink = new MB.CanvasSink(rt.vtrack, { poolSize: 0, alpha: rt.alpha });
     let it = null, cur = null, nxt = null;
     return {
       async get(ts) {
@@ -3995,6 +4001,7 @@ function drawStrips() {
       const s = Math.max(tw / img.width, h / img.height);
       x.save();
       x.beginPath(); x.rect(lx - off, 0, tw, h); x.clip();
+      if (rt.alpha) { x.fillStyle = S.project.settings.background; x.fillRect(lx - off, 0, tw, h); }
       x.drawImage(img, lx - off + (tw - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s);
       x.restore();
     }
@@ -4711,6 +4718,7 @@ lanesEl.addEventListener('contextmenu', e => {
       ['グループ化', 'Ctrl+G', groupSel, list.length < 2], ['グループ解除', 'Ctrl+Shift+G', ungroupSel, !list.some(x => x.groupId)],
       '-',
       ['素材ビンで選んだ素材と差し替え', '', replaceFromBin, list.length < 1],
+      ...(linkName(mediaById(c.mediaId)) ? [[`${linkName(mediaById(c.mediaId))} で直す`, 'Ctrl+E', () => editSource(mediaById(c.mediaId))]] : []),
       ['クリップをマーク', 'X', A.markClip],
     ]);
     return;
@@ -4892,7 +4900,8 @@ function mediaKv(m) {
   rows.push(['サイズ', fmtSize(m.size)]);
   if (rt?.status === 'error') rows.push(['状態', `<span style="color:var(--warn)">${esc(rt.error || '読み込めません')}</span>`]);
   else if (rt && !rt.sink && m.type === 'video') rows.push(['読み込み方式', '簡易（ブラウザの再生機能）']);
-  return kv(rows);
+  if (linkName(m)) rows.push(['作ったアプリ', `${linkName(m)}「${esc(m.link.docName || '')}」`]);
+  return kv(rows) + (linkName(m) ? `<div style="padding-top:12px"><button class="btn" type="button" data-src-edit="${esc(m.id)}" title="${linkName(m)} で開いて直し、この素材に戻します（Ctrl+E）">${linkName(m)} で直す</button></div>` : '');
 }
 function bindProjectFields() {
   const st = S.project.settings;
@@ -4934,6 +4943,7 @@ const A = {
   selectAll: () => { S.sel = new Set(S.project.clips.map(c => c.id)); S.gap = null; renderGap(); renderSelection(); renderInspector(); },
   deselect: () => { S.sel.clear(); S.gap = null; S.selTr = null; S.selMedia = null; renderGap(); renderSelection(); renderBin(); renderInspector(); },
   toggleEnable, group: groupSel, ungroup: ungroupSel, replace: replaceFromBin,
+  editSource: () => { const m = linkedSel(); m ? editSource(m) : toast('ほかのアプリから送った素材かクリップを選んでください'); },
   split: () => splitAtPlayhead(false),
   splitAll: () => splitAtPlayhead(true),
   trimPrev: () => rippleTrimToPlayhead('prev'),
@@ -5036,7 +5046,7 @@ const MENUS = [
     ['すべてを選択', 'Ctrl+A', 'selectAll'], ['すべてを選択解除', 'Ctrl+Shift+A', 'deselect']]],
   ['クリップ', [['速度・デュレーション…', 'Ctrl+R', 'speed', null, hasSel], ['フリーズフレーム', 'Shift+R', 'freeze', null, () => seqEnd() > 0], ['有効', 'Shift+E', 'toggleEnable', () => hasSel() && selClips().every(c => !c.disabled), hasSel], ['リンク / リンク解除', 'Ctrl+L', 'link', null, hasSel], '-',
     ['グループ化', 'Ctrl+G', 'group', null, () => S.sel.size > 1], ['グループ解除', 'Ctrl+Shift+G', 'ungroup', null, () => selClips().some(c => c.groupId)], '-',
-    ['素材ビンで選んだ素材と差し替え', '', 'replace', null, () => S.sel.size === 1]]],
+    ['素材ビンで選んだ素材と差し替え', '', 'replace', null, () => S.sel.size === 1], ['オリジナルを編集（元のアプリで直す）', 'Ctrl+E', 'editSource', null, () => !!linkedSel()]]],
   ['タイムライン', [['編集点を追加', 'Ctrl+K', 'split'], ['すべてのトラックに編集点を追加', 'Ctrl+Shift+K', 'splitAll'], '-',
     ['前の編集点を再生ヘッドまでリップルトリム', 'Q', 'trimPrev'], ['次の編集点を再生ヘッドまでリップルトリム', 'W', 'trimNext'], ['空白をすべて削除', '', 'closeGaps'], '-',
     ['映像トラックを追加', '', 'addTrack'], ['音声トラックを追加', '', 'addAudioTrack'], ['字幕トラックを追加', '', 'addSubTrack'], ['再生ヘッドに字幕を追加', '', 'addSubtitle'], ['トラックを削除', '', 'deleteTrack', null, () => { const c = selClips()[0]; return c ? tracksOf(track(c.trackId).type).length > 1 : vtracks().length > 1; }], '-',
@@ -5170,6 +5180,7 @@ document.addEventListener('keydown', e => {
       case 'KeyM': return run('export');
       case 'KeyR': return run('speed');
       case 'KeyD': return run('trVideo');
+      case 'KeyE': return run('editSource');
     }
   }
   if (alt && code === 'Backspace') return run('rippleDelete');
@@ -5256,7 +5267,7 @@ function showShortcuts() {
   const groups = [
     ['再生・移動', [['Space', '再生 / 停止'], ['J / K / L', '逆再生 / 停止 / 再生（連打で倍速）'], ['K を押したまま J / L', '1 フレーム戻る / 進む'], ['← / →', '1 フレーム戻る / 進む'], ['Shift+← / Shift+→', '5 フレーム戻る / 進む'], ['↑ / ↓', '前 / 次の編集点へ'], ['Home / End', '先頭 / 末尾へ'], ['Ctrl+Shift+Space', 'インからアウトへ再生'], ['Ctrl+/', 'ループ再生の切替'], ['Ctrl+` / Ctrl+F', 'フルスクリーン（Esc で解除）']]],
     ['ツール', [['V', '選択ツール'], ['C', 'レーザー（分割）ツール。Shift+クリックで全トラックを分割'], ['Y', 'スリップツール'], ['S', 'スナップの切替']]],
-    ['編集', [['Ctrl+K / Ctrl+B', '再生ヘッドで分割'], ['Ctrl+Shift+K', '全トラックを再生ヘッドで分割'], ['Q / W', '前 / 後ろを再生ヘッドまで削って詰める'], ['Ctrl+ドラッグ（クリップ端）', 'リップルトリム'], ['Delete / Backspace', '消去（隙間を選んでいるときは空白の削除）'], ['Shift+Delete / Alt+Backspace', 'リップル削除'], ['Ctrl+C / Ctrl+X / Ctrl+V', 'コピー / 切り取り / 貼り付け（上書き）'], ['Ctrl+Shift+V', '挿入して貼り付け'], ['Alt+ドラッグ', '複製'], ['Ctrl+ドロップ', '挿入（後ろをずらす）'], ['Alt+ドロップ（素材をクリップへ）', '素材の差し替え'], ['Ctrl+G / Ctrl+Shift+G', 'グループ化 / 解除（Alt+クリックで 1 つだけ選択）'], ['Shift+E', 'クリップの有効 / 無効'], ['Ctrl+R', '速度・デュレーション'], ['Ctrl+D / Ctrl+Shift+D / Shift+D', '標準のトランジション（映像 / 音声 / 両方）'], ['Shift+R', 'フリーズフレーム（2 秒）'], ['Ctrl+L', '映像と音声のリンク / リンク解除（Alt+クリックで片方だけ選択）'], ['Ctrl+Z / Ctrl+Shift+Z', '元に戻す / やり直し（Ctrl+Y でもやり直し）'], ['Ctrl+A / Ctrl+Shift+A', 'すべてを選択 / 選択解除'], ['Esc', 'ドラッグ中なら取り消し']]],
+    ['編集', [['Ctrl+K / Ctrl+B', '再生ヘッドで分割'], ['Ctrl+Shift+K', '全トラックを再生ヘッドで分割'], ['Q / W', '前 / 後ろを再生ヘッドまで削って詰める'], ['Ctrl+ドラッグ（クリップ端）', 'リップルトリム'], ['Delete / Backspace', '消去（隙間を選んでいるときは空白の削除）'], ['Shift+Delete / Alt+Backspace', 'リップル削除'], ['Ctrl+C / Ctrl+X / Ctrl+V', 'コピー / 切り取り / 貼り付け（上書き）'], ['Ctrl+Shift+V', '挿入して貼り付け'], ['Alt+ドラッグ', '複製'], ['Ctrl+ドロップ', '挿入（後ろをずらす）'], ['Alt+ドロップ（素材をクリップへ）', '素材の差し替え'], ['Ctrl+E / クリップをダブルクリック', 'オリジナルを編集（ほかのアプリから送った素材を、元のアプリで直す）'], ['Ctrl+G / Ctrl+Shift+G', 'グループ化 / 解除（Alt+クリックで 1 つだけ選択）'], ['Shift+E', 'クリップの有効 / 無効'], ['Ctrl+R', '速度・デュレーション'], ['Ctrl+D / Ctrl+Shift+D / Shift+D', '標準のトランジション（映像 / 音声 / 両方）'], ['Shift+R', 'フリーズフレーム（2 秒）'], ['Ctrl+L', '映像と音声のリンク / リンク解除（Alt+クリックで片方だけ選択）'], ['Ctrl+Z / Ctrl+Shift+Z', '元に戻す / やり直し（Ctrl+Y でもやり直し）'], ['Ctrl+A / Ctrl+Shift+A', 'すべてを選択 / 選択解除'], ['Esc', 'ドラッグ中なら取り消し']]],
     ['音声', [['Ctrl+Alt+R', 'ナレーション録音の開始 / 停止（録音中は Space でも停止）'], ['トラック見出しの M / S', 'ミュート / ソロ'], ['クリップ上端の四角をドラッグ', 'フェードイン / フェードアウト']]],
     ['マーカー・イン / アウト', [['M', 'マーカーを追加（同じ位置でもう一度押すと編集）'], ['Shift+M / Ctrl+Shift+M', '次 / 前のマーカーへ'], ['I / O', 'イン点 / アウト点をマーク'], ['X', 'クリップをマーク'], ['Shift+I / Shift+O', 'イン点 / アウト点へ移動'], ['Ctrl+Shift+I / O / X', 'イン点 / アウト点 / 両方を消去']]],
     ['表示・ファイル', [['= / -', 'ズームイン / アウト'], ['\\', '全体を表示'], ['Alt+ホイール', 'ズーム（Ctrl+ホイールでも可）'], ['Shift+ホイール', 'タイムラインを縦にスクロール'], ['`', 'マウスの下のパネルを最大化'], ["'", 'セーフエリアの表示'], ['Ctrl+I', '素材を読み込む'], ['Ctrl+O / Ctrl+S', 'プロジェクトファイルを開く / 保存（編集内容は自動でも保存）'], ['Ctrl+M', '書き出し'], ['Ctrl+Shift+E', '現在のフレームを PNG で保存'], ['Ctrl+Alt+K / ?', 'この一覧']]],
@@ -5418,15 +5429,17 @@ const dbGet = id => idbReq('readonly', st => st.get(id));
 const dbPut = rec => idbReq('readwrite', st => st.put(rec));
 const dbDel = id => idbReq('readwrite', st => st.delete(id));
 async function opfsDir(name) { return (await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true }); }
+const fileKeyOf = m => m.file || m.id; // 保存したファイルの名前。中身を差し替えた素材は m.file を持つ
 async function persistMedia(id, file) {
-  if (!storageOk) return;
+  if (!storageOk) return false;
   pendingWrites++; setSaveState();
   try {
     const dir = await opfsDir('media');
-    try { const f = await (await dir.getFileHandle(id)).getFile(); if (f.size === file.size) return; } catch { }
+    try { const f = await (await dir.getFileHandle(id)).getFile(); if (f.size === file.size) return true; } catch { }
     const w = await (await dir.getFileHandle(id, { create: true })).createWritable();
     await w.write(file); await w.close();
-  } catch (e) { console.warn('素材を保存できませんでした', e); toast(`${file.name} をブラウザに保存できませんでした（容量が足りない可能性があります）`, true); }
+    return true;
+  } catch (e) { console.warn('素材を保存できませんでした', e); toast(`${file.name} をブラウザに保存できませんでした（容量が足りない可能性があります）`, true); return false; }
   finally { pendingWrites--; setSaveState(); }
 }
 async function loadMediaFile(id) {
@@ -5435,8 +5448,8 @@ async function loadMediaFile(id) {
 // どのプロジェクトからも使われていない素材ファイルを消す
 async function gcMedia() {
   if (!storageOk) return;
-  const used = new Set(S.project.media.map(m => m.id));
-  for (const rec of await dbAll()) { try { for (const m of JSON.parse(rec.data).media || []) used.add(m.id); } catch { } }
+  const used = new Set(S.project.media.map(fileKeyOf));
+  for (const rec of await dbAll()) { try { for (const m of JSON.parse(rec.data).media || []) used.add(fileKeyOf(m)); } catch { } }
   const dir = await opfsDir('media');
   for await (const name of dir.keys()) if (!used.has(name)) { try { await dir.removeEntry(name); } catch { } }
 }
@@ -5505,10 +5518,11 @@ async function newProject() {
   for (const k of Object.keys(S.project)) delete S.project[k];
   Object.assign(S.project, defaultProject());
   S.settingsTouched = false;
-  CUR = uid(); curCreated = Date.now(); lastSavedJson = '';
+  CUR = uid(); curCreated = Date.now(); lastSavedJson = ''; loadingProject = false;
   hideHome();
   renderAll();
   await saveNow(true);
+  Link?.drain();
 }
 async function loadProjectData(data, id, created) {
   resetEditor();
@@ -5519,16 +5533,20 @@ async function loadProjectData(data, id, created) {
   CUR = id; curCreated = created;
   for (const m of S.project.media) mediaRt.set(m.id, { status: 'loading', strip: [] }); // 読み込み終わるまでの仮の状態
   hideHome();
+  loadingProject = true;
   renderAll();
   lastSavedJson = projectJson();
   const missing = [];
   await Promise.all(S.project.media.map(async m => {
-    const file = await loadMediaFile(m.id);
+    const file = await loadMediaFile(fileKeyOf(m));
     if (file) await initMedia(m, file, false);
     else { mediaRt.set(m.id, { status: 'missing', strip: [] }); missing.push(m); }
   }));
+  if (CUR !== id) return; // 読み込んでいる間に別のプロジェクトへ移った
+  loadingProject = false;
   renderBin(); renderTimeline(); renderStill();
   if (missing.length) askRelink(missing);
+  Link?.drain();
 }
 async function openProject(id) {
   if (CUR && CUR !== id) await saveNow();
@@ -5600,13 +5618,14 @@ async function showHome() {
     $('#homeQuota').textContent = `ブラウザ内の保存領域：${fmtSize(est.usage || 0)} 使用中${est.quota ? ` / 目安 ${fmtSize(est.quota)}` : ''}。素材のファイルもここに保存されます。`;
   }
   $('#homeBack').hidden = !CUR;
+  drawInbox();
 }
 function hideHome() { $('#home').hidden = true; document.body.classList.remove('at-home'); requestAnimationFrame(() => { layoutPreview(); renderTimeline(); }); }
 $('#home').addEventListener('click', async e => {
   const o = e.target.closest('[data-open]'), du = e.target.closest('[data-dup]'), de = e.target.closest('[data-del]');
   if (e.target.closest('#homeNew')) return newProject();
   if (e.target.closest('#homeOpen')) return $('#projIn').click();
-  if (e.target.closest('#homeBack')) return hideHome();
+  if (e.target.closest('#homeBack')) { hideHome(); Link?.drain(); return; }
   if (o) return openProject(o.dataset.open);
   if (du) {
     const r = await dbGet(du.dataset.dup);
@@ -5653,6 +5672,134 @@ function rememberGoogleFont(name) {
   localStorage.setItem('moviedit.gfonts', JSON.stringify([...list]));
 }
 
+/* =========================================================
+   ほかのアプリとの受け渡し（../applink.js）
+   Moxion・Melodix・atelia・Imagedit・ScoreNoter から届いた素材を素材ビンに入れ、
+   元のアプリで直して戻ってきたら、同じ素材の中身だけを入れ替える
+   ========================================================= */
+const Link = window.AppLink?.ok ? window.AppLink : null;
+let loadingProject = false;
+const linkName = m => (Link && m?.link && Link.isApp(m.link.app) ? Link.NAMES[m.link.app] : '');
+// 選んでいるクリップか素材のうち、ほかのアプリで作ったもの
+function linkedSel() {
+  const c = selClips().find(x => isMedia(x) && linkName(mediaById(x.mediaId)));
+  return c ? mediaById(c.mediaId) : S.selMedia && linkName(mediaById(S.selMedia)) ? mediaById(S.selMedia) : null;
+}
+async function editSource(m) {
+  if (P.playing) pause();
+  const { app, doc, sub, opts } = m.link, name = linkName(m);
+  saveNow();
+  const r = await Link.edit({ app, doc, sub, opts, back: { project: CUR, name: S.project.name || '無題のプロジェクト', media: m.id } });
+  if (r === 'tab') toast(`${name} でこの作品を開いているタブがあります。そのタブに切り替えて直してください`);
+  else if (r === 'blocked') toast('新しいタブを開けませんでした。ブラウザのポップアップの設定を確認してください', true);
+  else if (r === 'bad') toast('元のアプリが分からないため開けません', true);
+}
+// 保存中なら終わるのを待って、確実に保存する
+async function saveSure() {
+  for (let i = 0; i < 50 && storageOk; i++) {
+    await saveNow(true);
+    if (lastSavedJson === projectJson()) return;
+    await new Promise(r => setTimeout(r, 100));
+  }
+}
+const dropRt = id => { const rt = mediaRt.get(id); if (rt?.url) URL.revokeObjectURL(rt.url); mediaRt.delete(id); };
+// 届いたものを受け取る。false を返すと、届いたまま残る
+async function receiveItem(it) {
+  const cur = CUR, file = it.file, from = it.from, app = Link.NAMES[from.app] || '';
+  const old = it.kind === 'update' ? mediaById(it.media) : null;
+  // 中身を確かめてから入れ替える。読めなければ今の素材を残す
+  const m = { id: uid(), name: file.name, type: guessType(file), duration: 0, width: 0, height: 0, fps: 0, size: file.size, hasAudio: false };
+  const rt = await initMedia(m, file, false);
+  if (CUR !== cur) { dropRt(m.id); return false; }
+  if (rt.status !== 'ready' || (old && old.type !== m.type)) {
+    dropRt(m.id);
+    if (rt.status === 'ready') toast(`${app}「${from.docName}」は素材の種類が変わったため、差し替えませんでした`, true);
+    return true;
+  }
+  await persistMedia(m.id, file);
+  if (CUR !== cur) { dropRt(m.id); return false; }
+  m.link = from;
+  if (!old) {
+    S.project.media.push(m);
+    renderBin();
+    toast(`${app}「${from.docName}」を素材ビンに入れました${it.kind === 'update' ? '（差し替える素材が見つかりませんでした）' : ''}`);
+  } else {
+    if (P.playing) pause();
+    swapMedia(old, m, rt, app);
+  }
+  await saveSure();
+  if (old) await gcMedia();
+  return true;
+}
+// 素材 old の中身を、読み込みずみの m に入れ替える。クリップの位置・動き・効果はそのまま
+function swapMedia(old, m, rt, app) {
+  const clips = S.project.clips.filter(c => c.mediaId === old.id), before = old.duration, name = old.name, had = old.hasAudio;
+  dropRt(old.id);
+  mediaRt.set(old.id, rt); mediaRt.delete(m.id);
+  Object.assign(old, { name: m.name, duration: m.duration, width: m.width, height: m.height, fps: m.fps, size: m.size, hasAudio: m.hasAudio, link: m.link, file: m.id });
+  for (const c of clips) dropVideo(c.id);
+  const over = old.type === 'image' ? [] : clips.filter(c => c.out > old.duration + 1e-3);
+  if (over.length || name !== old.name) edit('素材の更新', () => {
+    for (const c of clips) if (c.name === name) c.name = old.name;
+    for (const c of over) {
+      const span = c.out - c.in;
+      if (c.in > old.duration - FR()) c.in = Math.max(0, old.duration - span);
+      c.out = old.duration;
+    }
+  });
+  let more = '';
+  if (over.length) more = '。素材が短くなったため、クリップの終わりを縮めました';
+  else if (old.type !== 'image' && old.duration > before + FR() && clips.some(c => Math.abs(c.out - before) < FR())) more = '。素材が長くなりました。クリップの端を引くと伸ばせます';
+  else if (old.hasAudio && !had && old.type === 'video' && clips.length) more = '。音声が付きました。使うには素材ビンからもう一度置いてください';
+  toast(`${app}「${m.link.docName}」の内容に差し替えました${more}`);
+  renderBin(); renderTimeline(); renderInspector(); renderStill();
+}
+// 起動画面に、まだ受け取っていないものを出す
+async function drawInbox() {
+  const box = $('#homeInbox');
+  const list = Link && storageOk ? await Link.inbox().catch(() => []) : [];
+  const names = new Map(list.length ? (await dbAll()).map(r => [r.id, r.name]) : []);
+  const row = x => {
+    const p = names.get(x.project), nm = `${esc(Link.NAMES[x.from.app] || '')}「${esc(x.from.docName)}」`;
+    return `<li style="display:flex;gap:16px;align-items:baseline;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)"><span>${nm}${x.kind === 'update' ? (p ? ` → <button class="link" type="button" data-open="${esc(x.project)}">${esc(p)}</button> を開くと差し替わります` : '（差し替え先のプロジェクトがありません）') : ''}</span><button class="link" type="button" data-drop="${esc(x.id)}">受け取らない</button></li>`;
+  };
+  box.hidden = !list.length;
+  box.innerHTML = list.length ? `<p>ほかのアプリから届いた素材が ${list.length} 件あります。${list.some(x => x.kind === 'media') ? 'プロジェクトを開くか作ると、素材ビンに入ります。' : ''}</p><ul style="list-style:none;padding:0;margin:8px 0 0;border-top:1px solid var(--line);font-size:14px">${list.map(row).join('')}</ul>` : '';
+}
+$('#homeInbox').addEventListener('click', async e => {
+  const b = e.target.closest('[data-drop]');
+  if (b) { await Link.discard(b.dataset.drop); drawInbox(); }
+});
+$('#insp').addEventListener('click', e => {
+  const b = e.target.closest('[data-src-edit]'), m = b && mediaById(b.dataset.srcEdit);
+  if (m) editSource(m);
+});
+// クリップのダブルクリックで元のアプリを開く（ドラッグのために sc がポインターを捕まえるので、位置から探す）
+sc.addEventListener('dblclick', e => {
+  if (S.tool !== 'select') return;
+  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.clip'), c = el && clipById(el.dataset.id);
+  const m = c && isMedia(c) && mediaById(c.mediaId);
+  if (m && linkName(m)) editSource(m);
+});
+function startLink() {
+  Link?.init({
+    app: 'moviedit', toast,
+    current: () => (CUR ? { doc: CUR, name: S.project.name || '無題のプロジェクト', home: !$('#home').hidden } : null),
+    canTake: it => !!CUR && storageOk && !loadingProject && !EXJ && (it.kind === 'update' ? it.project === CUR : it.kind === 'media' && $('#home').hidden),
+    receive: receiveItem,
+    changed: () => { if (!$('#home').hidden) drawInbox(); },
+  });
+  // 書き出し中などで受け取れなかったものは、この画面に戻ったときに受け取る
+  addEventListener('focus', () => Link?.drain());
+}
+// ?project=ID で開いたときは、そのプロジェクトを開く
+async function startScreen() {
+  const u = new URL(location.href), id = u.searchParams.get('project');
+  if (id) { u.searchParams.delete('project'); history.replaceState(null, '', u); }
+  if (id && storageOk && await dbGet(id)) return openProject(id);
+  return showHome();
+}
+
 async function initStorage() {
   try {
     if (!('indexedDB' in window) || !navigator.storage?.getDirectory) throw new Error('unsupported');
@@ -5680,7 +5827,7 @@ renderTimeline();
 renderStill();
 booted = true;
 checkEnvironment();
-initStorage().then(() => showHome());
+initStorage().then(() => { startLink(); return startScreen(); });
 // 開発・動作確認用
 window.moviedit = { S, P, H, A, mediaRt, vpool, actx, get anodes() { return anodes; }, importFiles, addClip, seekTo, play, pause, vtracks, tracksOf };
 </script>

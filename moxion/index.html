@@ -505,6 +505,7 @@ dialog .g3{grid-template-columns:1fr 1fr}
 </div>
 <input type="file" id="fileIn" hidden multiple>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<script src="../applink.js"></script>
 <script type="module">
 /* =========================================================
    Moxion — ブラウザだけで動くモーショングラフィックス
@@ -1384,7 +1385,7 @@ function fitLayer(cover){const c=comp();each(l=>{const b=geo(l,S.f-l.start).b,s=
 
 const one=()=>S.sel.size>0;
 const CMD={
-  goHome:['起動画面へ','',()=>goHome()],open:['作品を開く…','Ctrl+O',()=>pickFiles('.moxion',true)],import:['素材を読み込む…','Ctrl+I',()=>pickFiles('image/*,video/*,audio/*,.svg,.mov',false)],save:['作品ファイルに保存','Ctrl+S',()=>saveFile()],saveAs:['別名で保存…','Ctrl+Shift+S',()=>saveFile(true)],export:['書き出し…','Ctrl+M',()=>exportDialog()],still:['今のフレームを PNG で書き出す','',()=>exportStill()],
+  goHome:['起動画面へ','',()=>goHome()],open:['作品を開く…','Ctrl+O',()=>pickFiles('.moxion',true)],import:['素材を読み込む…','Ctrl+I',()=>pickFiles('image/*,video/*,audio/*,.svg,.mov',false)],save:['作品ファイルに保存','Ctrl+S',()=>saveFile()],saveAs:['別名で保存…','Ctrl+Shift+S',()=>saveFile(true)],export:['書き出し…','Ctrl+M',()=>exportDialog()],still:['今のフレームを PNG で書き出す','',()=>exportStill()],toMoviedit:['moviedit に送る…','',()=>Link.send()],
   undo:['取り消し','Ctrl+Z',()=>undo(-1),()=>H.i>0],redo:['やり直し','Ctrl+Shift+Z',()=>undo(1),()=>H.i<H.list.length-1],cut:['切り取り','Ctrl+X',()=>copy(true),()=>one()||S.ksel.size],copy:['コピー','Ctrl+C',()=>copy(),()=>one()||S.ksel.size],paste:['貼り付け','Ctrl+V',paste,()=>CLIP],dup:['複製','Ctrl+D',()=>{if(!one())return;const c=comp();insertCopies(selected(),c.layers.findIndex(l=>S.sel.has(l.id)));commit('複製')},one],split:['再生位置で分割','Ctrl+Shift+D',split,one],del:['削除','Delete',delSel,()=>one()||S.ksel.size],all:['すべてを選択','Ctrl+A',()=>select(comp().layers.filter(l=>!l.lock).map(l=>l.id))],none:['選択を解除','Ctrl+Shift+A',()=>select([])],
   compNew:['新規コンポジション…','',()=>compDialog()],compSet:['コンポジション設定…','Ctrl+K',()=>compDialog(comp())],compDup:['コンポジションを複製','',()=>{const c=clone(comp());c.id=uid();c.name+=' のコピー';const map=new Map;c.layers.forEach(l=>{const o=l.id;freshIds(l);map.set(o,l.id)});c.layers.forEach(l=>{l.parent=map.get(l.parent)||null;if(l.matte)l.matte.src=map.get(l.matte.src)});S.p.comps.push(c);commit('コンポジションを複製');openComp(c.id)}],compDel:['コンポジションを削除','',()=>{const i=S.p.comps.findIndex(c=>c.id===S.cid);S.p.comps.splice(i,1);S.cid=null;S.sel.clear();fixSel();S.p.active=S.cid;commit('コンポジションを削除');fitView()},()=>S.p.comps.length>1],
   workIn:['ワークエリアの開始','B',()=>{const w=comp().work;w[0]=Math.min(S.f,w[1]-1);commit('ワークエリア')}],workOut:['ワークエリアの終了','N',()=>{const w=comp().work;w[1]=Math.max(S.f+1,w[0]+1);commit('ワークエリア')}],workAll:['ワークエリアを全体に','',()=>{comp().work=[0,comp().dur];commit('ワークエリア')}],
@@ -1405,7 +1406,7 @@ function run(id){const c=CMD[id];if(c[3]&&!c[3]())return;c[2]()}
 const M=id=>{const[label,key,,ok,on]=CMD[id];return{label,key,run:()=>run(id),off:ok?!ok():false,...(on?{on:on()}:{})}};
 const setEach=(k,v,label)=>()=>each(l=>{l[k]=v},label);
 function layerMenu(){const s=selected(),l=s[0];return[M('cut'),M('copy'),M('dup'),M('split'),'-',l&&visual(l)?{label:'ブレンドモード',sub:BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))}:null,l&&visual(l)?{label:'エフェクトを追加',sub:Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}:null,l&&visual(l)?{label:'マスクを追加',sub:[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')},{label:'ペンで描く',run(){S.target='mask';setTool('pen')}}]}:null,'-',M('front'),M('back'),M('centre'),M('lock'),'-',M('del')]}
-const MENUS={ファイル:()=>[M('goHome'),'-',M('open'),M('import'),'-',M('save'),M('saveAs'),'-',M('export'),M('still')],編集:()=>[M('undo'),M('redo'),'-',M('cut'),M('copy'),M('paste'),M('dup'),M('split'),M('del'),'-',M('all'),M('none')],
+const MENUS={ファイル:()=>[M('goHome'),'-',M('open'),M('import'),'-',M('save'),M('saveAs'),'-',M('export'),M('still'),...(Link?[M('toMoviedit')]:[])],編集:()=>[M('undo'),M('redo'),'-',M('cut'),M('copy'),M('paste'),M('dup'),M('split'),M('del'),'-',M('all'),M('none')],
   コンポジション:()=>[M('compNew'),M('compSet'),M('compDup'),M('compDel'),'-',M('workIn'),M('workOut'),M('workAll')],
   レイヤー:()=>{const s=selected(),l=s.find(visual);return[{label:'新規',sub:newMenu()},'-',M('vis'),M('solo'),M('lock'),M('unlock'),'-',M('front'),M('back'),M('centre'),M('fitIn'),M('fitOut'),'-',M('mIn'),M('mOut'),M('tIn'),M('tOut'),'-',{label:'ブレンドモード',off:!l,sub:l&&BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))},{label:'トラックマット',off:!(l&&s.length===1),sub:l&&s.length===1&&matteOpts(l).map(([v,n])=>({label:n,on:(l.matte?.src||'')===v,run:()=>edit(l.id,x=>setMatte(x,v),'トラックマット')}))},{label:'マスクを追加',off:!l,sub:l&&[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')}]},{label:'エフェクトを追加',off:!l,sub:l&&Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}]},
   アニメーション:()=>[...Object.keys(TR).map(k=>M('k_'+k)),'-',{label:'イージング',off:!S.ksel.size,sub:S.ksel.size?easeMenu().slice(0,7):null},'-',M('kPrev'),M('kNext'),M('onlyKeys')],
@@ -1552,6 +1553,20 @@ async function exportDialog(){if(EXJ)return;stop();if(document.activeElement?.bl
   const p=dialog({title:'書き出し',body:B,lock:()=>!!EXJ});d=B.closest('dialog');$('h2',d).append(small);cd=await codecs(even(c.w),even(c.h),kbps(c.w,c.h,c.fps,'mid'));if(!cd[E.fmt]&&(E.fmt==='mp4'||E.fmt==='webm'))E.fmt=cd.mp4?'mp4':cd.webm?'webm':'gif';if(d.open){form();$('.pri',B).focus()}return p}
 async function exportStill(){const c=comp(),f=S.f;try{await allFonts();const nd=needs(c,f),cv=await locked(async()=>{const media=nd.length?await fetchMedia(nd):null;renderComp(c,f,{s:1,w:c.w,h:c.h,trans:S.trans,hq:true,media});const b=G.cv.transferToImageBitmap(),v=new OffscreenCanvas(c.w,c.h);v.getContext('2d').drawImage(b,0,0);b.close();return v});const n=fileName(S.p.name)+'_'+String(f).padStart(4,'0')+'.png';download(await cv.convertToBlob({type:'image/png'}),n);toast(`「${n}」を書き出しました`)}catch(e){console.error(e);toast('フレームを書き出せませんでした',true)}}
 
+/* ---------- moviedit との受け渡し（../applink.js） ---------- */
+const Link=window.AppLink?.ok?window.AppLink:null;
+const startLink=()=>Link?.init({app:'moxion',slot:'#goExport',toast,
+  current:()=>S.p?{doc:S.p.id,name:S.p.name}:null,
+  check:()=>EXJ?'書き出しが終わるまでお待ちください':S.p.comps.some(c=>c.layers.length)?'':'先にレイヤーを追加してください',
+  async save(){Save.dirty=true;await Save.now()},
+  async open(it){if(S.p?.id!==it.doc){const r=await DB.get('projects',it.doc);if(!r)return false;if(S.p)await Save.now();await openProject(checkProject(JSON.parse(r.data)))}if(S.p.comps.some(c=>c.id===it.sub))openComp(it.sub);return true},
+  async options(last){const c=comp(),cd=await codecs(even(c.w),even(c.h),kbps(c.w,c.h,c.fps,'high')),part=c.work[0]>0||c.work[1]<c.dur;
+    return[{k:'trans',label:'背景',v:last.trans??true,list:[[true,'透過（テロップ・ロゴ）',cd.alpha?'':'このブラウザでは透過の動画を作れません'],[false,'背景つき']]},...(part?[{k:'range',label:'範囲',v:'work',list:[['all','全体'],['work','ワークエリア']]}]:[])]},
+  async render(q,job){stop();const c=S.p.comps.find(x=>x.id===q.sub)||comp(),trans=q.opts.trans===true;if(!c.layers.length)throw Link.fail('コンポジションにレイヤーがありません');
+    const cd=await codecs(even(c.w),even(c.h),kbps(c.w,c.h,c.fps,'high'));if(trans&&!cd.alpha)throw Link.fail('このブラウザでは透過の動画を作れません');if(!cd.mp4&&!cd.webm)throw Link.fail('このブラウザでは動画を作れません');
+    const o=exportOpts(c,{fmt:trans||!cd.mp4?'webm':'mp4',scale:100,q:'high',audio:true,trans,range:q.opts.range==='work'?'work':'all',name:S.p.name}),j=EXJ={get stop(){return job.signal.aborted},tick:(i,n)=>job.tick(i/n)};
+    try{await allFonts();const blob=await runExport(c,o,j);return{blob,sub:c.id,name:(S.p.comps.length>1?fileName(S.p.name+'-'+c.name):o.name)+'.'+FORMATS[o.fmt].ext}}finally{EXJ=null;mark('prev')}}});
+
 /* ---------- 13 起動 ---------- */
 /* 見本：文字・図形・マスク・マット・エフェクト・緩急をひと通り使う 6 秒 */
 function sample(){const p=newProject({w:1920,h:1080,fps:30,dur:180,bg:[18,22,28],name:'見本',title:'見本：タイトル'}),c=p.comps[0],E={o:[1/3,0],i:[.2,1]},K=(...a)=>({v:a[0][1],k:a.map(([t,v,x={}])=>({t,v,o:x.o||[...LIN_O],i:x.i||[...LIN_I],h:0,...(x.so?{so:x.so}:{}),...(x.si?{si:x.si}:{})}))}),add=(type,o)=>{const l=newLayer(type,o,c);c.layers.push(l);return l},fx=(t,q)=>{const e=newFx(t);for(const k in q)e.p[k]?e.p[k]=[].concat(q[k])[0]?.k?q[k]:P(...[].concat(q[k])):e.o[k]=q[k];return e};
@@ -1588,7 +1603,7 @@ function boot(){
   $('#nGo').addEventListener('click',()=>{const a=calc(w.value),b=calc(hh.value),f=+$('#nF').value,d=parseDur($('#nD').value,f);if(!(a>=16&&a<=4096&&b>=16&&b<=4096)){toast('大きさは 16〜4096 px で入れてください');return}if(!d){toast('長さを秒で入れてください');return}openProject(newProject({w:Math.round(a),h:Math.round(b),fps:f,dur:d}),'新規作成').then(()=>Save.soon())});
   $('#nSample').addEventListener('click',()=>openProject(sample(),'見本を開く').then(()=>Save.soon()));$('#nOpen').addEventListener('click',()=>pickFiles('.moxion,image/*,video/*,audio/*,.svg,.mov',false));
   $('#hkeys').append(...['play','t_select','t_text','t_pen','s_pos','onlyKeys','split','undo','export'].map(i=>h('tr',{},h('td',{},CMD[i][0].replace('…','')),h('td',{},keyText(CMD[i][1])))));
-  recover().then(renderRecent).then(sweep);idleLoop()}
+  recover().then(()=>{startLink();return renderRecent()}).then(sweep);idleLoop()}
 boot();
 </script>
 </body>

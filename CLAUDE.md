@@ -18,6 +18,25 @@
 - 一覧ページは検索結果に出さないので、`<meta name="robots" content="noindex, nofollow">` を消さない。
 - 作業を始める前に `git pull` で最新を取り込む。force push で上書きはしない。
 
+## アプリどうしの受け渡し（`applink.js`）
+
+Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
+
+- `applink.js` を消したり動かしたりしない。ただし、読み込めなくても各アプリが単独で動く形を保つ（`window.AppLink?.ok` を見て、なければメニューも出さない）。
+- 渡すものは IndexedDB `apps-link` の `items` に置き、BroadcastChannel `apps-link` で開いているタブに知らせる。受け取ったら消す。受け取られないものは 30 日で消える。
+- 開いているタブは Web Locks の `apps-link:tab:(アプリ):(タブ)` で数える。返事を待つ時間で決め打ちしない（裏のタブは返事に 1 秒近くかかることがある）。
+
+| kind | 向き | 中身 |
+|---|---|---|
+| `media` | 送る側 → moviedit | 新しい素材。`file` と `from: { app, doc, docName, sub, opts }` |
+| `edit` | moviedit → 元のアプリ | 編集の依頼。`doc`・`sub`・`opts` と戻り先 `back`。URL は `(アプリ)/?link=(id)` |
+| `update` | 元のアプリ → moviedit | 直した中身。`project` と `media` の素材を入れ替える |
+
+- `doc` は元のアプリの作品の ID、`sub` はその中の 1 枚（Moxion のコンポジション、atelia のアートボード）、`opts` は送ったときの設定。戻すときは同じ `opts` で書き出す。
+- 送る側を増やすときは、`AppLink.init` に `current`・`check`・`options`・`render`・`save`・`open` を渡し、`applink.js` の `NAMES` に足す。
+- `opts` はプロジェクトファイルから来ることもあるので、使う側で決まった値だけを受け付ける。
+- atelia の画面に出る文を足したら、`atelia/index.html` の英語の辞書にも足す。
+
 ## 元のリポジトリ
 
 - 2026-12-23 に、アプリごとのリポジトリから最新版を写した。それ以前の変更履歴は元のリポジトリにある。

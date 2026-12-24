@@ -384,7 +384,7 @@ body.editing{overflow:auto}
 <canvas id="wmPrev" class="wmprev" width="10" height="10" aria-label="透かしの見本"></canvas>
 </div></div>
 <p class="prog" id="exProg" role="status"></p>
-<div class="acts"><button class="btn" type="button" id="exCancel">キャンセル</button><button class="btn pri" type="submit" id="exGo">書き出す</button></div>
+<div class="acts"><button class="link" type="button" id="exLink" hidden style="margin-right:auto" title="今の補正を反映した写真を、moviedit の素材ビンに入れます">moviedit に送る…</button><button class="btn" type="button" id="exCancel">キャンセル</button><button class="btn pri" type="submit" id="exGo">書き出す</button></div>
 </form>
 </dialog>
 
@@ -803,6 +803,7 @@ self.onmessage = function (e) {
   }
 };
 </script>
+<script src="../applink.js"></script>
 <script>
 "use strict";
 /* =========================================================
@@ -3534,6 +3535,40 @@ function confirmBox(title, msg, okLabel) {
   }
   renderRecent();
 })();
+
+/* =========================================================
+   moviedit との受け渡し（../applink.js）
+   ========================================================= */
+const Link = window.AppLink?.ok ? window.AppLink : null;
+Link?.init({
+  app: "imagedit", slot: "#exportBtn", toast,
+  current: () => S && S.key ? { doc: S.key, name: S.name } : null,
+  check: () => { if (UI.mode === "crop") setMode("edit"); return $("#exportDlg").open ? "書き出しの画面を閉じてから操作してください" : ""; },
+  save: () => saveNow(),
+  // 写真そのものは最近の 10 枚だけ残している。なければ、同じ写真を開いてもらう（補正は復元される）
+  async open(it) {
+    if (S && S.key === it.doc) return true;
+    const file = await idbGet("files", it.doc);
+    if (!file) { toast("元の写真がこの端末に残っていません。同じ写真（" + it.doc.replace(/:\d+:\d+$/, "") + "）を開くと、続きから直せます", true); return "wait"; }
+    await openFile(file);
+    return !!S && S.key === it.doc;
+  },
+  options: last => [{ k: "size", label: "大きさ", v: last.size ?? 3840, list: [[0, "元のまま"], [3840, "長辺 3840"], [1920, "長辺 1920"]] }],
+  // 書き出しと同じ処理を使う。書き出しの設定は、終わったら元に戻す
+  async render(q, job) {
+    const keep = { fmt: EX.fmt, size: EX.size, meta: EX.meta }, px = $("#exQ").value;
+    Object.assign(EX, { fmt: "jpeg", size: String([0, 1920, 3840].includes(q.opts.size) ? q.opts.size : 3840), meta: "drop", cancel: false });
+    $("#exQ").value = 95;
+    const stop = () => { EX.cancel = true; };
+    job.signal.addEventListener("abort", stop);
+    try {
+      const blob = await renderExport(t => { const m = /(\d+)%/.exec(t); if (m) job.tick(m[1] / 100); });
+      if (!blob) throw new Error("stop");
+      return { blob, name: S.name.replace(/\.[^.]+$/, "") + ".jpg" };
+    } finally { Object.assign(EX, keep, { cancel: false }); $("#exQ").value = px; job.signal.removeEventListener("abort", stop); requestRender(); }
+  },
+});
+if (Link) { $("#exLink").hidden = false; $("#exLink").addEventListener("click", () => { $("#exportDlg").close(); Link.send(); }); }
 
 /* 初期化 */
 readColors(); applyTheme(); loadLutsFromDb();

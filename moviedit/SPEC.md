@@ -9,7 +9,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 配布形態 | `index.html` 1ファイル（HTML/CSS/JS をすべて内包）。ビルド工程なし |
+| 配布形態 | `index.html` 1ファイル（HTML/CSS/JS をすべて内包）。ビルド工程なし。ほかのアプリとの受け渡し（§4.0）だけは `../applink.js` を使い、なければその機能だけが消える |
 | ホスティング | GitHub Pages（静的配信のみ。COOP/COEP などのレスポンスヘッダーは設定できない） |
 | 外部ライブラリ | CDN から ES Module で読み込む（バージョン固定）。最小限に抑える |
 | 対象ブラウザ | **Chromium 系ブラウザ（Chrome / Edge / Brave / Opera / Vivaldi など）の最新版（PC）**。Safari・Firefox は対象外 |
@@ -292,6 +292,19 @@
 - **未使用の表示**: タイムラインで使っていない素材に「未使用」のバッジを付ける。「未使用のみ表示」と「未使用の素材をまとめて素材ビンから外す」（確認ダイアログあり）ができる
 - 見つからない素材には「見つかりません」のバッジと「再リンク」を出す
 
+### 4.0 ほかのアプリから届く素材
+
+Moxion（透過 WebM か MP4）・Melodix（WAV）・atelia（PNG）・Imagedit（JPEG）・ScoreNoter（PNG）の「moviedit に送る」で届いた素材を受け取る。しくみは `../applink.js` にあり、決まりはリポジトリ直下の `CLAUDE.md` を見る。
+
+- プロジェクトを開いていれば、そのまま素材ビンに入る。開いていなければ起動画面に出し、プロジェクトを開くか作ったときに入れる。「受け取らない」で捨てられる
+- 素材は作ったアプリと作品を覚えている（`media.link`）。素材ビンに「Moxion で作成」のように出す
+- **オリジナルを編集**（Ctrl+E、クリップのダブルクリック、右クリック、インスペクターの「Moxion で直す」）: 元の作品を元のアプリで開く。直して「moviedit に戻す」を押すと、同じ素材の中身だけが入れ替わる。クリップの位置・動き・効果はそのまま
+  - 短くなったときは、はみ出したクリップの終わりを縮める。長くなったときは、クリップの長さは変えずに知らせる
+  - 種類（動画・音声・画像）が変わるとき、読めないときは入れ替えない
+  - 入れ替えた中身は別のファイル名（`media.file`）で保存するので、複製したプロジェクトの素材は変わらない
+  - 素材の入れ替えそのものは、元に戻す（Ctrl+Z）の対象ではない
+- 透過のある動画（VP9 のアルファ）は、プレビューでも書き出しでも透過のまま重ねる
+
 ### 4.1 素材ビンのその他のタブ
 
 | タブ | 中身 |
@@ -564,6 +577,7 @@
 | Alt+ドラッグ（クリップ） | 複製 | Pr |
 | Ctrl+ドラッグ（クリップを置くとき） | 挿入（後ろをずらす） | Pr |
 | Alt+ドロップ（素材をクリップの上に） | 素材の差し替え | Pr |
+| Ctrl+E | オリジナルを編集（ほかのアプリから送った素材を元のアプリで直す） | Pr |
 | Ctrl+G / Ctrl+Shift+G | グループ化 / 解除 | Pr |
 | Ctrl+L | 映像と音声のリンク / リンク解除 | Pr |
 | Shift+E | クリップの有効 / 無効 | Pr |
@@ -615,7 +629,9 @@ project = {
   version: 1,
   name: "無題のプロジェクト",
   settings: { width: 1920, height: 1080, fps: 30, background: "#000000" },
-  media: [ { id, name, type: "video"|"audio"|"image", duration, width, height, fps, size } ],
+  media: [ { id, name, type: "video"|"audio"|"image", duration, width, height, fps, size,
+             file,                       // 中身を入れ替えた素材だけ。保存したファイルの名前（なければ id）
+             link: { app, doc, docName, sub, opts } } ],  // ほかのアプリから届いた素材だけ
   tracks: [ { id, type: "video"|"audio"|"subtitle", name, hidden, muted, solo, locked, height, volume, pan,
               subtitleStyle } ],   // subtitleStyle は字幕トラックのときだけ（text と同じ形）
   clips: [ {

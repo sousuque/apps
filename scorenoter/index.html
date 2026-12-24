@@ -417,6 +417,7 @@ body{background:#fff}#home,#ed,.toasts,dialog{display:none!important}#print{disp
 <div class="dropov" id="dropov" hidden>ドロップして楽譜を開く</div>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 <input type="file" id="fileIn" accept=".scorenoter,.json,.musicxml,.xml,.mxl,.mid,.midi" hidden>
+<script src="../applink.js"></script>
 <script>
 "use strict";
 /* 記号の輪郭。tools/extract-glyphs.mjs が作る。直接書き換えない。
@@ -2129,7 +2130,8 @@ function pageSec(){const O=E.S.layout,D=LAYOUT0,set=(l,k,v)=>edit(l,S=>{S.layout
 function refresh(){if(!E.S)return;refreshBar();refreshStatus();refreshLeft();refreshRight();const d=$("#dname");if(document.activeElement!==d)d.value=E.S.title;document.title=(E.S.title||"無題")+" — ScoreNoter"}
 
 /* ---------- メニュー ---------- */
-const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],["書き出し…","export",exportDialog],["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
+const Link=window.AppLink?.ok?window.AppLink:null;
+const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],["書き出し…","export",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()]]:[]),["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
 ["編集",()=>[["取り消し"+(E.hp?"："+E.hist[E.hp].label:""),"undo",undo,{off:!E.hp}],["やり直し"+(E.hist[E.hp+1]?"："+E.hist[E.hp+1].label:""),"redo",redo,{off:!E.hist[E.hp+1]}],"-",...clipItems(),"-",["すべてを選択","selAll",selAll],["移調…","transpose",transposeDlg,{off:!E.sel.length}],["連符","",null,{sub:tupletMenu()}]]],
 ["追加",()=>{const o={off:!E.sel.length};return[["入力","input",()=>setInput(!E.input),{on:E.input}],"-",["スラー","slur",()=>doSpan("slur","スラー"),o],["クレッシェンド","cresc",()=>doSpan("cresc","クレッシェンド"),o],["デクレッシェンド","dim",()=>doSpan("dim","デクレッシェンド"),o],["タイ","tie",doTie,o],"-",["歌詞","ly",()=>startText("ly"),o],["歌詞をまとめて流し込む…","",pourDialog,o],["コードネーム","ch",()=>startText("ch"),o],["文字","tx",()=>startText("tx"),o],"-",["小節","",null,{sub:barItems()}],["パート…","addPart",addPartDlg]]}],
 ["表示",()=>[["ページ","",()=>setView({view:"page"}),{on:E.view==="page"}],["横に流す","scrollView",()=>setView({view:"scroll"}),{on:E.view==="scroll"}],"-",["実音で表示","",()=>setView({concert:!E.concert}),{on:E.concert}],["表示するパート","",null,{sub:[["総譜","",()=>setView({part:null}),{on:E.part==null}],"-",...E.S.parts.map((p,i)=>[p.name,"",()=>setView({part:i,sel:[]}),{on:E.part===i}])]}],"-",["拡大","zoomIn",()=>setZoom(E.zoom*1.2)],["縮小","zoomOut",()=>setZoom(E.zoom/1.2)],["幅に合わせる","fit",fitZoom],["100%","zoom100",()=>setZoom(1)],"-",["パネルを隠す","panels",togglePanels,{on:$("#ed").classList.contains("bare")}],["入力した音を鳴らす","",()=>{E.sound=!E.sound;LS.set("sound",E.sound)},{on:E.sound}],["MIDI キーボードを使う","",toggleMidi,{on:!!midi}]]],
@@ -2277,6 +2279,17 @@ addEventListener("resize",()=>{if(E.S&&IN)closeInline(true)});
 /* 書体が届いたら、文字の幅を測り直す */
 if(document.fonts)document.fonts.ready.then(()=>{if(E.S&&E.S.layout.font==="gothic")relayout()});
 relabel();drawRecent();
+
+/* ---------- moviedit との受け渡し（../applink.js） ---------- */
+const linkPages=(part,concert=E.concert)=>layoutScore(E.S,{parts:part==null?null:[part],concert}).pages;
+Link?.init({app:"scorenoter",slot:"#bExport",toast,
+  current:()=>E.S?{doc:E.id,name:E.S.title||"無題"}:null,
+  check(){if(PL.on)stopPlay();closeInline(true);return""},
+  async save(){dirty=true;await saveNow()},
+  async open(it){if(E.S&&E.id===it.doc)return true;const d=await DB.get(it.doc);if(!d)return false;if(E.S)await goHome();openScore(checkScore(d.S),it.doc);return true},
+  options(last){const n=linkPages(E.part).length;return[...(n>1?[{k:"page",label:"ページ",v:0,list:Array.from({length:n},(_,i)=>[i,`${i+1} ページ`])}]:[]),...(E.S.parts.length>1?[{k:"part",label:"内容",v:E.part,list:[[null,"総譜"],...E.S.parts.map((p,i)=>[i,p.name])]}]:[]),{k:"clear",label:"地",v:last.clear??false,list:[[false,"白"],[true,"透明"]]}]},
+  async render(q,job){/* 直して戻すときも同じ譜面になるように、実音か移調譜かを覚えておく */q.opts.concert??=E.concert;const{part=null,page=0,clear}=q.opts,ok=Number.isInteger(part)&&part>=0&&part<E.S.parts.length;job.tick(.2);await new Promise(r=>setTimeout(r,30));
+    const L=linkPages(ok?part:null,!!q.opts.concert),i=clamp(Math.round(+page)||0,0,L.length-1),blob=await pagePNG(L[i],fam(),300,clear!==true);return{blob,name:fileName(E.S.title)+(L.length>1?"-"+String(i+1).padStart(2,"0"):"")+".png"}}});
 
 </script>
 </body>

@@ -1,0 +1,296 @@
+/* =========================================================
+   applink：アプリどうしの受け渡し
+   どのアプリも同じドメインにあるので、ブラウザの中だけで渡す。端末の外へは送らない。
+   ・渡すもの（書き出した素材・編集の依頼）は IndexedDB「apps-link」に置く
+   ・開いているタブへの知らせは BroadcastChannel「apps-link」で送る
+   決まりは、リポジトリ直下の CLAUDE.md の「アプリどうしの受け渡し」にある
+   ========================================================= */
+(() => {
+'use strict';
+const ok = /^https?:$/.test(location.protocol) && 'indexedDB' in window && 'BroadcastChannel' in window && !!navigator.locks;
+const ROOT = new URL('./', document.currentScript.src).href;
+const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter' };
+const KEEP = 30 * 864e5; // 受け取られなかったものは 30 日で消す
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+const TAB = uid();
+const isApp = a => Object.hasOwn(NAMES, a);
+const urlOf = (app, q) => ROOT + app + '/' + (q ? '?' + new URLSearchParams(q) : '');
+if (!ok) { window.AppLink = { ok: false, NAMES }; return; }
+
+/* ---------- 置き場 ---------- */
+let dbp = null;
+const open = () => dbp ??= new Promise((res, rej) => {
+  const r = indexedDB.open('apps-link', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'id' });
+  r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); dbp = null; }; res(r.result); };
+  r.onerror = () => rej(r.error);
+}).catch(e => { dbp = null; throw e; });
+const tx = async (mode, fn) => {
+  const d = await open();
+  return new Promise((res, rej) => {
+    const t = d.transaction('items', mode), r = fn(t.objectStore('items'));
+    t.oncomplete = () => res(r && r.result);
+    t.onerror = t.onabort = () => rej(t.error || new Error('保存できませんでした'));
+  });
+};
+const put = v => tx('readwrite', s => s.put(v));
+const get = id => tx('readonly', s => s.get(id));
+const del = id => tx('readwrite', s => s.delete(id));
+const all = () => tx('readonly', s => s.getAll());
+async function sweep() { for (const x of await all()) if (Date.now() - x.at > KEEP) await del(x.id); }
+
+/* ---------- 開いているタブとのやりとり ---------- */
+let cfg = null, seen = Date.now();
+const bc = new BroadcastChannel('apps-link'), post = m => bc.postMessage(m);
+for (const t of ['focus', 'pointerdown', 'keydown']) addEventListener(t, () => { seen = Date.now(); }, true);
+bc.addEventListener('message', ({ data: m }) => {
+  if (!cfg || !m) return;
+  if (m.t === 'who' && m.app === cfg.app) post({ t: 'me', q: m.q, tab: TAB, app: cfg.app, seen, ...(cfg.current() || { doc: null }) });
+  else if (m.t === 'edit' && m.tab === TAB) begin(m.id);
+  else if (m.t === 'mail' && m.to === cfg.app) { if (m.tab === TAB) drain(); cfg.changed?.(); }
+});
+/* 開いているタブは、閉じるまで自分の名前のロックを持つ。返事を待たなくても数が分かり、閉じれば自動で消える */
+const tabLock = app => 'apps-link:tab:' + app + ':';
+const stay = app => navigator.locks.request(tabLock(app) + TAB, () => new Promise(() => { })).catch(() => { });
+/* そのアプリを開いているタブを集める。裏のタブは返事が遅いので、全部がそろうまで待つ（止まっているタブもあるので 3 秒まで） */
+const who = async app => {
+  const { held = [] } = await navigator.locks.query();
+  const left = new Set(held.filter(l => l.name.startsWith(tabLock(app))).map(l => l.name.slice(tabLock(app).length)));
+  left.delete(TAB);
+  if (!left.size) return [];
+  return new Promise(res => {
+    const q = uid(), list = [], end = () => { clearTimeout(t); bc.removeEventListener('message', on); res(list); }, t = setTimeout(end, 3000);
+    const on = ({ data: m }) => { if (m && m.t === 'me' && m.q === q) { list.push(m); left.delete(m.tab); if (!left.size) end(); } };
+    bc.addEventListener('message', on);
+    post({ t: 'who', q, app });
+  });
+};
+/* 切り替えられるタブ（このタブが開いたか、このタブを開いたもの） */
+const wins = new Set();
+function winOf(tab) {
+  for (const w of [window.opener, ...wins]) { try { if (w && !w.closed && w.AppLink?.tab === tab) return w; } catch { } }
+  return null;
+}
+function openApp(app, q) { const w = window.open(urlOf(app, q), '_blank'); if (w) wins.add(w); return w; }
+
+/* ---------- 受け取る側 ---------- */
+let queue = Promise.resolve();
+const inbox = async () => (await all()).filter(x => x.to === cfg.app).sort((a, b) => a.at - b.at);
+/* 届いたものを 1 つずつ受け取る。receive が false を返したら残しておく */
+function drain() {
+  return queue = queue.then(async () => {
+    for (const x of await inbox()) {
+      if (!cfg.canTake(x)) continue;
+      await navigator.locks.request('apps-link:' + x.id, { ifAvailable: true }, async lock => {
+        const it = lock && await get(x.id);
+        if (!it) return;
+        post({ t: 'took', id: it.id, name: cfg.current()?.name || '' });
+        if (await cfg.receive(it) !== false) await del(it.id);
+      });
+    }
+    cfg.changed?.();
+  }).catch(e => console.error(e));
+}
+/* 元のアプリで開く。戻り値：'open' 新しいタブ / 'tab' 開いているタブ / 'focus' 切り替えた / 'blocked' */
+async function edit({ app, doc, sub, opts, back }) {
+  if (!isApp(app) || typeof doc !== 'string') return 'bad';
+  const id = uid();
+  await put({ id, kind: 'edit', app, doc, sub, opts, back, at: Date.now() });
+  const hit = (await who(app)).find(t => t.doc === doc);
+  if (hit) {
+    post({ t: 'edit', tab: hit.tab, id });
+    const w = winOf(hit.tab);
+    if (w) { w.focus(); return 'focus'; }
+    return 'tab';
+  }
+  return openApp(app, { link: id }) ? 'open' : 'blocked';
+}
+
+/* ---------- 送る側 ---------- */
+let ses = null, timer = 0, busy = false;
+const L = (s, ...a) => { let i = 0; return (cfg.tr ? cfg.tr(s) : s).replace(/\{\}/g, () => a[i++]); };
+const el = (tag, at = {}, ...c) => {
+  const e = document.createElement(tag);
+  for (const k in at) k === 'on' ? e.addEventListener('click', at.on) : e.setAttribute(k, at[k]);
+  e.append(...c.filter(x => x != null));
+  return e;
+};
+const btn = (label, on, pri) => el('button', { type: 'button', class: 'btn' + (pri ? ' pri' : ''), on }, label);
+const css = `dialog.alk{width:min(480px,calc(100vw - 32px))}dialog.alk .field>div{padding-top:6px}dialog.alk .alk-act{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margin-top:28px}
+dialog.alk .alk-p{height:2px;margin:14px 0 8px;background:var(--line);overflow:hidden}dialog.alk .alk-p i{display:block;height:100%;width:0;background:var(--acc)}
+.alk-bar{display:inline-flex;align-items:center;gap:10px;min-width:0;margin:0 10px}.alk-bar span{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mute)}.alk-bar .btn{flex:none;height:28px;min-height:0;padding:0 14px;font-size:12px;line-height:26px;white-space:nowrap}
+@media(max-width:1599px){.alk-bar span{display:none}}@media(max-width:480px){.alk-bar{margin:0 4px}}`;
+const names = (o = {}) => { try { return JSON.parse(localStorage.getItem(cfg.app + '.link')) || o; } catch { return o; } };
+
+function sheet(title) {
+  const d = el('dialog', { class: 'alk', 'aria-label': title }), box = el('div');
+  d.append(el('h2', {}, title), box);
+  d.lock = false;
+  d.addEventListener('cancel', e => { if (d.lock) e.preventDefault(); });
+  d.addEventListener('close', () => { d.job?.abort(); d.remove(); });
+  d.addEventListener('keydown', e => e.stopPropagation());
+  document.body.append(d);
+  d.showModal();
+  d.show_ = (body, ...acts) => {
+    box.replaceChildren(...[].concat(body), el('div', { class: 'alk-act' }, ...acts));
+    (box.querySelector('.alk-act .pri') || box.querySelector('.alk-act .btn'))?.focus();
+  };
+  return d;
+}
+const para = (s, hint) => el('p', hint ? { class: 'hint' } : {}, s);
+
+/* 素材を書き出して moviedit へ渡す。item は渡す相手の情報 */
+async function make(d, req, item) {
+  const job = new AbortController(), bar = el('i'), note = para('', true);
+  const stop = btn(L('止める'), () => { job.abort(); stop.disabled = true; });
+  d.lock = true; d.job = job; busy = true;
+  d.show_([para(L('moviedit に渡す素材を作っています')), el('div', { class: 'alk-p' }, bar), note], stop);
+  try {
+    const r = await cfg.render(req, { signal: job.signal, tick: p => { bar.style.width = p * 100 + '%'; note.textContent = Math.floor(p * 100) + '%'; } });
+    if (job.signal.aborted) throw new Error('stop');
+    await cfg.save?.();
+    const cur = cfg.current(), it = {
+      id: uid(), at: Date.now(), to: 'moviedit', ...item,
+      from: { app: cfg.app, doc: cur.doc, docName: cur.name, sub: r.sub ?? null, opts: req.opts },
+      file: new File([r.blob], r.name, { type: r.blob.type }),
+    };
+    await put(it);
+    return await deliver(it);
+  } catch (e) {
+    if (job.signal.aborted) return { state: 'stop' };
+    console.error(e);
+    return { state: 'error', msg: e.userMsg || (e.name === 'QuotaExceededError' ? L('ブラウザの保存領域が足りません') : L('大きさか設定を変えてお試しください')) };
+  } finally { d.lock = false; d.job = null; busy = false; }
+}
+/* 受け取れるタブがあれば知らせて、受け取ったという返事を待つ */
+async function deliver(it) {
+  const tabs = (await who(it.to)).filter(t => t.doc && (it.kind === 'update' ? t.doc === it.project : !t.home)).sort((a, b) => b.seen - a.seen);
+  if (!tabs.length) { post({ t: 'mail', to: it.to }); return { state: 'wait' }; }
+  const tab = tabs[0].tab;
+  const name = await new Promise(res => {
+    const on = ({ data: m }) => { if (m && m.t === 'took' && m.id === it.id) end(m.name); };
+    const t = setTimeout(() => end(null), 5000), end = v => { clearTimeout(t); bc.removeEventListener('message', on); res(v); };
+    bc.addEventListener('message', on);
+    post({ t: 'mail', to: it.to, tab });
+  });
+  return name === null ? { state: 'wait' } : { state: 'took', name, tab };
+}
+/* 結果を出す。again はやり直すときの動き */
+function result(d, r, q, text, again) {
+  const close = () => d.close();
+  if (r.state === 'stop') { d.close(); return; }
+  if (r.state === 'error') { const p = para(L('moviedit に渡せませんでした（{}）', r.msg)); p.style.color = 'var(--warn)'; d.show_(p, btn(L('閉じる'), close), btn(L('やり直す'), again, true)); return; }
+  if (r.state === 'took') {
+    const w = winOf(r.tab);
+    if (w) d.show_(para(text.took(r.name)), btn(L('編集を続ける'), close), btn(L('moviedit に移る'), () => { d.close(); w.focus(); }, true));
+    else d.show_([para(text.took(r.name)), para(L('開いている moviedit のタブに切り替えてください。'), true)], btn(L('閉じる'), close, true));
+    return;
+  }
+  d.show_(para(text.wait()), btn(L('閉じる'), close), btn(L('moviedit を開く'), () => { openApp('moviedit', q); d.close(); }, true));
+}
+
+/* 「moviedit に送る」 */
+async function send() {
+  if (busy || document.querySelector('dialog.alk')) return;
+  const why = cfg.check?.();
+  if (why) { cfg.toast(why); return; }
+  const d = sheet(L('moviedit に送る')), last = names();
+  d.show_(para(L('準備中…'), true));
+  let F;
+  try { F = await cfg.options(last); } catch (e) { console.error(e); F = []; }
+  if (!d.open) return;
+  const opts = {};
+  const form = () => {
+    const rows = F.map(f => {
+      const okay = f.list.filter(x => !x[2]);
+      if (!(f.k in opts)) opts[f.k] = (okay.find(x => x[0] === f.v) || okay[0] || f.list[0])[0];
+      let c;
+      if (f.list.length > 5) {
+        c = el('select', { class: 'in', 'aria-label': f.label });
+        f.list.forEach(([v, l], i) => { const o = el('option', { value: i }, l); o.selected = v === opts[f.k]; c.append(o); });
+        c.addEventListener('change', () => { opts[f.k] = f.list[+c.value][0]; });
+      } else {
+        c = el('div', { class: 'chips' });
+        for (const [v, l, no] of f.list) {
+          const b = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(v === opts[f.k]) }, l);
+          if (no) { b.disabled = true; b.title = no; }
+          b.addEventListener('click', () => { opts[f.k] = v; for (const x of c.children) x.setAttribute('aria-pressed', String(x === b)); });
+          c.append(b);
+        }
+      }
+      return el('div', { class: 'field' }, el('span', {}, f.label), el('div', {}, c));
+    });
+    d.show_([...rows, para(L('素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。', NAMES[cfg.app]), true)], btn(L('キャンセル'), () => d.close()), btn(L('送る'), go, true));
+  };
+  const go = async () => {
+    try { localStorage.setItem(cfg.app + '.link', JSON.stringify(opts)); } catch { }
+    result(d, await make(d, { sub: null, opts: { ...opts } }, { kind: 'media' }), null, {
+      took: n => L('moviedit の「{}」の素材ビンに入りました。', n),
+      wait: () => L('送りました。moviedit でプロジェクトを開くか作ると、素材ビンに入ります。'),
+    }, form);
+  };
+  form();
+}
+
+/* 編集の依頼を受けて、作品を開く */
+function stripURL() { const u = new URL(location.href); if (u.searchParams.has('link')) { u.searchParams.delete('link'); history.replaceState(history.state, '', u); } }
+async function begin(id) {
+  const it = await get(id).catch(() => null);
+  if (!it || it.kind !== 'edit' || it.app !== cfg.app) { stripURL(); cfg.toast(L('編集の依頼が見つかりませんでした。moviedit からもう一度開いてください'), true); return; }
+  let r = false;
+  try { r = await cfg.open(it); } catch (e) { console.error(e); }
+  if (r === false) { stripURL(); cfg.toast(L('元の作品がこの端末に見つかりませんでした'), true); return; }
+  const u = new URL(location.href);
+  u.searchParams.set('link', id);
+  history.replaceState(history.state, '', u);
+  ses = { it, wait: r === 'wait' };
+  clearInterval(timer);
+  timer = setInterval(sync, 500);
+  sync();
+}
+/* 別の作品に移ったら、戻すボタンを片付ける */
+function sync() {
+  if (!ses) return;
+  const doc = cfg.current()?.doc, same = doc === ses.it.doc;
+  if (same) ses.wait = false;
+  if (!same && !ses.wait) { ses = null; clearInterval(timer); stripURL(); }
+  let b = document.querySelector('.alk-bar');
+  if (!ses || !same) { b?.remove(); return; }
+  if (b && b.dataset.id === ses.it.id) return;
+  b?.remove();
+  const n = ses.it.back.name;
+  b = el('div', { class: 'alk-bar', 'data-id': ses.it.id }, el('span', { title: n }, L('moviedit「{}」の素材', n)), btn(L('moviedit に戻す'), back));
+  b.lastChild.title = L('moviedit「{}」の素材', n) + '\n' + L('moviedit に置いた素材を、今の内容に差し替えます');
+  document.querySelector(cfg.slot).before(b);
+}
+/* 「moviedit に戻す」 */
+async function back() {
+  if (busy || !ses || document.querySelector('dialog.alk')) return;
+  const why = cfg.check?.();
+  if (why) { cfg.toast(why); return; }
+  const { it } = ses, d = sheet(L('moviedit に戻す'));
+  const go = async () => {
+    const r = await make(d, { sub: it.sub, opts: it.opts || {} }, { kind: 'update', project: it.back.project, media: it.back.media });
+    result(d, r, { project: it.back.project }, {
+      took: n => L('moviedit の「{}」の素材を差し替えました。', n),
+      wait: () => L('できました。moviedit で「{}」を開くと差し替わります。', it.back.name),
+    }, go);
+    if (r.state === 'took' && navigator.userActivation?.isActive) winOf(r.tab)?.focus();
+  };
+  go();
+}
+
+/* ---------- 使い始める ----------
+   共通   app, current() → { doc, name, home? } か null, toast(文, 失敗か)
+   送る側 slot, check(), options(前回), render({ sub, opts }, { signal, tick }), save(), open(依頼), tr(文)
+   受け側 canTake(もの), receive(もの), changed() */
+function init(c) {
+  cfg = c;
+  stay(cfg.app);
+  if (cfg.render) { document.head.append(el('style', {}, css)); const id = new URLSearchParams(location.search).get('link'); if (id) begin(id); }
+  sweep().catch(() => { });
+}
+/* 画面に出す文つきの失敗 */
+const fail = msg => Object.assign(new Error(msg), { userMsg: msg });
+window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, inbox, discard: del, urlOf, fail };
+})();
