@@ -384,6 +384,9 @@ dialog table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:18
 dialog th{text-align:left;font-size:13px;font-weight:500;letter-spacing:.12em;padding:14px 0 6px}
 dialog td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:baseline}
 dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var(--mute)}
+.keytable td:first-child{width:auto;font:inherit;letter-spacing:inherit;color:inherit}.keytable td:last-child{width:52%}
+.keys{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.chip.key{font:12px var(--mono);letter-spacing:0;color:var(--ink);padding:2px 9px}.chip.key[aria-pressed=true]{color:var(--bg)}
+.keyacts{position:sticky;bottom:-32px;flex-wrap:wrap;margin:0 -32px -32px!important;padding:10px 32px 14px;background:var(--bg);border-top:1px solid var(--line)}.keyacts .hint{flex:1 0 100%;margin:0;color:var(--ink)}
 .toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:grid;gap:8px;justify-items:center;z-index:100;pointer-events:none}
 .toast{padding:10px 22px;background:var(--ink);color:var(--bg);font-size:14px;letter-spacing:.06em;animation:tin .5s var(--ease)}
 .toast.err{background:var(--warn)}
@@ -580,6 +583,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const NOKEY = /^(Escape|Tab|CapsLock|Shift|Control|Alt|AltGraph|Meta|Process|Unidentified|Dead|F5|F11|F12)$/, TAKEN = /^Ctrl\+(Shift\+)?[NTW]$/; // 割り当てられないキー（ブラウザや入力で使う）
 const icon = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
 
 /* ---------- State ---------- */
@@ -971,7 +975,7 @@ function renderBin() {
   $('#binCount').innerHTML = all.length ? `${list.length === all.length ? '' : list.length + ' / '}${all.length} 件${nUnused ? ` · <button class="link" type="button" id="binPurge" title="タイムラインで使っていない素材を素材ビンから外します">未使用 ${nUnused} 件を外す</button>` : ''}` : '';
   if (all.length && !list.length) { g.innerHTML = `<div class="empty" style="grid-column:1/-1">条件に合う素材がありません</div>`; return; }
   if (!list.length) {
-    g.innerHTML = `<div class="empty" style="grid-column:1/-1">動画・画像・音声のファイルを<br>ここにドロップするか、<br>「読み込む」から選んでください<br><kbd>Ctrl+I</kbd><br><br><button class="link" type="button" data-act="tutorial">はじめての方はチュートリアルへ</button></div>`;
+    g.innerHTML = `<div class="empty" style="grid-column:1/-1">動画・画像・音声のファイルを<br>ここにドロップするか、<br>「読み込む」から選んでください<br><kbd>${esc(keyOf('import'))}</kbd><br><br><button class="link" type="button" data-act="tutorial">はじめての方はチュートリアルへ</button></div>`;
     return;
   }
   g.innerHTML = list.map(m => {
@@ -3557,7 +3561,7 @@ function motionSec(c) {
 }
 function mediaFxSecs(c) {
   const f = c.filters, cr = c.crop;
-  return sec('speed', '速度', 'Speed', `<dl class="kv"><dt>速度</dt><dd class="mono">${Math.round((c.speed || 1) * 100)}%</dd></dl><div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="speed">速度・デュレーション…</button>${mediaById(c.mediaId)?.type === 'video' ? `<button class="btn" type="button" data-act="reverse" style="margin-left:8px">${mediaById(c.mediaId).rev ? '元の向きに戻す' : '逆再生'}</button>` : ''}<kbd style="margin-left:8px">Ctrl+R</kbd></div>`)
+  return sec('speed', '速度', 'Speed', `<dl class="kv"><dt>速度</dt><dd class="mono">${Math.round((c.speed || 1) * 100)}%</dd></dl><div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="speed">速度・デュレーション…</button>${mediaById(c.mediaId)?.type === 'video' ? `<button class="btn" type="button" data-act="reverse" style="margin-left:8px">${mediaById(c.mediaId).rev ? '元の向きに戻す' : '逆再生'}</button>` : ''}<kbd style="margin-left:8px">${esc(keyOf('speed'))}</kbd></div>`)
     + sec('crop', 'クロップ・フィット', 'Crop', `
       <div class="g2">${fNum('crop.top', '上（%）', cr.top, 0, 99)}${fNum('crop.bottom', '下（%）', cr.bottom, 0, 99)}</div>
       <div class="g2">${fNum('crop.left', '左（%）', cr.left, 0, 99)}${fNum('crop.right', '右（%）', cr.right, 0, 99)}</div>
@@ -3865,7 +3869,7 @@ function renderTrBin() {
     <div class="gtiles">${TR_TYPES.map(([t, l]) => tile(t, l)).join('')}</div>
     <h4 class="glabel-h">音声<small>Audio</small></h4>
     <div class="gtiles">${tile('audio', 'クロスフェード')}</div>
-    <p class="hint" style="padding:0 14px 14px">2 つのクリップの境目にドラッグすると置けます。クリップの頭や尻に置くと、フェードイン / フェードアウトになります。<kbd>Ctrl+D</kbd> で映像、<kbd>Ctrl+Shift+D</kbd> で音声、<kbd>Shift+D</kbd> で両方に標準のクロスフェードを置けます。</p>`;
+    ${liveKeys('<p class="hint" style="padding:0 14px 14px">2 つのクリップの境目にドラッグすると置けます。クリップの頭や尻に置くと、フェードイン / フェードアウトになります。<kbd>Ctrl+D</kbd> で映像、<kbd>Ctrl+Shift+D</kbd> で音声、<kbd>Shift+D</kbd> で両方に標準のクロスフェードを置けます。</p>')}`;
 }
 $('#binTr').addEventListener('click', e => { const b = e.target.closest('[data-trdur]'); if (b) { trDefaultDur = +b.dataset.trdur; renderTrBin(); } });
 $('#binTr').addEventListener('dblclick', e => {
@@ -4593,7 +4597,7 @@ function chapterText() {
   return { rows: out, text: out.map(([t, n]) => `${chapterTime(t, long)} ${n}`).join('\n') };
 }
 function showMarkers() {
-  if (!S.project.markers.length) { toast('マーカーがありません。M キーで再生ヘッドの位置に付けられます'); return; }
+  if (!S.project.markers.length) { toast(`マーカーがありません。${keyOf('addMarker') ? `${keyOf('addMarker')} キー` : 'マーカーのボタン'}で再生ヘッドの位置に付けられます`); return; }
   const before = snapState();
   const draw = () => {
     const ms = S.project.markers.slice().sort((a, b) => a.time - b.time), html = `<h3>マーカーの一覧</h3>
@@ -4894,7 +4898,7 @@ function renderTimeline() {
       <div class="btns">${lockBtn(tr)}
         <button class="chip sm tx" type="button" data-tmute="${tr.id}" aria-pressed="${tr.muted}" title="ミュート" aria-label="ミュート">M</button>
         <button class="chip sm tx" type="button" data-tsolo="${tr.id}" aria-pressed="${tr.solo}" title="ソロ" aria-label="ソロ">S</button>
-        <button class="chip sm rec" type="button" data-trec="${tr.id}" aria-pressed="${!!REC && REC.trackId === tr.id}" title="このトラックに録音 (Ctrl+Alt+R)" aria-label="録音">${icon('rec')}</button>
+        <button class="chip sm rec" type="button" data-trec="${tr.id}" aria-pressed="${!!REC && REC.trackId === tr.id}" title="このトラックに録音${keyIn('record')}" aria-label="録音">${icon('rec')}</button>
       </div>
       <input type="range" class="sl" data-tvol="${tr.id}" min="-48" max="6" step="0.1" value="${tr.volume || 0}" title="トラックの音量 ${fmtDb(tr.volume || 0)}（ダブルクリックで 0 dB）" aria-label="トラックの音量">${grip(tr)}
     </div>`;
@@ -5131,7 +5135,7 @@ ruler.addEventListener('contextmenu', e => {
   e.preventDefault();
   const mk = markerHit(e.clientX);
   showCtx(e.clientX, e.clientY, mk ? [['マーカーを編集…', '', () => editMarker(mk.id)], ['マーカーを削除', '', () => edit('マーカーを削除', () => { S.project.markers = S.project.markers.filter(m => m.id !== mk.id); })]]
-    : [['マーカーを追加', 'M', addMarker], ['イン点をマーク', 'I', A.markIn], ['アウト点をマーク', 'O', A.markOut]]);
+    : [['マーカーを追加', 'addMarker', addMarker], ['イン点をマーク', 'markIn', A.markIn], ['アウト点をマーク', 'markOut', A.markOut]]);
 });
 
 /* ---------- ズーム・スクロール ---------- */
@@ -5685,7 +5689,7 @@ headsEl.addEventListener('contextmenu', e => {
       ['ミュート', '', () => { t.muted = !t.muted; updateBuses(); renderTimeline(); }, false, t.muted],
       ['ソロ', '', () => { t.solo = !t.solo; updateBuses(); renderTimeline(); }, false, t.solo],
       ['トラックの音量とパン…', '', () => trackSettings(t.id)],
-      ['このトラックに録音…', 'Ctrl+Alt+R', () => recordFlow(t.id)],
+      ['このトラックに録音…', 'record', () => recordFlow(t.id)],
     ] : [[t.hidden ? 'トラックを表示' : 'トラックを非表示', '', () => { t.hidden = !t.hidden; renderTimeline(); if (!P.playing) renderStill(); }]]),
   ]);
 });
@@ -5697,7 +5701,7 @@ function showCtx(x, y, items) {
   closeMenus();
   ctxItems = items;
   ctxEl.innerHTML = items.map((it, i) => it === '-' ? '<hr>' :
-    `<button type="button" role="menuitem" data-ci="${i}"${it[3] ? ' disabled' : ''}${it[4] != null ? ` aria-checked="${!!it[4]}"` : ''}><span>${it[0]}</span><kbd>${esc(it[1] || '')}</kbd></button>`).join('');
+    `<button type="button" role="menuitem" data-ci="${i}"${it[3] ? ' disabled' : ''}${it[4] != null ? ` aria-checked="${!!it[4]}"` : ''}><span>${it[0]}</span><kbd>${esc(it[1] ? keyOf(it[1]) : '')}</kbd></button>`).join('');
   ctxEl.classList.remove('open');
   ctxEl.style.transition = 'none';
   ctxEl.style.left = '0px'; ctxEl.style.top = '0px';
@@ -5726,33 +5730,33 @@ lanesEl.addEventListener('contextmenu', e => {
     const list = selClips();
     const t = q(S.t);
     showCtx(e.clientX, e.clientY, [
-      ['切り取り', 'Ctrl+X', cutSel], ['コピー', 'Ctrl+C', copySel], ['貼り付け', 'Ctrl+V', () => paste(false), !CB], ['効果だけを貼り付け…', 'Ctrl+Alt+V', showPasteAttrs, !CB],
-      ['消去', 'Delete', () => deleteSelected(false)], ['リップル削除', 'Shift+Delete', () => deleteSelected(true)],
+      ['切り取り', 'cut', cutSel], ['コピー', 'copy', copySel], ['貼り付け', 'paste', () => paste(false), !CB], ['効果だけを貼り付け…', 'pasteAttrs', showPasteAttrs, !CB],
+      ['消去', 'delete', () => deleteSelected(false)], ['リップル削除', 'rippleDelete', () => deleteSelected(true)],
       '-',
-      ['再生ヘッドで分割', 'Ctrl+K', () => splitAtPlayhead(false), !list.some(x => x.start < t - EPS && clipEnd(x) > t + EPS)],
-      ['有効', 'Shift+E', toggleEnable, false, list.every(x => !x.disabled)],
-      [list.some(x => x.linkId) ? 'リンク解除' : 'リンク', 'Ctrl+L', toggleLink],
+      ['再生ヘッドで分割', 'split', () => splitAtPlayhead(false), !list.some(x => x.start < t - EPS && clipEnd(x) > t + EPS)],
+      ['有効', 'toggleEnable', toggleEnable, false, list.every(x => !x.disabled)],
+      [list.some(x => x.linkId) ? 'リンク解除' : 'リンク', 'link', toggleLink],
       '-',
-      ...(isMedia(c) && mediaById(c.mediaId)?.type !== 'image' ? [['速度・デュレーション…', 'Ctrl+R', showSpeed], [mediaById(c.mediaId)?.rev ? '元の向きに戻す' : '逆再生', '', reverseClips]] : []),
+      ...(isMedia(c) && mediaById(c.mediaId)?.type !== 'image' ? [['速度・デュレーション…', 'speed', showSpeed], [mediaById(c.mediaId)?.rev ? '元の向きに戻す' : '逆再生', '', reverseClips]] : []),
       ...(audioClipOf(c) ? [['声に合わせて下げる…', '', showDuck]] : []),
       '-',
-      ['グループ化', 'Ctrl+G', groupSel, list.length < 2], ['グループ解除', 'Ctrl+Shift+G', ungroupSel, !list.some(x => x.groupId)],
+      ['グループ化', 'group', groupSel, list.length < 2], ['グループ解除', 'ungroup', ungroupSel, !list.some(x => x.groupId)],
       '-',
       ['素材ビンで選んだ素材と差し替え', '', replaceFromBin, list.length < 1],
       ...(musicOf(mediaById(c.mediaId)) ? [['拍をマーカーにする…', '', () => beatDialog(c)]] : []),
       ...(!isAudioClip(c) && S.project.markers.length ? [['マーカーの位置で分割', '', splitAtMarkers], ['マーカーに合わせて並べる', '', fitToMarkers, list.filter(x => !isAudioClip(x)).length < 2]] : []),
-      ...(linkName(mediaById(c.mediaId)) ? [[`${linkName(mediaById(c.mediaId))} で直す`, 'Ctrl+E', () => editSource(mediaById(c.mediaId))]] : []),
-      ['クリップをマーク', 'X', A.markClip],
+      ...(linkName(mediaById(c.mediaId)) ? [[`${linkName(mediaById(c.mediaId))} で直す`, 'editSource', () => editSource(mediaById(c.mediaId))]] : []),
+      ['クリップをマーク', 'markClip', A.markClip],
     ]);
     return;
   }
   endMarquee({ clientX: e.clientX }, { lane, add: false, moved: false });
   showCtx(e.clientX, e.clientY, [
-    ['リップル削除', 'Delete', deleteGap, !S.gap],
+    ['リップル削除', 'delete', deleteGap, !S.gap],
     ['空白をすべて削除', '', closeAllGaps],
     '-',
-    ['貼り付け', 'Ctrl+V', () => paste(false), !CB],
-    ['挿入して貼り付け', 'Ctrl+Shift+V', () => paste(true), !CB],
+    ['貼り付け', 'paste', () => paste(false), !CB],
+    ['挿入して貼り付け', 'pasteInsert', () => paste(true), !CB],
   ]);
 });
 
@@ -5800,7 +5804,7 @@ function renderInspector() {
       ['デュレーション', `<span class="mono">${tc(clipDur(c))}</span>`],
       ['素材のイン点', `<span class="mono">${tc(c.in)}</span>`],
       ['素材のアウト点', `<span class="mono">${tc(c.out)}</span>`],
-      ['リンク', c.linkId ? 'あり（Ctrl+L で解除）' : 'なし'],
+      ['リンク', c.linkId ? `あり${keyOf('link') ? `（${esc(keyOf('link'))} で解除）` : ''}` : 'なし'],
     ]))
       + (isAudioClip(c) ? '' : motionSec(c) + mediaFxSecs(c))
       + (audioClipOf(c) ? audioSec(audioClipOf(c)) : '')
@@ -5811,7 +5815,7 @@ function renderInspector() {
     el.innerHTML = sec('clip', 'クリップ', 'Clip', kv([
       ['選択中', `${sel.length} 個のクリップ`],
       ['範囲', `<span class="mono">${tc(Math.min(...sel.map(c => c.start)))} – ${tc(Math.max(...sel.map(clipEnd)))}</span>`],
-    ]) + `<p class="hint">Ctrl+G でグループ化、Shift+E で有効 / 無効を切り替えられます。</p>`)
+    ]) + `<p class="hint">グループ化（${esc(keyOf('group')) || 'キーなし'}）や、有効 / 無効の切り替え（${esc(keyOf('toggleEnable')) || 'キーなし'}）ができます。</p>`)
       + (sel.some(isAudioClip) ? sec('audio', '音声', 'Audio', normRow(null) + `<p class="hint">選んでいる音声クリップすべての音量をそろえます。</p>`) : '');
     if (sel.some(isAudioClip)) bindNorm(sel.filter(isAudioClip));
     if (sel.every(c => c.kind === 'subtitle')) { el.insertAdjacentHTML('beforeend', subStyleSec(sel)); bindGen(sel[0], sel); bindSubStyle(sel); }
@@ -5929,7 +5933,7 @@ function mediaKv(m) {
   if (rt?.status === 'error') rows.push(['状態', `<span style="color:var(--warn)">${esc(rt.error || '読み込めません')}</span>`]);
   else if (rt && !rt.sink && m.type === 'video') rows.push(['読み込み方式', '簡易（ブラウザの再生機能）']);
   if (linkName(m)) rows.push(['作ったアプリ', `${linkName(m)}「${esc(m.link.docName || '')}」`]);
-  return kv(rows) + (linkName(m) ? `<div style="padding-top:12px"><button class="btn" type="button" data-src-edit="${esc(m.id)}" title="${linkName(m)} で開いて直し、この素材に戻します（Ctrl+E）">${linkName(m)} で直す</button></div>` : '');
+  return kv(rows) + (linkName(m) ? `<div style="padding-top:12px"><button class="btn" type="button" data-src-edit="${esc(m.id)}" title="${linkName(m)} で開いて直し、この素材に戻します${esc(keyIn('editSource'))}">${linkName(m)} で直す</button></div>` : '');
 }
 function bindProjectFields() {
   const st = S.project.settings;
@@ -6038,6 +6042,11 @@ const A = {
   fullscreen: toggleFullscreen,
   stepBack: () => stepFrames(-1),
   stepFwd: () => stepFrames(1),
+  stepBack5: () => stepFrames(-5),
+  stepFwd5: () => stepFrames(5),
+  shuttleBack: () => (kHeld ? stepFrames(-1) : play(P.playing && P.rate < 0 ? Math.max(P.rate * 2, -8) : -1)),
+  shuttleStop: pause,
+  shuttleFwd: () => (kHeld ? stepFrames(1) : play(P.playing && P.rate > 0 ? Math.min(P.rate * 2, 8) : 1)),
   goStart: () => { if (P.playing) pause(); seekTo(0); },
   goEnd: () => { if (P.playing) pause(); seekTo(seqEnd()); },
   prevEdit: () => { if (P.playing) pause(); const p = editPoints().filter(x => x < S.t - 1e-6); seekTo(p.length ? p[p.length - 1] : 0); },
@@ -6074,7 +6083,7 @@ const mv = $('#masterVol');
 mv.oninput = () => { S.project.mix.master = +mv.value; mv.parentElement.title = `マスター音量 ${fmtDb(S.project.mix.master)}（ダブルクリックで 0 dB）`; updateBuses(); };
 mv.ondblclick = () => { mv.value = 0; mv.oninput(); };
 
-// [ラベル, キー表示, アクション名 | null(今後追加), チェック状態の関数, 押せるかの関数]
+// [ラベル, はじめのキー, アクション名, チェック状態の関数, 押せるかの関数]。画面に出すキーは、変えたあとのもの（keyOf）
 const hasSel = () => S.sel.size > 0;
 const MENUS = [
   ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
@@ -6103,8 +6112,49 @@ const MENUS = [
 ];
 function buildMenus() {
   $('#menus').innerHTML = MENUS.map(([name, items], mi) => `<div class="menu" data-mi="${mi}"><button class="ul" type="button" aria-haspopup="true">${name}</button><div class="dd" role="menu">${items.map((it, ii) => it === '-' ? '<hr>' :
-    `<button type="button" role="menuitem" data-ii="${ii}"${it[2] ? '' : ' disabled title="今後の段階で追加します"'}><span>${it[0]}</span><kbd>${esc(it[1])}</kbd></button>`).join('')}</div></div>`).join('');
+    `<button type="button" role="menuitem" data-ii="${ii}"><span>${it[0]}</span><kbd>${esc(keyOf(it[2]))}</kbd></button>`).join('')}</div></div>`).join('');
 }
+/* ---------- キーの割り当て ----------
+   キーは 'Ctrl+Shift+K' のように書く。記号は打った文字そのもの（'?' など。Shift は書かない）。
+   はじめのキーはメニューと MORE_KEYS に、変えたものだけを端末の localStorage「moviedit.keys」に { 操作: [キー] } で持つ */
+const MORE_CMDS = [['再生・移動', [['1 フレーム戻る', 'Left', 'stepBack'], ['1 フレーム進む', 'Right', 'stepFwd'], ['5 フレーム戻る', 'Shift+Left', 'stepBack5'], ['5 フレーム進む', 'Shift+Right', 'stepFwd5'],
+  ['逆再生（続けて押すと倍速）', 'J', 'shuttleBack'], ['停止（押したまま逆再生・再生のキーで 1 フレームずつ）', 'K', 'shuttleStop'], ['再生（続けて押すと倍速）', 'L', 'shuttleFwd'],
+  ['前の編集点へ移動', 'Up', 'prevEdit'], ['次の編集点へ移動', 'Down', 'nextEdit'], ['先頭へ移動', 'Home', 'goStart'], ['末尾へ移動', 'End', 'goEnd']]]];
+const MORE_KEYS = { redo: ['Ctrl+Y'], delete: ['Backspace'], rippleDelete: ['Alt+Backspace', 'Shift+Backspace'], split: ['Ctrl+B'], fullscreen: ['Ctrl+F'], zoomIn: ['+'], zoomFit: ['¥'], shortcuts: ['?'] };
+const CMDS = new Map(), KEYMAP = new Map(), KEYS_AT = 'moviedit.keys', groupOf = (g, a) => (/^(togglePlay|playInOut|toggleLoop|fullscreen)$/.test(a) ? '再生・移動' : /^tool|^toggleSnap$/.test(a) ? 'ツール' : g); // 一覧では、メニューと違うまとまりに入れるもの
+for (const [group, items] of [...MORE_CMDS, ...MENUS]) for (const it of items) if (it !== '-' && !CMDS.has(it[2])) CMDS.set(it[2], { group: groupOf(group, it[2]), label: it[0].replace(/…$/, ''), keys: [it[1], ...(MORE_KEYS[it[2]] || [])].filter(Boolean) });
+let myKeys = {};
+try { for (const [a, ks] of Object.entries(JSON.parse(localStorage.getItem(KEYS_AT) || '{}'))) if (CMDS.has(a) && Array.isArray(ks)) myKeys[a] = ks.filter(k => typeof k === 'string'); } catch { }
+const keysOf = a => myKeys[a] || CMDS.get(a)?.keys || [];
+const showKey = k => k.replace(/(^|\+)(Left|Right|Up|Down)$/, (_, p, d) => p + { Left: '←', Right: '→', Up: '↑', Down: '↓' }[d]);
+const keyOf = a => showKey(keysOf(a)[0] || ''), keyIn = a => (keyOf(a) ? ` (${keyOf(a)})` : '');
+const CODE_KEY = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' }, SOFT = ['Space', 'Up', 'Down', 'Home', 'End'];
+const SIGN = { Minus: '-_', Equal: '=+', BracketLeft: '[{', BracketRight: ']}', Backslash: '\\|', Semicolon: ';:', Quote: `'"`, Backquote: '`~', Comma: ',<', Period: '.>', Slash: '/?' };
+// 押されたキーの書き方。日本語と英語のキーボードで記号の場所が違うので、打った文字 → 英語配列での場所 の順に探す
+function chordsOf(e) {
+  const m = (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : ''), sh = e.shiftKey ? 'Shift+' : '', c = e.code, out = [];
+  const n = /^Key[A-Z]$/.test(c) ? c[3] : /^(Digit|Numpad)\d$/.test(c) ? c.at(-1) : /^F\d+$/.test(c) ? c : CODE_KEY[c] || (['Space', 'Home', 'End', 'PageUp', 'PageDown', 'Delete', 'Backspace', 'Enter', 'Insert'].includes(c) ? c : '');
+  if (n) out.push(m + sh + n);
+  if (n && sh && SOFT.includes(n)) out.push(m + n);
+  if (e.key.length === 1 && /[^A-Za-z0-9 ]/.test(e.key) && !/^Key/.test(c)) out.push(m + e.key);
+  if (SIGN[c]) out.push(m + SIGN[c][e.shiftKey ? 1 : 0]);
+  return [...new Set(out)];
+}
+// メニューやボタンの説明に出ているキーを、今の割り当てに合わせる
+function syncKeys() {
+  KEYMAP.clear();
+  for (const a of CMDS.keys()) for (const k of keysOf(a)) if (!KEYMAP.has(k)) KEYMAP.set(k, a);
+  buildMenus();
+  for (const b of $$('.top [title],.app [title]')) {
+    const a = b.dataset.tool ? 'tool' + b.dataset.tool[0].toUpperCase() + b.dataset.tool.slice(1) : b.dataset.act;
+    if (!CMDS.has(a) || b.closest('#tlHeads,#insp,#binGrid')) continue;
+    b.dataset.tt ??= b.title.replace(/ \([^()]*\)/, '{k}');
+    b.title = b.dataset.tt.replace('{k}', keyIn(a));
+  }
+}
+// 説明の文の <kbd> を、変えたあとのキーに直す
+const FIRST_KEY = new Map([...CMDS].flatMap(([a, c]) => c.keys.map(k => [showKey(k), a])));
+const liveKeys = html => html.replace(/<kbd([^>]*)>([^<]*)<\/kbd>/g, (m, at, k) => { const a = FIRST_KEY.get(k.replace(/&#39;/g, "'")); return a && myKeys[a] ? `<kbd${at}>${esc(keyOf(a) || 'キーなし')}</kbd>` : m; });
 function closeMenus() { $$('.menu.open').forEach(m => m.classList.remove('open')); }
 function openMenu(el) {
   closeMenus();
@@ -6163,7 +6213,7 @@ tcIn.addEventListener('keydown', e => {
 tcIn.addEventListener('blur', () => { tcIn.value = tc(S.t); });
 
 /* ---------- Keyboard（Premiere Pro 準拠） ---------- */
-let kHeld = false;
+let kHeld = ''; // 停止のキーを押している間、そのキー
 document.addEventListener('keydown', e => {
   if (e.isComposing) return;
   const tag = e.target.tagName;
@@ -6181,93 +6231,15 @@ document.addEventListener('keydown', e => {
     if (!drag && S.tool === 'select' && (sc.classList.contains('c-trim') || sc.classList.contains('c-ripple'))) { sc.classList.toggle('c-ripple', e.ctrlKey); sc.classList.toggle('c-trim', !e.ctrlKey); }
   }
   if (typing || $('#dlg').open) return;
-  if (!$('#home').hidden) { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyO') { e.preventDefault(); A.openFile(); } return; } // 一覧の後ろにある作品は動かさない
-  const ctrl = e.ctrlKey || e.metaKey, sh = e.shiftKey, alt = e.altKey, k = e.key, code = e.code;
-  const run = (name, ...args) => { e.preventDefault(); A[name](...args); };
-  // 録音中は Space / Esc / Ctrl+Alt+R で止める
-  if (REC && (code === 'Space' || (ctrl && alt && code === 'KeyR'))) { e.preventDefault(); stopRecording(); return; }
-  if (ctrl && alt && code === 'KeyR') return run('record');
-
-  if (ctrl && alt && code === 'KeyV') return run('pasteAttrs');
-  if (ctrl && alt && code === 'KeyK') return run('shortcuts');
-  if (ctrl && sh && code === 'Space') return run('playInOut');
-  if (ctrl && (k === '/' || code === 'Slash')) return run('toggleLoop');
-  if (ctrl && (k === '`' || code === 'KeyF')) return run('fullscreen');
-  if (ctrl && sh && code === 'KeyZ') return run('redo');
-  if (ctrl && !sh && code === 'KeyZ') return run('undo');
-  if (ctrl && code === 'KeyY') return run('redo');
-  if (ctrl && sh && code === 'KeyI') return run('clearIn');
-  if (ctrl && sh && code === 'KeyO') return run('clearOut');
-  if (ctrl && sh && code === 'KeyX') return run('clearInOut');
-  if (ctrl && sh && code === 'KeyA') return run('deselect');
-  if (ctrl && sh && code === 'KeyK') return run('splitAll');
-  if (ctrl && sh && code === 'KeyV') return run('pasteInsert');
-  if (ctrl && sh && code === 'KeyG') return run('ungroup');
-  if (ctrl && sh && code === 'KeyM') return run('prevMarker');
-  if (ctrl && sh && code === 'KeyE') return run('exportFrame');
-  if (ctrl && sh && code === 'KeyD') return run('trAudio');
-  if (ctrl && !sh) {
-    switch (code) {
-      case 'KeyA': return run('selectAll');
-      case 'KeyI': return run('import');
-      case 'KeyO': return run('openFile');
-      case 'KeyS': return run('saveFile');
-      case 'KeyK': case 'KeyB': return run('split');
-      case 'KeyC': return run('copy');
-      case 'KeyX': return run('cut');
-      case 'KeyV': return run('paste');
-      case 'KeyG': return run('group');
-      case 'KeyL': return run('link');
-      case 'KeyM': return run('export');
-      case 'KeyR': return run('speed');
-      case 'KeyD': return run('trVideo');
-      case 'KeyE': return run('editSource');
-    }
-  }
-  if (alt && code === 'Backspace') return run('rippleDelete');
-  if (ctrl || alt) return;
-
-  switch (code) {
-    case 'Space': return run('togglePlay');
-    case 'KeyK': e.preventDefault(); kHeld = true; pause(); return;
-    case 'KeyL':
-      e.preventDefault();
-      if (kHeld) return stepFrames(1);
-      return play(P.playing && P.rate > 0 ? Math.min(P.rate * 2, 8) : 1);
-    case 'KeyJ':
-      e.preventDefault();
-      if (kHeld) return stepFrames(-1);
-      return play(P.playing && P.rate < 0 ? Math.max(P.rate * 2, -8) : -1);
-    case 'ArrowLeft': e.preventDefault(); return stepFrames(sh ? -5 : -1);
-    case 'ArrowRight': e.preventDefault(); return stepFrames(sh ? 5 : 1);
-    case 'ArrowUp': return run('prevEdit');
-    case 'ArrowDown': return run('nextEdit');
-    case 'Home': return run('goStart');
-    case 'End': return run('goEnd');
-    case 'KeyI': return run(sh ? 'goIn' : 'markIn');
-    case 'KeyO': return run(sh ? 'goOut' : 'markOut');
-    case 'KeyX': if (!sh) return run('markClip'); return;
-    case 'KeyM': return run(sh ? 'nextMarker' : 'addMarker');
-    case 'KeyE': if (sh) return run('toggleEnable'); return;
-    case 'KeyR': if (sh) return run('freeze'); return;
-    case 'KeyD': if (sh) return run('trBoth'); return;
-    case 'KeyV': if (!sh) return run('toolSelect'); return;
-    case 'KeyC': if (!sh) return run('toolRazor'); return;
-    case 'KeyY': if (!sh) return run('toolSlip'); return;
-    case 'KeyS': if (!sh) return run('toggleSnap'); return;
-    case 'KeyQ': if (!sh) return run('trimPrev'); return;
-    case 'KeyW': if (!sh) return run('trimNext'); return;
-    case 'Delete': case 'Backspace': return run(sh ? 'rippleDelete' : 'delete');
-  }
-  if (k === '=' || k === '+') return run('zoomIn');
-  if (k === '-') return run('zoomOut');
-  if (k === '\\' || k === '¥') return run('zoomFit');
-  if (k === '`') return run('maximize');
-  if (k === "'" || code === 'Quote') return run('toggleSafe');
-  if (k === '?' || (sh && code === 'Slash')) return run('shortcuts');
+  const a = chordsOf(e).map(k => KEYMAP.get(k)).find(Boolean);
+  if (!a || (!$('#home').hidden && a !== 'openFile')) return; // 一覧の後ろにある作品は動かさない
+  e.preventDefault();
+  if (REC && (a === 'togglePlay' || a === 'record')) { stopRecording(); return; } // 録音中は止める
+  if (a === 'shuttleStop') kHeld = e.code;
+  A[a]();
 });
 document.addEventListener('keyup', e => {
-  if (e.code === 'KeyK') kHeld = false;
+  if (e.code === kHeld) kHeld = '';
   if (e.key === 'Control' && !drag && sc.classList.contains('c-ripple')) { sc.classList.remove('c-ripple'); sc.classList.add('c-trim'); }
 });
 
@@ -6304,18 +6276,62 @@ const dlg = $('#dlg');
 function showDialog(html) { dlg.innerHTML = html; dlg.showModal(); dlg.scrollTop = 0; }
 dlg.addEventListener('click', e => { if (EXJ) return; if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
 
+const MOUSE_HELP = [
+  ['クリップの端をドラッグ', 'トリミング（Ctrl を押しながらで、後ろも詰めるリップルトリム）'], ['クリップをドラッグ', '移動（Ctrl で挿入、Alt で複製）'], ['素材を Alt を押しながらクリップへドロップ', '素材の差し替え'], ['素材を Ctrl を押しながらドロップ', '挿入（後ろをずらす）'],
+  ['Shift+クリック / Alt+クリック', '選択に加える / リンクやグループの中の 1 つだけを選ぶ'], ['レーザーツールで Shift+クリック', '全トラックを分割'], ['クリップをダブルクリック', 'オリジナルを編集（ほかのアプリから送った素材）'], ['音声クリップの上端の四角をドラッグ', 'フェードイン / フェードアウト'],
+  ['Alt+ホイール / Ctrl+ホイール', 'タイムラインのズーム'], ['Shift+ホイール', 'タイムラインを縦にスクロール'], ['Esc', 'ドラッグの取り消し、録音の停止、最大化とフルスクリーンの解除'],
+];
+// ショートカットの一覧。キーを選ぶと、その場で変えられる
 function showShortcuts() {
-  const groups = [
-    ['再生・移動', [['Space', '再生 / 停止'], ['J / K / L', '逆再生 / 停止 / 再生（連打で倍速）'], ['K を押したまま J / L', '1 フレーム戻る / 進む'], ['← / →', '1 フレーム戻る / 進む'], ['Shift+← / Shift+→', '5 フレーム戻る / 進む'], ['↑ / ↓', '前 / 次の編集点へ'], ['Home / End', '先頭 / 末尾へ'], ['Ctrl+Shift+Space', 'インからアウトへ再生'], ['Ctrl+/', 'ループ再生の切替'], ['Ctrl+` / Ctrl+F', 'フルスクリーン（Esc で解除）']]],
-    ['ツール', [['V', '選択ツール'], ['C', 'レーザー（分割）ツール。Shift+クリックで全トラックを分割'], ['Y', 'スリップツール'], ['S', 'スナップの切替']]],
-    ['編集', [['Ctrl+K / Ctrl+B', '再生ヘッドで分割'], ['Ctrl+Alt+V', '効果だけを貼り付け'], ['Ctrl+Shift+K', '全トラックを再生ヘッドで分割'], ['Q / W', '前 / 後ろを再生ヘッドまで削って詰める'], ['Ctrl+ドラッグ（クリップ端）', 'リップルトリム'], ['Delete / Backspace', '消去（隙間を選んでいるときは空白の削除）'], ['Shift+Delete / Alt+Backspace', 'リップル削除'], ['Ctrl+C / Ctrl+X / Ctrl+V', 'コピー / 切り取り / 貼り付け（上書き）'], ['Ctrl+Shift+V', '挿入して貼り付け'], ['Alt+ドラッグ', '複製'], ['Ctrl+ドロップ', '挿入（後ろをずらす）'], ['Alt+ドロップ（素材をクリップへ）', '素材の差し替え'], ['Ctrl+E / クリップをダブルクリック', 'オリジナルを編集（ほかのアプリから送った素材を、元のアプリで直す）'], ['Ctrl+G / Ctrl+Shift+G', 'グループ化 / 解除（Alt+クリックで 1 つだけ選択）'], ['Shift+E', 'クリップの有効 / 無効'], ['Ctrl+R', '速度・デュレーション'], ['Ctrl+D / Ctrl+Shift+D / Shift+D', '標準のトランジション（映像 / 音声 / 両方）'], ['Shift+R', 'フリーズフレーム（2 秒）'], ['Ctrl+L', '映像と音声のリンク / リンク解除（Alt+クリックで片方だけ選択）'], ['Ctrl+Z / Ctrl+Shift+Z', '元に戻す / やり直し（Ctrl+Y でもやり直し）'], ['Ctrl+A / Ctrl+Shift+A', 'すべてを選択 / 選択解除'], ['Esc', 'ドラッグ中なら取り消し']]],
-    ['音声', [['Ctrl+Alt+R', 'ナレーション録音の開始 / 停止（録音中は Space でも停止）'], ['トラック見出しの M / S', 'ミュート / ソロ'], ['クリップ上端の四角をドラッグ', 'フェードイン / フェードアウト']]],
-    ['マーカー・イン / アウト', [['M', 'マーカーを追加（同じ位置でもう一度押すと編集）'], ['Shift+M / Ctrl+Shift+M', '次 / 前のマーカーへ'], ['I / O', 'イン点 / アウト点をマーク'], ['X', 'クリップをマーク'], ['Shift+I / Shift+O', 'イン点 / アウト点へ移動'], ['Ctrl+Shift+I / O / X', 'イン点 / アウト点 / 両方を消去']]],
-    ['表示・ファイル', [['= / -', 'ズームイン / アウト'], ['\\', '全体を表示'], ['Alt+ホイール', 'ズーム（Ctrl+ホイールでも可）'], ['Shift+ホイール', 'タイムラインを縦にスクロール'], ['`', 'マウスの下のパネルを最大化'], ["'", 'セーフエリアの表示'], ['Ctrl+I', '素材を読み込む'], ['Ctrl+O / Ctrl+S', 'プロジェクトファイルを開く / 保存（編集内容は自動でも保存）'], ['Ctrl+M', '書き出し'], ['Ctrl+Shift+E', '現在のフレームを PNG で保存'], ['Ctrl+Alt+K / ?', 'この一覧']]],
-  ];
-  showDialog(`<h3>キーボードショートカット</h3><p class="hint">Adobe Premiere Pro の標準キー配置に合わせています。ここにないキーは、機能の追加に合わせて増やします。</p>
-    <table>${groups.map(([g, rows]) => `<tr><th colspan="2">${g}</th></tr>` + rows.map(([k, d]) => `<tr><td>${esc(k)}</td><td>${d}</td></tr>`).join('')).join('')}</table>
-    <div class="acts"><button class="btn" type="button" data-close>閉じる</button></div>`);
+  let q = '', cap = null, note = ''; // cap = { a: 操作, i: 何番目のキーか（足すときは -1） }
+  const groups = () => { const g = new Map(), w = q.trim().toLowerCase(); for (const [a, c] of CMDS) if (!w || c.label.toLowerCase().includes(w) || keysOf(a).some(k => showKey(k).toLowerCase() === w || k.toLowerCase() === w)) (g.get(c.group) || g.set(c.group, []).get(c.group)).push([a, c]); return g; };
+  const save = () => { localStorage.setItem(KEYS_AT, JSON.stringify(myKeys)); syncKeys(); renderBin(); renderTrBin(); renderTimeline(); renderInspector(); };
+  const set = (a, ks) => { if (JSON.stringify(ks) === JSON.stringify(CMDS.get(a).keys)) delete myKeys[a]; else myKeys[a] = ks; };
+  const row = (a, c) => `<tr data-a="${a}"><td>${c.label}</td><td><div class="keys">${keysOf(a).map((k, i) => `<button type="button" class="chip key" data-ki="${i}" aria-pressed="${cap?.a === a && cap.i === i}" title="押して、別のキーに変える">${cap?.a === a && cap.i === i ? 'キーを押す…' : esc(showKey(k))}</button>`).join('')}${cap?.a === a && cap.i === -1 ? '<button type="button" class="chip key" aria-pressed="true">キーを押す…</button>' : `<button type="button" class="link" data-ki="-1" title="キーを足す" aria-label="${c.label}のキーを足す">＋</button>`}${cap?.a === a && cap.i >= 0 ? '<button type="button" class="link" data-koff>外す</button>' : ''}${myKeys[a] ? '<button type="button" class="link" data-kre title="はじめのキーに戻す">戻す</button>' : ''}</div></td></tr>`;
+  const draw = () => {
+    const g = groups();
+    $('#keyList').innerHTML = (g.size ? [...g].map(([n, l]) => `<tr><th colspan="2">${n}</th></tr>${l.map(([a, c]) => row(a, c)).join('')}`).join('') : '<tr><td colspan="2" style="border:0">見つかりません</td></tr>') + (q ? '' : `<tr><th colspan="2">マウス</th></tr>${MOUSE_HELP.map(([k, d]) => `<tr><td>${d}</td><td><small>${k}</small></td></tr>`).join('')}`);
+    $('#keyNote').textContent = note || (cap ? '使いたいキーを押してください（Esc でやめる）。' : 'キーを選ぶと変えられます。はじめのキーは、Adobe Premiere Pro の標準に合わせています。');
+    $('#keyReset').disabled = !Object.keys(myKeys).length;
+  };
+  showDialog(`<h3>キーボードショートカット</h3>
+    <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input type="search" id="keyQ" placeholder="操作の名前かキーで探す" spellcheck="false" aria-label="操作の名前かキーで探す"></label>
+    <table class="keytable" id="keyList"></table>
+    <div class="acts keyacts"><p class="hint" id="keyNote" role="status"></p><button class="btn" type="button" id="keyReset" style="margin-right:auto">すべて初期設定に戻す</button><button class="btn pri" type="button" data-close>閉じる</button></div>`);
+  draw();
+  $('#keyQ').oninput = e => { q = e.target.value; cap = null; note = ''; draw(); };
+  $('#keyList').onclick = e => {
+    const b = e.target.closest('button'), a = b?.closest('[data-a]')?.dataset.a;
+    if (!a) return;
+    note = '';
+    if (b.dataset.ki != null) cap = { a, i: +b.dataset.ki };
+    else if ('koff' in b.dataset) { set(a, keysOf(a).filter((_, i) => i !== cap.i)); cap = null; save(); }
+    else if ('kre' in b.dataset) { // はじめのキーを、ほかの操作に使っていたら外す
+      cap = null; delete myKeys[a];
+      for (const [x] of CMDS) if (x !== a && keysOf(x).some(k => CMDS.get(a).keys.includes(k))) { note = `「${CMDS.get(x).label}」から ${CMDS.get(a).keys.map(showKey).join('・')} を外しました`; set(x, keysOf(x).filter(k => !CMDS.get(a).keys.includes(k))); }
+      save();
+    }
+    draw();
+  };
+  $('#keyReset').onclick = () => { myKeys = {}; cap = null; note = 'すべて初期設定に戻しました'; save(); draw(); };
+  const onKey = e => {
+    if (!cap) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') { cap = null; note = ''; draw(); return; }
+    if (NOKEY.test(e.key) && !/^Key/.test(e.code)) return;
+    const k = chordsOf(e)[0], { a, i } = cap;
+    if (!k) return;
+    if (TAKEN.test(k)) { note = `${k} はブラウザが使うため、割り当てられません。ほかのキーを押してください。`; draw(); return; }
+    const old = [...CMDS.keys()].find(x => x !== a && keysOf(x).includes(k)), ks = keysOf(a).slice();
+    if (old) set(old, keysOf(old).filter(x => x !== k));
+    if (i < 0) ks.push(k); else ks[i] = k;
+    set(a, [...new Set(ks)]);
+    cap = null;
+    note = `「${CMDS.get(a).label}」を ${showKey(k)} にしました${old ? `。${showKey(k)} を使っていた「${CMDS.get(old).label}」からは外しました` : ''}`;
+    save(); draw();
+  };
+  addEventListener('keydown', onKey, true); // 描き直すとフォーカスが外れるので、画面全体で受け取る
+  dlg.addEventListener('close', () => removeEventListener('keydown', onKey, true), { once: true });
 }
 /* ---------- Tutorial ---------- */
 // 画面の配置図。hl に入れた部分を --acc で強調する
@@ -6403,7 +6419,7 @@ function showTutorial(i) {
   const st = TUT[tutStep], last = tutStep === TUT.length - 1;
   const html = `<div class="tut-head"><h3>${st.t}</h3><small>Tutorial · ${tutStep + 1} / ${TUT.length}</small></div>
     <div class="tut-prog" aria-hidden="true">${TUT.map((_, k) => `<span class="${k <= tutStep ? 'on' : ''}"></span>`).join('')}</div>
-    <div class="tut-body">${tutMap(st.hl)}${st.b}</div>
+    <div class="tut-body">${tutMap(st.hl)}${liveKeys(st.b)}</div>
     <div class="tut-acts"><button class="link" type="button" data-close>閉じる</button><span class="spacer"></span>
       <button class="btn" type="button" data-tut="-1"${tutStep ? '' : ' disabled'}>戻る</button>
       ${last ? '<button class="btn pri" type="button" data-close>はじめる</button>' : '<button class="btn pri" type="button" data-tut="1">次へ</button>'}</div>`;
@@ -7097,7 +7113,7 @@ async function initStorage() {
 /* ---------- Boot ---------- */
 let booted = false;
 applyTheme();
-buildMenus();
+syncKeys();
 applyLayout();
 renderBin();
 renderGenBin();
