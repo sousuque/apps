@@ -207,7 +207,7 @@ dialog h2{font-size:15px;font-weight:500;letter-spacing:.12em;margin-bottom:22px
 dialog .chips{margin:6px 0 0}
 dialog .acts{display:flex;justify-content:flex-end;gap:12px;margin-top:28px}
 #exportDlg .acts{flex-wrap:wrap;gap:16px 12px}
-@media(max-width:480px){#exLink{flex:1 0 100%}}
+#exLink{flex:1 0 100%;gap:6px 18px}
 dialog.confirm{width:min(420px,calc(100% - 32px))}
 dialog.confirm p{font-size:15px;letter-spacing:.06em}
 .btn.warn{border-color:var(--warn);color:var(--warn)}
@@ -386,7 +386,7 @@ body.editing{overflow:auto}
 <canvas id="wmPrev" class="wmprev" width="10" height="10" aria-label="透かしの見本"></canvas>
 </div></div>
 <p class="prog" id="exProg" role="status"></p>
-<div class="acts"><span class="row" id="exLink" hidden style="margin-right:auto;gap:4px 18px"><button class="link" type="button" data-to="moviedit" title="今の補正を反映した写真を、moviedit の素材ビンに入れます">moviedit に送る…</button><button class="link" type="button" data-to="atelia" title="今の補正を反映した写真を、atelia のアートボードに入れます">atelia に送る…</button></span><button class="btn" type="button" id="exCancel">キャンセル</button><button class="btn pri" type="submit" id="exGo">書き出す</button></div>
+<div class="acts"><span class="row" id="exLink" hidden><button class="link" type="button" data-to="moviedit" title="今の補正を反映した写真か、写真の色だけを、moviedit に渡します">moviedit に送る…</button><button class="link" type="button" data-to="moxion" title="今の補正を反映した写真か、写真の色だけを、Moxion に渡します">Moxion に送る…</button><button class="link" type="button" data-to="atelia" title="今の補正を反映した写真を、atelia のアートボードに入れます">atelia に送る…</button></span><button class="btn" type="button" id="exCancel">キャンセル</button><button class="btn pri" type="submit" id="exGo">書き出す</button></div>
 </form>
 </dialog>
 
@@ -1038,6 +1038,7 @@ uniform vec3 uGS, uGM, uGH; uniform float uBlend, uBalance;
 uniform float uShAmt, uShR, uShDetail, uShMask;
 uniform vec4 uVig; uniform vec3 uGrain;
 uniform int uClip; uniform vec3 uClipHi, uClipLo;
+uniform int uFlat;   // 1：場所によらない色だけを求める（写真の色を取り出すとき）
 // マスク（最大 8）
 uniform int uMN, uShowMask; uniform int uMT[8]; uniform vec4 uMG[8], uMG2[8], uMF[8], uMR[8], uMA0[8], uMA1[8], uMA2[8]; uniform mat3 uMWB[8];
 uniform sampler2D uBr0, uBr1; uniform vec3 uMaskCol;
@@ -1114,7 +1115,7 @@ void main(){
   for (int i = 0; i < 8; i++) { if (i >= uMN) break; if (mw[i] > 0.) c = max(c + mw[i] * (uMWB[i] * c - c), 0.); }
   float ex = uExpo * exp2(lEv);
   c *= ex;
-  vec4 Lw = bicubic(uLow, g / uFull, uLowSize);
+  vec4 Lw = uFlat == 1 ? vec4(ly0, 0., 0., 1.) : bicubic(uLow, g / uFull, uLowSize);
   // かすみの除去
   float dh = clamp(uDehaze + lDh, -1., 1.);
   if (dh != 0.) {
@@ -1198,7 +1199,7 @@ void main(){
   }
   if (uClip == 1) { float smx = max(s.r, max(s.g, s.b)); if (smx >= 0.998) s = uClipHi; else if (smx <= 0.003) s = uClipLo; }
   if (uShowMask >= 0 && uShowMask < uMN) { float mv = 0.; for (int i = 0; i < 8; i++) if (i == uShowMask) mv = mw[i]; s = mix(s, uMaskCol, mv * 0.55); }
-  s += (hash(gl_FragCoord.xy) - 0.5) / 255.;
+  if (uFlat == 0) s += (hash(gl_FragCoord.xy) - 0.5) / 255.;
   o = vec4(clamp(s, 0., 1.), texture(uSrc, uv).a);
 }`,
 // 画面へ
@@ -1769,7 +1770,7 @@ function renderMain(target, vp, oi, ox, oy, sc, tile, p, opt) {
     uA: glA(A), uC: glA(C), uG: glA(toCrop), uAspect: cr.w / cr.h,
     uSrcSize: [tile.D.w, tile.D.h], uTileO: tile.o, uTileS: tile.s, uFull: [S.W, S.H], uLowSize: [S.low.w, S.low.h],
     uShR: Math.max(p.sharp.radius * tile.s, 0.5),
-    uClip: opt.clip ? 1 : 0, uClipHi: COL.warn3, uClipLo: COL.acc3
+    uFlat: opt.flat ? 1 : 0, uClip: opt.clip ? 1 : 0, uClipHi: COL.warn3, uClipLo: COL.acc3
   });
   const lut = lutFor(p.lut);
   Object.assign(U, { uLutAmt: lut ? p.lut.amount / 100 : 0, uLutN: lut ? lut.size : 2, uLutMin: lut ? lut.min : [0, 0, 0], uLutMax: lut ? lut.max : [1, 1, 1] });
@@ -1777,6 +1778,31 @@ function renderMain(target, vp, oi, ox, oy, sc, tile, p, opt) {
   ensureBrushes(p);
   const br = S.br || [dummy2D(), dummy2D()];
   run(PR.main, target, vp, U, { uSrc: tile.D, uM: tile.M, uLow: S.low, uCurve: curveTexture(p.curve), uLut: lut ? lut.tex : dummyLut(), uBr0: br[0], uBr1: br[1] });
+}
+/* ---------- 写真の色（動画に渡す LUT） ----------
+   画素ごとに決まる補正だけを、色の表にする。すべての色を並べた小さな絵に、同じ本処理をかけて読み取る。
+   入力も出力も sRGB。RAW の写真でも、動画はもう絵になっているので、RAW 用の下地の階調は入れない */
+const COLOR_KEYS = ["temp", "tint", "exposure", "contrast", "highlights", "shadows", "whites", "blacks", "vibrance", "saturation", "curve", "hsl", "grade", "lut"];
+const colorOf = p => JSON.stringify(COLOR_KEYS.map(k => k === "lut" ? (lutFor(p.lut) ? [p.lut.id, p.lut.amount] : null) : p[k]));
+const hasColor = () => colorOf(P) !== colorOf(defaults("rgb"));
+// 色の表に入らない、今使っている補正の名前
+const notColor = () => {
+  const D = defaults("rgb"), diff = (...k) => k.some(x => JSON.stringify(P[x]) !== JSON.stringify(D[x]));
+  return [["テクスチャ・明瞭度", diff("texture", "clarity")], ["かすみの除去", diff("dehaze")], ["修復", P.spots.length], ["マスク", P.masks.length], ["シャープ・ノイズ軽減", S.kind !== "raw" && (P.sharp.amount > 0 || diff("nr"))], ["周辺光量", P.vig.amount !== 0], ["粒子", P.grain.amount > 0]].filter(x => x[1]).map(x => x[0]);
+};
+function colorLut(N = 33) {
+  const w = N * N, q = Object.assign(defaults("rgb"), pick(P, COLOR_KEYS)), d = new Float32Array(w * N * 4), px = new Float32Array(w * N * 4), out = new Uint16Array(w * N * 3);
+  const lin = Array.from({ length: N }, (_, i) => { const v = i / (N - 1); return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+  for (let b = 0, i = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++, i += 4) d.set([lin[r], lin[g], lin[b], 1], i);
+  const src = tex(w, N, "f16"), dst = tex(w, N, "f16"), low = tex(1, 1, "f16"), M = tex(1, 1, "rg16"), keep = S;
+  gl.bindTexture(gl.TEXTURE_2D, src); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, N, 0, gl.RGBA, gl.FLOAT, d);
+  S = { kind: "rgb", W: w, H: N, low, atm: 1 };
+  try {
+    renderMain(dst, [0, 0, w, N], outInfo(q.geo, false), 0, 0, 1, { D: src, M, o: [0, 0], s: 1 }, q, { flat: true });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(dst)); gl.readPixels(0, 0, w, N, gl.RGBA, gl.FLOAT, px);
+  } finally { S = keep; for (const t of [src, dst, low, M]) delTex(t); }
+  for (let i = 0, j = 0; i < px.length; i += 4) for (let c = 0; c < 3; c++) out[j++] = Math.round(clamp(px[i + c], 0, 1) * 65535);
+  return { name: S.name.replace(/\.[^.]+$/, ""), size: N, data: out };
 }
 /* ---------- マスク ---------- */
 const MAXMASK = 8;
@@ -3583,7 +3609,8 @@ function confirmBox(title, msg, okLabel) {
 })();
 
 /* =========================================================
-   moviedit・atelia との受け渡し（../applink.js）
+   moviedit・Moxion・atelia との受け渡し（../applink.js）
+   ・moviedit と Moxion には、写真のほかに、写真の色だけも渡せる（opts.make が "color"）
    ・atelia の写真を直すときは、写真そのもの（it.file）と合言葉（it.key）が届く。キーは "ln:合言葉" にする
    ========================================================= */
 const Link = window.AppLink?.ok ? window.AppLink : null;
@@ -3610,9 +3637,18 @@ Link?.init({
     await openFile(file, { key: doc });
     return S && S.key === doc ? { doc } : false;
   },
-  options: last => [{ k: "size", label: "大きさ", v: last.size ?? 3840, list: [[0, "元のまま"], [3840, "長辺 3840"], [1920, "長辺 1920"]] }],
+  lut: (to, o) => to !== "atelia" && o.make === "color",
+  options: (last, to) => [
+    ...(to === "atelia" ? [] : [{ k: "make", label: "渡すもの", v: last.make || "photo", list: [["photo", "写真"], ["color", "写真の色", hasColor() ? "" : "色の補正をしていません"]] }]),
+    { k: "size", label: "大きさ", v: last.size ?? 3840, when: o => o.make !== "color", list: [[0, "元のまま"], [3840, "長辺 3840"], [1920, "長辺 1920"]] }],
+  note(to, o) {
+    if (o.make !== "color") return [];
+    const no = notColor(), loc = P.highlights || P.shadows;
+    return [...(no.length ? [no.join("、") + "は、写真の場所ごとに効き方が変わるため入りません。"] : []), ...(loc ? ["ハイライトとシャドウは、まわりの明るさを見ない、近い効き方になります。"] : [])];
+  },
   // 書き出しと同じ処理を使う。書き出しの設定は、終わったら元に戻す
   async render(q, job) {
+    if (q.to !== "atelia" && q.opts.make === "color") { job.tick(0.3); await keepLinked(S.key); return { lut: colorLut() }; }
     // atelia に渡すときは、大きさの指定がなければ元のまま。透かし・枠は付けない。PNG は PNG のまま返す
     const design = q.to === "atelia", size = [0, 1920, 3840].includes(q.opts.size) ? q.opts.size : design ? 0 : 3840;
     const fmt = S.alpha || design && S.mime === "image/png" ? "png" : "jpeg", base = S.name.replace(/\.[^.]+$/, "");

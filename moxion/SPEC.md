@@ -358,10 +358,12 @@ Melodix と ScoreNoter の「Moxion に送る…」で届いた曲は、拍と�
 | 色調補正 | 露光量 -5〜+5、明るさ、コントラスト、彩度、色温度、色かぶり 各 -100〜+100、色相 -180〜+180（すべて 0） |
 | クロマキー | 抜く色（緑）、許容範囲 0〜100（30）、なめらかさ 0〜100（10）、色かぶりを取る 0〜100（50）、表示（結果・マット） |
 | ノイズ | 量 0〜100（20）、粒の大きさ 1〜20（1）、白黒、毎フレーム変える |
+| 写真の色 | 色（Imagedit から届いたものから選ぶ）、強さ 0〜100（100） |
 
 - ブラーはガウス。半径の半分を標準偏差とし、大きい半径は縮小してから掛ける
 - クロマキーは色差（CbCr）の距離で抜く。抜く色はスポイトで選べる
 - ノイズはフレーム番号から決まるので、何度描いても同じ絵になる
+- 写真の色は、Imagedit で写真に付けた色の変え方を、レイヤーにかける（33×33×33 の色の表）。調整レイヤーに付けると、下の全体が同じ色になる。Imagedit の「Moxion に送る…」で「写真の色」を選ぶと、素材に入る（10.9）
 
 付け方: 左の「エフェクト」の一覧をダブルクリック、またはレイヤーへドラッグ、またはメニュー。
 
@@ -483,6 +485,15 @@ ScoreNoter の「Moxion に送る…」で届いたものは、曲の長さの�
 - 「曲に合わせた動き」は、新しい時刻で作り直す。付けたあとでキーを手で直していたものは、作り直すかを尋ねる
 - コンポジションの長さは、Moxion で変えていなければ合わせる
 
+### 10.9 Imagedit の写真と写真の色
+
+Imagedit の「Moxion に送る…」で、補正した写真か、写真の色だけを受け取る。
+
+- 写真は画像の素材、写真の色は `kind: 'lut'` の素材になる（中身は `[r,g,b]` の `Uint16` の並び。形はリポジトリ直下の `CLAUDE.md`）
+- 写真の色の素材をダブルクリックするか、レイヤーへドラッグすると、エフェクト「写真の色」が付く。もう付いているレイヤーでは、色だけが替わる
+- エフェクトの「Imagedit で色を直す」（素材の右クリック、Ctrl+E も同じ）で元の写真を開き、「Moxion に戻す」を押すと、その色を使っているレイヤーがすべて変わる。取り消しで前の色に戻る
+- 素材を外すと、使っていたエフェクトも外れる。`.moxion` にも入る
+
 ---
 
 ## 11. キー
@@ -522,7 +533,7 @@ ScoreNoter の「Moxion に送る…」で届いたものは、曲の長さの�
 ```js
 project = { app:'moxion', format:1, id, name, created, updated, active, comps:[comp], assets:[asset] }
 comp    = { id, name, w, h, fps, dur, bg:[r,g,b], work:[in,out], layers:[layer], link? }   // 先頭が手前
-asset   = { id, kind:'image'|'video'|'audio', name, mime, size, w, h, dur, audio,
+asset   = { id, kind:'image'|'video'|'audio'|'lut', name, mime, size, w, h, dur, audio,
             link?:{ app, doc, docName, sub, opts, key } }   // ほかのアプリから届いた素材。key は入れ替えても変わらない
 layer   = { id, type:'text'|'shape'|'image'|'video'|'audio'|'null'|'adjust',
             name, on, solo, lock, mute, start, in, out, parent, blend, matte:{ src, mode },

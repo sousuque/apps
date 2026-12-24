@@ -116,8 +116,8 @@ const WORDS = {
   scorenoter: [['moviedit', 'ScoreNoter'], ['素材', '曲'], ['プロジェクト', '楽譜']],
   atelia: [['moviedit', 'atelia'], ['の素材ビンに入りました', 'に入りました'], ['素材ビン', 'アートボード'], ['に曲を入れました', 'の写真を差し替えました'], ['曲が入ります', '差し替わります'], ['素材', '写真'], ['プロジェクト', '作品']],
 };
-/* 渡し方：file 書き出した 1 つのファイル / scene レイヤーに分ける / score パートごとの音符 */
-const wayOf = to => (cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : 'file');
+/* 渡し方：file 書き出した 1 つのファイル / scene レイヤーに分ける / score パートごとの音符 / lut 写真の色 */
+const wayOf = (to, opts = {}) => (cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : cfg.lut?.(to, opts) ? 'lut' : 'file');
 const TEXT = {
   file: {
     note: '素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。',
@@ -135,6 +135,12 @@ const TEXT = {
     took: 'moviedit の「{}」を開いているタブに届きました。',
     wait: '送りました。moviedit を開くと、新しいプロジェクトになります。',
     back: ['moviedit の「{}」に、変更を反映しました。', 'できました。moviedit で「{}」を開くと、変更が反映されます。'],
+  },
+  lut: {
+    note: 'この写真の色だけを、動画にかけられる「写真の色」にして渡します。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。',
+    took: 'moviedit の「{}」に、「写真の色」として入りました。',
+    wait: '送りました。moviedit でプロジェクトを開くか作ると、「写真の色」として入ります。',
+    back: ['moviedit の「{}」の色を差し替えました。', 'できました。moviedit で「{}」を開くと、色が差し替わります。'],
   },
 };
 const L = (s, ...a) => {
@@ -185,7 +191,7 @@ async function make(d, req, item) {
     const cur = cfg.current(), it = {
       id: uid(), at: Date.now(), to: dest, ...item,
       from: { app: cfg.app, doc: cur.doc, docName: cur.name, sub: r.sub ?? null, opts: req.opts },
-      ...(r.score ? { score: r.score } : r.scene ? { scene: r.scene, files: r.files } : { file: new File([r.blob], r.name, { type: r.blob.type }) }),
+      ...(r.score ? { score: r.score } : r.lut ? { lut: r.lut } : r.scene ? { scene: r.scene, files: r.files } : { file: new File([r.blob], r.name, { type: r.blob.type }) }),
       ...(r.music ? { music: r.music } : {}),
     };
     await put(it);
@@ -229,12 +235,12 @@ async function send(to = 'moviedit') {
   dest = to;
   const why = cfg.check?.(dest);
   if (why) { cfg.toast(why); return; }
-  const d = sheet(L('moviedit に送る')), last = names(), way = wayOf(to), T = TEXT[way];
+  const d = sheet(L('moviedit に送る')), last = names(), way = () => wayOf(to, opts);
   d.show_(para(L('準備中…'), true));
   let F;
+  const opts = {};
   try { F = await cfg.options(last, to); } catch (e) { console.error(e); F = []; }
   if (!d.open) return;
-  const opts = {};
   const form = () => {
     const rows = F.map(f => {
       const okay = f.list.filter(x => !x[2]);
@@ -255,19 +261,20 @@ async function send(to = 'moviedit') {
       }
       return f.row = el('div', { class: 'field' }, el('span', {}, f.label), el('div', {}, c));
     });
-    d.show_([...(rows.length > 4 ? [el('div', { class: 'alk-2' }, ...rows)] : rows), para(L(T.note, NAMES[cfg.app]), true), notes], btn(L('キャンセル'), () => d.close()), btn(L('送る'), go, true));
+    d.show_([...(rows.length > 4 ? [el('div', { class: 'alk-2' }, ...rows)] : rows), notes], btn(L('キャンセル'), () => d.close()), btn(L('送る'), go, true));
     match();
   };
   /* ほかの項目の選び方しだいで、使わない項目を隠し、注意書きを替える */
   const notes = el('div'), used = f => !f.when || f.when(opts);
   const match = () => {
     for (const f of F) f.row.style.display = used(f) ? '' : 'none';
-    notes.replaceChildren(...[].concat(cfg.note?.(to, opts) || []).map(s => para(s, true)));
+    notes.replaceChildren(...[L(TEXT[way()].note, NAMES[cfg.app]), ...[].concat(cfg.note?.(to, opts) || [])].map(s => para(s, true)));
   };
   const go = async () => {
     try { localStorage.setItem(cfg.app + '.link', JSON.stringify({ ...last, ...opts })); } catch { }
     const r = await make(d, { sub: null, opts: Object.fromEntries(F.filter(used).map(f => [f.k, opts[f.k]])) }, { kind: 'media' });
-    result(d, r, way === 'score' ? { take: r.id } : null, { took: n => L(T.took, n), wait: () => L(T.wait) }, form);
+    const T = TEXT[way()];
+    result(d, r, way() === 'score' ? { take: r.id } : null, { took: n => L(T.took, n), wait: () => L(T.wait) }, form);
   };
   form();
 }
@@ -304,7 +311,7 @@ function sync() {
   dest = backTo(ses.it);
   const n = ses.it.back.name;
   b = el('div', { class: 'alk-bar', 'data-id': ses.it.id }, el('span', { title: n }, L('moviedit「{}」の素材', n)), btn(L('moviedit に戻す'), back));
-  b.lastChild.title = L('moviedit「{}」の素材', n) + '\n' + L(wayOf(dest) === 'score' ? 'moviedit で変えたところは残し、ここで変えたところだけを反映します' : 'moviedit に置いた素材を、今の内容に差し替えます');
+  b.lastChild.title = L('moviedit「{}」の素材', n) + '\n' + L(wayOf(dest, ses.it.opts || {}) === 'score' ? 'moviedit で変えたところは残し、ここで変えたところだけを反映します' : 'moviedit に置いた素材を、今の内容に差し替えます');
   document.querySelector(cfg.slot).before(b);
 }
 /* 「moviedit に戻す」 */
@@ -314,7 +321,7 @@ async function back() {
   dest = backTo(it);
   const why = cfg.check?.(dest);
   if (why) { cfg.toast(why); return; }
-  const d = sheet(L('moviedit に戻す')), B = TEXT[wayOf(dest)].back;
+  const d = sheet(L('moviedit に戻す')), B = TEXT[wayOf(dest, it.opts || {})].back;
   const go = async () => {
     const r = await make(d, { sub: it.sub, opts: it.opts || {} }, { kind: 'update', project: it.back.project, media: it.back.media });
     result(d, r, { project: it.back.project }, {
@@ -352,10 +359,17 @@ function score(m) {
   } : null;
 }
 
+/* 写真の色（Imagedit → moviedit・Moxion）。使う前に形を確かめる。
+   { name, size: 一辺の数, data: Uint16Array }。data は [r,g,b]（0〜65535）を、赤・緑・青の順に速く変わるように並べたもの。入力も出力も sRGB */
+function lut(m) {
+  const n = m && m.size, d = m && (m.data instanceof Uint16Array ? m.data : m.data instanceof ArrayBuffer && m.data.byteLength % 2 === 0 ? new Uint16Array(m.data) : null);
+  return Number.isInteger(n) && n >= 2 && n <= 65 && d && d.length === n ** 3 * 3 ? { name: String(m.name || '').slice(0, 80), size: n, data: d } : null;
+}
+
 /* ---------- 使い始める ----------
    共通   app, current() → { doc, name, home?, solo?, key? } か null（solo は、開いている作品に新しいものを足せないアプリ）, toast(文, 失敗か)
-   送る側 slot, check(送り先), options(前回, 送り先) → [{ k, label, v, list: [[値, 名前, 選べない理由]], when(選んだ値) → 出すか }], scene(送り先) → レイヤーに分けて送るか, score(送り先) → 音符で送るか,
-          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先, 選んだ値) → 文か文の並び
+   送る側 slot, check(送り先), options(前回, 送り先) → [{ k, label, v, list: [[値, 名前, 選べない理由]], when(選んだ値) → 出すか }], scene(送り先) → レイヤーに分けて送るか, score(送り先) → 音符で送るか, lut(送り先, 選んだ値) → 色だけを送るか,
+          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score } か { lut }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先, 選んだ値) → 文か文の並び
    受け側 canTake(もの), receive(もの), changed() */
 function init(c) {
   cfg = c;
@@ -367,5 +381,5 @@ function init(c) {
 }
 /* 画面に出す文つきの失敗 */
 const fail = msg => Object.assign(new Error(msg), { userMsg: msg });
-window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, take, inbox, discard: del, urlOf, fail, music, score };
+window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, take, inbox, discard: del, urlOf, fail, music, score, lut };
 })();

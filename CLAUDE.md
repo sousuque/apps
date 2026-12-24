@@ -20,7 +20,7 @@
 
 ## アプリどうしの受け渡し（`applink.js`）
 
-Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
+Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
 
 - `applink.js` を消したり動かしたりしない。ただし、読み込めなくても各アプリが単独で動く形を保つ（`window.AppLink?.ok` を見て、なければメニューも出さない）。
 - 渡すものは IndexedDB `apps-link` の `items` に置き、BroadcastChannel `apps-link` で開いているタブに知らせる。受け取ったら消す。受け取られないものは 30 日で消える。
@@ -45,6 +45,9 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
   - Imagedit は、写真を `ln:(key)` の名前で覚える。元の写真が残っていれば、`file` は使わず、元の写真を前の補正の続きから開く。残っていなければ `file`（今の見た目）から始める。直したあとの写真に、前の補正をもう一度かけないため。
   - 戻ってきた画像は、atelia の `asset.link`（`from` と `key`）に相手を持つ。`key` が同じ画像を使っている所を、まとめて差し替える。
   - 透明なところのある写真は PNG で渡す。何も変えていなければ、届いたファイルをそのまま返す。
+- Imagedit → moviedit・Moxion は、写真（`file`）のほかに、写真の色（`lut`）だけも渡せる（`opts.make` が `color`）: `{ name, size, data }`。`data` は `[r,g,b]`（0〜65535 の `Uint16Array`）を、赤・緑・青の順に速く変わるように `size`³ 個並べたもの。入力も出力も sRGB。使う前に `AppLink.lut()` で形を確かめる。
+  - 作る側は `imagedit/index.html` の `colorLut`。画面と同じ本処理を、すべての色を並べた小さな絵にかけて読み取る。場所で効き方が変わる補正（明瞭度・マスクなど）は入れない。`COLOR_KEYS` に色の補正を足したら、`notColor` も見直す。
+  - 受ける側は、色の表を作品の JSON と履歴に入れない。moviedit は `project.luts`（中身は素材と同じ所）、Moxion は素材（`kind: 'lut'`）で持つ。直して戻ってきたら中身を新しい名前で置き、取り消しで前の色に戻れるようにする。
 - moviedit → Melodix の `edit` には、見本の動画 `file` と `video: { name, dur, w, h, marks: [{ t: ミリ秒, name }] }` が付く。受け取ったあと `file` は置き場から消す。
 - `music` は曲の拍と音の時刻: `{ bpm, sig, dur, lines: [{ id, name, t: [ミリ秒], v: [強さ 1〜100] }] }`。`id` は `bar`（小節の頭）・`beat`（拍）・`pad:36`（打楽器。GM の番号）・`ly`（歌詞の音節）・`tr:(トラックかパートの ID)`。作る側は Melodix の `musicOf` と ScoreNoter の `filmMusic`。曲を直しても同じ音は同じ `id` になる。使う前に `AppLink.music()` で形を確かめる。
 - `applink.js` の文は moviedit 向けに書き、ほかの送り先では `WORDS` で用語（素材ビン → 素材、プロジェクト → 作品）を置き換える。

@@ -1064,7 +1064,7 @@ addEventListener('drop', e => {
    History（元に戻す / やり直し）
    ========================================================= */
 const H = { undo: [], redo: [] };
-const snapState = () => JSON.stringify({ clips: S.project.clips, tracks: S.project.tracks, markers: S.project.markers, transitions: S.project.transitions });
+const snapState = () => JSON.stringify({ clips: S.project.clips, tracks: S.project.tracks, markers: S.project.markers, transitions: S.project.transitions, luts: S.project.luts || [] });
 function pushUndo(label, before) {
   H.undo.push({ label, state: before });
   if (H.undo.length > 100) H.undo.shift();
@@ -1083,6 +1083,7 @@ function restoreState(state) {
   S.sel = new Set([...S.sel].filter(id => clipById(id)));
   for (const id of [...vpool.keys()]) if (!clipById(id)) dropVideo(id);
   afterEdit();
+  renderFxBin();
 }
 function undo() {
   const e = H.undo.pop();
@@ -2822,7 +2823,7 @@ cv.addEventListener('dblclick', () => { const ta = $('#gContent'); if (ta) { ta.
    Motion / Effects（変形・クロップ・フィット・フィルター・キーフレーム・モザイク）
    ========================================================= */
 const TF0 = { scale: 100, rotation: 0, opacity: 100, anchorX: 0, anchorY: 0, flipH: false, flipV: false };
-const FX0 = { brightness: 100, contrast: 100, saturate: 100, hue: 0, temperature: 0, blur: 0, vignette: 0, vignetteSize: 50, grayscale: 0, sepia: 0, invert: 0 };
+const FX0 = { brightness: 100, contrast: 100, saturate: 100, hue: 0, temperature: 0, blur: 0, vignette: 0, vignetteSize: 50, grayscale: 0, sepia: 0, invert: 0, lut: '', lutAmount: 100 };
 const CROP0 = { top: 0, right: 0, bottom: 0, left: 0 };
 // 古いクリップにも項目をそろえる
 function ensureMotion(c) {
@@ -2907,6 +2908,96 @@ function rotBox(cx, cy, w, h, deg, ax = 0, ay = 0) {
   return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
+/* ---------- 写真の色（LUT） ----------
+   Imagedit から届いた「写真の色」を、クリップにかける。一覧は project.luts = [{ id, name, file, link }]。
+   色の表そのもの（一辺 size、[r,g,b] を 0〜65535 で並べたもの）は、素材と同じ所に file の名前でしまい、開いている間は lutRt に置く。
+   直して戻ってきたら file を新しくするので、元に戻す（Ctrl+Z）と前の色に戻る */
+const lutRt = new Map(); // file -> { size, data, tex, thumb }
+const lutById = id => (S.project.luts || []).find(l => l.id === id) || null;
+const lutFor = f => (f?.lut && f.lutAmount > 0 && lutRt.get(lutById(f.lut)?.file)) || null;
+function lutOf(buf) {
+  if (!buf || buf.byteLength % 6) return null;
+  const n = Math.round(Math.cbrt(buf.byteLength / 6));
+  return n >= 2 && n <= 65 && n ** 3 * 6 === buf.byteLength ? { size: n, data: new Uint16Array(buf) } : null;
+}
+let LG = null; // 色をかけるための WebGL。作れなければ false
+function lutGL() {
+  if (LG != null) return LG;
+  const cvs = document.createElement('canvas'), gl = cvs.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+  if (!gl) { toast('この環境では「写真の色」を使えません（WebGL2 が必要です）', true); return LG = false; }
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, `#version 300 es
+out vec2 uv; void main(){ vec2 q = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); uv = q; gl_Position = vec4(q * 2. - 1., 0., 1.); }`));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; precision highp sampler3D; in vec2 uv; out vec4 o; uniform sampler2D t; uniform sampler3D l; uniform float n, k;
+void main(){ vec4 s = texture(t, uv); vec3 c = texture(l, s.rgb * (n - 1.) / n + .5 / n).rgb; o = vec4(mix(s.rgb, c, k) * s.a, s.a); }`));
+  gl.linkProgram(p); gl.useProgram(p); gl.bindVertexArray(gl.createVertexArray());
+  const U = k => gl.getUniformLocation(p, k), src = gl.createTexture();
+  gl.uniform1i(U('t'), 0); gl.uniform1i(U('l'), 1);
+  gl.bindTexture(gl.TEXTURE_2D, src);
+  for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+  cvs.addEventListener('webglcontextlost', e => { e.preventDefault(); LG = null; for (const v of lutRt.values()) v.tex = null; });
+  return LG = { cvs, gl, src, n: U('n'), k: U('k') };
+}
+// 2D の描き先 x の絵全体に、色 v を amount（%）だけかける
+function lutPass(x, v, amount) {
+  const g = lutGL(), w = x.canvas.width, h = x.canvas.height;
+  if (!g) return;
+  const { gl, cvs } = g;
+  if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.activeTexture(gl.TEXTURE1);
+  if (!v.tex) {
+    v.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, v.tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, v.size, v.size, v.size, 0, gl.RGB, gl.FLOAT, Float32Array.from(v.data, a => a / 65535));
+    for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, a, b);
+  } else gl.bindTexture(gl.TEXTURE_3D, v.tex);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, g.src);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, x.canvas);
+  gl.uniform1f(g.n, v.size); gl.uniform1f(g.k, clamp(amount, 0, 100) / 100);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  x.save();
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.filter = 'none'; x.globalCompositeOperation = 'copy';
+  x.drawImage(cvs, 0, 0);
+  x.restore();
+}
+// 一覧に出す見本（空・肌・緑・灰色の帯に色をかけたもの）
+function lutThumb(v) {
+  if (v.thumb) return v.thumb;
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 96; c.height = 64;
+  ['#5b93c9', '#d8a383', '#5f8f4e', '#8a8a8a'].forEach((k, i) => { x.fillStyle = k; x.fillRect(i * 24, 0, 24, 64); });
+  const g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, 'rgba(255,255,255,.75)'); g.addColorStop(.45, 'rgba(255,255,255,0)'); g.addColorStop(.55, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.8)');
+  x.fillStyle = g; x.fillRect(0, 0, 96, 64);
+  lutPass(x, v, 100);
+  return v.thumb = c.toDataURL();
+}
+// 開いたプロジェクトの色を用意する。プロジェクトファイルから開いたときは、中に入っている data を使う
+async function loadLuts() {
+  const list = S.project.luts = (S.project.luts || []).filter(l => l && l.id && l.file);
+  for (const l of list) if (typeof l.data === 'string') {
+    try { const v = lutOf(Uint8Array.from(atob(l.data), c => c.charCodeAt(0)).buffer); if (v) { lutRt.set(l.file, v); persistMedia(l.file, new File([v.data], l.name)); } } catch { }
+    delete l.data;
+  }
+  await Promise.all(list.map(async l => { if (lutRt.has(l.file)) return; const f = await loadMediaFile(l.file), v = f && lutOf(await f.arrayBuffer()); if (v) lutRt.set(l.file, v); }));
+}
+const lutText = v => { let s = ''; const b = new Uint8Array(v.data.buffer, v.data.byteOffset, v.data.byteLength); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+function clearLuts() { if (LG) for (const v of lutRt.values()) if (v.tex) LG.gl.deleteTexture(v.tex); lutRt.clear(); }
+function applyLut(list, id) {
+  const l = lutById(id), list2 = editable(list).filter(isMedia).filter(c => !isAudioClip(c));
+  if (!l) return;
+  if (!list2.length) { toast('映像のクリップを選んでから使ってください'); return; }
+  edit(`写真の色：${l.name}`, () => { for (const c of list2) { ensureMotion(c); c.filters.lut = id; c.filters.lutAmount = 100; } });
+}
+function removeLut(id) {
+  const l = lutById(id), n = S.project.clips.filter(c => c.filters?.lut === id).length;
+  if (!l) return;
+  edit(`写真の色「${l.name}」を外す`, () => { S.project.luts = S.project.luts.filter(x => x.id !== id); for (const c of S.project.clips) if (c.filters?.lut === id) c.filters.lut = ''; });
+  toast(n ? `写真の色「${l.name}」を外しました（使っていた ${n} 個のクリップからも外れました）` : `写真の色「${l.name}」を外しました`);
+}
+
 /* ---------- 映像・画像の描画 ---------- */
 const scratch = document.createElement('canvas'), sctx = scratch.getContext('2d');
 function filterCss(f) {
@@ -2948,10 +3039,10 @@ function drawMedia(x, c, t, src) {
     x.drawImage(src, (W - sw0 * kb) / 2 - 20, (H - sh0 * kb) / 2 - 20, sw0 * kb + 40, sh0 * kb + 40);
     x.restore();
   }
-  const fcss = filterCss(f);
+  const fcss = filterCss(f), look = lutFor(f);
   let img = src, isx = sx, isy = sy, isw = cw, ish = ch;
-  if (f.temperature || f.vignette) {
-    // 色温度とビネットは、いったん別のキャンバスに描いてから重ねる
+  if (f.temperature || f.vignette || look) {
+    // 色温度・写真の色・ビネットは、いったん別のキャンバスに描いてから重ねる
     const m = x.getTransform(), q = Math.max(0.1, Math.hypot(m.a, m.b)) * T.scale / 100;
     const pw = clamp(Math.round(dw * q), 1, 4096), ph = clamp(Math.round(dh * q), 1, 4096);
     if (scratch.width !== pw || scratch.height !== ph) { scratch.width = pw; scratch.height = ph; } else sctx.clearRect(0, 0, pw, ph);
@@ -2967,6 +3058,7 @@ function drawMedia(x, c, t, src) {
       sctx.globalCompositeOperation = 'destination-in'; // 元の透明部分を保つ
       sctx.drawImage(src, sx, sy, cw, ch, 0, 0, pw, ph);
     }
+    if (look) lutPass(sctx, look, f.lutAmount ?? 100);
     if (f.vignette) {
       sctx.globalCompositeOperation = 'source-atop';
       const r = Math.hypot(pw, ph) / 2, inner = r * clamp(f.vignetteSize ?? 50, 0, 100) / 100;
@@ -3054,7 +3146,7 @@ const FX_PRESETS = {
 function applyFxPreset(list, key) {
   const list2 = editable(list).filter(isMedia).filter(c => !isAudioClip(c));
   if (!list2.length) { toast('映像のクリップを選んでから使ってください'); return; }
-  edit(`フィルター：${FX_PRESETS[key].label}`, () => { for (const c of list2) { ensureMotion(c); c.filters = { ...FX0, ...FX_PRESETS[key].f }; } });
+  edit(`フィルター：${FX_PRESETS[key].label}`, () => { for (const c of list2) { ensureMotion(c); const { lut, lutAmount } = c.filters; c.filters = { ...FX0, ...(key === 'reset' ? {} : { lut, lutAmount }), ...FX_PRESETS[key].f }; } });
 }
 const KB_PRESETS = [['zoomIn', 'ズームイン'], ['zoomOut', 'ズームアウト'], ['panLR', '左 → 右'], ['panRL', '右 → 左'], ['panTB', '上 → 下'], ['panBT', '下 → 上']];
 let kbStrength = 120;
@@ -3263,7 +3355,9 @@ function mediaFxSecs(c) {
       <div class="g2">${fNum('filters.temperature', '色温度（-100〜100）', f.temperature, -100, 100)}${fNum('filters.blur', 'ぼかし', f.blur, 0, 100)}</div>
       <div class="g2">${fNum('filters.vignette', 'ビネット（%）', f.vignette, 0, 100)}${fNum('filters.vignetteSize', 'ビネットの範囲（%）', f.vignetteSize, 0, 100)}</div>
       <div class="g2">${fNum('filters.grayscale', 'グレースケール（%）', f.grayscale, 0, 100)}${fNum('filters.sepia', 'セピア（%）', f.sepia, 0, 100)}</div>
-      ${fNum('filters.invert', '反転（%）', f.invert, 0, 100)}`)
+      ${fNum('filters.invert', '反転（%）', f.invert, 0, 100)}
+      ${S.project.luts?.length ? `<div class="g2">${fSel('filters.lut', '写真の色', [['', 'なし'], ...S.project.luts.map(l => [l.id, esc(l.name)])], lutById(f.lut) ? f.lut : '')}${fNum('filters.lutAmount', '写真の色の強さ（%）', f.lutAmount, 0, 100)}</div>` : ''}
+      ${linkName(lutById(f.lut)) ? `<div class="row"><button class="btn" type="button" data-src-edit="${esc(f.lut)}" title="${linkName(lutById(f.lut))} で開いて直し、この色に戻します">${linkName(lutById(f.lut))} で色を直す</button></div>` : ''}`)
     + sec('kb', 'ズーム・パン', 'Zoom & Pan', `
       <div class="chips" style="margin-bottom:10px">${[[110, '弱'], [120, '中'], [140, '強']].map(([v, l]) => `<button type="button" class="chip" data-kbs="${v}" aria-pressed="${kbStrength === v}">${l}</button>`).join('')}</div>
       <div class="chips">${KB_PRESETS.map(([k, l]) => `<button type="button" class="chip" data-kb="${k}">${l}</button>`).join('')}</div>
@@ -3295,17 +3389,27 @@ function renderFxBin() {
   $('#binFx').innerHTML = `
     <h4 class="glabel-h">フィルター<small>Filters</small></h4>
     <div class="gtiles">${Object.entries(FX_PRESETS).map(([k, p]) => tile('fx:' + k, p.label, sw(filterCss({ ...FX0, ...p.f }).replace('none', '') + (p.f.temperature > 0 ? ' sepia(30%)' : p.f.temperature < 0 ? ' hue-rotate(20deg) saturate(120%)' : '')))).join('')}</div>
+    <h4 class="glabel-h">写真の色<small>Look</small></h4>
+    ${S.project.luts?.length ? `<div class="gtiles">${S.project.luts.map(l => { const v = lutRt.get(l.file); return tile('lut:' + esc(l.id), esc(l.name), v ? `<img src="${lutThumb(v)}" alt="" draggable="false" style="width:100%;height:100%;object-fit:cover">` : '見つかりません'); }).join('')}</div>` : ''}
+    ${Link && !S.project.luts?.length ? '<p class="hint" style="padding:0 14px 10px">Imagedit で写真を好みの色にして、「書き出す」の「moviedit に送る…」で「写真の色」を選ぶと、同じ色をクリップにかけられます。</p>' : ''}
     <h4 class="glabel-h">ズーム・パン<small>Zoom & Pan</small></h4>
     <div class="gtiles">${KB_PRESETS.map(([k, l]) => tile('kb:' + k, l, `<span class="gsample">${{ zoomIn: '＋', zoomOut: '－', panLR: '→', panRL: '←', panTB: '↓', panBT: '↑' }[k]}</span>`)).join('')}</div>
     <h4 class="glabel-h">モザイク・ぼかし<small>Censor</small></h4>
     <div class="gtiles">${CENSOR_MODES.map(([k, l]) => tile('censor:' + k, l, `<span class="gcensor ${k}"></span>`)).join('')}</div>
-    <p class="hint" style="padding:0 14px 14px">フィルターとズーム・パンは、ダブルクリックで選択中のクリップに、ドラッグでタイムラインのクリップに使えます。モザイク・ぼかしはクリップとしてトラックに置き、その下の映像を隠します。</p>`;
+    <p class="hint" style="padding:0 14px 14px">フィルター・写真の色・ズーム・パンは、ダブルクリックで選択中のクリップに、ドラッグでタイムラインのクリップに使えます。モザイク・ぼかしはクリップとしてトラックに置き、その下の映像を隠します。</p>`;
 }
 const parseFx = s => { const [kind, v] = s.split(':'); return { kind, v }; };
 function applyFx(fx, list) {
   if (fx.kind === 'fx') applyFxPreset(list, fx.v);
   else if (fx.kind === 'kb') applyKenBurns(list, fx.v);
+  else if (fx.kind === 'lut') applyLut(list, fx.v);
 }
+$('#binFx').addEventListener('contextmenu', e => {
+  const b = e.target.closest('[data-fx^="lut:"]'), l = b && lutById(b.dataset.fx.slice(4));
+  if (!l) return;
+  e.preventDefault();
+  showCtx(e.clientX, e.clientY, [['選んだクリップにかける', '', () => applyLut(selClips(), l.id)], ...(linkName(l) ? [[`${linkName(l)} で直す`, '', () => editSource(l)]] : []), '-', ['外す', '', () => { removeLut(l.id); renderFxBin(); }]]);
+});
 $('#binFx').addEventListener('dblclick', e => {
   const b = e.target.closest('[data-fx]');
   if (!b) return;
@@ -5472,7 +5576,7 @@ const defaultProject = () => ({
   settings: { width: 1920, height: 1080, fps: 30, background: '#000000' },
   media: [],
   tracks: [{ id: 'v1', type: 'video', hidden: false, muted: false, solo: false, locked: false }, { id: 'a1', type: 'audio', hidden: false, muted: false, solo: false, locked: false, volume: 0, pan: 0 }],
-  mix: { master: 0 }, clips: [], transitions: [], markers: [], inPoint: null, outPoint: null,
+  mix: { master: 0 }, clips: [], transitions: [], markers: [], luts: [], inPoint: null, outPoint: null,
   view: { loop: false, safeArea: false, grid: false },
 });
 function idbOpen() {
@@ -5511,8 +5615,8 @@ async function loadMediaFile(id) {
 // どのプロジェクトからも使われていない素材ファイルを消す
 async function gcMedia() {
   if (!storageOk) return;
-  const used = new Set(S.project.media.map(fileKeyOf));
-  for (const rec of await dbAll()) { try { for (const m of JSON.parse(rec.data).media || []) used.add(fileKeyOf(m)); } catch { } }
+  const used = new Set([...S.project.media.map(fileKeyOf), ...(S.project.luts || []).map(l => l.file), ...lutRt.keys()]); // lutRt：元に戻す（Ctrl+Z）で使うかもしれない色
+  for (const rec of await dbAll()) { try { const p = JSON.parse(rec.data); for (const m of p.media || []) used.add(fileKeyOf(m)); for (const l of p.luts || []) used.add(l.file); } catch { } }
   const dir = await opfsDir('media');
   for await (const name of dir.keys()) if (!used.has(name)) { try { await dir.removeEntry(name); } catch { } }
 }
@@ -5560,6 +5664,7 @@ function resetEditor() {
   for (const id of [...vpool.keys()]) dropVideo(id);
   for (const rt of mediaRt.values()) { try { if (rt.url) URL.revokeObjectURL(rt.url); } catch { } }
   mediaRt.clear();
+  clearLuts();
   H.undo.length = 0; H.redo.length = 0;
   S.sel = new Set(); S.selTr = null; S.gap = null; S.selMedia = null; S.t = 0;
   CB = null;
@@ -5570,7 +5675,7 @@ function renderAll() {
   $('#masterVol').value = S.project.mix?.master || 0;
   updateBuses();
   layoutPreview();
-  renderBin(); renderTimeline(); renderInspector();
+  renderBin(); renderFxBin(); renderTimeline(); renderInspector();
   zoomFit();
   seekTo(0);
   drawGuides();
@@ -5597,6 +5702,8 @@ async function loadProjectData(data, id, created) {
   for (const m of S.project.media) mediaRt.set(m.id, { status: 'loading', strip: [] }); // 読み込み終わるまでの仮の状態
   hideHome();
   loadingProject = true;
+  await loadLuts();
+  if (CUR !== id) return;
   renderAll();
   lastSavedJson = projectJson();
   const missing = [];
@@ -5621,7 +5728,9 @@ async function openProject(id) {
 /* ---------- プロジェクトファイル（.moviedit.json） ---------- */
 function saveProjectFile() {
   saveNow();
-  const blob = new Blob([JSON.stringify({ app: 'moviedit', format: 1, savedAt: new Date().toISOString(), project: JSON.parse(projectJson()) }, null, 1)], { type: 'application/json' });
+  const project = JSON.parse(projectJson());
+  for (const l of project.luts || []) if (lutRt.has(l.file)) l.data = lutText(lutRt.get(l.file)); // 写真の色は小さいので、中に入れる
+  const blob = new Blob([JSON.stringify({ app: 'moviedit', format: 1, savedAt: new Date().toISOString(), project }, null, 1)], { type: 'application/json' });
   downloadBlob(blob, `${safeName(S.project.name)}.moviedit.json`);
   toast('プロジェクトファイルを保存しました（素材のファイルは含まれません）');
 }
@@ -5746,7 +5855,7 @@ const linkName = m => (Link && m?.link && Link.isApp(m.link.app) ? Link.NAMES[m.
 // 選んでいるクリップか素材のうち、ほかのアプリで作ったもの
 function linkedSel() {
   const c = selClips().find(x => isMedia(x) && linkName(mediaById(x.mediaId)));
-  return c ? mediaById(c.mediaId) : S.selMedia && linkName(mediaById(S.selMedia)) ? mediaById(S.selMedia) : null;
+  return c ? mediaById(c.mediaId) : S.selMedia && linkName(mediaById(S.selMedia)) ? mediaById(S.selMedia) : selClips().map(x => lutById(x.filters?.lut)).find(linkName) || null;
 }
 async function editSource(m) {
   if (P.playing) pause();
@@ -5769,8 +5878,29 @@ async function saveSure() {
   }
 }
 const dropRt = id => { const rt = mediaRt.get(id); if (rt?.url) URL.revokeObjectURL(rt.url); mediaRt.delete(id); };
+// 届いた写真の色を受け取る
+async function receiveLut(it) {
+  const cur = CUR, app = Link.NAMES[it.from.app] || '', v = Link.lut(it.lut);
+  if (!v) { toast(`${app}「${it.from.docName}」の色を読み込めませんでした`, true); return true; }
+  const file = uid();
+  lutRt.set(file, { size: v.size, data: v.data });
+  await persistMedia(file, new File([v.data], v.name));
+  if (CUR !== cur) { lutRt.delete(file); return false; }
+  const old = it.kind === 'update' ? lutById(it.media) : null;
+  if (P.playing) pause();
+  edit(old ? '写真の色の更新' : '写真の色を追加', () => {
+    if (old) Object.assign(lutById(it.media), { name: v.name, file, link: it.from });
+    else (S.project.luts ||= []).push({ id: uid(), name: v.name, file, link: it.from });
+  });
+  renderFxBin();
+  const n = old ? S.project.clips.filter(c => c.filters?.lut === it.media).length : 0;
+  toast(old ? `写真の色「${v.name}」を差し替えました${n ? `（${n} 個のクリップの色が変わります）` : ''}` : `写真の色「${v.name}」を「エフェクト」に入れました。クリップにドラッグすると、同じ色になります`);
+  await saveSure();
+  return true;
+}
 // 届いたものを受け取る。false を返すと、届いたまま残る
 async function receiveItem(it) {
+  if (it.lut) return receiveLut(it);
   const cur = CUR, file = it.file, from = it.from, app = Link.NAMES[from.app] || '';
   // 映像に付ける曲は、まだ素材がないうちは合言葉（score）で見分ける
   const old = it.kind === 'update' ? mediaById(it.media) || S.project.media.find(x => x.score === it.media) || null : null;
@@ -5987,7 +6117,7 @@ $('#homeInbox').addEventListener('click', async e => {
   if (b) { await Link.discard(b.dataset.drop); drawInbox(); }
 });
 $('#insp').addEventListener('click', e => {
-  const b = e.target.closest('[data-src-edit]'), m = b && mediaById(b.dataset.srcEdit);
+  const b = e.target.closest('[data-src-edit]'), m = b && (mediaById(b.dataset.srcEdit) || lutById(b.dataset.srcEdit));
   if (m) editSource(m);
 });
 // クリップのダブルクリックで元のアプリを開く（ドラッグのために sc がポインターを捕まえるので、位置から探す）
