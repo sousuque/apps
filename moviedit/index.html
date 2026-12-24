@@ -1022,7 +1022,7 @@ function detachMedia(ids) {
   S.project.media = S.project.media.filter(m => !set.has(m.id));
   if (set.has(S.selMedia)) S.selMedia = null;
   renderBin(); renderInspector();
-  saveNow().then(() => gcMedia());
+  flushSave().then(() => gcMedia());
 }
 $('#binCount').addEventListener('click', e => {
   if (!e.target.closest('#binPurge')) return;
@@ -1057,8 +1057,16 @@ addEventListener('drop', e => {
   e.preventDefault();
   dragDepth = 0;
   $('#dropov').classList.remove('on');
-  importFiles(e.dataTransfer.files);
+  dropFiles([...e.dataTransfer.files]);
 });
+// プロジェクトファイルは開く。一覧画面に落とした素材は、新しいプロジェクトに入れる
+async function dropFiles(files) {
+  if (EXJ || $('#dlg').open) return;
+  const proj = files.find(f => /\.json$/i.test(f.name));
+  if (proj) return openProjectFile(proj);
+  if (!$('#home').hidden) await newProject();
+  importFiles(files);
+}
 
 /* =========================================================
    History（元に戻す / やり直し）
@@ -1191,6 +1199,8 @@ function clearRange(tid, a, b, except = new Set()) {
     if (c.start >= a - EPS && e <= b + EPS) removeClip(c.id);
     else if (c.start < a && e > b) {
       const right = cloneClip(c, { start: b, in: c.in + (b - c.start) * sp, linkId: null });
+      if (c.audio) { right.audio.fadeIn = 0; c.audio.fadeOut = 0; } // フェードは外側の端にだけ残す
+      for (const tr of S.project.transitions) if (tr.fromClipId === c.id) tr.fromClipId = right.id;
       c.out = c.in + (a - c.start) * sp;
       S.project.clips.push(right);
     } else if (c.start < a) c.out = c.in + (a - c.start) * sp;
@@ -2054,7 +2064,8 @@ function beginRecording(tid, stream, src, an, muteOthers) {
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(m => MediaRecorder.isTypeSupported(m)) || '';
   const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
   REC = { recorder, stream, src, an, chunks: [], trackId: tid, start: q(S.t), muteOthers, t0: performance.now() };
-  recorder.ondataavailable = e => { if (e.data.size) REC?.chunks.push(e.data); };
+  const chunks = REC.chunks; // 止めたあとに届く最後の 1 つも残す（REC はそのときもう空）
+  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
   recorder.start(250);
   // 録音中は入力の音もメーターに出す
   src.connect(splitter);
@@ -2081,7 +2092,7 @@ function updateRecBar() {
 }
 function stopRecording() {
   if (!REC) return;
-  const r = REC;
+  const r = REC, real = (performance.now() - r.t0) / 1000;
   REC = null;
   $('#recBar').classList.remove('on');
   $('#recBtn').setAttribute('aria-pressed', 'false');
@@ -2098,7 +2109,6 @@ function stopRecording() {
     const m = await addMedia(file);
     if (!m || mediaRt.get(m.id).status !== 'ready') return;
     // 録音した長さを優先（webm は長さの情報がないことがある）
-    const real = (performance.now() - r.t0) / 1000;
     if (!m.duration || !isFinite(m.duration)) m.duration = real;
     const c = makeClip(m, r.trackId, r.start);
     c.out = Math.min(m.duration, real + 0.5);
@@ -3198,14 +3208,30 @@ function showSpeed() {
     dlg.close();
     edit('速度・デュレーション', () => {
       const all = [...new Set(list.flatMap(x => [x, ...partners(x)]))].filter(x => !isLocked(x.trackId));
-      for (const x of all) {
-        const oldEnd = clipEnd(x);
+      const ids = new Set(all.map(x => x.id));
+      const change = x => {
         if (isMedia(x) && sp) x.speed = sp;
         else if (!isMedia(x) && d > 0) x.out = x.in + d;
         if (isMedia(x) && !sp && d > 0) x.speed = clamp((x.out - x.in) / d, 0.25, 4);
-        const delta = clipEnd(x) - oldEnd;
-        if (ripple) { for (const o of S.project.clips) if (o.trackId === x.trackId && o.id !== x.id && !all.includes(o) && o.start >= oldEnd - EPS) o.start = q(Math.max(0, o.start + delta)); }
-        else if (delta > 0) clearRange(x.trackId, oldEnd, clipEnd(x), new Set(all.map(a => a.id)));
+      };
+      for (const tid of new Set(all.map(x => x.trackId))) {
+        if (ripple) {
+          // 前から順に、長さの変わった分だけ後ろへずらす（選んだクリップどうしが続いていても重ならない）
+          let shift = 0;
+          for (const o of clipsOn(tid)) {
+            const len = clipDur(o);
+            o.start = q(Math.max(0, o.start + shift));
+            if (ids.has(o.id)) { change(o); shift += clipDur(o) - len; }
+          }
+        } else {
+          const xs = clipsOn(tid).filter(x => ids.has(x.id));
+          xs.forEach((x, i) => {
+            const oldEnd = clipEnd(x), next = xs[i + 1];
+            change(x);
+            if (next && clipEnd(x) > next.start) x.out = x.in + (next.start - x.start) * (x.speed || 1);
+            if (clipEnd(x) > oldEnd) clearRange(tid, oldEnd, clipEnd(x), ids);
+          });
+        }
       }
     });
   };
@@ -4596,6 +4622,7 @@ function endDrag(e, cancel = false) {
   if (d.kind === 'marquee') return endMarquee(e, d);
   if (!d.moved) { if (d.kind === 'slip') renderStill(); return; }
   if (cancel) { restoreState(d.before); return; }
+  const push = label => { if (snapState() !== d.before) pushUndo(label, d.before); }; // 元の位置に戻しただけなら、履歴に残さない
   if (d.kind === 'move') {
     let list = [...d.ids].map(clipById);
     let label = '移動';
@@ -4611,11 +4638,11 @@ function endDrag(e, cancel = false) {
     }
     placeClips(list, e.ctrlKey ? 'insert' : 'overwrite');
     if (e.ctrlKey) label = label === '複製' ? '複製して挿入' : '挿入';
-    pushUndo(label, d.before);
-  } else if (d.kind === 'trim') pushUndo(d.ripple ? 'リップルトリム' : 'トリミング', d.before);
-  else if (d.kind === 'slip') pushUndo('スリップ', d.before);
-  else if (d.kind === 'fade') pushUndo(d.side === 'in' ? 'フェードイン' : 'フェードアウト', d.before);
-  else if (d.kind === 'trdur') pushUndo('トランジションの長さ', d.before);
+    push(label);
+  } else if (d.kind === 'trim') push(d.ripple ? 'リップルトリム' : 'トリミング');
+  else if (d.kind === 'slip') push('スリップ');
+  else if (d.kind === 'fade') push(d.side === 'in' ? 'フェードイン' : 'フェードアウト');
+  else if (d.kind === 'trdur') push('トランジションの長さ');
   afterEdit();
 }
 
@@ -5309,6 +5336,7 @@ document.addEventListener('keydown', e => {
     if (!drag && S.tool === 'select' && (sc.classList.contains('c-trim') || sc.classList.contains('c-ripple'))) { sc.classList.toggle('c-ripple', e.ctrlKey); sc.classList.toggle('c-trim', !e.ctrlKey); }
   }
   if (typing || $('#dlg').open) return;
+  if (!$('#home').hidden) { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyO') { e.preventDefault(); A.openFile(); } return; } // 一覧の後ろにある作品は動かさない
   const ctrl = e.ctrlKey || e.metaKey, sh = e.shiftKey, alt = e.altKey, k = e.key, code = e.code;
   const run = (name, ...args) => { e.preventDefault(); A[name](...args); };
   // 録音中は Space / Esc / Ctrl+Alt+R で止める
@@ -5652,6 +5680,8 @@ async function saveNow(force = false) {
   saving = false;
   setSaveState();
 }
+// 保存の途中なら終わりを待ち、その間に直したところも保存する
+async function flushSave() { while (saving) await new Promise(r => setTimeout(r, 20)); await saveNow(); }
 setInterval(() => { if (!document.hidden && CUR && !EXJ && !drag && !pvDrag) saveNow(); }, 2000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 addEventListener('pagehide', () => { saveNow(); });
@@ -5681,7 +5711,7 @@ function renderAll() {
   drawGuides();
 }
 async function newProject() {
-  if (CUR) await saveNow();
+  if (CUR) await flushSave();
   resetEditor();
   for (const k of Object.keys(S.project)) delete S.project[k];
   Object.assign(S.project, defaultProject());
@@ -5719,7 +5749,7 @@ async function loadProjectData(data, id, created) {
   Link?.drain();
 }
 async function openProject(id) {
-  if (CUR && CUR !== id) await saveNow();
+  if (CUR && CUR !== id) await flushSave();
   const rec = await dbGet(id);
   if (!rec) { toast('プロジェクトが見つかりません', true); return; }
   await loadProjectData(JSON.parse(rec.data), rec.id, rec.created);
@@ -5738,7 +5768,7 @@ async function openProjectFile(file) {
   let obj;
   try { obj = JSON.parse(await file.text()); } catch { toast('プロジェクトファイルを読めませんでした', true); return; }
   if (obj?.app !== 'moviedit' || !obj.project) { toast('moviedit のプロジェクトファイルではありません', true); return; }
-  if (CUR) await saveNow();
+  if (CUR) await flushSave();
   await loadProjectData(obj.project, uid(), Date.now());
   await saveNow(true);
   toast(`「${S.project.name}」を開きました`);
@@ -5772,7 +5802,9 @@ $('#projIn').onchange = async e => { const f = e.target.files[0]; e.target.value
 /* ---------- 起動画面（プロジェクト一覧） ---------- */
 const fmtDate = ms => { const d = new Date(ms); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 async function showHome() {
-  if (CUR) await saveNow();
+  if (REC) stopRecording();
+  if (P.playing) pause();
+  if (CUR) await flushSave();
   const home = $('#home');
   home.hidden = false;
   document.body.classList.add('at-home');
