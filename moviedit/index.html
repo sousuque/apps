@@ -4244,7 +4244,7 @@ async function loadLuts() {
   }
   await Promise.all(list.map(async l => { if (lutRt.has(l.file)) return; const f = await loadMediaFile(l.file), v = f && lutOf(await f.arrayBuffer()); if (v) lutRt.set(l.file, v); }));
 }
-const lutText = v => { let s = ''; const b = new Uint8Array(v.data.buffer, v.data.byteOffset, v.data.byteLength); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+const lutText = v => b64Of(v.data), b64Of = a => { let s = ''; const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 function clearLuts() { if (LG) for (const v of lutRt.values()) if (v.tex) LG.gl.deleteTexture(v.tex); lutRt.clear(); }
 function applyLut(list, id) {
   const l = lutById(id), list2 = editable(list).filter(fxClip);
@@ -4519,12 +4519,17 @@ function drawMedia(x, c, t, src) {
   }
   const fcss = filterCss(f), look = lutFor(f);
   let img = src, isx = sx * rx, isy = sy * ry, isw = cw * rx, ish = ch * ry;
-  if (f.temperature || f.vignette || look || keyOn(c.key, c) || gradeOn(c.grade) || c.grade?.sharp > 0) {
+  const stab = c.stab ? stabAt(c, src instanceof HTMLVideoElement && !src.paused ? src.currentTime : srcFor(c, t)) : null;
+  if (f.temperature || f.vignette || look || stab || keyOn(c.key, c) || gradeOn(c.grade) || c.grade?.sharp > 0) {
     // 色温度・写真の色・ビネットなどは、いったん別のキャンバスに描いてから重ねる
     const m = x.getTransform(), q = Math.max(0.1, Math.hypot(m.a, m.b)) * T.scale / 100;
     const pw = clamp(Math.round(dw * q), 1, 4096), ph = clamp(Math.round(dh * q), 1, 4096);
     if (scratch.width !== pw || scratch.height !== ph) { scratch.width = pw; scratch.height = ph; } else sctx.clearRect(0, 0, pw, ph);
-    treat(sctx, (k, css) => { k.filter = css; k.drawImage(src, isx, isy, isw, ish, 0, 0, pw, ph); k.filter = 'none'; }, c, f, fcss, look, pw / dw);
+    const put = !stab ? k => k.drawImage(src, isx, isy, isw, ish, 0, 0, pw, ph) : k => { // 手ぶれ補正：素材の中心のまわりに動かしてから、クロップの枠に収める
+      const X = pw / isw, Y = ph / ish, w = pw0 * X, h = ph0 * Y, cx = w / 2 - isx * X, cy = h / 2 - isy * Y;
+      k.save(); k.imageSmoothingQuality = 'high'; k.translate(cx + stab[0] * w, cy + stab[1] * w); k.rotate(stab[2]); k.scale(stab[3], stab[3]); k.drawImage(src, -w / 2, -h / 2, w, h); k.restore();
+    };
+    treat(sctx, (k, css) => { k.filter = css; put(k); k.filter = 'none'; }, c, f, fcss, look, pw / dw);
     img = scratch; isx = 0; isy = 0; isw = scratch.width; ish = scratch.height;
   }
   x.save();
@@ -5009,7 +5014,9 @@ async function freezeFrame() {
   if (!src) return;
   const cvs = document.createElement('canvas');
   cvs.width = src.videoWidth || src.width; cvs.height = src.videoHeight || src.height;
-  cvs.getContext('2d').drawImage(src, 0, 0);
+  const k = cvs.getContext('2d'), st = c.stab ? stabAt(c, srcTime(c, t)) : null; // 手ぶれ補正は、絵のほうにかけておく
+  if (st) { k.imageSmoothingQuality = 'high'; k.translate(cvs.width * (.5 + st[0]), cvs.height / 2 + st[1] * cvs.width); k.rotate(st[2]); k.scale(st[3], st[3]); k.translate(-cvs.width / 2, -cvs.height / 2); }
+  k.drawImage(src, 0, 0);
   const blob = await new Promise(r => cvs.toBlob(r, 'image/png'));
   const m = await addMedia(new File([blob], `フリーズフレーム ${++freezeCount}.png`, { type: 'image/png' }), mediaById(c.mediaId).folder);
   if (!m || mediaRt.get(m.id).status !== 'ready') return;
@@ -5024,6 +5031,9 @@ async function freezeFrame() {
     img.out = D;
     ensureMotion(c);
     img.transform = JSON.parse(JSON.stringify(c.transform)); img.crop = { ...c.crop }; img.filters = { ...c.filters }; img.fit = c.fit; img.blurFill = { ...c.blurFill };
+    for (const k of ['blend', 'masks', 'key', 'grade', 'fx']) if (c[k]) img[k] = JSON.parse(JSON.stringify(c[k]));
+    img.masks?.forEach((x, i) => { const v = maskAt(c, i, t); for (const k of ['x', 'y', 'w', 'h', 'r', 'opacity']) x[k] = v[k]; }); // 動いていたものは、そのコマの値にする
+    for (const k of ['shake', 'glitch']) if (img.fx?.[k]) img.fx[k].amount = kfVal(c, `fx.${k}.amount`, t, c.fx[k].amount);
     S.project.clips.push(img);
     S.sel = new Set([img.id]);
   });
@@ -5133,7 +5143,7 @@ function opacitySec(c) {
 function mediaFxSecs(c) {
   const f = c.filters, cr = c.crop;
   return sec('speed', '速度', 'Speed', `<dl class="kv"><dt>速度</dt><dd class="mono">${hasRamp(c) ? `平均 ${Math.round(avgSpeed(c) * 100)}%（速度ランプ）` : Math.round((c.speed || 1) * 100) + '%'}</dd></dl><div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="speed">速度・デュレーション…</button>${mediaById(c.mediaId)?.type === 'video' ? `<button class="btn" type="button" data-act="reverse" style="margin-left:8px">${mediaById(c.mediaId).rev ? '元の向きに戻す' : '逆再生'}</button>` : ''}<kbd style="margin-left:8px">${esc(keyOf('speed'))}</kbd></div>`)
-    + rampSec(c)
+    + rampSec(c) + stabSec(c)
     + sec('crop', 'クロップ・フィット', 'Crop', `
       <div class="g2">${fNum('crop.top', '上（%）', cr.top, 0, 99)}${fNum('crop.bottom', '下（%）', cr.bottom, 0, 99)}</div>
       <div class="g2">${fNum('crop.left', '左（%）', cr.left, 0, 99)}${fNum('crop.right', '右（%）', cr.right, 0, 99)}</div>
@@ -5170,7 +5180,9 @@ function censorSec(c) {
     <div class="g2">${kfRow(c, 'censor.x', '中心 X', propGet(c, 'censor.x', t), -20000, 20000, 1, 'px')}${kfRow(c, 'censor.y', '中心 Y', propGet(c, 'censor.y', t), -20000, 20000, 1, 'px')}</div>
     <div class="g2">${kfRow(c, 'censor.w', '幅', propGet(c, 'censor.w', t), 2, 20000, 1, 'px')}${kfRow(c, 'censor.h', '高さ', propGet(c, 'censor.h', t), 2, 20000, 1, 'px')}</div>
     ${kfEaseRow(c, props)}
-    <p class="hint">このクリップより下のトラックの映像を隠します。範囲はプレビュー上でドラッグ（四隅で大きさ）。動く対象は、位置と大きさにキーフレームを打って追いかけます。「角のぼかし」は、範囲の外側へ向かって少しずつ薄くします（範囲の中は隠れたままです）。</p>`);
+    <div class="field"><span>自動で追いかける</span><div style="display:flex;gap:8px;padding-top:8px"><button class="btn" type="button" data-track="-1" title="再生ヘッドの位置から、クリップの始まりまで">← 前へ</button><button class="btn" type="button" data-track="1" title="再生ヘッドの位置から、クリップの終わりまで">後ろへ →</button></div></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:10px"><input type="checkbox" id="trkSize"${trackSize ? ' checked' : ''}> 大きさの変化も追う</label>
+    <p class="hint">このクリップより下のトラックの映像を隠します。範囲はプレビュー上でドラッグ（四隅で大きさ）。動く対象は、範囲を合わせてから「自動で追いかける」を押すと、位置と大きさにキーフレームが付きます。追いかけたあとは、隠れていない所がないか、必ず通して確かめてください。「角のぼかし」は、範囲の外側へ向かって少しずつ薄くします（範囲の中は隠れたままです）。</p>`);
 }
 /* ---------- 色の補正の画面（トーンカーブ・カラーホイール） ---------- */
 const CURVE_CH = [['m', '全体'], ['r', '赤'], ['g', '緑'], ['b', '青']];
@@ -5494,7 +5506,9 @@ pvMask.addEventListener('pointerup', endMaskDrag);
 pvMask.addEventListener('pointercancel', endMaskDrag);
 
 function bindMotionExtras(c) {
-  bindMask(c); bindGrade(c); bindKey(c); bindMfx(c);
+  bindMask(c); bindGrade(c); bindKey(c); bindMfx(c); bindStab(c);
+  for (const b of $$('[data-track]', $('#insp'))) b.onclick = () => runTrack(c, +b.dataset.track);
+  if ($('#trkSize')) $('#trkSize').onchange = e => { trackSize = e.target.checked; };
   for (const b of $$('[data-align]', $('#insp'))) b.onclick = () => alignSel(b.dataset.align);
   for (const b of $$('[data-fxp]', $('#insp'))) b.onclick = () => applyFxPreset([c], b.dataset.fxp);
   for (const b of $$('[data-kb]', $('#insp'))) b.onclick = () => applyKenBurns([c], b.dataset.kb);
@@ -6436,6 +6450,258 @@ function wavBlob(buf) {
 }
 
 /* =========================================================
+   画面の動きを測る（手ぶれ補正・モザイクの自動追跡）
+   縮めた白黒の絵を順に渡すと、前のコマからの動き（移動・回転・拡大）を求める。Worker で動かす。
+   特徴のある点を選び（Shi–Tomasi 法）、次のコマでの位置を探し（Lucas–Kanade 法）、多くの点と合わない点を除いて（RANSAC 法）、残りから求める
+   ========================================================= */
+// 裏で動かすので、この関数の中から外の変数を使わない
+function motionWorker() {
+  const LV = 4, R = 5;
+  let prev = null, T = null, rnd = 1;
+  const rand = n => { rnd = Math.imul(rnd ^ rnd >>> 15, 2246822519) + 0x9e3779b9 | 0; return (rnd >>> 0) % n; }; // 何度やっても同じ結果になる乱数
+  const pyr = (g, w, h) => { const out = [{ d: Float32Array.from(g), w, h }]; for (let l = 1; l < LV; l++) { const p = out[l - 1], W = p.w >> 1, H = p.h >> 1; if (W < 24 || H < 24) break; const d = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * 2 * p.w + x * 2; d[y * W + x] = (p.d[i] + p.d[i + 1] + p.d[i + p.w] + p.d[i + p.w + 1]) / 4; } out.push({ d, w: W, h: H }); } return out; };
+  const at = (p, x, y) => { x = x < 0 ? 0 : x > p.w - 1.001 ? p.w - 1.001 : x; y = y < 0 ? 0 : y > p.h - 1.001 ? p.h - 1.001 : y; const i = x | 0, j = y | 0, u = x - i, v = y - j, k = j * p.w + i, d = p.d; return (d[k] * (1 - u) + d[k + 1] * u) * (1 - v) + (d[k + p.w] * (1 - u) + d[k + p.w + 1] * u) * v; };
+  // 角のような、どちらに動いても分かる点を、ます目ごとに 1 つずつ選ぶ
+  const points = (p, x0, y0, x1, y1, cell) => {
+    const out = [], w = p.w, d = p.d; x0 = Math.max(4, x0 | 0); y0 = Math.max(4, y0 | 0); x1 = Math.min(w - 5, x1 | 0); y1 = Math.min(p.h - 5, y1 | 0);
+    for (let cy = y0; cy < y1; cy += cell) for (let cx = x0; cx < x1; cx += cell) {
+      let best = 0, bx = 0, by = 0;
+      for (let y = cy; y < Math.min(cy + cell, y1); y += 2) for (let x = cx; x < Math.min(cx + cell, x1); x += 2) {
+        let a = 0, b = 0, c = 0;
+        for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) { const k = (y + v) * w + x + u, gx = d[k + 1] - d[k - 1], gy = d[k + w] - d[k - w]; a += gx * gx; b += gx * gy; c += gy * gy; }
+        const e = (a + c - Math.sqrt((a - c) * (a - c) + 4 * b * b)) / 2;
+        if (e > best) { best = e; bx = x; by = y; }
+      }
+      if (best > 300) out.push([bx, by, best]);
+    }
+    return out;
+  };
+  // 点 (x, y) が、次の絵のどこにあるか。gx・gy は、はじめの見当
+  const follow = (A, B, x, y, gx = 0, gy = 0) => {
+    let dx = gx / 2 ** (A.length - 1), dy = gy / 2 ** (A.length - 1), err = 0;
+    for (let l = A.length - 1; l >= 0; l--) {
+      const a = A[l], b = B[l], k = 2 ** l, px = x / k, py = y / k, n = (2 * R + 1) ** 2, I = new Float32Array(n), X = new Float32Array(n), Y = new Float32Array(n);
+      let xx = 0, xy = 0, yy = 0, i = 0;
+      for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++, i++) { I[i] = at(a, px + u, py + v); const p = (at(a, px + u + 1, py + v) - at(a, px + u - 1, py + v)) / 2, q = (at(a, px + u, py + v + 1) - at(a, px + u, py + v - 1)) / 2; X[i] = p; Y[i] = q; xx += p * p; xy += p * q; yy += q * q; }
+      const det = xx * yy - xy * xy;
+      if (det < 1e-2) { if (l) { dx *= 2; dy *= 2; } continue; }
+      for (let it = 0; it < 12; it++) {
+        let ex = 0, ey = 0; i = 0; err = 0;
+        for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++, i++) { const e = I[i] - at(b, px + dx + u, py + dy + v); ex += e * X[i]; ey += e * Y[i]; err += Math.abs(e); }
+        const mx = (yy * ex - xy * ey) / det, my = (xx * ey - xy * ex) / det;
+        dx += mx; dy += my;
+        if (mx * mx + my * my < 1e-4) break;
+      }
+      if (l) { dx *= 2; dy *= 2; }
+    }
+    return [x + dx, y + dy, err / (2 * R + 1) ** 2];
+  };
+  // 点の組 [x, y, x2, y2] から、p2 = [a -b; b a] p + [e f] を求める（最小二乗）
+  const solve = L => { const n = L.length; let mx = 0, my = 0, ux = 0, uy = 0; for (const p of L) { mx += p[0]; my += p[1]; ux += p[2]; uy += p[3]; } mx /= n; my /= n; ux /= n; uy /= n; let c = 0, s = 0, q = 0; for (const p of L) { const x = p[0] - mx, y = p[1] - my, u = p[2] - ux, v = p[3] - uy; c += x * u + y * v; s += x * v - y * u; q += x * x + y * y; } if (q < 1e-6) return [1, 0, ux - mx, uy - my]; const a = c / q, b = s / q; return [a, b, ux - a * mx + b * my, uy - b * mx - a * my]; };
+  const miss = (m, p) => Math.hypot(m[0] * p[0] - m[1] * p[1] + m[2] - p[2], m[1] * p[0] + m[0] * p[1] + m[3] - p[3]);
+  const robust = (L, tol) => {
+    if (L.length < 3) return null;
+    let best = [];
+    for (let i = 0; i < 160; i++) { const p = L[rand(L.length)], q = L[rand(L.length)]; if (p === q || Math.hypot(p[0] - q[0], p[1] - q[1]) < 6) continue; const m = solve([p, q]), k = Math.hypot(m[0], m[1]); if (k < .7 || k > 1.4) continue; const inn = L.filter(r => miss(m, r) < tol); if (inn.length > best.length) best = inn; if (best.length > L.length * .95) break; }
+    if (best.length < 3) return null;
+    let m = solve(best); const again = L.filter(r => miss(m, r) < tol * .8); if (again.length >= 3) m = solve(again);
+    return { m, n: again.length || best.length };
+  };
+  const track = (A, B, P, gx, gy, back) => { const L = []; for (const [x, y] of P) { const q = follow(A, B, x, y, gx, gy); if (q[2] > 22 || q[0] < 1 || q[1] < 1 || q[0] > B[0].w - 2 || q[1] > B[0].h - 2) continue; if (back) { const r = follow(B, A, q[0], q[1], x - q[0], y - q[1]); if (Math.hypot(r[0] - x, r[1] - y) > 1) continue; } L.push([x, y, q[0], q[1]]); } return L; }; // back は、戻してみて元の点に帰るかも見る
+  // 範囲の絵を 32×32 にして、明るさの違いを除いたもの
+  const patch = (p, cx, cy, w, h) => { const N = 32, o = new Float32Array(N * N); let s = 0; for (let j = 0, i = 0; j < N; j++) for (let k = 0; k < N; k++, i++) s += o[i] = at(p, cx + ((k + .5) / N - .5) * w, cy + ((j + .5) / N - .5) * h); s /= N * N; let e = 0; for (let i = 0; i < o.length; i++) { o[i] -= s; e += o[i] * o[i]; } e = Math.sqrt(e) || 1; for (let i = 0; i < o.length; i++) o[i] /= e; return { o, flat: e < 60 }; };
+  const like = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+  onmessage = ({ data: q }) => {
+    const { id, g, w, h } = q, cur = pyr(g, w, h);
+    let res = null;
+    if (q.t === 'global') { // 画面全体の動き。中心を 0 とした [横, 縦, 回転, 拡大の対数]
+      res = [0, 0, 0, 0, 1];
+      if (prev && !q.first) { const f = robust(track(prev, cur, points(prev[0], 0, 0, w, h, Math.max(12, Math.round(w / 22))), 0, 0, false), 1.2); if (f && f.n >= 6) { const [a, b, e, y] = f.m, cx = w / 2, cy = h / 2; res = [a * cx - b * cy + e - cx, b * cx + a * cy + y - cy, Math.atan2(b, a), Math.log(Math.hypot(a, b)), f.n]; } else res[4] = 0; }
+    } else { // 範囲の追跡。box は、はじめのコマでの範囲 [中心の横, 縦, 幅, 高さ]
+      if (q.first) { const [x, y, bw, bh] = q.box; T = { x, y, w: bw, h: bh, k: 1, vx: 0, vy: 0, ref: patch(cur[0], x, y, bw, bh) }; }
+      else {
+        const W = T.w * T.k, H = T.h * T.k, P = points(prev[0], T.x - W / 2, T.y - H / 2, T.x + W / 2, T.y + H / 2, Math.max(4, Math.round(Math.min(W, H) / 7)));
+        let f = robust(track(prev, cur, P, T.vx, T.vy, true), 1.5), x = T.x + T.vx, y = T.y + T.vy, k = T.k;
+        if (f) { const [a, b, e, v] = f.m; x = a * T.x - b * T.y + e; y = b * T.x + a * T.y + v; k = q.size ? T.k * Math.hypot(a, b) : T.k; }
+        // 手本の絵といちばん似ている所へ合わせ直す（少しずつずれていくのを防ぐ）。点が足りないときは、広く探す
+        const score = (u, v, z) => like(patch(cur[0], u, v, T.w * z, T.h * z).o, T.ref.o);
+        let best = score(x, y, k), bx = x, by = y, bk = k;
+        const look = (range, step, zs) => { const ox = bx, oy = by, ok = bk; for (const z of zs) for (let v = -range; v <= range; v += step) for (let u = -range; u <= range; u += step) { const s = score(ox + u, oy + v, ok * z); if (s > best + 1e-4) { best = s; bx = ox + u; by = oy + v; bk = ok * z; } } };
+        if (!T.ref.flat) { if (!f || best < .6) { const r = Math.max(8, Math.min(W, H) * .6); look(r, Math.max(2, r / 8), [1]); look(2, 1, [1]); } look(1, 1, q.size ? [.98, 1, 1.02] : [1]); look(.5, .5, [1]); }
+        if (best > .75 || !f) { x = bx; y = by; k = bk; } // 似ていなければ、点の動きを信じる
+        const lost = x < 0 || y < 0 || x > w || y > h || (T.ref.flat ? !f : best < .45 && (!f || f.n < 6));
+        if (!lost) { T.vx = x - T.x; T.vy = y - T.y; T.x = x; T.y = y; T.k = Math.min(6, Math.max(.15, k)); if (best < .8) T.ref = patch(cur[0], x, y, T.w * T.k, T.h * T.k); } // 見た目が変わってきたら、手本を取り直す
+        res = { x: T.x, y: T.y, k: T.k, lost, best };
+      }
+      if (q.first) res = { x: T.x, y: T.y, k: 1, lost: false, best: 1 };
+    }
+    prev = cur;
+    postMessage({ id, res });
+  };
+}
+// 1 つの仕事ぶんの Worker。ask(絵, 指示) で結果を受け取り、終わったら close()
+function motionEngine() {
+  const w = new Worker(URL.createObjectURL(new Blob(['(' + motionWorker + ')()'], { type: 'text/javascript' }))), jobs = new Map();
+  let n = 0;
+  w.onmessage = ({ data }) => { jobs.get(data.id)?.[0](data.res); jobs.delete(data.id); };
+  w.onerror = e => { for (const j of jobs.values()) j[1](new Error(e.message || '動きを測れませんでした')); jobs.clear(); };
+  return { ask: (g, o) => new Promise((res, rej) => { const id = ++n; jobs.set(id, [res, rej]); w.postMessage({ id, ...g, ...o }, [g.g.buffer]); }), close: () => w.terminate() };
+}
+// 描き終えた 2D の絵を、白黒の並びにする
+const grayOf = x => { const { width: w, height: h } = x.canvas, d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h); for (let i = 0, k = 0; k < g.length; i += 4, k++) g[k] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; return { g, w, h }; };
+
+/* ---------- 手ぶれ補正 ----------
+   clip.stab = { file, media, a, b, smooth, limit, fix }。file は、素材 media の a〜b 秒の、コマごとの動きを足し合わせた記録（素材と同じ所にしまう）。
+   記録は 1 コマ 5 つの数：[時刻, 横, 縦, 回転, 拡大の対数]。横と縦は、素材の幅を 1 とする */
+const stabRt = new Map(), stabTab = new Map(); // file → 記録、設定 → コマごとの直し方
+const stabOf = buf => (buf && buf.byteLength >= 40 && buf.byteLength % 20 === 0 ? new Float32Array(buf) : null);
+const everyStab = p => [...new Set([...(p.clips || []), ...(p.seqs || []).flatMap(e => e?.data?.clips || [])].map(c => c?.stab?.file).filter(Boolean))];
+async function loadStabs(list = null) { // list は、プロジェクトファイルに入っていた記録 [{ file, data }]
+  for (const l of Array.isArray(list) ? list : []) try { const v = stabOf(Uint8Array.from(atob(l.data), c => c.charCodeAt(0)).buffer); if (v && CK.okId.test(l.file)) { stabRt.set(l.file, v); await persistMedia(l.file, new File([v], 'stab')); } } catch { }
+  await Promise.all(everyStab(PROJ).map(async f => { if (stabRt.has(f)) return; const x = await loadMediaFile(f), v = x && stabOf(await x.arrayBuffer()); if (v) stabRt.set(f, v); }));
+}
+const packStabs = p => { const l = everyStab(p).filter(f => stabRt.has(f)).map(f => ({ file: f, data: b64Of(stabRt.get(f)) })); if (l.length) p.stabs = l; }; // プロジェクトファイルに入れる
+// なめらかにした動きとの差。{ ts, d: [横, 縦, 回転, 拡大の対数]×n, zoom }
+function stabTable(st, aspect = 9 / 16) { // aspect は、素材の高さ ÷ 幅
+  const key = [st.file, st.smooth, st.limit, !!st.fix, aspect.toFixed(4)].join('|'), hit = stabTab.get(key);
+  if (hit) return hit;
+  const r = stabRt.get(st.file);
+  if (!r) return null;
+  const n = r.length / 5, ts = new Float32Array(n), path = [0, 1, 2, 3].map(() => new Float32Array(n)), d = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { ts[i] = r[i * 5]; for (let k = 0; k < 4; k++) path[k][i] = r[i * 5 + 1 + k]; }
+  const step = n > 1 ? (ts[n - 1] - ts[0]) / (n - 1) : 1 / 30, sig = Math.max(.02, clamp(+st.smooth || 0, 0, 100) / 100 * 2) / step, rad = Math.min(n - 1, Math.ceil(sig * 2.5)), w = Array.from({ length: rad + 1 }, (_, i) => Math.exp(-i * i / (2 * sig * sig)));
+  const smooth = p => { const o = new Float32Array(n), g = i => (i < 0 ? 2 * p[0] - p[Math.min(n - 1, -i)] : i >= n ? 2 * p[n - 1] - p[Math.max(0, 2 * n - 2 - i)] : p[i]); for (let i = 0; i < n; i++) { let s = p[i] * w[0], q = w[0]; for (let k = 1; k <= rad; k++) { s += (g(i - k) + g(i + k)) * w[k]; q += 2 * w[k]; } o[i] = s / q; } return o; };
+  path.forEach((p, k) => { const mid = p.reduce((s, v) => s + v, 0) / n, o = st.fix ? null : smooth(p); for (let i = 0; i < n; i++) d[i * 4 + k] = (o ? o[i] : mid) - p[i]; });
+  // 絵の端が見えないために要る拡大。limit を超えるコマは、直す量を減らす
+  const need = (i, m) => { const x = d[i * 4] * m, y = d[i * 4 + 1] * m, a = d[i * 4 + 2] * m, z = Math.exp(d[i * 4 + 3] * m), c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), H = aspect / 2; return Math.max((.5 * c + H * s) / Math.max(1e-3, .5 * z - Math.abs(x) * c - Math.abs(y) * s), (.5 * s + H * c) / Math.max(1e-3, H * z - Math.abs(x) * s - Math.abs(y) * c), 1) * 1.005; }; // 縁の 1 画素が透けないように、少しだけ余分に
+  const lim = Math.max(1.005, clamp(+st.limit || 130, 100, 300) / 100), m = new Float32Array(n).fill(1);
+  let zoom = 1, over = false;
+  for (let i = 0; i < n; i++) { const z = need(i, 1); if (z <= lim) { zoom = Math.max(zoom, z); continue; } let lo = 0, hi = 1; for (let k = 0; k < 18; k++) { const q = (lo + hi) / 2; need(i, q) > lim ? hi = q : lo = q; } m[i] = lo; zoom = lim; over = true; }
+  if (over) { // 急に変わらないように、まわりの小さいほうに合わせてからならす
+    const q = Math.max(2, Math.round(.4 / step)), low = m.map((_, i) => { let v = 1; for (let k = Math.max(0, i - q); k <= Math.min(n - 1, i + q); k++) v = Math.min(v, m[k]); return v; });
+    for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = i - q; k <= i + q; k++) { s += low[clamp(k, 0, n - 1)]; c++; } const v = s / c; for (let k = 0; k < 4; k++) d[i * 4 + k] *= v; }
+  }
+  const out = { ts, d, zoom, n };
+  stabTab.set(key, out); if (stabTab.size > 24) stabTab.delete(stabTab.keys().next().value);
+  return out;
+}
+// 素材の時刻。逆再生の素材に替わっていたら、元の素材の時刻に直す。ほかの素材なら使わない
+function stabTime(c, s) { const st = c.stab; if (c.mediaId === st.media) return s; const r = mediaById(c.mediaId)?.rev; return r && r.from === st.media ? r.b - s - 4e-3 : null; } // 逆向きでは、コマの始まりが元のコマの終わりに当たるので、少し手前を見る
+// 素材の時刻 s のコマの直し方 [横, 縦, 回転, 拡大]。拡大には、端を隠す分も入る
+function stabAt(c, s) {
+  const u = c.stab && stabTime(c, s), T = u != null && stabTable(c.stab, aspectOf(c));
+  if (!T) return null;
+  let lo = 0, hi = T.n - 1; // そのコマの始まりの時刻を探す
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; T.ts[m] <= u + 2e-3 ? lo = m : hi = m - 1; }
+  return [T.d[lo * 4] * T.zoom, T.d[lo * 4 + 1] * T.zoom, T.d[lo * 4 + 2], Math.exp(T.d[lo * 4 + 3]) * T.zoom];
+}
+const aspectOf = c => { const m = mediaById(c.mediaId); return m?.width && m.height ? m.height / m.width : 9 / 16; };
+const canStab = c => !isAudioClip(c) && isMedia(c) && mediaById(c.mediaId)?.type === 'video' && (mediaRt.get(c.mediaId)?.status === 'ready');
+// 素材 m の a〜b 秒のコマを、幅 320 の白黒の絵にして順に fn へ渡す
+async function eachGray(m, a, b, fn) {
+  const rt = mediaRt.get(m.id), k = Math.min(1, 320 / Math.max(m.width, m.height)), w = Math.max(32, Math.round(m.width * k)), h = Math.max(32, Math.round(m.height * k)), x = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+  if (!m.seq && rt.vtrack && MB) { for await (const r of new MB.CanvasSink(rt.vtrack, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases(Math.max(rt.firstTs || 0, a), b)) { x.drawImage(r.canvas, 0, 0, w, h); await fn(grayOf(x), r.timestamp); } return; }
+  const f = clamp(m.fps || fps(), 1, 60);
+  for (let i = Math.floor(a * f); i / f < b; i++) { const src = await frameAt(m, (i + .1) / f, true); if (src) { x.drawImage(src, 0, 0, w, h); await fn(grayOf(x), i / f); } }
+}
+async function runStab(list = null) {
+  if (EXJ) return;
+  if (P.playing) pause();
+  const all = editable(list || selClips()).filter(canStab), cur = CUR;
+  if (!all.length) { toast('手ぶれを直したい動画のクリップを選んでください'); return; }
+  EXJ = { cancel: false }; showProgress('手ぶれを調べています');
+  const t0 = performance.now(), made = new Map(), total = all.reduce((s, c) => s + Math.round((c.out - c.in) * 30), 0), eng = [];
+  let done = 0;
+  try {
+    await readySeqs();
+    for (const c of all) {
+      const m = mediaById(c.mediaId), a = Math.max(0, c.in - 1), b = Math.min(m.duration, c.out + 1), E = motionEngine(), out = [], sum = [0, 0, 0, 0], from = done; eng.push(E);
+      let first = true;
+      await eachGray(m, a, b, async (g, ts) => {
+        if (EXJ.cancel) throw new Error('canceled');
+        const w = g.w, r = await E.ask(g, { t: 'global', first });
+        first = false;
+        for (let k = 0; k < 4; k++) sum[k] += k < 2 ? r[k] / w : r[k];
+        out.push(ts, ...sum);
+        done = from + Math.round(clamp((ts - a) / (b - a), 0, 1) * (c.out - c.in) * 30);
+        updateProgress(done, total, t0);
+      });
+      E.close();
+      if (out.length < 10) throw new Error('「' + (c.name || m.name) + '」のコマが足りません');
+      const v = Float32Array.from(out), file = uid();
+      stabRt.set(file, v);
+      await persistMedia(file, new File([v], 'stab'));
+      made.set(c.id, { file, media: m.id, a, b });
+    }
+    if (CUR !== cur) throw new Error('canceled');
+    finishExportUi(made.size > 1 ? made.size + ' 個のクリップの手ぶれを補正しました' : '手ぶれを補正しました');
+    edit('手ぶれ補正', () => { for (const c of all) if (clipById(c.id)) clipById(c.id).stab = { smooth: c.stab?.smooth ?? 50, limit: c.stab?.limit ?? 130, fix: !!c.stab?.fix, ...made.get(c.id) }; });
+  } catch (e) {
+    if (EXJ?.cancel || e.message === 'canceled') finishExportUi('手ぶれ補正をやめました'); else { console.error(e); finishExportUi('手ぶれを調べられませんでした：' + (e.message || e), true); }
+  } finally { for (const E of eng) E.close(); EXJ = null; }
+}
+function stabSec(c) {
+  if (!canStab(c)) return '';
+  const st = c.stab, T = st && stabTable(st, aspectOf(c)), other = st && stabTime(c, c.in) == null, lack = st && !other && c.mediaId === st.media && (c.in < st.a - .05 || c.out > st.b + .05);
+  return sec('stab', '手ぶれ補正', 'Stabilizer', st ? `
+      ${T && !other ? `<div class="g2">${fNum('stab.smooth', 'なめらかさ', st.smooth, 0, 100)}${fNum('stab.limit', '拡大の上限（%）', st.limit, 100, 300)}</div>
+      <div class="chips">${fToggle('stab.fix', 'カメラを動かさない（三脚）', st.fix)}</div>
+      <p class="hint">画面の端が見えないように、${Math.round(T.zoom * 100)}% に拡大しています。${lack ? '調べた範囲より外まで使っているので、そこは補正されません。「もう一度調べる」を押してください。' : 'もっと滑らかにしたいときは「なめらかさ」と「拡大の上限」を上げます。'}</p>` : `<p class="hint">${other ? '素材が替わったので、補正は止まっています。' : '動きの記録が見つかりません。'}「もう一度調べる」を押してください。</p>`}
+      <div class="row" style="gap:8px;margin-top:10px"><button class="btn" type="button" data-act="stab">もう一度調べる</button><button class="btn del" type="button" data-staboff>外す</button></div>` : `
+      <div class="row"><button class="btn" type="button" data-act="stab">手ぶれを調べて直す</button></div>
+      <p class="hint">画面全体の動きを調べて、揺れだけを取り除きます。動いた分を隠すために、少し拡大します。端末の中で処理し、長さの分だけ時間がかかります。</p>`);
+}
+function bindStab(c) { const b = $('[data-staboff]', $('#insp')); if (b) b.onclick = () => edit('手ぶれ補正を外す', () => { delete c.stab; }); }
+
+/* ---------- モザイク・ぼかしの自動追跡 ----------
+   再生ヘッドの位置の範囲を手本に、下のトラックの絵の中で追いかけ、位置と大きさにキーフレームを打つ */
+let trackSize = true;
+// c より下のトラックだけの、t の絵（追いかける相手）
+const planBelow = (c, t) => { const plan = planAt(t), below = new Set(vtracks().slice(0, vtracks().indexOf(track(c.trackId))).map(x => x.id)), L = plan.L.filter(l => below.has((l.c || l.a || l.b).trackId)), ids = new Set(layerClips(L).map(x => x.id)); return { ...plan, L, items: plan.items.filter(i => ids.has(i.c.id)) }; };
+// 折れ線を、ずれが tol より小さいまま、少ない点にする
+function thinLine(P, tol) {
+  const keep = new Set([0, P.length - 1]), go = (a, b) => { let m = 0, at = -1; for (let i = a + 1; i < b; i++) { const u = (P[i].t - P[a].t) / (P[b].t - P[a].t), e = Math.max(...tol.map(([k, w]) => Math.abs(P[i][k] - (P[a][k] + (P[b][k] - P[a][k]) * u)) / w)); if (e > m) { m = e; at = i; } } if (m > 1) { keep.add(at); go(a, at); go(at, b); } };
+  if (P.length > 2) go(0, P.length - 1);
+  return P.filter((_, i) => keep.has(i));
+}
+async function runTrack(c, dir) {
+  if (EXJ || isLocked(c.trackId)) return;
+  if (P.playing) pause();
+  const F = fps(), t0 = clamp(q(S.t), c.start, clipEnd(c) - 1 / F), n = Math.round(dir > 0 ? (clipEnd(c) - t0) * F - 1 : (t0 - c.start) * F), cur = CUR, { width: W, height: H } = S.project.settings;
+  if (n < 1) { toast(dir > 0 ? '再生ヘッドが、クリップの終わりにあります' : '再生ヘッドが、クリップの始まりにあります'); return; }
+  const k = Math.min(1, 640 / Math.max(W, H)), cvs = document.createElement('canvas'), x = cvs.getContext('2d', { willReadFrequently: true }), r0 = censorRect(c, t0), P0 = [], start = performance.now(), E = motionEngine(), readers = new Map();
+  cvs.width = Math.round(W * k); cvs.height = Math.round(H * k);
+  EXJ = { cancel: false }; showProgress('動きを追いかけています');
+  const pic = async i => { const plan = planBelow(c, t0 + dir * i / F), imgs = await gather(plan, it => { let r = readers.get(it.key); if (!r) readers.set(it.key, r = makeReader(it.m)); return r.get(it.s); }); beginFrame(x, cvs); paintPlan(x, plan, imgs); for (const [key, r] of readers) if (!imgs.has(key)) { r.close(); readers.delete(key); } return grayOf(x); };
+  let lost = false;
+  try {
+    await ensureFonts(); await readySeqs();
+    // 読み出しは前向きのほうが速いので、後ろへ追うときは、少しずつまとめて前向きに読む
+    const buf = new Map(), CH = 24, get = async i => { if (dir > 0) return pic(i); if (!buf.has(i)) { buf.clear(); for (const r of readers.values()) r.close(); readers.clear(); for (let j = Math.min(n, i + CH - 1); j >= i; j--) buf.set(j, await pic(j)); } return buf.get(i); };
+    for (let i = 0; i <= n; i++) {
+      if (EXJ.cancel) throw new Error('canceled');
+      const r = await E.ask(await get(i), { t: 'region', first: i === 0, box: [r0.x * k, r0.y * k, r0.w * k, r0.h * k], size: trackSize });
+      if (r.lost) { lost = true; break; }
+      P0.push({ t: t0 + dir * i / F, x: r.x / k, y: r.y / k, w: r0.w * r.k, h: r0.h * r.k });
+      updateProgress(i, n, start);
+    }
+    if (CUR !== cur) throw new Error('canceled');
+    if (P0.length < 2) throw new Error('範囲の中に、追いかけられる模様がありません。範囲を少し広げてお試しください');
+    const pts = P0.sort((a, b) => a.t - b.t), tol = Math.max(.6, W / 900), end = pts[dir > 0 ? pts.length - 1 : 0].t;
+    finishExportUi(lost ? tc(end) + ' で見失いました。ここで範囲を合わせ直して、もう一度追いかけてください' : 'モザイクの範囲を、動きに合わせました', lost);
+    edit('モザイクの自動追跡', () => {
+      c = clipById(c.id);
+      const thin = thinLine(pts, [['x', tol], ['y', tol], ['w', tol * 2], ['h', tol * 2]]), a = pts[0].t - .5 / F, b = pts.at(-1).t + .5 / F, put = (p, v) => { const old = (c.keyframes?.[p] || []).filter(o => { const t = localOf(c, o.s); return t < a || t > b; }); (c.keyframes ||= {})[p] = [...old, ...thin.map(o => ({ s: srcAt(c, o.t), v: Math.round(v(o) * 10) / 10, ease: 'linear' }))].sort((m, o) => m.s - o.s); };
+      put('censor.x', o => o.x); put('censor.y', o => o.y);
+      if (trackSize) { put('censor.w', o => o.w); put('censor.h', o => o.h); }
+    });
+    seekTo(end);
+  } catch (e) {
+    if (EXJ?.cancel || e.message === 'canceled') finishExportUi('追いかけるのをやめました'); else { console.error(e); finishExportUi('追いかけられませんでした：' + (e.message || e), true); }
+  } finally { E.close(); for (const r of readers.values()) r.close(); EXJ = null; }
+}
+
+/* =========================================================
    声に合わせて BGM を下げる（ダッキング）
    声のトラックの波形から話しているところを探し、BGM のクリップの音量にキーフレームを打つ。
    元の音量は c.duck = { volume, kf, db } に残し、やり直すときと外すときに使う
@@ -6533,6 +6799,7 @@ const ATTRS = [
   ['masks', 'マスク', c => c.masks?.length > 0, ['masks'], /^masks\./, maskable],
   ['grade', 'カラーホイール・トーンカーブ・シャープ', c => !!c.grade, ['grade'], null, fxClip],
   ['mfx', '揺れ・グリッチ・モーションブラー', c => !!c.fx, ['fx'], /^fx\./, maskable],
+  ['stab', '手ぶれ補正（同じ素材のクリップだけ）', c => !!c.stab, ['stab'], null, c => isMedia(c) && !isAudioClip(c)],
   ['key', 'クロマキー', c => !!c.key, ['key'], null, c => !isAudioClip(c) && isMedia(c)],
 ];
 const ATTR = k => ATTRS.find(a => a[0] === k), attrFits = (a, d) => !!(a[5] || a[2])(d);
@@ -6545,7 +6812,7 @@ function pasteAttrsTo(src, dst, keys) {
   if (has('speed') && keys.has('speed')) { const len = dst.out - dst.in; dst.speed = src.speed || 1; if (hasRamp(src) && canRamp(dst)) dst.ramp = src.ramp.map(p => ({ ...p, s: p.s + dst.in - src.in })); else delete dst.ramp; dst.out = dst.in + len; if (dst.audio && src.audio) { if (src.audio.pitch) dst.audio.pitch = src.audio.pitch; else delete dst.audio.pitch; } }
   if (has('motion')) { const o = dst.transform.opacity; dst.transform = { ...J(src.transform), opacity: o }; kfs(ATTRS[0][4]); }
   if (has('opacity')) { dst.transform.opacity = src.transform.opacity ?? 100; kfs(ATTRS[1][4]); if (blendOf(src) !== 'source-over') dst.blend = src.blend; else delete dst.blend; }
-  for (const [k, , , own, re, fits] of ATTRS) if (fits && has(k)) { for (const o of own) dst[o] = J(src[o]); if (re) kfs(re); }
+  for (const [k, , , own, re, fits] of ATTRS) if (fits && has(k) && (k !== 'stab' || src.stab.media === dst.mediaId)) { for (const o of own) dst[o] = J(src[o]); if (re) kfs(re); }
   if (has('crop')) { dst.crop = J(src.crop); dst.fit = src.fit; dst.blurFill = J(src.blurFill || {}); kfs(ATTRS[2][4]); }
   if (has('filters')) { dst.filters = J(src.filters); kfs(ATTRS[3][4]); }
   if (has('anim')) dst.anim = J(src.anim);
@@ -6692,6 +6959,7 @@ async function saveBundle() {
   await flushSave();
   const project = JSON.parse(projectJson()), files = [], lost = [];
   for (const l of project.luts || []) if (lutRt.has(l.file)) l.data = lutText(lutRt.get(l.file));
+  packStabs(project);
   for (const m of project.media) {
     const f = mediaRt.get(m.id)?.file || await loadMediaFile(fileKeyOf(m));
     if (!f) { lost.push(m.name); continue; }
@@ -6937,6 +7205,7 @@ function renderTimeline() {
 function kfMarks(c) { return kfTimes(c).filter(t => t >= c.start - EPS && t <= clipEnd(c) + EPS).map(t => `<i class="kf" style="left:${(t - c.start) * S.pps}px"></i>`).join(''); }
 function syncHeadSliders() { $$('[data-tvol]', headsEl).forEach(s => { const t = track(s.dataset.tvol); if (t) s.value = t.volume || 0; }); }
 function renderSelection() {
+  if ((keyPick && !S.sel.has(keyPick)) || (keyView && !S.sel.has(keyView))) { keyPick = keyView = ''; cv.classList.remove('pick'); if (!P.playing) renderStill(); } // 選び直したら、クロマキーの確かめをやめる
   $$('.clip', lanesEl).forEach(el => el.classList.toggle('sel', S.sel.has(el.dataset.id)));
   updateSelOverlay();
 }
@@ -7830,7 +8099,7 @@ lanesEl.addEventListener('contextmenu', e => {
    Inspector
    ========================================================= */
 const RES = [[1920, 1080, '1920×1080（フル HD）'], [1280, 720, '1280×720（HD）'], [3840, 2160, '3840×2160（4K）'], [1080, 1920, '1080×1920（縦）'], [1080, 1080, '1080×1080（正方形）']];
-const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor', 'mask', 'wheels', 'curve', 'key', 'mfx']);
+const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor', 'mask', 'wheels', 'curve', 'key', 'mfx', 'stab']);
 
 function sec(id, title, en, body) {
   const open = openSecs.has(id);
@@ -8081,7 +8350,7 @@ const A = {
   saveFile: saveProjectFile,
   cycleTheme: () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; applyTheme(); },
   speed: showSpeed,
-  reverse: () => { reverseClips(); },
+  reverse: () => { reverseClips(); }, stab: () => { runStab(); },
   duck: showDuck,
   pasteAttrs: showPasteAttrs,
   markerList: showMarkers,
@@ -8180,7 +8449,7 @@ const MENUS = [
     ['切り取り', 'Ctrl+X', 'cut', null, hasSel], ['コピー', 'Ctrl+C', 'copy', null, hasSel], ['貼り付け', 'Ctrl+V', 'paste', null, () => !!CB], ['挿入して貼り付け', 'Ctrl+Shift+V', 'pasteInsert', null, () => !!CB], ['効果だけを貼り付け…', 'Ctrl+Alt+V', 'pasteAttrs', null, () => !!CB && hasSel()],
     ['消去', 'Delete', 'delete', null, () => hasSel() || !!S.gap], ['リップル削除', 'Shift+Delete', 'rippleDelete', null, () => hasSel() || !!S.gap], '-',
     ['すべてを選択', 'Ctrl+A', 'selectAll'], ['すべてを選択解除', 'Ctrl+Shift+A', 'deselect']]],
-  ['クリップ', [['ソースモニターの素材を挿入', ',', 'insertSource', null, () => srcReady(srcMedia())], ['ソースモニターの素材で上書き', '.', 'overwriteSource', null, () => srcReady(srcMedia())], ['再生ヘッドのコマをソースモニターで開く（マッチフレーム）', 'F', 'matchFrame', null, () => seqEnd() > 0], '-', ['速度・デュレーション…', 'Ctrl+R', 'speed', null, hasSel], ['逆再生 / 元の向きに戻す', '', 'reverse', null, () => selClips().some(isMedia)], ['声に合わせて BGM を下げる…', '', 'duck', null, () => selClips().some(audioClipOf)], ['フリーズフレーム', 'Shift+R', 'freeze', null, () => seqEnd() > 0], ['有効', 'Shift+E', 'toggleEnable', () => hasSel() && selClips().every(c => !c.disabled), hasSel], ['リンク / リンク解除', 'Ctrl+L', 'link', null, hasSel], '-',
+  ['クリップ', [['ソースモニターの素材を挿入', ',', 'insertSource', null, () => srcReady(srcMedia())], ['ソースモニターの素材で上書き', '.', 'overwriteSource', null, () => srcReady(srcMedia())], ['再生ヘッドのコマをソースモニターで開く（マッチフレーム）', 'F', 'matchFrame', null, () => seqEnd() > 0], '-', ['速度・デュレーション…', 'Ctrl+R', 'speed', null, hasSel], ['逆再生 / 元の向きに戻す', '', 'reverse', null, () => selClips().some(isMedia)], ['手ぶれ補正…', '', 'stab', null, () => selClips().some(canStab)], ['声に合わせて BGM を下げる…', '', 'duck', null, () => selClips().some(audioClipOf)], ['フリーズフレーム', 'Shift+R', 'freeze', null, () => seqEnd() > 0], ['有効', 'Shift+E', 'toggleEnable', () => hasSel() && selClips().every(c => !c.disabled), hasSel], ['リンク / リンク解除', 'Ctrl+L', 'link', null, hasSel], '-',
     ['グループ化', 'Ctrl+G', 'group', null, () => S.sel.size > 1], ['グループ解除', 'Ctrl+Shift+G', 'ungroup', null, () => selClips().some(c => c.groupId)], '-',
     ['複合クリップにする（ネスト）…', '', 'compound', null, hasSel], ['複合クリップを開く', '', 'openCompound', null, () => selClips().some(isSeqClip)], ['複合クリップを分解', '', 'breakCompound', null, () => selClips().some(isSeqClip)], '-',
     ['素材ビンで選んだ素材と差し替え', '', 'replace', null, () => S.sel.size === 1], ['オリジナルを編集（元のアプリで直す）', 'Ctrl+E', 'editSource', null, () => !!linkedSel()]]],
@@ -8609,8 +8878,8 @@ async function gcMedia(keep) {
   if (!storageOk) return;
   let vers = [];
   try { vers = await Keep?.refs() || []; } catch (e) { console.warn(e); return; } // 版を読めないときは、消さないでおく
-  const used = new Set([keep, ...vers, ...S.project.media.map(fileKeyOf), ...S.project.media.map(m => m.proxy?.file), ...(S.project.luts || []).map(l => l.file), ...lutRt.keys()]); // lutRt：元に戻す（Ctrl+Z）で使うかもしれない色
-  for (const rec of await dbAll()) { try { const p = JSON.parse(rec.data); for (const m of p.media || []) { used.add(fileKeyOf(m)); if (m.proxy?.file) used.add(m.proxy.file); } for (const l of p.luts || []) used.add(l.file); } catch { } }
+  const used = new Set([keep, ...vers, ...S.project.media.map(fileKeyOf), ...S.project.media.map(m => m.proxy?.file), ...(S.project.luts || []).map(l => l.file), ...lutRt.keys(), ...everyStab(PROJ), ...stabRt.keys()]); // lutRt・stabRt：元に戻す（Ctrl+Z）で使うかもしれない色と、動きの記録
+  for (const rec of await dbAll()) { try { const p = JSON.parse(rec.data); for (const m of p.media || []) { used.add(fileKeyOf(m)); if (m.proxy?.file) used.add(m.proxy.file); } for (const l of p.luts || []) used.add(l.file); for (const f of everyStab(p)) used.add(f); } catch { } }
   const dir = await opfsDir('media');
   for await (const name of dir.keys()) if (!used.has(name) && !PX.live.has(name)) { try { await dir.removeEntry(name); } catch { } }
 }
@@ -8664,7 +8933,7 @@ function resetEditor() {
   for (const rt of mediaRt.values()) { try { if (rt.url) URL.revokeObjectURL(rt.url); if (rt.px) URL.revokeObjectURL(rt.px.url); } catch { } }
   mediaRt.clear();
   PX.token++; cancelProxies();
-  clearLuts();
+  clearLuts(); stabRt.clear(); stabTab.clear(); maskSel = null; keyPick = keyView = '';
   H.undo.length = 0; H.redo.length = 0; H.cut = false; renderHistory();
   S.sel = new Set(); S.selTr = null; S.gap = null; S.selMedia = null; S.t = 0;
   Object.assign(BIN, { dir: '', sel: new Set(), fold: null });
@@ -8700,9 +8969,9 @@ async function newProject() {
    項目を足すときは、数なら CK.num、はい・いいえなら CK.bool、ID なら CK.id、自由な文字なら CK.text に名前を足す（ほかの文字は、記号のない短い言葉だけを通す） */
 const words = s => new Set(s.split(' '));
 const CK = {
-  num: words('version start in out speed x y scale rotation opacity anchorX anchorY top right bottom left blur darken brightness contrast saturate hue temperature vignette vignetteSize grayscale sepia invert lutAmount volume fadeIn fadeOut pan gain size lineHeight letterSpacing width height dist pad radius w h fillOpacity strokeWidth strength feather duration time fps master a b was dur s v db marginBottom inPoint outPoint bpm r expand opacity seed amount rot split lines angle tol soft shade spill choke sharp sharpR smooth zoom nr f q'),
+  num: words('version start in out speed x y scale rotation opacity anchorX anchorY top right bottom left blur darken brightness contrast saturate hue temperature vignette vignetteSize grayscale sepia invert lutAmount volume fadeIn fadeOut pan gain size lineHeight letterSpacing width height dist pad radius w h fillOpacity strokeWidth strength feather duration time fps master a b was dur s v db marginBottom inPoint outPoint bpm r expand opacity seed amount rot split lines angle tol soft shade spill choke sharp sharpR smooth limit nr f q'),
   bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy invert off'),
-  id: words('id trackId mediaId linkId groupId fromClipId toClipId folder parent seq lut file beat clip line key score from'),
+  id: words('id trackId mediaId linkId groupId fromClipId toClipId folder parent seq lut file beat clip line key score from media'),
   text: words('name content docName font'), color: words('color background fill stroke'), skip: words('opts doc sub data pack mime'),
   okId: /^[\w.:-]{1,100}$/, okText: /^[^<>"'&`\x00-\x1f]*$/, hex: /^#[0-9a-f]{3,8}$/i,
 };
@@ -8715,10 +8984,10 @@ function cleanProject(p) {
     if (v === null || (CK.skip.has(k) && (k !== 'data' || !ob))) return v; // data は、写真の色では文字、タイムラインでは中身
     if (k === 'data') return isObj(v) ? obj(v) : undefined;
     if (CK.text.has(k)) return ob ? undefined : String(v);
+    if (Array.isArray(v)) { const l = v.map(x => (isObj(x) ? obj(x) : k === 'tabs' ? idOf(x) : val('', x))).filter(x => x !== undefined); return l.length === v.length && l.every((x, i) => x === v[i]) ? v : l; }
     if (CK.color.has(k)) return isObj(v) ? obj(v) : t === 'string' && CK.hex.test(v) ? v : '#000000';
     if (CK.id.has(k)) return isObj(v) ? obj(v) : ob || t === 'boolean' ? undefined : idOf(v);
     if (CK.bool.has(k)) return isObj(v) ? obj(v) : t === 'number' ? v : !!v; // 同じ名前で数を持つ所もある（フィルターの反転は %）
-    if (Array.isArray(v)) { const l = v.map(x => (isObj(x) ? obj(x) : k === 'tabs' ? idOf(x) : val('', x))).filter(x => x !== undefined); return l.length === v.length && l.every((x, i) => x === v[i]) ? v : l; }
     if (ob) return obj(v);
     if (CK.num.has(k)) return t === 'number' || t === 'boolean' ? v : t === 'string' && v.trim() && Number.isFinite(+v) ? +v : undefined;
     return t === 'string' && !CK.okText.test(v) ? undefined : v;
@@ -8759,6 +9028,7 @@ function cleanProject(p) {
       if (c.kind === 'adjust' && !c.filters) c.filters = { ...FX0 };
       for (const k of ['curve', 'wheel']) if (c.grade?.[k] !== undefined && !isObj(c.grade[k])) delete c.grade[k];
       if (c.key && !str(c.key.color)) c.key.color = KEY0.color;
+      if (c.stab && !(str(c.stab.file) && str(c.stab.media) && isNum(c.stab.a) && isNum(c.stab.b))) delete c.stab;
       if (c.masks !== undefined) { only(c, 'masks', m => MASK_FORMS.some(f => f[0] === m.form) && ['x', 'y', 'w', 'h'].every(k => isNum(m[k])) && (m.form !== 'path' || maskPts(m).length > 2)); if (!c.masks.length) delete c.masks; }
       if (c.keyframes !== undefined && !isObj(c.keyframes)) delete c.keyframes;
       for (const k of Object.keys(c.keyframes || {})) { const l = c.keyframes[k], r = Array.isArray(l) ? l.filter(x => isObj(x) && isNum(x.s) && isNum(x.v)) : []; if (!r.length && l?.length !== 0) delete c.keyframes[k]; else if (r.length !== l.length) c.keyframes[k] = r; }
@@ -8786,6 +9056,7 @@ function cleanProject(p) {
 }
 async function loadProjectData(data, id, created, fresh = false) {
   data = cleanProject(isObj(data) ? data : {});
+  const stabs = data.stabs; delete data.stabs;
   resetEditor();
   for (const k of Object.keys(S.project)) delete S.project[k];
   S.settingsTouched = !!data.settingsTouched;
@@ -8809,7 +9080,7 @@ async function loadProjectData(data, id, created, fresh = false) {
   for (const m of S.project.media) mediaRt.set(m.id, { status: 'loading', strip: [] }); // 読み込み終わるまでの仮の状態
   hideHome();
   loadingProject = true;
-  await loadLuts();
+  await loadLuts(); await loadStabs(stabs);
   if (CUR !== id) return;
   syncSeqs();
   renderAll();
@@ -8836,7 +9107,7 @@ async function openProject(id) {
 
 /* ---------- 編集するタブを 1 つにする・版の履歴（../keep.js） ---------- */
 // 版が使っている素材。プロキシは作り直せるので、入れない（版を戻したときになければ、元の素材で表示する）
-const mediaOf = p => [...(p.media || []).map(fileKeyOf), ...(p.luts || []).map(l => l.file)];
+const mediaOf = p => [...(p.media || []).map(fileKeyOf), ...(p.luts || []).map(l => l.file), ...everyStab(p)];
 const recInfo = r => `${r.size || ''} · ${fmtDur(r.duration || 0) || '0:00'} · クリップ ${r.clips || 0} 個`;
 function closeProject() { resetEditor(); CUR = null; for (const k of Object.keys(S.project)) delete S.project[k]; Object.assign(S.project, defaultProject()); renderAll(); Keep?.leave(); }
 async function heldElsewhere(id) { const b = !!await Keep?.busy(id); if (b) toast('別のタブで編集しています。先にそのタブで閉じてください', true); return b; }
@@ -8878,7 +9149,8 @@ function startKeep() {
 function saveProjectFile() {
   saveNow();
   const project = JSON.parse(projectJson());
-  for (const l of project.luts || []) if (lutRt.has(l.file)) l.data = lutText(lutRt.get(l.file)); // 写真の色は小さいので、中に入れる
+  for (const l of project.luts || []) if (lutRt.has(l.file)) l.data = lutText(lutRt.get(l.file)); // 写真の色と、手ぶれの記録は小さいので、中に入れる
+  packStabs(project);
   const blob = new Blob([JSON.stringify({ app: 'moviedit', format: 1, savedAt: new Date().toISOString(), project }, null, 1)], { type: 'application/json' });
   downloadBlob(blob, `${safeName(S.project.name)}.moviedit.json`);
   toast('プロジェクトファイルを保存しました（素材のファイルは含まれません。入れるときは「素材ごと保存」）');

@@ -18,6 +18,7 @@ export const LOOKS = {
   揺れとモーションブラー: () => { v.fx = { shake: { amount: 40, speed: 6, rot: 20, fit: true, seed: 3 }, mblur: { angle: 360 } }; },
   グリッチ: () => { v.fx = { glitch: { amount: 50, speed: 10, split: 60, lines: 40, seed: 5 } }; },
   '調整レイヤーのぼかしと拡大した揺れ': () => { const a = addGen('adjust'); a.filters.blur = 12; a.fx = { shake: { amount: 20, speed: 4, rot: 0, fit: false, seed: 2 } }; a.masks = [{ id: 'a', form: 'rect', x: 40, y: 0, w: 400, h: 240, r: 0, feather: 40, opacity: 100 }]; },
+  手ぶれ補正: () => { const r = new Float32Array(50); for (let i = 0; i < 10; i++) r.set([i * .3, .03 * (i % 2), -.02 * (i % 3), .02 * (i % 2), 0], i * 5); stabRt.set('stabtest', r); v.stab = { file: 'stabtest', media: v.mediaId, a: 0, b: 3, smooth: 30, limit: 130 }; },
   描画モード: () => { addGen('shape', { shape: 'ellipse' }, null, 0); const s = selClips()[0]; s.anim.in.type = 'none'; s.blend = 'multiply'; s.shape.fill = '#80c0ff'; },
   トランジション: () => { putTransition(v.trackId, null, v, 'blur', 4); seekTo(1); },
 };
