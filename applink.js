@@ -91,12 +91,13 @@ function drain() {
     cfg.changed?.();
   }).catch(e => console.error(e));
 }
-/* 元のアプリで開く。戻り値：'open' 新しいタブ / 'tab' 開いているタブ / 'focus' 切り替えた / 'blocked' */
-async function edit({ app, doc, sub, opts, back }) {
-  if (!isApp(app) || typeof doc !== 'string') return 'bad';
+/* 元のアプリで開く。戻り値：'open' 新しいタブ / 'tab' 開いているタブ / 'focus' 切り替えた / 'blocked'
+   まだ作品がないときは doc を '' にして key（合言葉）を渡す。extra は依頼に付けて渡すもの（映像など） */
+async function edit({ app, doc, sub, opts, back, key, extra }) {
+  if (!isApp(app) || typeof doc !== 'string' || !doc && !key) return 'bad';
   const id = uid();
-  await put({ id, kind: 'edit', app, doc, sub, opts, back, at: Date.now() });
-  const hit = (await who(app)).find(t => t.doc === doc);
+  await put({ ...extra, id, kind: 'edit', app, doc, sub, opts, back, key, at: Date.now() });
+  const hit = (await who(app)).find(t => doc && t.doc === doc || key && t.key === key);
   if (hit) {
     post({ t: 'edit', tab: hit.tab, id });
     const w = winOf(hit.tab);
@@ -249,6 +250,8 @@ async function begin(id) {
   let r = false;
   try { r = await cfg.open(it); } catch (e) { console.error(e); }
   if (r === false) { stripURL(); cfg.toast(L('元の作品がこの端末に見つかりませんでした'), true); return; }
+  /* 開いた作品を覚え、付いてきたものは捨てる（読み込み直したときは、その作品を開くだけにする） */
+  if (r && r.doc) { it.doc = r.doc; delete it.file; await put(it).catch(() => { }); }
   const u = new URL(location.href);
   u.searchParams.set('link', id);
   history.replaceState(history.state, '', u);
@@ -284,8 +287,8 @@ async function back() {
   const go = async () => {
     const r = await make(d, { sub: it.sub, opts: it.opts || {} }, { kind: 'update', project: it.back.project, media: it.back.media });
     result(d, r, { project: it.back.project }, {
-      took: n => L('moviedit の「{}」の素材を差し替えました。', n),
-      wait: () => L('できました。moviedit で「{}」を開くと差し替わります。', it.back.name),
+      took: n => (it.key ? L('moviedit の「{}」に曲を入れました。', n) : L('moviedit の「{}」の素材を差し替えました。', n)),
+      wait: () => (it.key ? L('できました。moviedit で「{}」を開くと、曲が入ります。', it.back.name) : L('できました。moviedit で「{}」を開くと差し替わります。', it.back.name)),
     }, go);
     if (r.state === 'took' && navigator.userActivation?.isActive) winOf(r.tab)?.focus();
   };
@@ -302,8 +305,8 @@ function music(m) {
 }
 
 /* ---------- 使い始める ----------
-   共通   app, current() → { doc, name, home? } か null, toast(文, 失敗か)
-   送る側 slot, check(), options(前回), render({ sub, opts }, { signal, tick }) → { blob, name, sub?, music? }, save(), open(依頼), tr(文), note(送り先)
+   共通   app, current() → { doc, name, home?, key? } か null, toast(文, 失敗か)
+   送る側 slot, check(), options(前回), render({ sub, opts }, { signal, tick }) → { blob, name, sub?, music? }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先)
    受け側 canTake(もの), receive(もの), changed() */
 function init(c) {
   cfg = c;

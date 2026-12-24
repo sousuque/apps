@@ -34,6 +34,18 @@ test("左端の伸縮で、ノートの曲の上の位置は変わらない", ()
   const c = clip({ start: 960, len: 960, notes: [note(0), note(480)] }); C.trimLeft(c, 1200, 120); eq(ts(c), [1440]);
   C.trimLeft(c, 0, 120); assert.equal(c.start, 960); eq(ts(c), [960, 1440]);
 });
+test("場面に合うテンポ", () => {
+  // 96 BPM の 4・8・13・18・24 拍目に場面が変わる
+  const beat = 60 / 96, cuts = [4, 8, 13, 18, 24].map(n => n * beat), l = C.fitTempo(cuts, [4, 4]);
+  near(l[0].bpm, 96, .05); assert.equal(l[0].on, 5); assert.equal(l[0].bars, 3); assert.ok(l[0].max < .005);
+  // 手で付けた目印（±20 ミリ秒のずれ）でも、近くのテンポを見つける
+  const rough = cuts.map((t, i) => t + (i % 2 ? .02 : -.02)), r = C.fitTempo(rough, [4, 4]); assert.ok(r.slice(0, 2).some(x => Math.abs(x.bpm - 96) < 1), JSON.stringify(r.map(x => x.bpm)));
+  // 1 コマ未満のずれなら切りのよい値にし、乗る数の多い順に、半分以上が乗るものだけを返す
+  const snap = C.fitTempo([2.5, 5, 8.1333], [4, 4]); assert.equal(snap[0].bpm, 96); assert.ok(snap.every((x, i) => x.on * 2 >= x.n && (!i || x.on <= snap[i - 1].on)));
+  // 範囲の中だけを、2 BPM 以上離して返す
+  for (const x of C.fitTempo(rough, [3, 4], { lo: 90, hi: 130 })) assert.ok(x.bpm >= 90 && x.bpm <= 130);
+  const b = l.map(x => x.bpm).sort((x, y) => x - y); assert.ok(b.every((x, i) => !i || x - b[i - 1] >= 2)); eq(C.fitTempo([0], [4, 4]), []); eq(C.fitTempo([], [4, 4]), []);
+});
 test("クオンタイズ", () => {
   const n = [note(10), note(110), note(250)]; assert.equal(C.quantize(n, 120), 3); eq(n.map(x => x.t), [0, 120, 240]);
   const m = [note(20)]; C.quantize(m, 120, .5); assert.equal(m[0].t, 10);

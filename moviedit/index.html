@@ -1596,7 +1596,7 @@ const clipGainDb = c => (c.audio?.volume || 0) + (c.audio?.gain || 0);
 // tStart〜tEnd のタイムラインを、音声の時刻 whenBase から rate 倍速で鳴らす。destFor(trackId) は接続先
 function scheduleClips(ac, destFor, tStart, tEnd, whenBase, rate, nodes) {
   for (const c of S.project.clips) {
-    if (c.disabled || !isAudioClip(c) || c.audio?.muted) continue;
+    if (c.disabled || !isAudioClip(c) || c.audio?.muted || EXJ?.skip?.has(c.mediaId)) continue;
     const buf = mediaRt.get(c.mediaId)?.abuf;
     if (!buf) continue;
     const end = clipEnd(c), sp = c.speed || 1;
@@ -3839,10 +3839,11 @@ async function renderExportFrame(x, w, h, t, fit, readers) {
   for (const [id, r] of readers) if (!ids.has(id)) { r.close(); readers.delete(id); }
 }
 
-async function runVideoExport(st, fi, name, writable) {
-  const { w, h, f, bitrate, a, b } = st;
-  EXJ = { cancel: false };
-  showProgress('書き出し中');
+// opt.sink があれば、できた動画を保存せずに渡す。opt.skip は音を入れない素材、opt.mute は音なし
+async function runVideoExport(st, fi, name, writable, opt = {}) {
+  const { w, h, f, bitrate, a, b } = st, what = opt.what || '書き出し';
+  EXJ = { cancel: false, skip: opt.skip };
+  showProgress(opt.what ? `${what}中` : '書き出し中');
   const t0 = performance.now();
   const readers = new Map();
   let output = null;
@@ -3853,7 +3854,7 @@ async function runVideoExport(st, fi, name, writable) {
     const canvas = new OffscreenCanvas(w, h), x = canvas.getContext('2d', { alpha: false });
     const vsrc = new MB.CanvasSource(canvas, { codec: fi.vcodec, bitrate, keyFrameInterval: 2, latencyMode: 'quality' });
     output.addVideoTrack(vsrc, { frameRate: f });
-    const hasAudio = S.project.clips.some(c => isAudioClip(c) && !c.disabled && mediaRt.get(c.mediaId)?.abuf && clipEnd(c) > a && c.start < b);
+    const hasAudio = !opt.mute && S.project.clips.some(c => isAudioClip(c) && !c.disabled && !opt.skip?.has(c.mediaId) && mediaRt.get(c.mediaId)?.abuf && clipEnd(c) > a && c.start < b);
     let asrc = null;
     if (hasAudio) { asrc = new MB.AudioBufferSource({ codec: fi.acodec, bitrate: AUDIO_KBPS * 1000 }); output.addAudioTrack(asrc); }
     await output.start();
@@ -3869,13 +3870,14 @@ async function runVideoExport(st, fi, name, writable) {
     for (let i = 0; i < n; i++) {
       if (EXJ.cancel) throw new Error('canceled');
       const t = a + i / f;
-      await renderExportFrame(x, w, h, t, EX.fit, readers);
+      await renderExportFrame(x, w, h, t, opt.sink ? 'contain' : EX.fit, readers);
       await vsrc.add(i / f, 1 / f);
       await pushAudio(Math.min(b, t + 2)); // 音声は映像より少し先まで用意
       updateProgress(i + 1, n, t0);
     }
     await pushAudio(b);
     await output.finalize();
+    if (opt.sink) { EXJ = null; dlg.dataset.kind = ''; dlg.close(); opt.sink(new File([output.target.buffer], `${name}.${fi.ext}`, { type: fi.mime })); return; }
     if (writable) { try { await writable.close(); } catch { } }
     else downloadBlob(new Blob([output.target.buffer], { type: fi.mime }), `${name}.${fi.ext}`);
     const sec = (performance.now() - t0) / 1000;
@@ -3883,8 +3885,8 @@ async function runVideoExport(st, fi, name, writable) {
   } catch (e) {
     try { await output?.cancel(); } catch { }
     if (writable) { try { await writable.abort?.(); } catch { } }
-    if (EXJ?.cancel || e.message === 'canceled') finishExportUi('書き出しをキャンセルしました');
-    else { console.error(e); finishExportUi('書き出しに失敗しました：' + (e.message || e), true); }
+    if (EXJ?.cancel || e.message === 'canceled') finishExportUi(`${what}をキャンセルしました`);
+    else { console.error(e); finishExportUi(`${what}に失敗しました：` + (e.message || e), true); }
   } finally {
     for (const r of readers.values()) r.close();
     EXJ = null;
@@ -5012,6 +5014,7 @@ const A = {
   addAudioTrack: () => { edit('音声トラックを追加', () => addTrack('audio')); },
   link: toggleLink,
   record: () => recordFlow(null),
+  scoreMusic: () => (Link ? scoreDialog() : 0),
   export: showExport,
   newProject: () => newProject(),
   home: () => showHome(),
@@ -5110,7 +5113,7 @@ const MENUS = [
     ['前の編集点を再生ヘッドまでリップルトリム', 'Q', 'trimPrev'], ['次の編集点を再生ヘッドまでリップルトリム', 'W', 'trimNext'], ['空白をすべて削除', '', 'closeGaps'], '-',
     ['マーカーの位置で分割', '', 'splitMarkers', null, () => S.project.markers.length > 0], ['選んだクリップをマーカーに合わせて並べる', '', 'fitMarkers', null, () => S.project.markers.length > 1 && selClips().filter(c => !isAudioClip(c)).length > 1], '-',
     ['映像トラックを追加', '', 'addTrack'], ['音声トラックを追加', '', 'addAudioTrack'], ['字幕トラックを追加', '', 'addSubTrack'], ['再生ヘッドに字幕を追加', '', 'addSubtitle'], ['トラックを削除', '', 'deleteTrack', null, () => { const c = selClips()[0]; return c ? tracksOf(track(c.trackId).type).length > 1 : vtracks().length > 1; }], '-',
-    ['ナレーション録音…', 'Ctrl+Alt+R', 'record'], '-',
+    ['ナレーション録音…', 'Ctrl+Alt+R', 'record'], ['Melodix で曲を付ける…', '', 'scoreMusic', null, () => !!Link && seqEnd() > 0], '-',
     ['標準の映像トランジションを適用', 'Ctrl+D', 'trVideo'], ['標準の音声トランジションを適用', 'Ctrl+Shift+D', 'trAudio'], ['映像と音声に標準のトランジションを適用', 'Shift+D', 'trBoth'], '-',
     ['選択ツール', 'V', 'toolSelect', () => S.tool === 'select'], ['レーザーツール', 'C', 'toolRazor', () => S.tool === 'razor'], ['スリップツール', 'Y', 'toolSlip', () => S.tool === 'slip'], ['スナップ', 'S', 'toggleSnap', () => S.snap], '-',
     ['ズームイン', '=', 'zoomIn'], ['ズームアウト', '-', 'zoomOut'], ['全体を表示', '\\', 'zoomFit']]],
@@ -5750,7 +5753,10 @@ async function editSource(m) {
   const { app, doc, sub, opts } = m.link, name = linkName(m);
   saveNow();
   const r = await Link.edit({ app, doc, sub, opts, back: { app: 'moviedit', project: CUR, name: S.project.name || '無題のプロジェクト', media: m.id } });
-  if (r === 'tab') toast(`${name} でこの作品を開いているタブがあります。そのタブに切り替えて直してください`);
+  openedToast(r, name);
+}
+function openedToast(r, name) {
+  if (r === 'tab') toast(`${name} でこの作品を開いているタブがあります。そのタブに切り替えてください`);
   else if (r === 'blocked') toast('新しいタブを開けませんでした。ブラウザのポップアップの設定を確認してください', true);
   else if (r === 'bad') toast('元のアプリが分からないため開けません', true);
 }
@@ -5766,7 +5772,9 @@ const dropRt = id => { const rt = mediaRt.get(id); if (rt?.url) URL.revokeObject
 // 届いたものを受け取る。false を返すと、届いたまま残る
 async function receiveItem(it) {
   const cur = CUR, file = it.file, from = it.from, app = Link.NAMES[from.app] || '';
-  const old = it.kind === 'update' ? mediaById(it.media) : null;
+  // 映像に付ける曲は、まだ素材がないうちは合言葉（score）で見分ける
+  const old = it.kind === 'update' ? mediaById(it.media) || S.project.media.find(x => x.score === it.media) || null : null;
+  const score = it.kind === 'update' && S.project.score?.key === it.media;
   // 中身を確かめてから入れ替える。読めなければ今の素材を残す
   const m = { id: uid(), name: file.name, type: guessType(file), duration: 0, width: 0, height: 0, fps: 0, size: file.size, hasAudio: false };
   const rt = await initMedia(m, file, false);
@@ -5781,7 +5789,13 @@ async function receiveItem(it) {
   m.link = from;
   const mu = Link.music(it.music);
   if (mu) m.music = mu;
-  if (!old) {
+  if (!old && score && m.type === 'audio') {
+    m.score = it.media;
+    S.project.media.push(m);
+    renderBin();
+    placeScore(m);
+    toast(`${app}「${from.docName}」を、映像の ${tc(S.project.score.a)} に置きました`);
+  } else if (!old) {
     S.project.media.push(m);
     renderBin();
     toast(`${app}「${from.docName}」を素材ビンに入れました${it.kind === 'update' ? '（差し替える素材が見つかりませんでした）' : m.music ? '。タイムラインに置いて右クリックすると、拍をマーカーにできます' : ''}`);
@@ -5801,23 +5815,114 @@ function swapMedia(old, m, rt, app) {
   Object.assign(old, { name: m.name, duration: m.duration, width: m.width, height: m.height, fps: m.fps, size: m.size, hasAudio: m.hasAudio, link: m.link, file: m.id, music: m.music });
   for (const c of clips) dropVideo(c.id);
   const over = old.type === 'image' ? [] : clips.filter(c => c.out > old.duration + 1e-3);
-  if (over.length || name !== old.name) edit('素材の更新', () => {
+  // 映像に付けた曲は、映像の長さまで（後ろにクリップがあれば、その手前まで）伸ばす
+  const sc = old.score && S.project.score?.key === old.score ? S.project.score : null;
+  const grow = sc ? clips.filter(c => Math.abs(c.start - sc.a) < FR() && c.in < FR() && (c.out > before - FR() || Math.abs(c.out - (sc.was ?? sc.b - sc.a)) < FR())) : [];
+  if (over.length || grow.length || name !== old.name) edit('素材の更新', () => {
     for (const c of clips) if (c.name === name) c.name = old.name;
     for (const c of over) {
       const span = c.out - c.in;
       if (c.in > old.duration - FR()) c.in = Math.max(0, old.duration - span);
       c.out = old.duration;
     }
+    for (const c of grow) {
+      const next = Math.min(Infinity, ...S.project.clips.filter(x => x.trackId === c.trackId && x.id !== c.id && x.start > c.start).map(x => x.start));
+      c.out = Math.min(old.duration, sc.b - sc.a, next - c.start);
+    }
   });
   const marked = old.marks && clips.find(c => c.id === old.marks.clip), marks = marked ? putBeats(marked, old.marks) : 0;
   let more = '';
   if (marks) more = `。拍のマーカーも ${marks} 個、付け直しました`;
-  else if (over.length) more = '。素材が短くなったため、クリップの終わりを縮めました';
-  else if (old.type !== 'image' && old.duration > before + FR() && clips.some(c => Math.abs(c.out - before) < FR())) more = '。素材が長くなりました。クリップの端を引くと伸ばせます';
+  else if (over.length && !grow.length) more = '。素材が短くなったため、クリップの終わりを縮めました';
+  else if (!grow.length && old.type !== 'image' && old.duration > before + FR() && clips.some(c => Math.abs(c.out - before) < FR())) more = '。素材が長くなりました。クリップの端を引くと伸ばせます';
   else if (old.hasAudio && !had && old.type === 'video' && clips.length) more = '。音声が付きました。使うには素材ビンからもう一度置いてください';
   toast(`${app}「${m.link.docName}」の内容に差し替えました${more}`);
   renderBin(); renderTimeline(); renderInspector(); renderStill();
 }
+/* ---------- Melodix で曲を付ける ----------
+   タイムラインの映像を小さな動画にして、マーカーと一緒に Melodix へ渡す。できた曲は同じ位置に戻ってくる。
+   project.score = { key, a, b, was }。key は Melodix の作品と、戻ってきた曲（media.score）を結ぶ合言葉 */
+const scoreIds = () => new Set(S.project.media.filter(m => m.score).map(m => m.id));
+const scoreMedia = () => (S.project.score ? S.project.media.find(m => m.score === S.project.score.key) : null);
+function scoreRange(range) {
+  const own = scoreIds(), { inPoint: i, outPoint: o } = S.project;
+  const end = S.project.clips.filter(c => !own.has(c.mediaId)).reduce((m, c) => Math.max(m, clipEnd(c)), 0);
+  return range === 'inout' ? [i ?? 0, o ?? end] : [0, end];
+}
+// 目印。マーカー（曲の拍から付けたものは除く）と、映像の切り替わり
+function scoreMarks(a, b, kind) {
+  const out = new Map(), add = (t, name) => { t = q(t); if (t > a + FR() / 2 && t < b - FR() / 2 && !out.get(t)) out.set(t, name); };
+  if (kind !== 'cut') for (const m of S.project.markers) if (!m.beat) add(m.time, m.name);
+  if (kind !== 'marker') for (const c of S.project.clips) if (!c.disabled && !isAudioClip(c) && (isMedia(c) || c.kind === 'color')) { add(c.start, ''); add(clipEnd(c), ''); }
+  return [...out].sort((x, y) => x[0] - y[0]).map(([t, name]) => ({ t: Math.round((t - a) * 1000), name: String(name || '').slice(0, 60) }));
+}
+function scoreDialog() {
+  if (EXJ) return;
+  if (P.playing) pause();
+  const io = S.project.inPoint != null || S.project.outPoint != null, before = !!S.project.score;
+  const o = { range: io ? 'inout' : 'all', marks: S.project.markers.some(m => !m.beat) ? 'marker' : 'cut', sound: true, song: before ? 'same' : 'new' };
+  const row = (k, label, list) => `<div class="field"><span>${label}</span><div style="display:flex;flex-wrap:wrap;gap:8px;padding-top:6px" data-k="${k}">${list.map(([v, n]) => `<button type="button" class="chip" data-v="${v}" aria-pressed="${String(o[k]) === String(v)}">${n}</button>`).join('')}</div></div>`;
+  showDialog(`<h3>Melodix で曲を付ける</h3><p>今の映像を小さな動画にして Melodix に渡します。映像を見ながら作った曲は、「moviedit に戻す」でこのタイムラインに入ります。</p>
+    ${before ? row('song', '曲', [['same', '前に作った曲を続ける'], ['new', '新しい曲を作る']]) : ''}
+    ${io ? row('range', '範囲', [['inout', 'イン点からアウト点'], ['all', '全体']]) : ''}
+    ${row('marks', '場面の目印', [['marker', 'マーカー'], ['cut', '映像の切り替わり'], ['both', '両方']])}
+    ${row('sound', '映像の音', [[true, '入れる'], [false, '入れない']])}
+    <p class="hint" id="scInfo"></p>
+    <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="button" id="scGo">映像を用意する</button></div>`);
+  const info = () => {
+    const [a, b] = scoreRange(o.range), n = scoreMarks(a, b, o.marks).length;
+    $('#scInfo').textContent = b - a < 0.5 ? '範囲が短すぎます。' : `${fmtDur(b - a)} の映像と、${n} 個の目印を渡します。${n ? '' : '目印があると、場面に合うテンポを Melodix が探せます。'}${o.sound && scoreIds().size ? '前に付けた曲の音は入れません。' : ''}`;
+    $('#scGo').disabled = b - a < 0.5;
+  };
+  for (const g of $$('[data-k]', dlg)) g.onclick = e => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    o[g.dataset.k] = g.dataset.k === 'sound' ? b.dataset.v === 'true' : b.dataset.v;
+    $$('[data-v]', g).forEach(x => x.setAttribute('aria-pressed', x === b));
+    info();
+  };
+  $('#scGo').onclick = () => { dlg.close(); makeScoreVideo(o); };
+  info();
+}
+async function makeScoreVideo(o) {
+  const [a, b] = scoreRange(o.range), { width: W, height: H } = S.project.settings, k = Math.min(1, 360 / Math.min(W, H), 640 / Math.max(W, H));
+  const even = v => Math.max(2, Math.round(v * k / 2) * 2), w = even(W), h = even(H), bitrate = 1.2e6;
+  const fi = await detectFormat(w, h, bitrate);
+  if (!fi) { toast('このブラウザでは動画を作れません', true); return; }
+  const cur = CUR, marks = scoreMarks(a, b, o.marks);
+  await runVideoExport({ w, h, f: Math.min(30, fps()), bitrate, a, b }, fi, safeName(S.project.name), null, {
+    what: '映像の用意', skip: scoreIds(), mute: !o.sound,
+    sink: file => {
+      if (CUR !== cur) return;
+      showDialog(`<h3>映像の用意ができました</h3><p>${fmtDur(b - a)}・${fmtSize(file.size)}。Melodix を開くと、映像の小窓と場面の目印が出ます。</p>
+        <div class="acts"><button class="btn" type="button" data-close>やめる</button><button class="btn pri" type="button" id="scOpen">Melodix を開く</button></div>`);
+      $('#scOpen').onclick = async () => {
+        dlg.close();
+        const old = o.song === 'same' ? S.project.score : null;
+        S.project.score = { key: old?.key || uid(), a, b, ...(old ? { was: old.b - old.a } : {}) };
+        const m = old && scoreMedia(), doc = m?.link?.app === 'melodix' ? m.link.doc : '';
+        saveNow();
+        openedToast(await Link.edit({
+          app: 'melodix', doc, key: S.project.score.key, sub: null, opts: { range: 'all', tail: 2 },
+          back: { app: 'moviedit', project: CUR, name: S.project.name || '無題のプロジェクト', media: S.project.score.key },
+          extra: { file, video: { name: S.project.name || '無題のプロジェクト', dur: b - a, w, h, marks } },
+        }), 'Melodix');
+      };
+    },
+  });
+}
+// 空いている音声トラック（なければ新しいトラック）に、映像の範囲の先頭から置く
+function placeScore(m) {
+  const { a, b } = S.project.score, end = Math.min(b, a + m.duration);
+  edit('曲を配置', () => {
+    const tr = tracksOf('audio').find(t => !t.locked && !S.project.clips.some(c => c.trackId === t.id && c.start < end - EPS && clipEnd(c) > a + EPS)) || addTrack('audio');
+    const c = makeClip(m, tr.id, a);
+    c.out = Math.min(c.out, b - a);
+    S.project.clips.push(c);
+    S.sel = new Set([c.id]);
+  });
+}
+
 /* ---------- 曲の拍をマーカーにする ----------
    Melodix から届いた曲は、拍と音の時刻（ミリ秒）を持つ（media.music） */
 const musicOf = m => (Link && m ? Link.music(m.music) : null);
