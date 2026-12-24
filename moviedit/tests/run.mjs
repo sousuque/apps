@@ -1,6 +1,8 @@
 // node moviedit/tests/run.mjs [名前の一部…]　… すべて、または名前の合うテストを順に動かす。V=1 で通ったものも出す
 import fs from 'node:fs';
-import { start, report } from './lib.mjs';
+import * as chrome from './lib.mjs';
+import * as firefox from './firefox.mjs';
+const { report } = chrome, { start } = process.env.BROWSER === 'firefox' ? firefox : chrome;
 const want = process.argv.slice(2), dir = new URL('.', import.meta.url), R = report();
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.test.mjs')).sort((a, b) => (a !== 'base.test.mjs') - (b !== 'base.test.mjs') || a.localeCompare(b));
 const B = await start(), t0 = Date.now();

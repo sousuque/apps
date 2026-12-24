@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // 見た目と音を比べる相手。/__base/ が第 1 回の機能を足す前の版、/__base2/ が第 2 回の前の版（どちらも 2026-12-24）
 export const BASES = { __base: '1e73fd3', __base2: 'b538457' };
-const TMP = path.join(os.tmpdir(), 'moviedit-test'), MB = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs';
+export const TMP = path.join(os.tmpdir(), 'moviedit-test'), MB = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs';
 export const OUT = path.join(TMP, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 export const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -24,7 +24,7 @@ const git = (b, p) => execFileSync('git', ['show', `${BASES[b]}:${p}`], { cwd: R
 // モジュールの中の変数に触れるように、配るときだけ window.__e を足す
 const hook = html => html.replace(MB, '/__lib.mjs').replace('window.moviedit = {', 'window.__e = s => eval(s);\nwindow.moviedit = {');
 
-async function serve() {
+export async function serve() {
   const lib = await library();
   const srv = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -79,7 +79,7 @@ export async function start() {
   return { url: srv.url, send, subs, stop, open: (p, o) => openPage({ url: srv.url, send, subs }, p, o) };
 }
 
-async function openPage(B, pathname, { width = 1440, height = 900 } = {}) {
+async function openPage(B, pathname, { width = 1440, height = 900, mobile = false } = {}) { // mobile は、タッチの機器のまね
   const { targetId } = await B.send('Target.createTarget', { url: 'about:blank' }), { sessionId } = await B.send('Target.attachToTarget', { targetId, flatten: true });
   const send = (m, p) => B.send(m, p, sessionId), errors = [];
   let drag = null;
@@ -91,7 +91,7 @@ async function openPage(B, pathname, { width = 1440, height = 900 } = {}) {
     if (m.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true }).catch(() => { });
   };
   B.subs.add(sub);
-  await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }), send('Emulation.setFocusEmulationEnabled', { enabled: true })]);
+  await Promise.all([send('Page.enable'), send('Runtime.enable'), send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }), send('Emulation.setTouchEmulationEnabled', { enabled: mobile, maxTouchPoints: 5 }), send('Emulation.setFocusEmulationEnabled', { enabled: true })]);
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PRE });
   let mods = 0, at = [0, 0];
   const p = {
@@ -152,6 +152,15 @@ async function openPage(B, pathname, { width = 1440, height = 900 } = {}) {
     async box(sel) { const r = await p.ev(s => { const e = document.querySelector(s); if (!e) return null; e.scrollIntoViewIfNeeded?.(); const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; }, sel); if (!r) throw new Error('ありません：' + sel); return r; },
     async center(sel) { const b = await p.box(sel); return [b.x + b.w / 2, b.y + b.h / 2]; },
     async shot(name) { const { data } = await send('Page.captureScreenshot', { format: 'png' }); const f = path.join(OUT, name + '.png'); fs.writeFileSync(f, Buffer.from(data, 'base64')); return f; },
+    // 指の操作。touchOn のあとで使う
+    async touchOn() { await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }); },
+    fingers: (type, ...pts) => send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }),
+    async tap(a) { if (typeof a === 'string') a = await p.center(a); await p.fingers('touchStart', a); await wait(30); await p.fingers('touchEnd'); await wait(60); },
+    async slide(a, b, { hold = 0, steps = 10, at, end = true } = {}) { // hold は、動かす前に押しつづける時間
+      if (typeof a === 'string') a = await p.center(a); if (typeof b === 'string') b = await p.center(b);
+      await p.fingers('touchStart', a); await wait(hold || 20); for (let i = 1; i <= steps; i++) { await p.fingers('touchMove', [a[0] + (b[0] - a[0]) * i / steps, a[1] + (b[1] - a[1]) * i / steps]); await wait(20); }
+      if (at) await at(p); if (end) { await p.fingers('touchEnd'); await wait(120); }
+    },
     front: () => send('Page.bringToFront'),
     async close() { B.subs.delete(sub); await B.send('Target.closeTarget', { targetId }); },
   };
@@ -160,7 +169,7 @@ async function openPage(B, pathname, { width = 1440, height = 900 } = {}) {
 }
 
 // ページの中で先に動かすもの：保存先を選ぶ画面を使わず、書き出したファイルを __made に残す
-const PRE = `(() => {
+export const PRE = `(() => {
   if (window.top !== window) return;
   try { delete Window.prototype.showSaveFilePicker; delete window.showSaveFilePicker; } catch {}
   window.__made = [];
@@ -181,8 +190,8 @@ export async function kit(p) {
     T.video = async ({ sec = 4, f = 30, w = 320, h = 180, hue = 0, name = 'v', sound = true, step = 0.5, off = 0, alpha = false, fine = false } = {}) => { // fine は、縮めると灰色になる細かいしまを、帯の下半分に入れる
       const fi = alpha ? { container: 'webm', vcodec: 'vp9', acodec: 'opus', ext: 'webm', mime: 'video/webm' } : T.fmt;
       const out = new MB.Output({ format: fi.container === 'mp4' ? new MB.Mp4OutputFormat({ fastStart: 'in-memory' }) : new MB.WebMOutputFormat(), target: new MB.BufferTarget() });
-      const c = new OffscreenCanvas(w, h), x = c.getContext('2d'), vs = new MB.CanvasSource(c, { codec: fi.vcodec, bitrate: fine ? 12e6 : 1.5e6, keyFrameInterval: 1, latencyMode: 'quality', ...(alpha ? { alpha: 'keep' } : {}) });
-      out.addVideoTrack(vs, { frameRate: f });
+      const c = new OffscreenCanvas(w, h), x = c.getContext('2d'), vs = new MB.CanvasSource(c, { codec: fi.vcodec, bitrate: fine ? 12e6 : 1.5e6, keyFrameInterval: 1, latencyMode: 'quality', ...(alpha ? { alpha: 'keep' } : {}) }), yuv = !alpha && typeof needsYuv === 'function' && await needsYuv(fi.vcodec), ys = yuv && new MB.VideoSampleSource({ codec: fi.vcodec, bitrate: fine ? 12e6 : 1.5e6, keyFrameInterval: 1, latencyMode: 'quality' }); // Firefox は、渡した絵の色がずれる
+      out.addVideoTrack(ys || vs, { frameRate: f });
       const as = sound && new MB.AudioBufferSource({ codec: fi.acodec, bitrate: 128000 });
       if (as) out.addAudioTrack(as);
       await out.start();
@@ -193,7 +202,7 @@ export async function kit(p) {
         for (let b = 0; b < 12; b++) { x.fillStyle = i >> b & 1 ? '#fff' : '#000'; x.fillRect(b % 4 * w / 5, Math.floor(b / 4) * h / 3, w / 5, h / 3); }
         x.fillStyle = `hsl(${hue} 90% 50%)`; x.fillRect(w * .8, 0, w * .2, h);
         if (fine) for (let u = Math.round(w * .8); u < w; u += 2) { x.fillStyle = '#fff'; x.fillRect(u, h * .7, 1, h * .3); x.fillStyle = '#000'; x.fillRect(u + 1, h * .7, 1, h * .3); }
-        await vs.add(i / f, 1 / f);
+        if (ys) { const s = nv12Sample(c, i / f, 1 / f); await ys.add(s); s.close(); } else await vs.add(i / f, 1 / f);
       }
       await out.finalize();
       return new File([out.target.buffer], `${name}.${fi.ext}`, { type: fi.mime });
@@ -231,7 +240,7 @@ export async function kit(p) {
   });
 }
 // 起動画面まで開き、道具を置く
-export const ready = async (open, url = '/moviedit/') => { const p = await open(url); await p.until(() => storageOk && !$('#home').hidden); await kit(p); return p; };
+export const ready = async (open, url = '/moviedit/', size) => { const p = await open(url, size); await p.until(() => storageOk && !$('#home').hidden); await kit(p); return p; };
 // 保存してから開き直す
 export const reopen = async p => {
   const id = await p.ev(async () => { await flushSave(); return CUR; });
