@@ -36,3 +36,9 @@ test('.mxl を読める', async () => {
   h.writeUInt32LE(0x04034b50); h.writeUInt16LE(8, 8); h.writeUInt16LE(name.length, 26); c.writeUInt32LE(0x02014b50); c.writeUInt16LE(8, 10); c.writeUInt32LE(z.length, 20); c.writeUInt16LE(name.length, 28); e.writeUInt32LE(0x06054b50); e.writeUInt16LE(1, 10); e.writeUInt32LE(30 + name.length + z.length, 16);
   const zip = Buffer.concat([h, name, z, c, name, e]); assert.equal(await M.readMXL(new Uint8Array(zip).buffer), x.toString()); await assert.rejects(M.readMXL(new ArrayBuffer(50)));
 });
+test('32 分音符・細かい連符・途中の短い小節も、長さが丸められない', () => {
+  const S = M.newScore({ insts: ['flute'], bars: 4 }), ids = M.writeNotes(S, 0, 0, 0, 0, 'c5/32 d5/32 e5/16 f5/8. g5/32 a5/32 b5/2 | c5/16 d5/16 e5/8 f5/2. | g5/1'); M.makeTuplet(S, ids[7], 5);
+  const x = M.writeMusicXML(S), div = +/<divisions>(\d+)</.exec(x)[1], sums = x.split('<measure ').slice(1).map(m => [...m.matchAll(/<duration>([^<]+)</g)].reduce((a, q) => a + +q[1], 0));
+  assert.ok(Number.isInteger(div)); assert.ok([...x.matchAll(/<duration>([^<]+)</g)].every(q => /^\d+$/.test(q[1]))); assert.deepEqual(sums, [4, 4, 4, 4].map(n => n * div)); assert.equal(show(M, back(S).S), show(M, S));
+  const V = M.newScore({ insts: ['flute'], bars: 3 }); V.measures[1].len = { n: 2, d: 4 }; assert.equal((M.writeMusicXML(V).match(/implicit="yes"/g) || []).length, 1);
+});

@@ -1,13 +1,15 @@
 /* =========================================================
    MusicXML 4.0（partwise）の読み書き
    ========================================================= */
-const XDUR={1:"whole",2:"half",4:"quarter",8:"eighth",16:"16th",32:"32nd"},XDIV=PPQ/40;   /* divisions = 84 */
+const XDUR={1:"whole",2:"half",4:"quarter",8:"eighth",16:"16th",32:"32nd"};
 const XCLEF={G:["G",2,0],F:["F",4,0],C:["C",3,0],T:["C",4,0],G8vb:["G",2,-1],G8va:["G",2,1],F8vb:["F",4,-1]};
 const XART={stacc:["articulations","staccato"],tenuto:["articulations","tenuto"],accent:["articulations","accent"],marcato:["articulations","strong-accent"],stiss:["articulations","staccatissimo"],breath:["articulations","breath-mark"],trill:["ornaments","trill-mark"],turn:["ornaments","turn"],prall:["ornaments","inverted-mordent"],mordent:["ornaments","mordent"],upbow:["technical","up-bow"],downbow:["technical","down-bow"]};
 const XKIND=[["maj7","major-seventh"],["M7","major-seventh"],["m7b5","half-diminished"],["m7♭5","half-diminished"],["m7","minor-seventh"],["dim7","diminished-seventh"],["dim","diminished"],["aug","augmented"],["m6","minor-sixth"],["m9","minor-ninth"],["m","minor"],["7","dominant"],["6","major-sixth"],["9","dominant-ninth"],["sus4","suspended-fourth"],["sus2","suspended-second"],["","major"]];
 
 function writeMusicXML(S){
-  const ix=buildIndex(S),at=ix.at,o=[],X=s=>esc(s),slN=new Map(),byEv=new Map();
+  const ix=buildIndex(S),at=ix.at,o=[],
+    /* 長さの単位（divisions）は、この楽譜のどの長さも割り切れるように決める。割り切れないと 32 分音符などの長さが丸められ、ほかのソフトで小節の長さが合わなくなる */
+    ticks=q=>Math.round(q.t+q.dur)-Math.round(q.t),gcd=(a,b)=>b?gcd(b,a%b):a,unit=[...ix.map.values()].reduce((g,q)=>gcd(g,ticks(q)),PPQ),X=s=>esc(s),slN=new Map(),byEv=new Map();
   /* スラーの番号（重なるものは別の番号） */
   const sl=S.spans.filter(s=>ix.map.has(s.a)&&ix.map.has(s.b)).map(s=>({s,a:ix.map.get(s.a),b:ix.map.get(s.b)})).sort((p,q)=>p.a.abs-q.a.abs),busy=[];
   for(const q of sl){const key=q.a.pi+(q.s.type==="slur"?"s":"w");let n=1;while(busy.some(b=>b.key===key&&b.n===n&&b.end>=q.a.abs))n++;busy.push({key,n,end:q.b.abs+(q.s.type==="slur"?0:q.b.dur)});slN.set(q.s.id,n);for(const[id,w]of[[q.a.e.id,"start"],[q.b.e.id,"stop"]]){if(!byEv.has(id))byEv.set(id,[]);byEv.get(id).push({t:q.s.type,w,n})}}
@@ -17,10 +19,10 @@ function writeMusicXML(S){
   if(S.subtitle)o.push(`<credit page="1"><credit-type>subtitle</credit-type><credit-words>${X(S.subtitle)}</credit-words></credit>`);
   o.push("<part-list>");S.parts.forEach((p,i)=>{const c=i%15<9?i%15+1:i%15+2;o.push(`<score-part id="P${i+1}"><part-name>${X(p.name)}</part-name><part-abbreviation>${X(p.abbr)}</part-abbreviation><score-instrument id="P${i+1}-I1"><instrument-name>${X(p.name)}</instrument-name></score-instrument><midi-instrument id="P${i+1}-I1"><midi-channel>${c}</midi-channel><midi-program>${INST[p.inst].prog+1}</midi-program><volume>${Math.round(p.vol*100)}</volume></midi-instrument></score-part>`)});o.push("</part-list>");
   S.parts.forEach((p,pi)=>{o.push(`<part id="P${pi+1}">`);const I=INST[p.inst];
-    S.measures.forEach((m,mi)=>{const A=at[mi],T=dispTr(p,A.key,false),first=mi===0;o.push(`<measure number="${A.num}"${m.len&&mi===0?' implicit="yes"':""}>`);
+    S.measures.forEach((m,mi)=>{const A=at[mi],T=dispTr(p,A.key,false),first=mi===0;o.push(`<measure number="${A.num}"${m.len?' implicit="yes"':""}>`);
       if(mi&&S.measures[mi-1].brk)o.push(`<print new-${S.measures[mi-1].brk==="page"?"page":"system"}="yes"/>`);
       const clefs=m.st[p.id].map((c,si)=>first?clefAt(S,p,si,0):c.clef),pk=mi?dispTr(p,at[mi-1].key,false).key:null;
-      if(first||m.ts||pk!==T.key||clefs.some(Boolean)){o.push("<attributes>");if(first)o.push(`<divisions>${XDIV}</divisions>`);if(first||pk!==T.key)o.push(`<key><fifths>${T.key}</fifths></key>`);
+      if(first||m.ts||pk!==T.key||clefs.some(Boolean)){o.push("<attributes>");if(first)o.push(`<divisions>${PPQ/unit}</divisions>`);if(first||pk!==T.key)o.push(`<key><fifths>${T.key}</fifths></key>`);
         if(first||m.ts)o.push(`<time${A.ts.sym?` symbol="${A.ts.sym==="cut"?"cut":"common"}"`:""}><beats>${A.ts.n}</beats><beat-type>${A.ts.d}</beat-type></time>`);if(first&&p.staves>1)o.push(`<staves>${p.staves}</staves>`);
         clefs.forEach((c,si)=>{if(c){const[s,l,oc]=XCLEF[c];o.push(`<clef${p.staves>1?` number="${si+1}"`:""}><sign>${s}</sign><line>${l}</line>${oc?`<clef-octave-change>${oc}</clef-octave-change>`:""}</clef>`)}});
         if(first&&I.tr[1]){const c=-T.c,oc=Math.trunc(c/12);o.push(`<transpose><diatonic>${-(T.d-Math.trunc(T.c/12)*7)}</diatonic><chromatic>${c-oc*12}</chromatic>${oc?`<octave-change>${oc}</octave-change>`:""}</transpose>`)}o.push("</attributes>")}
@@ -29,17 +31,17 @@ function writeMusicXML(S){
       if(pi===0){const D=(t,snd="")=>o.push(`<direction placement="above"><direction-type>${t}</direction-type>${snd}</direction>`);if(m.reh)D(`<rehearsal>${X(m.reh)}</rehearsal>`);
         if(m.tempo){const t=m.tempo;o.push(`<direction placement="above">${t.txt?`<direction-type><words font-weight="bold">${X(t.txt)}</words></direction-type>`:""}<direction-type><metronome><beat-unit>${XDUR[t.d]}</beat-unit>${t.dots?"<beat-unit-dot/>":""}<per-minute>${t.bpm}</per-minute></metronome></direction-type><sound tempo="${+(t.bpm*durTicks(t.d,t.dots)/PPQ).toFixed(3)}"/></direction>`)}
         if(m.mark==="segno")D("<segno/>",'<sound segno="segno"/>');if(m.mark==="coda")D("<coda/>",'<sound coda="coda"/>')}
-      let back=0;m.st[p.id].forEach((cell,si)=>cell.v.forEach((L,vi)=>{if(!L)return;if(back)o.push(`<backup><duration>${Math.round(back)}</duration></backup>`);
+      let back=0;m.st[p.id].forEach((cell,si)=>cell.v.forEach((L,vi)=>{if(!L)return;if(back)o.push(`<backup><duration>${back}</duration></backup>`);
         back=0;for(let i=0;i<L.length;i++)back+=xmlEvent(L[i],L,i,si,vi)}));
       function xmlEvent(e,L,i,si,vi){
-        const ticks=evTicks(e,A.cap)/40,voice=si*2+vi+1,st=p.staves>1?`<staff>${si+1}</staff>`:"",mk=byEv.get(e.id)||[],dir=t=>o.push(`<direction placement="below"><direction-type>${t}</direction-type><voice>${voice}</voice>${st}</direction>`);
+        const len=ticks(ix.map.get(e.id))/unit,voice=si*2+vi+1,st=p.staves>1?`<staff>${si+1}</staff>`:"",mk=byEv.get(e.id)||[],dir=t=>o.push(`<direction placement="below"><direction-type>${t}</direction-type><voice>${voice}</voice>${st}</direction>`);
         if(e.ch){const r=/^([A-G])([#b♯♭]?)([^/]*)(?:\/([A-G])([#b♯♭]?))?/.exec(transposeChord(e.ch,T.d,T.c));if(r){const al=c=>c?(/[#♯]/.test(c)?1:-1):0,k=XKIND.find(q=>r[3]===q[0]);o.push(`<harmony><root><root-step>${r[1]}</root-step>${r[2]?`<root-alter>${al(r[2])}</root-alter>`:""}</root><kind text="${X(r[3])}">${k?k[1]:"other"}</kind>${r[4]?`<bass><bass-step>${r[4]}</bass-step>${r[5]?`<bass-alter>${al(r[5])}</bass-alter>`:""}</bass>`:""}${st}</harmony>`)}}
         if(e.tx)o.push(`<direction placement="above"><direction-type><words font-style="italic">${X(e.tx)}</words></direction-type><voice>${voice}</voice>${st}</direction>`);if(e.dy)dir(`<dynamics><${e.dy}/></dynamics>`);
         for(const w of mk)if(w.t!=="slur"&&w.w==="start")dir(`<wedge type="${w.t==="cresc"?"crescendo":"diminuendo"}" number="${w.n}"/>`);
         const o1=ix.map.get(e.id),pe=ix.seq[o1.k][o1.i-1],ne=ix.seq[o1.k][o1.i+1],ns=e.n||[null];
         ns.forEach((n,k)=>{let s=`<note${e.hid?' print-object="no"':""}>`;const tieOut=n&&n.t&&ne&&ne.e.n&&ne.e.n.some(q=>midiOf(q)===midiOf(n)),tieIn=n&&pe&&pe.e.n&&pe.e.n.some(q=>q.t&&midiOf(q)===midiOf(n));
           if(k)s+="<chord/>";if(n){const w=toDisp(n,T);s+=`<pitch><step>${STEP[mod(w.p,7)]}</step>${w.a?`<alter>${w.a}</alter>`:""}<octave>${Math.floor(w.p/7)}</octave></pitch>`}else s+=e.mr?'<rest measure="yes"/>':"<rest/>";
-          s+=`<duration>${Math.round(ticks)}</duration>${tieIn?'<tie type="stop"/>':""}${tieOut?'<tie type="start"/>':""}<voice>${voice}</voice>`;if(!e.mr)s+=`<type>${XDUR[e.d]}</type>${"<dot/>".repeat(e.dots||0)}`;
+          s+=`<duration>${len}</duration>${tieIn?'<tie type="stop"/>':""}${tieOut?'<tie type="start"/>':""}<voice>${voice}</voice>`;if(!e.mr)s+=`<type>${XDUR[e.d]}</type>${"<dot/>".repeat(e.dots||0)}`;
           if(n&&n.ac){const w=toDisp(n,T);s+=`<accidental${n.ac==="paren"?' parentheses="yes"':' cautionary="yes"'}>${{"-2":"flat-flat","-1":"flat","0":"natural","1":"sharp","2":"double-sharp"}[w.a]}</accidental>`}
           if(e.tu)s+=`<time-modification><actual-notes>${e.tu.n}</actual-notes><normal-notes>${e.tu.m}</normal-notes><normal-type>${XDUR[e.tu.d]}</normal-type></time-modification>`;if(e.stem&&n)s+=`<stem>${e.stem}</stem>`;s+=st;
           let nt="";if(tieIn)nt+='<tied type="stop"/>';if(tieOut)nt+='<tied type="start"/>';
@@ -47,7 +49,7 @@ function writeMusicXML(S){
             const by={};for(const a of e.ar||[])if(XART[a])(by[XART[a][0]]=by[XART[a][0]]||[]).push(XART[a][1]);for(const g of["ornaments","technical","articulations"])if(by[g])nt+=`<${g}>${by[g].map(t=>`<${t}/>`).join("")}</${g}>`;if((e.ar||[]).includes("fermata"))nt+="<fermata/>"}
           if((e.ar||[]).includes("arpeggio"))nt+="<arpeggiate/>";if(nt)s+=`<notations>${nt}</notations>`;
           if(!k)(e.ly||[]).forEach((v,q)=>{if(!v)return;const ph=pe&&pe.e.ly&&pe.e.ly[q]&&pe.e.ly[q].h;s+=`<lyric number="${q+1}"><syllabic>${v.h?(ph?"middle":"begin"):ph?"end":"single"}</syllabic><text>${X(v.t)}</text></lyric>`});o.push(s+"</note>")});
-        for(const w of mk)if(w.t!=="slur"&&w.w==="stop")dir(`<wedge type="stop" number="${w.n}"/>`);return ticks;
+        for(const w of mk)if(w.t!=="slur"&&w.w==="stop")dir(`<wedge type="stop" number="${w.n}"/>`);return len;
       }
       if(pi===0){if(m.mark==="fine")o.push('<direction placement="above"><direction-type><words>Fine</words></direction-type><sound fine="yes"/></direction>');if(m.mark==="tocoda")o.push('<direction placement="above"><direction-type><words>To Coda</words></direction-type><sound tocoda="coda"/></direction>');
         if(m.jump){const ds=m.jump.startsWith("ds");o.push(`<direction placement="above"><direction-type><words>${ds?"D.S.":"D.C."}${m.jump.endsWith("fine")?" al Fine":m.jump.endsWith("coda")?" al Coda":""}</words></direction-type><sound ${ds?'dalsegno="segno"':'dacapo="yes"'}/></direction>`)}}
@@ -122,7 +124,7 @@ function readMusicXML(src){
         if(tm&&ty){const an=+xt(tm,"actual-notes"),nn=+xt(tm,"normal-notes"),nt=+Object.keys(XDUR).find(k=>XDUR[k]===xt(tm,"normal-type"))||ty,cur=tup[key]||(tup[key]={t:abs,evs:[],n:an,m:nn,d:nt,sum:0});ev.d=ty;if(okDots(ty,dots))ev.dots=dots;ev.id=nid(S);id=ev.id;cur.evs.push(ev);cur.sum+=nomTicks(ev);
           let D=cur.d;const stop=xa(xc(e,"notations"),"tuplet").some(q=>q.a.type==="stop");const goal=cur.n*WHOLE/D;if(cur.sum>=goal-1||stop){let tu={i:0,n:cur.n,m:cur.m,d:D};let good=Math.abs(cur.sum-goal)<1;if(!good)for(const z of DURS)if(Math.abs(cur.sum-cur.n*WHOLE/z)<1){tu.d=z;good=true}
             if(good&&cur.n>1&&cur.n<10&&putTuplet(S,pi,si0,vi,cur.t,cur.evs.map(q=>({...q,tu})),true)){}else skipped++;delete tup[key]}}
-        else{const len=Math.round(d);if(ty&&Math.abs(durTicks(ty,dots)-len)<2&&okDots(ty,dots)===dots){ev.d=ty;if(dots)ev.dots=dots;const r=putEvent(S,{mi,pi,si:si0,vi,t:Math.round(t)},ev,{flat:true,grow:false});id=r&&r.id}else if(len>=WHOLE/32)id=putLong(S,at,pi,si0,vi,abs,len,ev);else skipped++}
+        else{const len=Math.round(d),near=Math.round(t/GRID)*GRID,t1=Math.abs(near-t)<GRID*.2?near:Math.round(t);/* 長さを丸めて書くソフトのずれを直す */if(ty&&Math.abs(durTicks(ty,dots)-len)<GRID*.2&&okDots(ty,dots)===dots){ev.d=ty;if(dots)ev.dots=dots;const r=putEvent(S,{mi,pi,si:si0,vi,t:t1},ev,{flat:true,grow:false});id=r&&r.id}else if(len>=WHOLE/32)id=putLong(S,at,pi,si0,vi,abs,len,ev);else skipped++}
         if(id){raw.lastId=id;for(const k in openW)if(!openW[k].id)openW[k].id=id;for(const a of xa(e,"notations"))for(const s of xa(a,"slur")){const k=s.a.number||"1";if(s.a.type==="start")openS[k]=id;else if(s.a.type==="stop"&&openS[k]){if(openS[k]!==id)S.spans.push({id:nid(S),type:"slur",a:openS[k],b:id});delete openS[k]}}}
         t+=d}
     })});

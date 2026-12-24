@@ -9,10 +9,12 @@ const fam=()=>E.S.layout.font;
 function snap(label,prev){const{measures,nid,link,...head}=E.S,p=prev&&prev.ms;return{label,link,head:JSON.stringify(head),ms:measures.map((m,i)=>{const s=JSON.stringify(m);return p?(p[i]===s?p[i]:s):s}),sel:E.sel}}
 const sameSnap=(a,b)=>a.head===b.head&&a.link===b.link&&a.ms.length===b.ms.length&&a.ms.every((s,i)=>s===b.ms[i]);
 function commit(label){const s=snap(label,E.hist[E.hp]);if(sameSnap(s,E.hist[E.hp])){refresh();return false}E.hist.length=E.hp+1;E.hist.push(s);if(E.hist.length>201)E.hist.shift();E.hp=E.hist.length-1;relayout();refresh();saveSoon();return true}
+/* 表示中のパートと入力の位置は、並びの番号で持っている。パートの追加・削除・並べ替えのあとも同じパートを指すように、ID で合わせ直す */
+function keepParts(){const id=i=>i!=null&&E.S.parts[i]?E.S.parts[i].id:null,v=id(E.part),c=id(E.cur.pi);return()=>{const P=E.S.parts,at=k=>P.findIndex(p=>p.id===k),i=at(v),j=at(c);E.part=i<0?null:i;E.cur=j<0?{...E.cur,pi:0,si:0}:{...E.cur,pi:j,si:E.cur.si<P[j].staves?E.cur.si:0}}}
 /* 楽譜を変える操作はすべてここを通す */
-function edit(label,fn){if(PL.on)stopPlay();const r=fn(E.S);const ids=buildIndex(E.S).map;E.sel=E.sel.filter(s=>ids.has(s.id));commit(label);return r}
+function edit(label,fn){if(PL.on)stopPlay();const fix=keepParts(),r=fn(E.S);fix();const ids=buildIndex(E.S).map;E.sel=E.sel.filter(s=>ids.has(s.id));commit(label);return r}
 function travel(d){const n=E.hp+d;if(n<0||n>=E.hist.length)return;if(PL.on)stopPlay();const from=E.hist[E.hp],to=E.hist[n],mix=new Map(E.S.parts.map(p=>[p.id,p])),S=JSON.parse(to.head);S.measures=to.ms.map((s,i)=>s===from.ms[i]?E.S.measures[i]:JSON.parse(s));
-  for(const p of S.parts){const o=mix.get(p.id);if(o){p.vol=o.vol;p.mute=o.mute;p.solo=o.solo}}S.nid=E.S.nid;if(to.link)S.link=to.link;E.S=S;E.hp=n;if(E.part!=null&&E.part>=S.parts.length)E.part=null;const ids=buildIndex(S).map;E.sel=(d<0?from.sel:to.sel).filter(s=>ids.has(s.id));fixCur();relayout();refresh();saveSoon();toast((d<0?"取り消し：":"やり直し：")+(d<0?from.label:to.label))}
+  for(const p of S.parts){const o=mix.get(p.id);if(o){p.vol=o.vol;p.mute=o.mute;p.solo=o.solo}}S.nid=E.S.nid;if(to.link)S.link=to.link;const fix=keepParts();E.S=S;E.hp=n;fix();const ids=buildIndex(S).map;E.sel=(d<0?from.sel:to.sel).filter(s=>ids.has(s.id));fixCur();relayout();refresh();saveSoon();toast((d<0?"取り消し：":"やり直し：")+(d<0?from.label:to.label))}
 const undo=()=>travel(-1),redo=()=>travel(1);
 
 /* ---------- 組版と描画 ---------- */
@@ -99,7 +101,7 @@ function doArt(a){if(!needSel())return;let r;edit("奏法",S=>{r=toggleArt(S,sel
 function doMove(kind,k){if(!needSel())return;edit("音の高さ",S=>movePitch(S,E.sel,kind,k,E.concert));const o=selObjs().find(o=>o.e.n);if(o)hear(E.sel.length===1&&E.sel[0].n!=null?{n:[o.e.n[E.sel[0].n]||o.e.n[0]]}:o.e,o.pi);reveal()}
 function doRespell(){if(!needSel())return;edit("異名同音",S=>eachNote(S,E.sel,(n,o,ix)=>{const T=dispTr(S.parts[o.pi],ix.at[o.mi].key,E.concert),c=fromDisp(respell(toDisp(n,T)),T);n.p=c.p;n.a=c.a}))}
 function doTuplet(n){
-  if(E.input){const c=E.cur;let id=null;edit(n+" 連符",S=>{if(c.mi>=S.measures.length)addMeasure(S);const r=putEvent(S,c,{d:E.dur,dots:E.dots,r:1,hid:1});if(!r)return;const o=buildIndex(S).map.get(r.id);delete o.e.hid;id=makeTuplet(S,r.id,n);if(!id)putEvent(S,c,{d:E.dur,dots:E.dots,r:1})});if(id){const e=E.ix.map.get(id).e;E.dur=e.d;E.dots=0;E.cur={...c};refresh();drawOver()}else toast("この長さは "+n+" 連符にできません");return}
+  if(E.input){const c=E.cur;let id=null;edit(n+" 連符",S=>{if(c.mi>=S.measures.length)addMeasure(S);const r=putEvent(S,c,{d:E.dur,dots:E.dots,r:1,hid:1});if(!r)return;const o=buildIndex(S).map.get(r.id);delete o.e.hid;id=makeTuplet(S,r.id,n);if(!id)putEvent(S,c,{d:E.dur,dots:E.dots,r:1});prune(S)});if(id){const e=E.ix.map.get(id).e;E.dur=e.d;E.dots=0;E.cur={...c};refresh();drawOver()}else toast("この長さは "+n+" 連符にできません");return}
   if(!needSel())return;const o=selObjs()[0];let id=null;edit(n+" 連符",S=>{id=makeTuplet(S,o.e.id,n)});if(!id)toast(o.e.mr?"先に音価を決めた音符か休符を選んでください":"この音符は "+n+" 連符にできません");else setSel([{id}])}
 function doVoice(v){E.voice=v;if(E.input){E.cur={...E.cur,vi:v};drawOver()}refresh()}
 function doSpan(type,name){if(!needSel())return;let n;edit(name,S=>{n=addSpan(S,type,selIds())});if(!n)toast("先に音符を 2 つ以上選んでください")}

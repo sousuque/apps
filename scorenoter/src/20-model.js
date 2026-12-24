@@ -183,12 +183,12 @@ function clearRange(S,pi,si,vi,abs,len){
   while(len>1e-6&&mi<S.measures.length){const c=at[mi].cap,n=Math.min(len,c-t),cell=cellOf(S,mi,pi,si);
     if(cell.v[vi]){cell.v[vi]=n>=c?[restBar(S)]:fromItems(overwrite(S,toItems(cell.v[vi],c),t,n,mkRests(S,t,t+n,at[mi].ts),at[mi].ts));tidy(S,mi)}len-=n;t=0;mi++}
 }
-/* 連符のかたまりをそのまま置く。小節に収まらなければ null */
-function putTuplet(S,pi,si,vi,abs,evs,keepId){
+/* 連符のかたまりをそのまま置く。小節に収まらなければ null。map には、元の id と置いた id の対応を入れる */
+function putTuplet(S,pi,si,vi,abs,evs,keepId,map){
   let at=attrs(S);while(abs>=total(at)-1e-6){addMeasure(S);at=attrs(S)}
   const mi=measureAt(at,abs),t=abs-at[mi].abs,tu=evs[0].tu,dur=WHOLE/tu.d*tu.m;if(t+dur>at[mi].cap+1e-6)return null;
   const i=nid(S),put=evs.map(e=>({...clone(e),id:keepId?e.id:nid(S),tu:{...tu,i}}));
-  cellOf(S,mi,pi,si).v[vi]=fromItems(overwrite(S,toItems(voiceOf(S,mi,pi,si,vi),at[mi].cap),t,dur,[{dur,evs:put,tu:{...tu,i}}],at[mi].ts));tidy(S,mi);return put[0].id;
+  cellOf(S,mi,pi,si).v[vi]=fromItems(overwrite(S,toItems(voiceOf(S,mi,pi,si,vi),at[mi].cap),t,dur,[{dur,evs:put,tu:{...tu,i}}],at[mi].ts));tidy(S,mi);if(map)evs.forEach((e,k)=>map.set(e.id,put[k].id));return put[0].id;
 }
 /* 長さ dur を n 個に分ける連符の形 */
 function tupletShape(dur,n){let best=null;for(const d of DURS){const m=dur/(WHOLE/d);if(Number.isInteger(m)&&m<n&&m*2>=n&&(!best||m>best.m))best={n,m,d}}
@@ -257,16 +257,18 @@ function copySel(S,ids){
   const flat=flatStaves(S).map(f=>f.pi+"."+f.si),t0=Math.min(...L.map(o=>o.abs)),t1=Math.max(...L.map(o=>o.abs+o.dur)),s0=Math.min(...L.map(o=>flat.indexOf(o.pi+"."+o.si)));
   const items=[],tu=new Map();L.sort((a,b)=>a.abs-b.abs);
   for(const o of L){const ds=flat.indexOf(o.pi+"."+o.si)-s0,e=clone(o.e);if(e.tu){const k=o.k+"/"+e.tu.i;if(tu.has(k)){tu.get(k).evs.push(e);continue}const it={ds,vi:o.vi,t:o.abs-t0,evs:[e]};tu.set(k,it);items.push(it)}else items.push({ds,vi:o.vi,t:o.abs-t0,dur:o.dur,e})}
-  return{len:t1-t0,items};
+  /* 両端とも選んだ中にあるスラーとクレッシェンドも写す */
+  return{len:t1-t0,items,spans:S.spans.filter(s=>seen.has(s.a)&&seen.has(s.b)).map(({type,a,b})=>({type,a,b}))};
 }
 /* 戻り値：{ids, lost（置けなかった数）, end} */
 function pasteAt(S,clip,pi,si,abs){
-  const staves=flatStaves(S),f0=staves.findIndex(f=>f.pi===pi&&f.si===si),ids=[];let lost=0;abs=snapT(abs);
+  const staves=flatStaves(S),f0=staves.findIndex(f=>f.pi===pi&&f.si===si),ids=[],map=new Map();let lost=0;abs=snapT(abs);
   for(const it of clip.items){const f=staves[f0+it.ds];if(!f){lost++;continue}let at=attrs(S);const T=abs+it.t;
     while(T>=total(at)-1e-6){addMeasure(S);at=attrs(S)}
-    if(it.evs){const id=putTuplet(S,f.pi,f.si,it.vi,T,it.evs);if(id)ids.push(id);else lost++;continue}
+    if(it.evs){const id=putTuplet(S,f.pi,f.si,it.vi,T,it.evs,false,map);if(id)ids.push(id);else lost++;continue}
     if(bare(it.e)){clearRange(S,f.pi,f.si,it.vi,T,it.dur);continue}
-    const mi=measureAt(at,T),e=clone(it.e);delete e.id;const r=putEvent(S,{mi,pi:f.pi,si:f.si,vi:it.vi,t:T-at[mi].abs},e,{flat:true});ids.push(r.id)}
+    const mi=measureAt(at,T),e=clone(it.e);delete e.id;const r=putEvent(S,{mi,pi:f.pi,si:f.si,vi:it.vi,t:T-at[mi].abs},e,{flat:true});ids.push(r.id);map.set(it.e.id,r.id)}
+  for(const s of clip.spans||[])if(map.has(s.a)&&map.has(s.b))S.spans.push({id:nid(S),type:s.type,a:map.get(s.a),b:map.get(s.b)});
   prune(S);return{ids,lost,end:abs+clip.len};
 }
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { load, show, assertFull } from './load.mjs';
 
-const M = load(['20-model.js'], 'newScore,putEvent,writeNotes,attrs,evTicks,makeTuplet,breakTuplet,setDuration,buildIndex,deleteSel,movePitch,copySel,pasteAt,setTimeSig,dispTr,toDisp,fromDisp,midiOf,insertMeasures,deleteMeasures,demoScore,transposeChord,splitLyrics,INST,keyAlter,addPart,removePart,changeInst,toggleTie,checkScore,clone,transposeSel,pourLyrics,PPQ');
+const M = load(['20-model.js'], 'newScore,addSpan,putEvent,writeNotes,attrs,evTicks,makeTuplet,breakTuplet,setDuration,buildIndex,deleteSel,movePitch,copySel,pasteAt,setTimeSig,dispTr,toDisp,fromDisp,midiOf,insertMeasures,deleteMeasures,demoScore,transposeChord,splitLyrics,INST,keyAlter,addPart,removePart,changeInst,toggleTie,checkScore,clone,transposeSel,pourLyrics,PPQ');
 const mk = o => M.newScore({ insts: ['flute'], bars: 4, ...o });
 const bar = (S, i = 0) => show(M, S).split(' | ')[i];
 
@@ -98,4 +98,9 @@ test('でたらめな編集を続けても、小節の長さが壊れない', ()
       if (S.measures.length > 40) M.deleteMeasures(S, 20, S.measures.length - 1);
     }
   }
+});
+test('コピーした音符の中で閉じたスラーと松葉も、貼り付け先に写る', () => {
+  const S = mk({ bars: 2 }), ids = M.writeNotes(S, 0, 0, 0, 0, 'c5/4 d5/4 e5/4 f5/4'); M.addSpan(S, 'slur', ids.slice(0, 2)); M.addSpan(S, 'cresc', ids.slice(0, 3)); M.addSpan(S, 'slur', ids.slice(2, 4));
+  const r = M.pasteAt(S, M.copySel(S, ids.slice(0, 3)), 0, 0, 4 * M.PPQ), N = S.spans.slice(3);
+  assert.equal(JSON.stringify(N.map(s => [s.type, r.ids.indexOf(s.a), r.ids.indexOf(s.b)])), '[["slur",0,1],["cresc",0,2]]'); assert.equal(new Set(S.spans.map(s => s.id)).size, 5);
 });
