@@ -15,6 +15,9 @@ export const LOOKS = {
   カーブとホイール: () => { v.grade = { curve: { m: [[0, 0], [.4, .6], [1, 1]] }, wheel: { gamma: [.3, -.2, 0] } }; },
   シャープ: () => { v.grade = { sharp: 60, sharpR: 8 }; },
   クロマキー: () => { v.key = { color: '#203050', tol: 25, soft: 15, shade: 40, spill: 50, choke: 40 }; S.project.settings.background = '#ffffff'; },
+  揺れとモーションブラー: () => { v.fx = { shake: { amount: 40, speed: 6, rot: 20, fit: true, seed: 3 }, mblur: { angle: 360 } }; },
+  グリッチ: () => { v.fx = { glitch: { amount: 50, speed: 10, split: 60, lines: 40, seed: 5 } }; },
+  '調整レイヤーのぼかしと拡大した揺れ': () => { const a = addGen('adjust'); a.filters.blur = 12; a.fx = { shake: { amount: 20, speed: 4, rot: 0, fit: false, seed: 2 } }; a.masks = [{ id: 'a', form: 'rect', x: 40, y: 0, w: 400, h: 240, r: 0, feather: 40, opacity: 100 }]; },
   描画モード: () => { addGen('shape', { shape: 'ellipse' }, null, 0); const s = selClips()[0]; s.anim.in.type = 'none'; s.blend = 'multiply'; s.shape.fill = '#80c0ff'; },
   トランジション: () => { putTransition(v.trackId, null, v, 'blur', 4); seekTo(1); },
 };
@@ -41,8 +44,8 @@ export default {
     for (const [name, fn] of Object.entries(LOOKS)) {
       await p.ev(async s => { await T.scene(s); }, String(fn));
       const r = await p.ev(() => T.looks()), text = /g\.disabled = false/.test(fn);
-      if (text) delete r['画質 0.25'];
-      R.is(name, Object.values(r).every(([a, m]) => a < 1 && m < (text ? 17 : 10)) && r.書き出し同じ[0] === 0, r); if (process.env.V) console.log('  ', name, JSON.stringify(r));
+      if (text) delete r['画質 0.25']; // グリッチのざらつきは画素ごとの乱れなので、大きさが違えばそろわない。濃さが同じことだけを見る
+      R.is(name, Object.values(r).every(([a, m]) => (name === 'グリッチ' ? a < 3 && m < 15 : a < 1 && m < (text ? 17 : 10))) && r.書き出し同じ[0] === 0, r); if (process.env.V) console.log('  ', name, JSON.stringify(r));
     }
   },
 };

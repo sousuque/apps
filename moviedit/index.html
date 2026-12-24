@@ -237,7 +237,11 @@ textarea.in.ta:focus{border-color:var(--acc)}
 
 /* ===== Preview ===== */
 .pv-wrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--bg);container-type:inline-size}
-.pv-stage{flex:1;min-height:0;background:var(--ph);display:grid;place-items:center;overflow:hidden;position:relative}
+.pv-row{flex:1;display:flex;min-height:0;min-width:0}
+.scopes{flex:none;width:216px;border-left:1px solid var(--line);overflow:auto;padding:4px 10px 10px}.scopes[hidden],.scopes>div[hidden]{display:none}.pv-wrap:fullscreen .scopes{display:none}
+.scopes canvas{display:block;width:100%;height:auto}.schd{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute);min-height:30px}.schd span{margin-right:auto}.schd select.in{width:auto;font-size:12px;padding:2px 18px 2px 0;color:var(--ink)}
+.subsec{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}.subsec>b{display:block;font-weight:500;font-size:12px;letter-spacing:.1em;margin-bottom:10px}
+.pv-stage{flex:1;min-width:0;min-height:0;background:var(--ph);display:grid;place-items:center;overflow:hidden;position:relative}
 #pv{display:block;background:#000}#pv.pick{cursor:crosshair!important}
 .transport{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:6px 14px;border-top:1px solid var(--line);flex:none}
 .tbtns{display:flex;gap:2px;align-items:center}
@@ -455,6 +459,7 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
   <symbol id="i-overwrite" viewBox="0 0 24 24"><path d="M12 4v10M8 10.5l4 4 4-4M3 19h18"/></symbol>
   <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-adjust" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M12 8h6.5M12 12h8M12 16h6.5"/></symbol>
   <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
   <symbol id="i-shape" viewBox="0 0 24 24"><rect x="4" y="4" width="10" height="10"/><circle cx="15" cy="15" r="5"/></symbol>
   <symbol id="i-sub" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M7 14h4M13 14h4M7 10h10"/></symbol>
@@ -511,7 +516,11 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
       </div>
     </div>
     <div class="pv-wrap" id="pvWrap">
-      <div class="pv-stage" id="pvStage"><canvas id="pv" width="1920" height="1080"></canvas><canvas class="pv-guide" id="pvGuide"></canvas><div class="pv-sel" id="pvSel"><i></i><i></i><i></i><i></i></div><svg class="pv-mask" id="pvMask" aria-hidden="true"></svg></div>
+      <div class="pv-row"><div class="pv-stage" id="pvStage"><canvas id="pv" width="1920" height="1080"></canvas><canvas class="pv-guide" id="pvGuide"></canvas><div class="pv-sel" id="pvSel"><i></i><i></i><i></i><i></i></div><svg class="pv-mask" id="pvMask" aria-hidden="true"></svg></div>
+      <aside class="scopes" id="scopes" aria-label="スコープ" hidden>
+        <div id="scWaveBox"><div class="schd"><span>波形</span><select class="in" id="scMode" aria-label="波形モニターの種類"><option value="luma">輝度</option><option value="rgb">RGB パレード</option></select><button class="link" type="button" data-act="toggleWave" title="波形モニターを閉じる" aria-label="波形モニターを閉じる">×</button></div><canvas id="scWave" width="256" height="128"></canvas></div>
+        <div id="scVecBox"><div class="schd"><span>ベクトルスコープ</span><button class="link" type="button" data-act="toggleVector" title="ベクトルスコープを閉じる" aria-label="ベクトルスコープを閉じる">×</button></div><canvas id="scVec" width="192" height="192"></canvas></div>
+      </aside></div>
       <div class="transport">
         <input class="tcin" id="tcCur" value="00:00:00:00" aria-label="現在の時間" spellcheck="false">
         <div class="tbtns">
@@ -843,7 +852,7 @@ function applyTheme() {
   localStorage.setItem('moviedit.theme', theme);
   const cs = getComputedStyle(document.documentElement);
   for (const k of ['bg', 'ink', 'mute', 'line', 'acc', 'ph', 'warn']) colors[k] = cs.getPropertyValue('--' + k).trim();
-  if (booted) { drawRuler(); drawStrips(); drawSrcBar(); }
+  if (booted) { drawRuler(); drawStrips(); drawSrcBar(); drawScopes(true); }
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 $('#themeBtn').onclick = () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; applyTheme(); };
@@ -2084,8 +2093,8 @@ function makeCompound(name) {
   });
   for (const id of ids) dropVideo(id);
   renderSeqTabs(); renderBin(); renderSelection();
-  const hides = list.some(c => c.kind === 'censor') && S.project.clips.some(c => !ids.has(c.id) && !S.sel.has(c.id) && !isAudioClip(c) && c.start < b && clipEnd(c) > a);
-  toast(hides ? '複合クリップにしました。中のモザイク・ぼかしは、一緒に入れた映像だけを隠します。隠したいものが見えていないか確かめてください' : `複合クリップ「${name}」にしました${moved ? '（ほかのクリップと重なるため、空いているトラックに置きました）' : ''}。ダブルクリックで中を直せます`, hides);
+  const hides = list.some(c => c.kind === 'censor' || c.kind === 'adjust') && S.project.clips.some(c => !ids.has(c.id) && !S.sel.has(c.id) && !isAudioClip(c) && c.start < b && clipEnd(c) > a);
+  toast(hides ? list.some(c => c.kind === 'censor') ? '複合クリップにしました。中のモザイク・ぼかしは、一緒に入れた映像だけを隠します。隠したいものが見えていないか確かめてください' : '複合クリップにしました。中の調整レイヤーは、一緒に入れた映像だけに効きます' : `複合クリップ「${name}」にしました${moved ? '（ほかのクリップと重なるため、空いているトラックに置きました）' : ''}。ダブルクリックで中を直せます`, hides);
 }
 function askCompound() {
   if (!editable(selClips()).length) { toast('まとめたいクリップを選んでください'); return; }
@@ -2708,6 +2717,7 @@ async function drawAt(t) {
   ctx.drawImage(comp, 0, 0);
   pvBoxes = boxes;
   updateSelOverlay();
+  drawScopes();
 }
 // スリップ中は先頭と末尾、ロール・スライド中は境目の前と後ろのコマを、左右に並べる（Premiere Pro と同じ）
 async function drawPair({ a, b }) {
@@ -2849,6 +2859,7 @@ function tick(now) {
     beginFrame(ctx, cv);
     pvBoxes = paintPlan(ctx, plan, new Map(list.map(i => [i.key, liveFrame(i)])));
     updateSelOverlay();
+    drawScopes();
   } else renderStill(t);
 
   const [a, b] = playBounds();
@@ -3313,7 +3324,7 @@ const ANIM_OUT = [['none', 'なし'], ['fade', 'フェード'], ['slide-left', '
 const hk = () => S.project.settings.height / 1080; // 大きさの基準（1080p を 1 とする）
 const stripTags = s => String(s || '').replace(/<\/?[bi]>/gi, '');
 const genLabel = c => c.kind === 'text' || c.kind === 'subtitle' ? (stripTags(c.text?.content).split('\n')[0] || (c.kind === 'text' ? 'テキスト' : '字幕'))
-  : c.kind === 'shape' ? (SHAPE_TYPES.find(s => s[0] === c.shape?.type)?.[1] || '図形') : c.kind === 'color' ? 'カラー' : c.kind === 'censor' ? (CENSOR_MODES.find(m => m[0] === c.censor?.mode)?.[1] || 'モザイク') : (c.name || '');
+  : c.kind === 'shape' ? (SHAPE_TYPES.find(s => s[0] === c.shape?.type)?.[1] || '図形') : c.kind === 'color' ? 'カラー' : c.kind === 'adjust' ? c.name || '調整レイヤー' : c.kind === 'censor' ? (CENSOR_MODES.find(m => m[0] === c.censor?.mode)?.[1] || 'モザイク') : (c.name || '');
 const clipLabel = c => isMedia(c) ? (c.name || mediaById(c.mediaId)?.name || '') : genLabel(c);
 
 function baseTextStyle() {
@@ -3378,22 +3389,26 @@ function makeGenClip(kind, opt = {}, trackId, start) {
     c.anim.in.type = c.anim.out.type = 'fade';
   } else if (kind === 'color') {
     c.color = opt.color || '#000000';
+  } else if (kind === 'adjust') {
+    delete c.anim; c.filters = { ...FX0 }; c.transform.opacity = 100;
   } else if (kind === 'censor') {
     c.censor = { mode: opt.mode || 'mosaic', form: 'rect', strength: Math.round(24 * hk()), color: '#000000', x: W / 2, y: H / 2, w: Math.round(W * 0.25), h: Math.round(H * 0.3) };
   }
   return c;
 }
+// a〜b の間で、いちばん上の映像より上にある映像トラック（調整レイヤーは、下の映像に効くので、すべての映像の上に置く）
+function clearAbove(a, b) { const l = vtracks(), used = l.map(t => S.project.clips.some(c => c.trackId === t.id && c.start < b - EPS && clipEnd(c) > a + EPS)); return l.slice(used.lastIndexOf(true) + 1); }
 // 素材ビンの「テキスト・図形」から置く
 function addGen(kind, opt = {}, trackId = null, start = null, mode = 'overwrite') {
   const t0 = start == null ? q(S.t) : Math.max(0, start);
   const dur = kind === 'subtitle' ? 2 : 5;
   let made = null;
-  edit(kind === 'subtitle' ? '字幕を追加' : kind === 'text' ? 'テキストを追加' : kind === 'shape' ? '図形を追加' : kind === 'censor' ? 'モザイク・ぼかしを追加' : 'カラークリップを追加', () => {
+  edit(kind === 'subtitle' ? '字幕を追加' : kind === 'text' ? 'テキストを追加' : kind === 'shape' ? '図形を追加' : kind === 'censor' ? 'モザイク・ぼかしを追加' : kind === 'adjust' ? '調整レイヤーを追加' : 'カラークリップを追加', () => {
     let tr = trackId ? track(trackId) : null;
     const type = kind === 'subtitle' ? 'subtitle' : 'video';
     if (!tr) {
       // 上のトラックから順に、その範囲が空いているトラックを探す（なければ新しいトラック）
-      const list = tracksOf(type).slice().reverse();
+      const list = kind === 'adjust' ? clearAbove(t0, t0 + dur) : tracksOf(type).slice().reverse();
       tr = list.find(x => !x.locked && !S.project.clips.some(c => c.trackId === x.id && c.start < t0 + dur - EPS && clipEnd(c) > t0 + EPS)) || addTrack(type);
     }
     if (tr.locked) { toast('トラックがロックされています'); return; }
@@ -3914,7 +3929,9 @@ function genInspector(c) {
       + sec('ganim', 'アニメーション', 'Animation', animFields(c));
   }
   if (c.kind === 'censor') return censorSec(c);
+  if (c.kind === 'adjust') { ensureMotion(c); return opacitySec(c) + filterSec(c) + gradeSecs(c) + mfxSec(c) + '<div class="sec"><p class="hint" style="padding:12px 14px 14px;margin:0">このクリップより下のトラックの映像すべてに、ここの効果がかかります。一部だけにかけたいときは、マスクを付けます。</p></div>'; }
   if (c.kind === 'color') return sec('gcolor', 'カラー', 'Color', fColor('color', '色', c.color) + '<p class="hint">画面全体を 1 色で塗ります。背景や、黒・白へのフェードに使えます。</p>')
+    + sec('opacity', '描画モード', 'Blend', fSel('blend', '描画モード', BLENDS, blendOf(c) === 'source-over' ? '' : c.blend)) + maskSec(c)
     + sec('ganim', 'アニメーション', 'Animation', animFields(c));
   return '';
 }
@@ -3922,7 +3939,7 @@ function bindGen(c, list = [c]) {
   const root = $('#insp');
   let before = null;
   const start = () => { if (!before) before = snapState(); };
-  const label = { text: 'テキストの編集', subtitle: '字幕の編集', shape: '図形の編集', color: 'カラーの編集', censor: 'モザイクの編集' }[c.kind] || 'クリップの編集';
+  const label = { text: 'テキストの編集', subtitle: '字幕の編集', shape: '図形の編集', color: 'カラーの編集', censor: 'モザイクの編集', adjust: '調整レイヤーの編集' }[c.kind] || 'クリップの編集';
   const commit = () => { if (before && before !== snapState()) pushUndo(label, before); before = null; renderTimeline(); };
   const live = () => { if (!P.playing) renderStill(); scheduleTimeline(); };
   const scope = el => el.closest('[data-target]')?.dataset.target, targetOf = el => (scope(el) === 'track' ? track(c.trackId).subtitleStyle : scope(el) === 'over' ? subStyle(c) : c);
@@ -4074,6 +4091,7 @@ const CROP0 = { top: 0, right: 0, bottom: 0, left: 0 };
 function ensureMotion(c) {
   const { width: W, height: H } = S.project.settings;
   c.transform = { x: W / 2, y: H / 2, ...TF0, ...(c.transform || {}) };
+  if (c.kind === 'adjust') c.filters = { ...FX0, ...(c.filters || {}) };
   if (isMedia(c)) {
     c.crop = { ...CROP0, ...(c.crop || {}) };
     c.filters = { ...FX0, ...(c.filters || {}) };
@@ -4229,7 +4247,7 @@ async function loadLuts() {
 const lutText = v => { let s = ''; const b = new Uint8Array(v.data.buffer, v.data.byteOffset, v.data.byteLength); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
 function clearLuts() { if (LG) for (const v of lutRt.values()) if (v.tex) LG.gl.deleteTexture(v.tex); lutRt.clear(); }
 function applyLut(list, id) {
-  const l = lutById(id), list2 = editable(list).filter(isMedia).filter(c => !isAudioClip(c));
+  const l = lutById(id), list2 = editable(list).filter(fxClip);
   if (!l) return;
   if (!list2.length) { toast('映像のクリップを選んでから使ってください'); return; }
   edit(`写真の色：${l.name}`, () => { for (const c of list2) { ensureMotion(c); c.filters.lut = id; c.filters.lutAmount = 100; } });
@@ -4306,11 +4324,11 @@ const GX_SRC = {
   sharp: 'uniform float k, r; void main(){ vec4 s = texture(t, uv), b = s * .2; for (int i = 0; i < 8; i++) { float w = float(i) * .785398; vec2 d = vec2(cos(w), sin(w)) * px * r; b += texture(t, uv + d) * .065 + texture(t, uv + d * .5) * .035; } o = vec4(clamp(s.rgb + (s.rgb - b.rgb) * k, 0., s.a), s.a); }',
   // いくつもの位置に置いた絵を平均する（動きのぶれと揺れ）。m は、できあがりの画素からもとの画素への変換
   move: 'uniform mat3 m[32]; uniform int n; void main(){ vec2 p = vec2(uv.x, 1. - uv.y) / px; vec4 s = vec4(0.); for (int i = 0; i < 32; i++) { if (i >= n) break; vec2 q = (m[i] * vec3(p, 1.)).xy * px; s += B(vec2(q.x, 1. - q.y)); } o = s / float(n); }',
-  // グリッチ。帯ごとの横ずれ、色ずれ、走査線、ざらつき。f は、絵の中の画面の範囲（左・上・幅・高さ、0〜1）
-  glitch: 'uniform float a, sp, ln, k, seed, cell; uniform vec4 f; void main(){ vec2 p = vec2((uv.x - f.x) / f.z, (1. - uv.y - f.y) / f.w); float lv = a * (.35 + .65 * rn(k, 1., seed)), x = 0.;\n'
+  // グリッチ。帯ごとの横ずれ、色ずれ、走査線、ざらつき。fine は、模様が 1 画素より細かくなるときに、ならした濃さにする割合。f は、絵の中の画面の範囲（左・上・幅・高さ、0〜1）
+  glitch: 'uniform float a, sp, ln, k, seed, cell, fine; uniform vec4 f; void main(){ vec2 p = vec2((uv.x - f.x) / f.z, (1. - uv.y - f.y) / f.w); float lv = a * (.35 + .65 * rn(k, 1., seed)), x = 0.;\n'
     + 'for (int i = 0; i < 3; i++) { float n = 5. + float(i) * 11. + floor(rn(k, 20. + float(i), seed) * 6.), y = floor(p.y * n); if (rn(y, k * 7. + float(i), seed) < lv * .55) x += (rn(y, k * 13. + float(i), seed + 5.) - .5) * lv * .32 / float(i + 1); }\n'
     + 'float d = sp * (.004 + .022 * rn(k, 3., seed)) * (rn(k, 4., seed) < .5 ? -1. : 1.); vec2 u = vec2(uv.x + x * f.z, uv.y), e = vec2(d * f.z, 0.); vec4 r = B(u + e), g = B(u), b = B(u - e); o = vec4(r.r, g.g, b.b, max(g.a, max(r.a, b.a)));\n'
-    + 'vec2 q = floor(vec2(p.x * f.z / px.x, p.y * f.w / px.y) / cell); o.rgb += (rn(q.x, q.y, k + seed) - .5) * lv * .22 * o.a; if (mod(q.y, 2.) < 1.) o.rgb *= 1. - ln * .4; o.rgb = clamp(o.rgb, 0., o.a); }',
+    + 'vec2 q = floor(vec2(p.x * f.z / px.x, p.y * f.w / px.y) / cell); o.rgb += (rn(q.x, q.y, k + seed) - .5) * lv * .22 * fine * o.a; o.rgb *= 1. - ln * .4 * mix(.5, mod(q.y, 2.) < 1. ? 1. : 0., fine); o.rgb = clamp(o.rgb, 0., o.a); }',
 };
 let GX = null; // 作れなければ false
 function fxGL() {
@@ -4657,7 +4675,7 @@ function moveMats(c, t, on, dev) {
   return n < 2 ? [one] : Array.from({ length: n }, (_, i) => pose(a + (b - a) * (i + .5) / n));
 }
 const movePass = (mats, D) => { const inv = M2.inv(D), f = new Float32Array(mats.length * 9); mats.forEach((m, i) => { const q = M2.inv(M2.mul(M2.mul(D, m), inv)); f.set([q[0], q[1], 0, q[2], q[3], 0, q[4], q[5], 1], i * 9); }); return { name: 'move', m: { m3: f }, n: { int: mats.length } }; };
-function glitchPass(c, g, t, [x, y, w, h], cw, ch) { return { name: 'glitch', a: clamp(kfVal(c, 'fx.glitch.amount', t, +g.amount || 0), 0, 100) / 100, sp: clamp(+g.split || 0, 0, 100) / 100, ln: clamp(+g.lines || 0, 0, 100) / 100, k: Math.floor(fxClock(c, t) * clamp(+g.speed || 12, .5, 60) + 1e-4), seed: (g.seed | 0) % 1000, cell: Math.max(1, 2.5 * w / S.project.settings.width * hk()), f: [x / cw, y / ch, w / cw, h / ch] }; }
+function glitchPass(c, g, t, [x, y, w, h], cw, ch) { return { name: 'glitch', a: clamp(kfVal(c, 'fx.glitch.amount', t, +g.amount || 0), 0, 100) / 100, sp: clamp(+g.split || 0, 0, 100) / 100, ln: clamp(+g.lines || 0, 0, 100) / 100, k: Math.floor(fxClock(c, t) * clamp(+g.speed || 12, .5, 60) + 1e-4), seed: (g.seed | 0) % 1000, cell: Math.max(1, 2.5 * w / S.project.settings.width * hk()), fine: Math.min(1, 2.5 * w / S.project.settings.width * hk()), f: [x / cw, y / ch, w / cw, h / ch] }; }
 
 const GC = document.createElement('canvas'), gx = GC.getContext('2d'), MC = document.createElement('canvas'), mx = MC.getContext('2d'), MT = document.createElement('canvas'), mtx = MT.getContext('2d');
 const fresh = (k, w, h) => { const c = k.canvas; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } else { k.setTransform(1, 0, 0, 1, 0, 0); k.globalAlpha = 1; k.globalCompositeOperation = 'source-over'; k.filter = 'none'; k.clearRect(0, 0, w, h); } return k; };
@@ -4730,6 +4748,7 @@ function drawAdjust(x, c, t, amount = 1) {
   if (on.shake || on.mblur) list.push(movePass(moveMats(c, t, on, dev), D));
   if (on.glitch) list.push(glitchPass(c, on.glitch, t, [0, 0, w, h], w, h));
   glChain(gx, list);
+  if (list.length && !nestDepth) { gx.globalCompositeOperation = 'destination-over'; gx.fillStyle = S.project.settings.background; gx.fillRect(0, 0, w, h); gx.globalCompositeOperation = 'source-over'; } // 絵がずれて空いた端は、背景の色にする
   const mode = blendOf(c), whole = mode === 'source-over', cut = masksOn(c).length > 0;
   if (cut) cutMasks(gx, c, t, D);
   x.save();
@@ -4763,7 +4782,7 @@ const FX_PRESETS = {
   reset: { label: 'リセット', f: {} },
 };
 function applyFxPreset(list, key) {
-  const list2 = editable(list).filter(isMedia).filter(c => !isAudioClip(c));
+  const list2 = editable(list).filter(fxClip);
   if (!list2.length) { toast('映像のクリップを選んでから使ってください'); return; }
   edit(`フィルター：${FX_PRESETS[key].label}`, () => { for (const c of list2) { ensureMotion(c); const { lut, lutAmount } = c.filters; c.filters = { ...FX0, ...(key === 'reset' ? {} : { lut, lutAmount }), ...FX_PRESETS[key].f }; } });
 }
@@ -5105,7 +5124,11 @@ function motionSec(c) {
     <div class="field"><span>整列</span><div class="chips aligns" style="padding-top:6px">${[['left', '左'], ['hcenter', '左右中央'], ['right', '右'], ['top', '上'], ['vcenter', '上下中央'], ['bottom', '下']].map(([v, l]) => `<button type="button" class="chip" data-align="${v}">${l}</button>`).join('')}</div></div>
     ${kfEaseRow(c, props)}
     <p class="hint">◆ を押すと今の時刻にキーフレームを打ちます。キーフレームのある項目は、値を変えると今の時刻にキーフレームが追加されます。</p>`)
-    + sec('opacity', '不透明度', 'Opacity', kfRow(c, 'transform.opacity', '不透明度', propGet(c, 'transform.opacity', t), 0, 100, 1, '%') + kfEaseRow(c, ['transform.opacity']) + fSel('blend', '描画モード', BLENDS, blendOf(c) === 'source-over' ? '' : c.blend)) + maskSec(c);
+    + opacitySec(c) + (isMedia(c) ? '' : mfxSec(c));
+}
+function opacitySec(c) {
+  const t = S.t;
+  return sec('opacity', '不透明度', 'Opacity', kfRow(c, 'transform.opacity', '不透明度', propGet(c, 'transform.opacity', t), 0, 100, 1, '%') + kfEaseRow(c, ['transform.opacity']) + fSel('blend', '描画モード', BLENDS, blendOf(c) === 'source-over' ? '' : c.blend)) + maskSec(c);
 }
 function mediaFxSecs(c) {
   const f = c.filters, cr = c.crop;
@@ -5116,7 +5139,16 @@ function mediaFxSecs(c) {
       <div class="g2">${fNum('crop.left', '左（%）', cr.left, 0, 99)}${fNum('crop.right', '右（%）', cr.right, 0, 99)}</div>
       ${fSel('fit', 'フィット', [['contain', '画面に合わせる'], ['cover', '画面を埋める'], ['stretch', '引き伸ばす'], ['original', '原寸'], ['blurFill', '背景ぼかし埋め']], c.fit)}
       ${c.fit === 'blurFill' ? `<div class="g2">${fNum('blurFill.blur', 'ぼかし', c.blurFill.blur, 0, 200)}${fNum('blurFill.darken', '暗さ（%）', c.blurFill.darken, 0, 100)}</div>` : ''}`)
-    + sec('filters', 'フィルター', 'Filters', `
+    + filterSec(c)
+    + gradeSecs(c) + keySec(c) + mfxSec(c)
+    + sec('kb', 'ズーム・パン', 'Zoom & Pan', `
+      <div class="chips" style="margin-bottom:10px">${[[110, '弱'], [120, '中'], [140, '強']].map(([v, l]) => `<button type="button" class="chip" data-kbs="${v}" aria-pressed="${kbStrength === v}">${l}</button>`).join('')}</div>
+      <div class="chips">${KB_PRESETS.map(([k, l]) => `<button type="button" class="chip" data-kb="${k}">${l}</button>`).join('')}</div>
+      <p class="hint">クリップの頭と尻にスケールと位置のキーフレームを打ちます。後からモーションで調整できます。</p>`);
+}
+function filterSec(c) {
+  const f = c.filters;
+  return sec('filters', 'フィルター', 'Filters', `
       <div class="chips" style="margin-bottom:14px">${Object.entries(FX_PRESETS).map(([k, p]) => `<button type="button" class="chip" data-fxp="${k}">${p.label}</button>`).join('')}</div>
       <div class="g2">${fNum('filters.brightness', '明るさ（%）', f.brightness, 0, 300)}${fNum('filters.contrast', 'コントラスト（%）', f.contrast, 0, 300)}</div>
       <div class="g2">${fNum('filters.saturate', '彩度（%）', f.saturate, 0, 300)}${fNum('filters.hue', '色相（°）', f.hue, -180, 180)}</div>
@@ -5126,12 +5158,7 @@ function mediaFxSecs(c) {
       ${fNum('filters.invert', '反転（%）', f.invert, 0, 100)}
       ${S.project.luts?.length ? `<div class="g2">${fSel('filters.lut', '写真の色', [['', 'なし'], ...S.project.luts.map(l => [l.id, esc(l.name)])], lutById(f.lut) ? f.lut : '')}${fNum('filters.lutAmount', '写真の色の強さ（%）', f.lutAmount, 0, 100)}</div>` : ''}
       <div class="g2">${fNum('grade.sharp', 'シャープ（%）', c.grade?.sharp || 0, 0, 300)}${c.grade?.sharp > 0 ? fNum('grade.sharpR', 'シャープの半径', c.grade.sharpR || 1.5, .5, 10, .1) : '<span></span>'}</div>
-      ${linkName(lutById(f.lut)) ? `<div class="row"><button class="btn" type="button" data-src-edit="${esc(f.lut)}" title="${linkName(lutById(f.lut))} で開いて直し、この色に戻します">${linkName(lutById(f.lut))} で色を直す</button></div>` : ''}`)
-    + gradeSecs(c) + keySec(c)
-    + sec('kb', 'ズーム・パン', 'Zoom & Pan', `
-      <div class="chips" style="margin-bottom:10px">${[[110, '弱'], [120, '中'], [140, '強']].map(([v, l]) => `<button type="button" class="chip" data-kbs="${v}" aria-pressed="${kbStrength === v}">${l}</button>`).join('')}</div>
-      <div class="chips">${KB_PRESETS.map(([k, l]) => `<button type="button" class="chip" data-kb="${k}">${l}</button>`).join('')}</div>
-      <p class="hint">クリップの頭と尻にスケールと位置のキーフレームを打ちます。後からモーションで調整できます。</p>`);
+      ${linkName(lutById(f.lut)) ? `<div class="row"><button class="btn" type="button" data-src-edit="${esc(f.lut)}" title="${linkName(lutById(f.lut))} で開いて直し、この色に戻します">${linkName(lutById(f.lut))} で色を直す</button></div>` : ''}`);
 }
 function censorSec(c) {
   const cz = c.censor, t = S.t, props = ['censor.x', 'censor.y', 'censor.w', 'censor.h'];
@@ -5288,6 +5315,84 @@ function pickKeyAt(e) {
   edit('抜く色', () => { c.key.color = '#' + s.map(v => Math.round(v / (d.length / 4)).toString(16).padStart(2, '0')).join(''); });
 }
 
+/* ---------- 揺れ・グリッチ・モーションブラー ---------- */
+const MFX = {
+  shake: { label: '揺れ', base: { amount: 15, speed: 3, rot: 15, fit: true } },
+  glitch: { label: 'グリッチ', base: { amount: 40, speed: 12, split: 40, lines: 30 } },
+  mblur: { label: 'モーションブラー', base: { angle: 180 } },
+};
+const MFX_PRESETS = { handheld: ['手持ちの揺れ', 'shake', {}], quake: ['地震の揺れ', 'shake', { amount: 45, speed: 12, rot: 30 }], glitch: ['グリッチ', 'glitch', {}], mblur: ['モーションブラー', 'mblur', {}] };
+const fxClip = c => !isAudioClip(c) && (isMedia(c) || c.kind === 'adjust'); // フィルターや色の補正をかけられるクリップ
+function setMfx(c, k, v) {
+  if (v) { (c.fx ||= {})[k] = { ...MFX[k].base, ...(k === 'mblur' ? {} : { seed: 1 + Math.floor(Math.random() * 9e5) }), ...v }; return; }
+  delete c.fx?.[k]; delete c.keyframes?.[`fx.${k}.amount`];
+  if (c.fx && !Object.keys(c.fx).length) delete c.fx;
+}
+function applyMfx(list, key) {
+  const [label, k, v] = MFX_PRESETS[key], l = editable(list).filter(maskable);
+  if (!l.length) { toast('映像・テキスト・図形・調整レイヤーのクリップを選んでから使ってください'); return; }
+  edit(label, () => { for (const c of l) setMfx(c, k, v); });
+}
+function mfxSec(c) {
+  const f = c.fx || {}, t = S.t, amt = k => kfRow(c, `fx.${k}.amount`, '強さ', propGet(c, `fx.${k}.amount`, t) ?? 0, 0, 100, 1) + kfEaseRow(c, [`fx.${k}.amount`]);
+  return sec('mfx', '揺れ・グリッチ・ぶれ', 'Motion effects', `
+    <div class="chips">${Object.entries(MFX).map(([k, m]) => `<button type="button" class="chip" data-mfx="${k}" aria-pressed="${!!f[k]}">${m.label}</button>`).join('')}</div>
+    ${f.shake ? `<div class="subsec"><b>揺れ</b>${amt('shake')}<div class="g2">${fNum('fx.shake.speed', '速さ', f.shake.speed, .1, 30, .5)}${fNum('fx.shake.rot', '傾き', f.shake.rot, 0, 100)}</div><div class="chips">${fToggle('fx.shake.fit', '端が出ないように拡大する', f.shake.fit)}</div></div>` : ''}
+    ${f.glitch ? `<div class="subsec"><b>グリッチ</b>${amt('glitch')}<div class="g2">${fNum('fx.glitch.speed', '1 秒に変わる回数', f.glitch.speed, .5, 60, .5)}${fNum('fx.glitch.split', '色ずれ', f.glitch.split, 0, 100)}</div>${fNum('fx.glitch.lines', '走査線', f.glitch.lines, 0, 100)}</div>` : ''}
+    ${f.mblur ? `<div class="subsec"><b>モーションブラー</b>${fNum('fx.mblur.angle', 'シャッター角度（°）', f.mblur.angle, 0, 720, 15)}<p class="hint">キーフレームや登場・退場、揺れで動くクリップに、動きの向きのぶれを付けます。180° がふつうの映像、大きいほど長くぶれます。${c.kind === 'adjust' ? '調整レイヤーでは、「揺れ」のぶれだけが付きます。' : '映像の中で動いているものは、ぶれません。'}</p></div>` : ''}`);
+}
+function bindMfx(c) { for (const b of $$('[data-mfx]', $('#insp'))) b.onclick = () => { const k = b.dataset.mfx, on = !c.fx?.[k]; edit(on ? MFX[k].label : MFX[k].label + 'を外す', () => setMfx(c, k, on ? {} : null)); }; }
+
+/* ---------- 波形モニター・ベクトルスコープ ----------
+   いま出ているプログラムモニターの絵を縮めて測る。出すかどうかは、端末の設定（localStorage の moviedit.scopes）に持つ */
+const SCOPE_AT = 'moviedit.scopes', SC = { wave: false, vec: false, mode: 'luma' };
+try { const v = JSON.parse(localStorage.getItem(SCOPE_AT) || '{}'); SC.wave = v.wave === true; SC.vec = v.vec === true; if (v.mode === 'rgb') SC.mode = 'rgb'; } catch { }
+const scopeSrc = new OffscreenCanvas(256, 144), ssx = scopeSrc.getContext('2d', { willReadFrequently: true });
+let scopeAt = 0, scopeRaf = 0;
+function toggleScope(k) { SC[k] = !SC[k]; localStorage.setItem(SCOPE_AT, JSON.stringify(SC)); syncScopes(); }
+function syncScopes() {
+  $('#scopes').hidden = !SC.wave && !SC.vec; $('#scWaveBox').hidden = !SC.wave; $('#scVecBox').hidden = !SC.vec; $('#scMode').value = SC.mode;
+  layoutPreview(); drawScopes(true);
+}
+function drawScopes(now = false) {
+  if ((!SC.wave && !SC.vec) || document.fullscreenElement) return;
+  if (P.playing && !now && performance.now() - scopeAt < 90) return; // 再生中は 1 秒に 10 回ほど
+  if (scopeRaf) return;
+  scopeRaf = requestAnimationFrame(() => {
+    scopeRaf = 0; scopeAt = performance.now();
+    ssx.drawImage(cv, 0, 0, 256, 144);
+    const d = ssx.getImageData(0, 0, 256, 144).data;
+    if (SC.wave) drawWaveScope(d); if (SC.vec) drawVecScope(d);
+  });
+}
+const rgbOf = s => { const x = drawScopes.cx ||= new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true }); x.fillStyle = s; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+// 点の数 n（w×h）を、色 col の濃さにして描く
+function plot(x, n, w, h, gain, col, ox = 0) { const im = x.createImageData(w, h), c = rgbOf(col); for (let i = 0; i < n.length; i++) if (n[i]) { const k = i * 4; im.data[k] = c[0]; im.data[k + 1] = c[1]; im.data[k + 2] = c[2]; im.data[k + 3] = Math.min(255, 40 + n[i] * gain); } const t = plot.c ||= new OffscreenCanvas(1, 1); t.width = w; t.height = h; t.getContext('2d').putImageData(im, 0, 0); x.drawImage(t, ox, 0); }
+function drawWaveScope(d) {
+  const cvs = $('#scWave'), x = cvs.getContext('2d'), rgb = SC.mode === 'rgb';
+  x.clearRect(0, 0, 256, 128);
+  const chans = rgb ? [['#d0524a', 0], ['#3fa66a', 1], ['#3d8fd6', 2]] : [[colors.ink, -1]], w = rgb ? 85 : 256;
+  chans.forEach(([col, ch], k) => {
+    const n = new Uint16Array(w * 128);
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) { const v = ch < 0 ? .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2] : d[i + ch], u = Math.floor((p & 255) * w / 256); n[(127 - (v >> 1)) * w + u]++; }
+    plot(x, n, w, 128, rgb ? 12 : 22, col, k * 85.5);
+  });
+  x.fillStyle = colors.mute; x.globalAlpha = .45; for (const v of [0, .25, .5, .75, 1]) x.fillRect(0, Math.round(127 - v * 127), 256, v === 0 || v === 1 ? 1 : .5); x.globalAlpha = 1;
+}
+const VEC_MARKS = [['R', '#bf0000'], ['Mg', '#bf00bf'], ['B', '#0000bf'], ['Cy', '#00bfbf'], ['G', '#00bf00'], ['Yl', '#bfbf00']];
+function drawVecScope(d) {
+  const cvs = $('#scVec'), x = cvs.getContext('2d'), N = 192, n = new Uint16Array(N * N), K = N * .94;
+  for (let i = 0; i < d.length; i += 4) { const u = -.168736 * d[i] - .331264 * d[i + 1] + .5 * d[i + 2], v = .5 * d[i] - .418688 * d[i + 1] - .081312 * d[i + 2], a = Math.round(N / 2 + u / 255 * K), b = Math.round(N / 2 - v / 255 * K); if (a >= 0 && b >= 0 && a < N && b < N) n[b * N + a]++; }
+  x.clearRect(0, 0, N, N);
+  x.strokeStyle = colors.line; x.lineWidth = 1; for (const r of [.5, 1]) { x.beginPath(); x.arc(N / 2, N / 2, r * (N / 2 - 3), 0, Math.PI * 2); x.stroke(); }
+  x.beginPath(); x.moveTo(N / 2, 3); x.lineTo(N / 2, N - 3); x.moveTo(3, N / 2); x.lineTo(N - 3, N / 2); x.stroke();
+  // 肌色の線（赤と黄の間）。人の肌は、明るさによらず、この線の近くに集まる
+  x.strokeStyle = colors.mute; x.setLineDash([3, 3]); x.beginPath(); x.moveTo(N / 2, N / 2); x.lineTo(N / 2 + Math.cos(123 * Math.PI / 180) * (N / 2 - 4), N / 2 - Math.sin(123 * Math.PI / 180) * (N / 2 - 4)); x.stroke(); x.setLineDash([]);
+  plot(x, n, N, N, 26, colors.ink);
+  x.font = '9px ' + getComputedStyle(document.body).getPropertyValue('--mono'); x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (const [name, c] of VEC_MARKS) { const q = rgbCC(hexRGB(c)), a = N / 2 + q[0] * K, b = N / 2 - q[1] * K; x.strokeStyle = colors.acc; x.strokeRect(Math.round(a) - 4.5, Math.round(b) - 4.5, 9, 9); x.fillStyle = colors.mute; x.fillText(name, a + Math.sign(q[0]) * 13, b); }
+}
+
 /* ---------- マスク（インスペクターと、プレビュー上の形） ---------- */
 const MASK_FORMS = [['rect', '四角'], ['ellipse', '楕円'], ['path', '自由な形']];
 let maskSel = null; // 直しているマスク { id: クリップ, i: 番号 }
@@ -5389,7 +5494,7 @@ pvMask.addEventListener('pointerup', endMaskDrag);
 pvMask.addEventListener('pointercancel', endMaskDrag);
 
 function bindMotionExtras(c) {
-  bindMask(c); bindGrade(c); bindKey(c);
+  bindMask(c); bindGrade(c); bindKey(c); bindMfx(c);
   for (const b of $$('[data-align]', $('#insp'))) b.onclick = () => alignSel(b.dataset.align);
   for (const b of $$('[data-fxp]', $('#insp'))) b.onclick = () => applyFxPreset([c], b.dataset.fxp);
   for (const b of $$('[data-kb]', $('#insp'))) b.onclick = () => applyKenBurns([c], b.dataset.kb);
@@ -5410,15 +5515,20 @@ function renderFxBin() {
     ${Link && !S.project.luts?.length ? '<p class="hint" style="padding:0 14px 10px">Imagedit で写真を好みの色にして、「書き出す」の「moviedit に送る…」で「写真の色」を選ぶと、同じ色をクリップにかけられます。</p>' : ''}
     <h4 class="glabel-h">ズーム・パン<small>Zoom & Pan</small></h4>
     <div class="gtiles">${KB_PRESETS.map(([k, l]) => tile('kb:' + k, l, `<span class="gsample">${{ zoomIn: '＋', zoomOut: '－', panLR: '→', panRL: '←', panTB: '↓', panBT: '↑' }[k]}</span>`)).join('')}</div>
+    <h4 class="glabel-h">揺れ・グリッチ・ぶれ<small>Motion effects</small></h4>
+    <div class="gtiles">${Object.entries(MFX_PRESETS).map(([k, m]) => tile('mfx:' + k, m[0], `<span class="gsample">${{ handheld: '〜', quake: '≋', glitch: '▤', mblur: '≡' }[k]}</span>`)).join('')}</div>
+    <h4 class="glabel-h">調整レイヤー<small>Adjustment layer</small></h4>
+    <div class="gtiles">${tile('adjust:', '調整レイヤー', icon('adjust'))}</div>
     <h4 class="glabel-h">モザイク・ぼかし<small>Censor</small></h4>
     <div class="gtiles">${CENSOR_MODES.map(([k, l]) => tile('censor:' + k, l, `<span class="gcensor ${k}"></span>`)).join('')}</div>
-    <p class="hint" style="padding:0 14px 14px">フィルター・写真の色・ズーム・パンは、ダブルクリックで選択中のクリップに、ドラッグでタイムラインのクリップに使えます。モザイク・ぼかしはクリップとしてトラックに置き、その下の映像を隠します。</p>`;
+    <p class="hint" style="padding:0 14px 14px">フィルター・写真の色・ズーム・パン・揺れなどは、ダブルクリックで選択中のクリップに、ドラッグでタイムラインのクリップに使えます。調整レイヤーとモザイク・ぼかしは、クリップとしてトラックに置き、その下の映像に効きます。</p>`;
 }
 const parseFx = s => { const [kind, v] = s.split(':'); return { kind, v }; };
 function applyFx(fx, list) {
   if (fx.kind === 'fx') applyFxPreset(list, fx.v);
   else if (fx.kind === 'kb') applyKenBurns(list, fx.v);
   else if (fx.kind === 'lut') applyLut(list, fx.v);
+  else if (fx.kind === 'mfx') applyMfx(list, fx.v);
 }
 $('#binFx').addEventListener('contextmenu', e => {
   const b = e.target.closest('[data-fx^="lut:"]'), l = b && lutById(b.dataset.fx.slice(4));
@@ -5431,13 +5541,14 @@ $('#binFx').addEventListener('dblclick', e => {
   if (!b) return;
   const fx = parseFx(b.dataset.fx);
   if (fx.kind === 'censor') addGen('censor', { mode: fx.v });
+  else if (fx.kind === 'adjust') addGen('adjust');
   else applyFx(fx, selClips());
 });
 $('#binFx').addEventListener('dragstart', e => {
   const b = e.target.closest('[data-fx]');
   if (!b) return;
   const fx = parseFx(b.dataset.fx);
-  if (fx.kind === 'censor') { dragGen = { kind: 'censor', opt: { mode: fx.v } }; e.dataTransfer.setData('application/x-moviedit-gen', b.dataset.fx); }
+  if (fx.kind === 'censor' || fx.kind === 'adjust') { dragGen = { kind: fx.kind, opt: fx.kind === 'censor' ? { mode: fx.v } : {} }; e.dataTransfer.setData('application/x-moviedit-gen', b.dataset.fx); }
   else { dragFx = fx; e.dataTransfer.setData('application/x-moviedit-fx', b.dataset.fx); }
   e.dataTransfer.effectAllowed = 'copy';
 });
@@ -6420,7 +6531,8 @@ const ATTRS = [
   ['sub', '字幕の書式', c => c.kind === 'subtitle' && c.text, [], null],
   // ここから下は、コピー元で使っているときだけ選べる。最後の関数は、写す先に使えるか
   ['masks', 'マスク', c => c.masks?.length > 0, ['masks'], /^masks\./, maskable],
-  ['grade', 'カラーホイール・トーンカーブ・シャープ', c => !!c.grade, ['grade'], null, c => !isAudioClip(c) && (isMedia(c) || c.kind === 'adjust')],
+  ['grade', 'カラーホイール・トーンカーブ・シャープ', c => !!c.grade, ['grade'], null, fxClip],
+  ['mfx', '揺れ・グリッチ・モーションブラー', c => !!c.fx, ['fx'], /^fx\./, maskable],
   ['key', 'クロマキー', c => !!c.key, ['key'], null, c => !isAudioClip(c) && isMedia(c)],
 ];
 const ATTR = k => ATTRS.find(a => a[0] === k), attrFits = (a, d) => !!(a[5] || a[2])(d);
@@ -6448,10 +6560,10 @@ function showPasteAttrs() {
   const srcs = CB.items.map(i => ({ ...i.clip, _au: i.type === 'audio', _sub: i.sub })), as = c => (c._au ? 'a' : 'v');
   const list = editable([...new Set(selClips().flatMap(c => [c, ...partners(c)]))]);
   if (!list.length) { toast('設定を写す先のクリップを選んでください'); return; }
-  const pickSrc = dst => srcs.find(s => as(s) === (isAudioClip(dst) ? 'a' : 'v') && (isMedia(s) ? isMedia(dst) : true)) || null;
+  const pickSrc = dst => srcs.find(s => as(s) === (isAudioClip(dst) ? 'a' : 'v') && (isMedia(s) ? isMedia(dst) || dst.kind === 'adjust' : true)) || null;
   // コピー元のトラックが消えていても判定できるように、種類は控えておいたものを使う
   const can = (a, c) => { if (a[0] === 'audio') return !!(c._au ?? isAudioClip(c)) && !!c.audio; if (a[0] === 'motion' || a[0] === 'opacity') return !(c._au ?? isAudioClip(c)) && !!c.transform; return !!a[2](c); };
-  const able = ATTRS.filter(a => list.some(d => { const s = pickSrc(d); return s && can(a, s) && (a[0] === 'audio' ? isAudioClip(d) : a[0] === 'motion' || a[0] === 'opacity' ? !isAudioClip(d) : a[0] === 'crop' || a[0] === 'filters' ? isMedia(d) && !isAudioClip(d) : attrFits(a, d)); }));
+  const able = ATTRS.filter(a => list.some(d => { const s = pickSrc(d); return s && can(a, s) && (a[0] === 'audio' ? isAudioClip(d) : a[0] === 'motion' || a[0] === 'opacity' ? !isAudioClip(d) : a[0] === 'crop' ? isMedia(d) && !isAudioClip(d) : a[0] === 'filters' ? fxClip(d) : attrFits(a, d)); }));
   if (!able.length) { toast('写せる設定がありません（クリップの種類が違います）'); return; }
   showDialog(`<h3>効果だけを貼り付け</h3><p class="hint">「${esc(clipLabel(srcs[0]))}」から、選んだ ${list.length} 個のクリップに写すものを選びます。</p>
     <div>${able.map(([k, l]) => `<label style="display:flex;gap:8px;align-items:center;font-size:14px;padding:5px 0"><input type="checkbox" data-at="${k}"${(attrKeys ? attrKeys.has(k) : k !== 'speed') ? ' checked' : ''}> ${l}</label>`).join('')}</div>
@@ -6795,7 +6907,7 @@ function renderTimeline() {
   const clipHtml = c => {
     if (!isMedia(c)) {
       const cls = ['clip', 'gen', c.kind === 'subtitle' && 'sub', S.sel.has(c.id) && 'sel', c.disabled && 'off', S.dragIds?.has(c.id) && 'drag'].filter(Boolean).join(' ');
-      const ic = c.kind === 'shape' ? 'shape' : c.kind === 'color' ? 'shape' : c.kind === 'subtitle' ? 'sub' : c.kind === 'censor' ? 'eyeoff' : 'text';
+      const ic = c.kind === 'shape' ? 'shape' : c.kind === 'color' ? 'shape' : c.kind === 'subtitle' ? 'sub' : c.kind === 'censor' ? 'eyeoff' : c.kind === 'adjust' ? 'adjust' : 'text';
       const label = clipLabel(c);
       const body = c.kind === 'color' ? `<div class="body" style="background:${esc(c.color)}"></div>` : `<div class="body"><span class="tx">${esc(c.kind === 'text' ? stripTags(c.text.content).replace(/\n/g, ' ') : c.kind === 'shape' ? '' : '')}</span></div>`;
       return `<div class="${cls}" data-id="${esc(c.id)}" style="left:${c.start * S.pps}px;width:${Math.max(2, clipDur(c) * S.pps)}px" title="${esc(label)}">
@@ -7455,7 +7567,7 @@ function dropPlan(e) {
   if (dragFx) {
     const el = e.target.closest?.('.clip');
     const c = el && clipById(el.dataset.id);
-    return c && isMedia(c) && !isAudioClip(c) ? { kind: 'fx', fx: dragFx, clip: c, el } : null;
+    return c && (dragFx.kind === 'mfx' ? maskable(c) : dragFx.kind === 'kb' ? isMedia(c) && !isAudioClip(c) : fxClip(c)) ? { kind: 'fx', fx: dragFx, clip: c, el } : null;
   }
   if (dragGen) {
     const lane = laneAt(e.clientY);
@@ -7718,7 +7830,7 @@ lanesEl.addEventListener('contextmenu', e => {
    Inspector
    ========================================================= */
 const RES = [[1920, 1080, '1920×1080（フル HD）'], [1280, 720, '1280×720（HD）'], [3840, 2160, '3840×2160（4K）'], [1080, 1920, '1080×1920（縦）'], [1080, 1080, '1080×1080（正方形）']];
-const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor', 'mask', 'wheels', 'curve', 'key']);
+const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor', 'mask', 'wheels', 'curve', 'key', 'mfx']);
 
 function sec(id, title, en, body) {
   const open = openSecs.has(id);
@@ -7740,7 +7852,7 @@ function renderInspector() {
   if (sel.length === 1 && !isMedia(sel[0])) {
     const c = sel[0];
     el.innerHTML = sec('clip', 'クリップ', 'Clip', kv([
-      ['種類', { text: 'テキスト', subtitle: '字幕', shape: '図形', color: 'カラークリップ', censor: 'モザイク・ぼかし' }[c.kind]],
+      ['種類', { text: 'テキスト', subtitle: '字幕', shape: '図形', color: 'カラークリップ', censor: 'モザイク・ぼかし', adjust: '調整レイヤー' }[c.kind]],
       ['トラック', esc(trackName(track(c.trackId)))],
       ['開始', `<span class="mono">${tc(c.start)}</span>`],
       ['デュレーション', `<span class="mono">${tc(clipDur(c))}</span>`],
@@ -7980,6 +8092,8 @@ const A = {
   trBoth: () => applyDefaultTransition('both'),
   freeze: freezeFrame,
   toggleSafe: () => { S.project.view.safeArea = !S.project.view.safeArea; drawGuides(); toast(S.project.view.safeArea ? 'セーフエリア：表示' : 'セーフエリア：非表示'); },
+  toggleWave: () => toggleScope('wave'), toggleVector: () => toggleScope('vec'),
+  addAdjust: () => addGen('adjust'),
   toggleGrid: () => { S.project.view.grid = !S.project.view.grid; drawGuides(); },
   importSubs: () => $('#subIn').click(), importCube: () => $('#cubeIn').click(),
   exportSubs: () => showSubExport(),
@@ -8061,7 +8175,7 @@ mv.ondblclick = () => { mv.value = 0; mv.oninput(); };
 // [ラベル, はじめのキー, アクション名, チェック状態の関数, 押せるかの関数]。画面に出すキーは、変えたあとのもの（keyOf）
 const hasSel = () => S.sel.size > 0;
 const MENUS = [
-  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['素材ビンに新しいフォルダー…', '', 'newFolder'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['色のファイルを読み込む（.cube）…', '', 'importCube'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
+  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['素材ビンに新しいフォルダー…', '', 'newFolder'], ['調整レイヤーを追加', '', 'addAdjust'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['色のファイルを読み込む（.cube）…', '', 'importCube'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
   ['編集', [['元に戻す', 'Ctrl+Z', 'undo', null, () => H.undo.length > 0], ['やり直し', 'Ctrl+Shift+Z', 'redo', null, () => H.redo.length > 0], ['操作履歴の一覧', '', 'toggleHistory', () => !$('#hist').hidden], '-',
     ['切り取り', 'Ctrl+X', 'cut', null, hasSel], ['コピー', 'Ctrl+C', 'copy', null, hasSel], ['貼り付け', 'Ctrl+V', 'paste', null, () => !!CB], ['挿入して貼り付け', 'Ctrl+Shift+V', 'pasteInsert', null, () => !!CB], ['効果だけを貼り付け…', 'Ctrl+Alt+V', 'pasteAttrs', null, () => !!CB && hasSel()],
     ['消去', 'Delete', 'delete', null, () => hasSel() || !!S.gap], ['リップル削除', 'Shift+Delete', 'rippleDelete', null, () => hasSel() || !!S.gap], '-',
@@ -8081,7 +8195,7 @@ const MENUS = [
   ['マーカー', [['イン点をマーク', 'I', 'markIn'], ['アウト点をマーク', 'O', 'markOut'], ['クリップをマーク', 'X', 'markClip'], '-', ['イン点へ移動', 'Shift+I', 'goIn'], ['アウト点へ移動', 'Shift+O', 'goOut'], '-',
     ['イン点を消去', 'Ctrl+Shift+I', 'clearIn'], ['アウト点を消去', 'Ctrl+Shift+O', 'clearOut'], ['イン点とアウト点を消去', 'Ctrl+Shift+X', 'clearInOut'], '-',
     ['マーカーを追加', 'M', 'addMarker'], ['次のマーカーへ移動', 'Shift+M', 'nextMarker'], ['前のマーカーへ移動', 'Ctrl+Shift+M', 'prevMarker'], ['マーカーの一覧・チャプター…', '', 'markerList', null, () => S.project.markers.length > 0], ['すべてのマーカーを消去', '', 'clearMarkers', null, () => S.project.markers.length > 0], '-', ['曲の拍をマーカーにする…', '', 'beatMarkers', null, () => !!musicClip()]]],
-  ['表示', [['再生 / 停止', 'Space', 'togglePlay'], ['インからアウトへ再生', 'Ctrl+Shift+Space', 'playInOut'], ['ループ再生', 'Ctrl+/', 'toggleLoop', () => S.project.view.loop], ['フルスクリーン', 'Ctrl+`', 'fullscreen'], '-', ['ソースモニター', 'Shift+2', 'monSource', () => SM.on], ['プログラムモニター', 'Shift+4', 'monProgram', () => !SM.on], '-', ['セーフエリア', "'", 'toggleSafe', () => S.project.view.safeArea], ['グリッド', '', 'toggleGrid', () => S.project.view.grid], '-', ['パネルを最大化', '`', 'maximize'], '-',
+  ['表示', [['再生 / 停止', 'Space', 'togglePlay'], ['インからアウトへ再生', 'Ctrl+Shift+Space', 'playInOut'], ['ループ再生', 'Ctrl+/', 'toggleLoop', () => S.project.view.loop], ['フルスクリーン', 'Ctrl+`', 'fullscreen'], '-', ['ソースモニター', 'Shift+2', 'monSource', () => SM.on], ['プログラムモニター', 'Shift+4', 'monProgram', () => !SM.on], '-', ['セーフエリア', "'", 'toggleSafe', () => S.project.view.safeArea], ['グリッド', '', 'toggleGrid', () => S.project.view.grid], '-', ['波形モニター', '', 'toggleWave', () => SC.wave], ['ベクトルスコープ', '', 'toggleVector', () => SC.vec], '-', ['パネルを最大化', '`', 'maximize'], '-',
     ['プロキシで表示', '', 'toggleProxy', () => !!PROJ.view.proxy, () => S.project.media.some(m => m.proxy)], ['プロキシを作成…', '', 'makeProxies', null, () => S.project.media.some(canProxy)], '-', ['プレビュー画質：フル', '', 'q1', () => S.quality === 1], ['プレビュー画質：1/2', '', 'q2', () => S.quality === 0.5], ['プレビュー画質：1/4', '', 'q4', () => S.quality === 0.25], '-',
     ['テーマ：自動', '', 'thAuto', () => theme === 'auto'], ['テーマ：ライト', '', 'thLight', () => theme === 'light'], ['テーマ：ダーク', '', 'thDark', () => theme === 'dark']]],
   ['ヘルプ', [['チュートリアル', '', 'tutorial'], ['はじめての動画編集ガイド（別のタブ）', '', 'guide'], ['キーボードショートカット', 'Ctrl+Alt+K', 'shortcuts'], '-', ['moviedit について', '', 'about']]],
@@ -8628,7 +8742,7 @@ function cleanProject(p) {
     only(d, 'tracks', t => str(t.id) && ['video', 'audio', 'subtitle'].includes(t.type));
     for (const t of d.tracks) { if (broken.has(t)) for (const k of ['volume', 'pan']) if (!isNum(t[k])) t[k] = 0; if (t.type === 'subtitle') fix(t, 'subtitleStyle', baseTextStyle()); }
     for (const type of ['video', 'audio']) if (!d.tracks.some(t => t.type === type)) d.tracks.push(newTracks().find(t => t.type === type));
-    only(d, 'clips', c => str(c.id) && str(c.trackId) && ['start', 'in', 'out'].every(k => isNum(c[k])) && (GEN[c.kind] ? isObj(c[GEN[c.kind]]) : c.kind === 'color' || ((!c.kind || c.kind === 'media') && str(c.mediaId))));
+    only(d, 'clips', c => str(c.id) && str(c.trackId) && ['start', 'in', 'out'].every(k => isNum(c[k])) && (GEN[c.kind] ? isObj(c[GEN[c.kind]]) : c.kind === 'color' || c.kind === 'adjust' || ((!c.kind || c.kind === 'media') && str(c.mediaId))));
     const has = new Set([...p.media.map(m => m.id), ...(Array.isArray(p.seqs) ? p.seqs.filter(e => isObj(e) && (e.id === p.seq || isObj(e.data))).map(e => e.id) : [])]);
     if (d.clips.some(c => c.mediaId && !has.has(c.mediaId))) d.clips = d.clips.filter(c => !c.mediaId || has.has(c.mediaId)); // 素材のないクリップは、出しようがない
     for (const c of d.clips) {
@@ -8641,6 +8755,8 @@ function cleanProject(p) {
       if (c.text?.over !== undefined && !isObj(c.text.over)) delete c.text.over;
       fix(c, 'shape', { type: 'rect', w: 100, h: 100, fill: '#ffffff', stroke: '#ffffff' }); fix(c, 'censor', { mode: 'mosaic', form: 'rect', strength: 24, x: st.width / 2, y: st.height / 2, w: st.width / 4, h: st.height / 4 });
       for (const k of ['key', 'grade', 'fx', 'stab']) if (c[k] !== undefined && !isObj(c[k])) delete c[k];
+      for (const k of Object.keys(c.fx || {})) if (!MFX[k] || !isObj(c.fx[k])) delete c.fx[k]; else if (broken.has(c.fx[k])) c.fx[k] = { ...MFX[k].base, ...c.fx[k] };
+      if (c.kind === 'adjust' && !c.filters) c.filters = { ...FX0 };
       for (const k of ['curve', 'wheel']) if (c.grade?.[k] !== undefined && !isObj(c.grade[k])) delete c.grade[k];
       if (c.key && !str(c.key.color)) c.key.color = KEY0.color;
       if (c.masks !== undefined) { only(c, 'masks', m => MASK_FORMS.some(f => f[0] === m.form) && ['x', 'y', 'w', 'h'].every(k => isNum(m[k])) && (m.form !== 'path' || maskPts(m).length > 2)); if (!c.masks.length) delete c.masks; }
@@ -9221,6 +9337,8 @@ layoutPreview();
 renderTimeline();
 renderStill();
 booted = true;
+$('#scMode').onchange = e => { SC.mode = e.target.value; localStorage.setItem(SCOPE_AT, JSON.stringify(SC)); drawScopes(true); };
+syncScopes();
 checkEnvironment();
 initStorage().then(() => { if (storageOk) startKeep(); startLink(); return startScreen(); });
 // 開発・動作確認用
