@@ -158,3 +158,48 @@ test("作品から楽譜へ：範囲・くり返し・スイング・ドラム",
   const one = C.scoreOf(P, { what: "clip", ids: ["c1"] }); eq(one.parts[0].notes.map(n => n[1]), [120, 600, 1080, 1560]); assert.equal(one.len, 1920); eq(C.scoreOf(P, { what: "loop", from: 1920, to: 2880 }).parts[0].notes.map(n => n[1]), [120, 600]);
   P.tracks[0].clips = [c2, ...C.splitClip(c1, 2880, 90)]; eq(C.scoreOf(P, { what: "clip", ids: ["c1"] }).parts[0].notes.length, 4); assert.equal(C.scoreOf(P, { what: "track", ids: ["zz"] }), null); assert.equal(C.scoreOf(P, { what: "track", ids: ["d"] }), null);
 });
+
+test("途中のテンポ：秒と位置を行き来できる", () => {
+  const m = { bpm: 120, sig: [4, 4], tempos: [{ t: 1920, bpm: 60 }, { t: 3840, bpm: 120, ramp: true }] };
+  near(C.secAt(m, 1920), 2); near(C.secAt(m, 2400), 2 + 4 * Math.log(1.25), 1e-9); near(C.bpmAt(m, 0), 120); near(C.bpmAt(m, 1920), 60); near(C.bpmAt(m, 2880), 90); near(C.bpmAt(m, 5000), 120);
+  /* 60 → 120 へだんだん：4 拍で 60/60·(1/60)… の積分 = 4·ln2 / (120−60) 分 */
+  near(C.secAt(m, 3840), 2 + 4 * Math.LN2 / 60 * 60, 1e-9); near(C.secAt(m, 4800), 2 + 4 * Math.LN2 + 1, 1e-9);
+  for (const t of [0, 100, 1919, 1920, 2500, 3839, 3840, 9999]) near(C.tickAt(m, C.secAt(m, t)), t, 1e-6);
+  near(C.secAt(120, 480), .5); near(C.secAt({ bpm: 120 }, 480), .5); near(C.tickAt({ bpm: 60, tempos: [] }, 1), 480);
+  assert.deepEqual(C.tempoSteps(m, 1900, 2170).map(x => x[0]), [1920, 2040, 2160]);
+  /* 初めのテンポだけを変えても、覚えた表を使い回さない */
+  m.bpm = 60; near(C.secAt(m, 1920), 4);
+});
+test("途中のテンポ：オーディオの長さ・分割・左端", () => {
+  const p = { bpm: 120, sig: [4, 4], tempos: [{ t: 1920, bpm: 60 }], tracks: [] }, c = audio({ start: 960, dur: 3 });
+  near(C.clipLen(c, p), 960 + 960); near(C.clipEnd(c, p), 2880); p.tracks = [{ clips: [c] }]; near(C.songEnd(p), 2880); near(C.compile(p)[0].d, 1920);
+  const [a, b] = C.splitClip(c, 2400, p); near(a.dur, 2); near(b.dur, 1); near(b.off, 2); near(C.clipEnd(b, p), 2880);
+  const d = C.clone(b); C.trimLeft(d, 1920, p); near(d.off, 1); near(d.dur, 2); near(C.clipEnd(d, p), 2880);
+});
+test("途中の拍子：小節の数え方・スナップ・拍", () => {
+  const p = { bpm: 120, sig: [4, 4], sigs: [{ bar: 2, sig: [3, 4] }, { bar: 4, sig: [7, 8] }] };
+  assert.deepEqual([0, 1920, 3840, 5280, 6720, 8400].map(t => C.barOf(p, t).i), [0, 1, 2, 3, 4, 5]);
+  assert.equal(C.barNo(p, 4).t, 6720); assert.equal(C.barNo(p, 5).t, 8400); assert.equal(C.posText(5280 + 480 + 120, p), "4.2.2"); assert.equal(C.posTick(p, 4, 2, 2), 5880);
+  assert.equal(C.snapAt(p, 4700, "bar"), 5280); assert.equal(C.floorAt(p, 5200, "bar"), 3840); assert.equal(C.snapAt(p, 8300, 960), 8400); assert.equal(C.snapAt(p, 7700, 960), 7680); assert.equal(C.snapAt(p, 777, 0), 777);
+  assert.equal(C.barCeil(p, 3841), 3840); assert.equal(C.barCeil(p, 3900), 5280);
+  assert.deepEqual(C.beatsIn(p, 3360, 5281), [[3360, false], [3840, true], [4320, false], [4800, false], [5280, true]]); assert.equal(C.beatsIn(p, 6720, 8400).length, 7);
+  assert.equal(C.posText(1440, [6, 8]), "2.1.1");
+});
+test("途中のテンポと拍子：MIDI で往復", () => {
+  const p = { name: "x", bpm: 100, sig: [4, 4], sigs: [{ bar: 1, sig: [3, 4] }], tempos: [{ t: 960, bpm: 80 }], tracks: [{ type: "midi", name: "a", vol: 0, pan: 0, inst: null, clips: [clip({ len: 4800, notes: [note(0), note(4000)] })] }] };
+  const m = C.parseMidi(C.writeMidi(p).buffer); near(m.bpm, 100, .01); assert.deepEqual(m.sig, [4, 4]); assert.deepEqual(m.sigs, [{ bar: 1, sig: [3, 4] }]); assert.equal(m.tempos.length, 1); assert.equal(m.tempos[0].t, 960); near(m.tempos[0].bpm, 80, .01);
+  /* 途中から書き出すと、そこで効いているものが頭に入る */
+  const q = C.parseMidi(C.writeMidi(p, 1920, 4800).buffer); near(q.bpm, 80, .01); assert.deepEqual(q.sig, [3, 4]); assert.equal(q.tempos.length + q.sigs.length, 0);
+});
+test("オートメーション：間の値と、細かく並べた値", () => {
+  const L = [[480, 0], [960, -60], [960, -6], [1920, -6]]; assert.equal(C.autoAt("vol", L, 0), 0); assert.equal(C.autoAt("vol", L, 960), -6); assert.equal(C.autoAt("vol", L, 5000), -6);
+  /* 音量はフェーダーの位置でまっすぐ */ near(C.dbPos(C.autoAt("vol", L, 720)), C.dbPos(0) / 2, 1e-6); near(C.autoAt("lp", [[0, 200], [100, 20000]], 50), 2000, 1e-6); near(C.autoAt("pan", [[0, -100], [100, 100]], 75), 50);
+  const s = C.autoSteps("vol", L, 400, 1000); assert.deepEqual(s[0], [400, 0]); assert.equal(s.at(-1)[0], 1000); assert.ok(s.some(x => x[0] === 960 && x[1] === -60) && s.some(x => x[0] === 960 && x[1] === -6)); assert.ok(s.every((x, i) => !i || x[0] >= s[i - 1][0]));
+  assert.deepEqual(C.autoSteps("vol", L, 1000, 1900), [[1000, -6], [1900, -6]]);
+});
+test("音声の伸縮：長さ・テンポに付いていく・高さが変わらない", () => {
+  const c = audio({ off: 1, dur: 2, fi: .5 }); C.setStretch(c, 1.5); assert.deepEqual([c.st, c.off, c.dur, c.fi], [1.5, 1.5, 3, .75]); C.setStretch(c, 1); assert.ok(!("st" in c)); near(c.dur, 2);
+  const p = { bpm: 120, sig: [4, 4], tracks: [{ clips: [audio({ dur: 2, sb: 120 })] }] }; assert.equal(C.resync(p), 0); p.bpm = 60; assert.equal(C.resync(p), 1); near(p.tracks[0].clips[0].dur, 4); near(C.clipLen(p.tracks[0].clips[0], p), 1920);
+  const sr = 44100, x = Float32Array.from({ length: sr }, (_, i) => Math.sin(2 * Math.PI * 440 * i / sr) * .5);
+  for (const R of [.6, 1.7]) { const y = C.stretch([x], sr, R)[0]; near(y.length, sr * R, 2); let z = 0, a = 0; const s = Math.round(y.length * .2), e = Math.round(y.length * .8); for (let i = s; i < e; i++) { if (y[i - 1] < 0 && y[i] >= 0) z++; a = Math.max(a, Math.abs(y[i])); } near(z / ((e - s) / sr), 440, 6); near(a, .5, .06); }
+});
