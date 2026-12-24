@@ -1313,6 +1313,8 @@ const hx=document.createElement('canvas').getContext('2d');
 function hitLayer(l,x,y){if(l.lock||l.type==='audio'||!inTime(l)||(!l.on))return false;const m=inv(world(l,S.f));if(!m)return false;const[a,b]=app(m,x,y),g=geo(l,S.f-l.start);if(g.p){if(l.shape.fillOn&&hx.isPointInPath(g.p,a,b))return true;hx.lineWidth=Math.max(g.sw,8/V.z);return hx.isPointInStroke(g.p,a,b)}const p=l.type==='text'?4/V.z:0;return a>=g.b[0]-p&&a<=g.b[0]+g.b[2]+p&&b>=g.b[1]-p&&b<=g.b[1]+g.b[3]+p}
 function pick(x,y){const solo=comp().layers.some(l=>l.solo);return comp().layers.find(l=>l.type!=='adjust'&&(!solo||l.solo)&&hitLayer(l,x,y))}
 const near=(p,x,y,r=8)=>Math.hypot(p[0]-x,p[1]-y)<=(coarse.matches?20:r);
+/* 今つかめる取っ手。レイヤーが今いる場所に重なる位置のキーは数えない（真ん中をつかんだら、前のキーではなくレイヤーを動かし、今の時刻にキーを付ける） */
+const hndAt=(x,y,r)=>[...HND].reverse().find(q=>near(q.p,x,y,r(q))&&!(q.t==='mpk'&&near(app(q.pm,...val(q.l,'tr.pos')),...q.p,8)));
 const tag=(s,x,y)=>{TAG={s,x,y:y+18}};
 const vgrab=(e,o)=>{S.vdrag=false;grab(WK,e,{cur:o.cur,move(...a){S.vdrag=true;o.move(...a);mark('ov')},up(m,ok,ev){S.vdrag=false;GUIDE=TAG=null;if(o.up)o.up(m,ok,ev);else if(m)ok?commit(o.label):revert();mark('ov')}})};
 function aabb(l){const p=boxPts(l,world(l,S.f));const X=p.map(q=>q[0]),Y=p.map(q=>q[1]);return[Math.min(...X),Math.min(...Y),Math.max(...X),Math.max(...Y)]}
@@ -1354,7 +1356,7 @@ WK.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){touches.set(e.
   if(T==='hand')return panDown(e);if(T==='rect'||T==='ellipse')return drawShape(e,T);if(T==='pen')return penDown(e);
   if(T==='text'){e.preventDefault();addLayer('text',{tr:{pos:P(round(x,1),round(y,1))}});setTool('select');focusText();return}
   if(T==='rotate'||T==='anchor'){let l=selected().filter(l=>!l.lock&&l.type!=='audio')[0];if(!l){l=pick(x,y);if(!l){toast('レイヤーを選んでください');return}select(l.id)}return T==='rotate'?rotDown(e,l):anchorDown(e,l)}
-  const q=[...HND].reverse().find(q=>near(q.p,sx,sy,q.t==='sc'||q.t==='v'?7:8));
+  const q=hndAt(sx,sy,q=>q.t==='sc'||q.t==='v'?7:8);
   if(q){if(q.t==='rot')return rotDown(e,q.l);if(q.t==='sc')return scaleDown(e,q);if(q.t==='v'||q.t==='vh')return vertDown(e,q);const im=inv(q.pm),v0=q.t==='mpk'?[...q.k.v]:[...q.k[q.s]];if(!im)return;if(q.t==='mpk'){S.ksel.clear();S.ksel.set(q.k,{lid:q.l.id,pid:'tr.pos'});reselect()}
     return vgrab(e,{label:q.t==='mpk'?'位置のキー':'モーションパス',move(dx,dy,ev){dx/=V.z;dy/=V.z;const a=[im[0]*V.z*dx+im[2]*V.z*dy,im[1]*V.z*dx+im[3]*V.z*dy],n=[round(v0[0]+a[0]),round(v0[1]+a[1])];if(q.t==='mpk')q.k.v=n;else{q.k[q.s]=n;const z=q.s==='so'?'si':'so';if(q.k[z]&&!ev.altKey){const L=Math.hypot(...q.k[z]),k=Math.hypot(...n)||1;q.k[z]=n.map(w=>round(-w/k*L))}}touch()}})}
   if(S.edit){const l=layer(S.edit.lid);if(!hitLayer(l,x,y)){S.vsel.clear();const k=pick(x,y);if(k&&k.id!==l.id)select(k.id);else if(!k)setEdit(null);mark('ov');return}S.vsel.clear();mark('ov')}
@@ -1362,7 +1364,7 @@ WK.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){touches.set(e.
   const base=add?new Set(S.sel):new Set;vgrab(e,{move(dx,dy){S.marq=[Math.min(sx,sx+dx),Math.min(sy,sy+dy),Math.abs(dx),Math.abs(dy)];const[a,b]=s2c(S.marq[0],S.marq[1]),[c,d]=s2c(S.marq[0]+S.marq[2],S.marq[1]+S.marq[3]);S.sel=new Set(base);for(const l of comp().layers)if(!l.lock&&l.type!=='audio'&&l.type!=='adjust'&&l.on&&inTime(l)){const q=aabb(l);if(q[0]<c&&q[2]>a&&q[1]<d&&q[3]>b)S.sel.add(l.id)}},up(m){S.marq=null;if(!m&&!add)S.sel.clear();S.ksel.clear();S.psel.clear();reselect()}})});
 WK.addEventListener('pointermove',e=>{if(touches.has(e.pointerId)){touches.set(e.pointerId,[e.clientX,e.clientY]);if(pinch&&touches.size===2){const[a,b]=[...touches.values()],r=WK.getBoundingClientRect(),d=Math.hypot(a[0]-b[0],a[1]-b[1]),m=[(a[0]+b[0])/2,(a[1]+b[1])/2],z=clamp(pinch.z*d/pinch.d,.02,32),cx=(pinch.m[0]-r.left-pinch.x)/pinch.z,cy=(pinch.m[1]-r.top-pinch.y)/pinch.z;V.z=z;V.x=m[0]-r.left-cx*z;V.y=m[1]-r.top-cy*z;V.fit=false;placeCv();mark('prev','ov');return}}
   const[sx,sy]=wpos(e),[x,y]=s2c(sx,sy);$('#vpos').textContent=`X ${Math.round(x)}  Y ${Math.round(y)}`;if(S.pen&&!e.buttons){S.pen.hov=[x,y];mark('ov')}
-  if(S.tool==='select'&&!e.buttons){const q=[...HND].reverse().find(q=>near(q.p,sx,sy,7));WK.style.cursor=q?q.t==='rot'?'grab':q.t==='sc'?scCursor(q):'pointer':'default'}});
+  if(S.tool==='select'&&!e.buttons){const q=hndAt(sx,sy,()=>7);WK.style.cursor=q?q.t==='rot'?'grab':q.t==='sc'?scCursor(q):'pointer':'default'}});
 function scCursor(q){const p=HND.filter(z=>z.t==='sc').map(z=>z.p),c=[(p[0][0]+p[4][0])/2,(p[0][1]+p[4][1])/2],a=(Math.atan2(q.p[1]-c[1],q.p[0]-c[0])*180/Math.PI+360)%180;return a<22.5||a>157.5?'ew-resize':a<67.5?'nwse-resize':a<112.5?'ns-resize':'nesw-resize'}
 for(const t of['pointerup','pointercancel'])addEventListener(t,e=>{touches.delete(e.pointerId);if(touches.size<2)pinch=null});
 WK.addEventListener('dblclick',e=>{if(S.tool==='pen'){if(S.pen){S.pen.v.length-=S.pen.v.length>6?6:0;endPen(false)}return}if(S.tool!=='select')return;const l=pick(...s2c(...wpos(e)));if(!l)return;if(l.type==='text')focusText();else if(l.shape?.kind==='path')setEdit({lid:l.id,pid:'shape.path'})});
@@ -1487,7 +1489,7 @@ async function importFiles(files,at){const ok=[],bad=[];for(const f of files){co
   if(ok.length){if(at)for(const m of ok)comp().layers.unshift(mediaLayer(m.id));if(at)S.sel=new Set(comp().layers.slice(0,ok.length).map(l=>l.id));commit(ok.length>1?`素材を ${ok.length} 件読み込み`:ok[0].name+'を読み込み');navigator.storage?.persist?.().catch(()=>{})}
   if(bad.length)toast(`${bad[0]}${bad.length>1?` ほか ${bad.length-1} 件`:''} を読み込めませんでした（対応していない形式か、壊れています）`,true);else if(ok.length&&!at)toast(`素材を ${ok.length} 件読み込みました`);return ok}
 function dropAsset(id){const n=S.p.comps.reduce((a,c)=>a+c.layers.filter(l=>l.asset===id).length,0),a=asset(id);for(const c of S.p.comps){dropLayers(new Set(c.layers.filter(l=>l.asset===id).map(l=>l.id)),c);for(const l of c.layers)l.fx=l.fx.filter(e=>!(e.type==='lut'&&e.o.src===id))}S.p.assets=S.p.assets.filter(x=>x.id!==id);fixSel();commit(a.name+'を外す');if(n)toast(`使っていた ${n} 個のレイヤーも外しました`)}
-function replaceAsset(a){ask({accept:{image:'image/*,.svg',video:'video/*,.mov',audio:'audio/*'}[a.kind]},async([f])=>{if(!f)return;if(kindOf(f)!==a.kind){toast(`${TYPES[a.kind][0]}のファイルを選んでください`);return}const m={...a,name:f.name,mime:f.type,size:f.size};try{await loadAsset(m,f);await DB.put('assets',{id:a.id,blob:f,t:Date.now()}).catch(()=>{});Object.assign(asset(a.id),m);inspKey='';commit('素材を差し替え')}catch(e){toast(f.name+' を読み込めませんでした',true)}})}
+function replaceAsset(a){ask({accept:{image:'image/*,.svg',video:'video/*,.mov',audio:'audio/*'}[a.kind]},async([f])=>{if(!f)return;if(kindOf(f)!==a.kind){toast(`${TYPES[a.kind][0]}のファイルを選んでください`);return}const pid=S.p.id,m={...a,id:uid(),name:f.name,mime:f.type,size:f.size};try{await loadAsset(m,f);if(S.p?.id!==pid||!asset(a.id))return;await DB.put('assets',{id:m.id,blob:f,t:Date.now()}).catch(()=>{Save.bad=true;state('保存されません',true)});putAsset(asset(a.id),m);inspKey='';commit('素材を差し替え')}catch(e){toast(f.name+' を読み込めませんでした',true)}})}
 function ask({accept,multiple},cb){const i=h('input',{type:'file',accept,multiple});i.addEventListener('change',()=>cb([...i.files]));i.click()}
 const pickFiles=(accept,one)=>ask({accept,multiple:!one},fs=>fs.length&&receive(fs));
 /* 落とした・選んだファイル。作品ファイルなら開き、素材なら読み込む */
@@ -1648,10 +1650,11 @@ async function receiveItem(it){if(it.scene)return receiveScene(it);const pid=S.p
   else await swapAsset(old,m,n);
   await Save.now();return true}
 /* 素材 old を m に入れ替える。中身は別の ID で置くので、取り消しや複製した作品では前の素材が使われる */
-async function swapAsset(old,m,n){stop();const base=s=>s.replace(/\.[^.]+$/,'');S.p.assets[S.p.assets.indexOf(old)]=m;
+function putAsset(old,m){const base=s=>s.replace(/\.[^.]+$/,'');S.p.assets[S.p.assets.indexOf(old)]=m;
   for(const c of S.p.comps)for(const l of c.layers)for(const e of l.fx)if(e.type==='lut'&&e.o.src===old.id)e.o.src=m.id;
-  for(const c of S.p.comps)for(const l of c.layers)if(l.asset===old.id){l.asset=m.id;if(l.name===base(old.name))l.name=base(m.name);if(m.dur&&(l.type==='audio'||l.type==='video')){const end=d=>l.start+Math.max(1,Math.floor(d*c.fps+1e-6)),full=l.out>=end(old.dur);l.out=Math.max(l.in+1,full?end(m.dur):Math.min(l.out,end(m.dur)))}}
-  inspKey='';commit('素材の更新');const k=m.link.key,b=RT.get(m.id).music?beatCount(k):0;
+  for(const c of S.p.comps)for(const l of c.layers)if(l.asset===old.id){l.asset=m.id;if(l.name===base(old.name))l.name=base(m.name);if(m.audio&&(l.type==='audio'||l.type==='video'))l.audio??={vol:P(0)};
+    /* 中心を軸にしていたら、新しい大きさの中心に合わせる */const ap=l.tr.ap;if(m.w&&!ap.k&&ap.v[0]===old.w/2&&ap.v[1]===old.h/2)ap.v=[m.w/2,m.h/2];if(m.dur&&(l.type==='audio'||l.type==='video')){const end=d=>l.start+Math.max(1,Math.floor(d*c.fps+1e-6)),full=l.out>=end(old.dur);l.out=Math.max(l.in+1,full?end(m.dur):Math.min(l.out,end(m.dur)))}}}
+async function swapAsset(old,m,n){stop();putAsset(old,m);inspKey='';commit('素材の更新');const k=m.link.key,b=RT.get(m.id).music?beatCount(k):0;
   if(b)await askRedo(k,n,m.link.docName,b);else toast(`${n}「${m.link.docName}」の内容に差し替えました`)}
 /* ---------- atelia のアートボードと ScoreNoter の楽譜を、レイヤーに分けて受け取る ----------
    scene.layers は手前から順。届いたときの形を l.src = { id, d } に覚え、直して戻ってきたら、元のアプリで変わったところだけを反映する。
