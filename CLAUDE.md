@@ -20,7 +20,7 @@
 
 ## アプリどうしの受け渡し（`applink.js`）
 
-Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードは、レイヤーに分けて Moxion に送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
+Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードは、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
 
 - `applink.js` を消したり動かしたりしない。ただし、読み込めなくても各アプリが単独で動く形を保つ（`window.AppLink?.ok` を見て、なければメニューも出さない）。
 - 渡すものは IndexedDB `apps-link` の `items` に置き、BroadcastChannel `apps-link` で開いているタブに知らせる。受け取ったら消す。受け取られないものは 30 日で消える。
@@ -28,17 +28,21 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 
 | kind | 向き | 中身 |
 |---|---|---|
-| `media` | 送る側 → moviedit・Moxion（`to`） | 新しい素材。`file` と `from: { app, doc, docName, sub, opts }`。曲には `music` も付く |
+| `media` | 送る側 → moviedit・Moxion・Melodix・ScoreNoter（`to`） | 新しい素材。`file` と `from: { app, doc, docName, sub, opts }`。曲には `music` も付く |
 | `edit` | 受けた側 → 元のアプリ | 編集の依頼。`doc`・`sub`・`opts` と戻り先 `back`（`app`・`project`・`media`）。URL は `(アプリ)/?link=(id)` |
 | `update` | 元のアプリ → 依頼した側 | 直した中身。`project` と `media` の素材を入れ替える |
 
 - `doc` は元のアプリの作品の ID、`sub` はその中の 1 枚（Moxion のコンポジション、atelia のアートボード）、`opts` は送ったときの設定。戻すときは同じ `opts` で書き出す。
 - atelia → Moxion は、1 つの `file` の代わりに `scene`（大きさ・背景・レイヤーの一覧）と `files`（画像。名前は中身のハッシュ）を渡す。形は `atelia/index.html` の `moxionPlan`、読む側は `moxion/index.html` の `receiveScene`。片方を変えたら、もう片方も合わせる。
+- ScoreNoter ⇄ Melodix は、`file` の代わりに `score`（パートごとの音符）を渡す: `{ name, bpm, sig, key: ♯の数か null, len, parts: [{ id, name, prog, vol, notes: [[元の印, 位置, 長さ, 高さ, 強さ]] }], info }`。位置と長さは 4 分音符 = 480。使う前に `AppLink.score()` で形を確かめる。`info` は、渡せなかったものを利用者に知らせるために使う。
+  - 作る側は `scorenoter/src/35-song.js` の `scoreToSong` と、`melodix/index.html` の `scoreOf`。受けた側は最後に届いた `score` を `base` として作品に持ち、直して戻ってきたら `base` と比べて違うところだけを反映する（Melodix は `mergeScore` で音ごと、ScoreNoter は `mergeSong` で小節ごと）。形を変えたら、両方とテストを合わせる。
+  - 新しく届いた `score` は、起動画面から新しい作品として受け取れる。URL は `(アプリ)/?take=(id)`。開いている作品に足せないアプリ（ScoreNoter）は、`current()` で `solo: true` を返す。
 - まだ作品がない相手に頼むときは、`edit` の `doc` を空にして `key`（合言葉）を渡す。受けた側の `open` は、同じ `key` の作品があれば続け、なければ作り、`{ doc }` を返す。戻るときの `back.media` も同じ `key` にする。
 - moviedit → Melodix の `edit` には、見本の動画 `file` と `video: { name, dur, w, h, marks: [{ t: ミリ秒, name }] }` が付く。受け取ったあと `file` は置き場から消す。
 - `music` は曲の拍と音の時刻: `{ bpm, sig, dur, lines: [{ id, name, t: [ミリ秒], v: [強さ 1〜100] }] }`。`id` は `bar`（小節の頭）・`beat`（拍）・`pad:36`（打楽器。GM の番号）・`tr:(トラックの ID)`。曲を直しても同じ音は同じ `id` になる。使う前に `AppLink.music()` で形を確かめる。
 - `applink.js` の文は moviedit 向けに書き、ほかの送り先では `WORDS` で用語（素材ビン → 素材、プロジェクト → 作品）を置き換える。
-- 送る側を増やすときは、`AppLink.init` に `current`・`check`・`options`・`render`・`save`・`open` を渡し、`applink.js` の `NAMES` に足す。
+- 送る側を増やすときは、`AppLink.init` に `current`・`check`・`options`・`render`・`save`・`open` を渡し（受ける側は `canTake`・`receive`・`changed` も）、`applink.js` の `NAMES` に足す。新しい渡し方を足すときは、`applink.js` の `TEXT` に文も足す。
+- 受け取りの後片づけは、作品そのものを保存できたあとにする。`receive` が `false` を返すと、届いたものは残る。見本の画像づくりなど、遅れることのある処理は待たない。
 - `opts` はプロジェクトファイルから来ることもあるので、使う側で決まった値だけを受け付ける。
 - atelia の画面に出る文を足したら、`atelia/index.html` の英語の辞書にも足す。
 

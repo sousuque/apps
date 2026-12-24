@@ -23,6 +23,7 @@
 - 約 40 種の楽器、移調楽器、総譜とパート譜
 - 再生（追従するカーソル、くり返し、メトロノーム、ミュート・ソロ・音量、速さ）
 - 読み込み: `.scorenoter`・MusicXML（`.mxl` も）・MIDI
+- [Melodix](https://apps.sousuque.com/melodix/) との行き来: 楽譜を Melodix の音色で鳴らして音声に書き出す。Melodix で打ち込んだ曲を楽譜にする
 
 TAB 譜・ドラム譜・リアルタイム入力は、まだありません。範囲と決めごとは [SPEC.md](SPEC.md) にあります。
 

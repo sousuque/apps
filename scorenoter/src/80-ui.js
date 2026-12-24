@@ -20,7 +20,7 @@ function applyTheme(t){if(t){theme=t;LS.set("theme",t)}if(theme==="auto")documen
 $$("[data-theme-toggle]").forEach(b=>b.addEventListener("click",()=>applyTheme(THEMES[(THEMES.indexOf(theme)+1)%3])));matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>applyTheme());applyTheme();
 
 /* ---------- お知らせ ---------- */
-function toast(msg,err){const t=el("div",{class:"toast"+(err?" err":"")},msg);$("#toasts").append(t);setTimeout(()=>t.remove(),err?6000:2600)}
+function toast(msg,err){const t=el("div",{class:"toast"+(err?" err":"")},msg);$("#toasts").append(t);setTimeout(()=>t.remove(),Math.max(err?6000:2600,msg.length*90))}
 
 /* ---------- キーの割り当て。画面の案内は、操作の名前から今のキーを引いて出す ---------- */
 const KB={set:LS.get("keys","flat"),mode:"modeNote"};if(!KEYMAPS[KB.set])KB.set="flat";const kbd=c=>c?keyTxt(keyFor(KB.set,c)):"";

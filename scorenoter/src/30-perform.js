@@ -111,10 +111,14 @@ function midiToScore(buf,name){
   const avg=t=>t.notes.reduce((a,n)=>a+n.m,0)/t.notes.length,keys=t=>INST[instOfProg(t.prog)].clefs.length===2,P=[];
   for(let i=0;i<trk.length;i++){const a=trk[i],b=trk[i+1];if(b&&keys(a)&&instOfProg(a.prog)===instOfProg(b.prog)&&avg(a)>avg(b)+5){P.push({...a,staves:[a.notes,b.notes]});i++}
     else if(keys(a))P.push({...a,staves:[a.notes.filter(n=>n.m>=60),a.notes.filter(n=>n.m<60)]});else P.push({...a,staves:[a.notes]})}
-  const all=trk.flatMap(t=>t.notes),end=Math.max(...all.map(n=>n.e)),tsAt=t=>{let r={n:4,d:4};for(const x of R.ts)if(x.t<=t+1&&DURS.includes(x.d)&&x.d>1&&x.n>0&&x.n<17)r={n:x.n,d:x.d};return r};
+  return{S:notesToScore(R,P.map(p=>({inst:instOfProg(p.prog),name:p.name.length<24&&trk.length>1?p.name:"",staves:p.staves})),name),skipped};
+}
+/* 音の並び → 楽譜。拍ごとに 16 分か 3 連符の 8 分に寄せ、1 段を 1 声部にまとめる。P = [{inst, name, staves:[音の並び]}]、len は曲の長さ（音の終わりより長いとき） */
+function notesToScore(R,P,name,len=0){
+  const all=P.flatMap(p=>p.staves.flat()),end=all.reduce((a,n)=>Math.max(a,n.e),len),tsAt=t=>{let r={n:4,d:4};for(const x of R.ts)if(x.t<=t+1&&DURS.includes(x.d)&&x.d>1&&x.n>0&&x.n<17)r={n:x.n,d:x.d};return r};
   const keyAt=t=>{let r=null;for(const x of R.key)if(x.t<=t+1&&Math.abs(x.k)<8)r=x.k;return r==null?gk:r},gk=guessKey(all);
-  const S=newScore({title:R.tracks[0]&&P.length===1?"":"",insts:P.map(p=>instOfProg(p.prog)),bars:1});S.title=name||"";S.measures=[];
-  P.forEach((p,i)=>{if(p.name&&p.name.length<24&&trk.length>1)S.parts[i].name=p.name});
+  const S=newScore({insts:P.map(p=>p.inst),bars:1});S.title=name||"";S.measures=[];
+  P.forEach((p,i)=>{if(p.name)S.parts[i].name=p.name});
   let T=0,pt="",pk=null,pb=0;while(T<end-1||!S.measures.length){const ts=tsAt(T),cap=WHOLE*ts.n/ts.d,m=emptyMeasure(S);if(ts.n+"/"+ts.d!==pt){pt=ts.n+"/"+ts.d;m.ts=ts}const k=keyAt(T);if(k!==pk){pk=k;m.key=k}
     let b=null;for(const x of R.tempo)if(x.t<=T+1)b=x;if(!b)b=R.tempo.find(x=>x.t<T+cap);const q=Math.round(b?b.bpm:120);if(q!==pb&&(S.measures.length===0||Math.abs(q-pb)>=3)){pb=q;const c=isCompound(ts)&&ts.d===8;m.tempo={bpm:clamp(Math.round(c?q*2/3:q),10,400),d:4,dots:c?1:0,txt:""}}
     S.measures.push(m);T+=cap;if(S.measures.length>2000)break}
@@ -130,5 +134,5 @@ function midiToScore(buf,name){
     on.forEach((q,i)=>{const b=Math.floor(q/PPQ+1e-6);if(tri(b)){if(done.has(b))return;done.add(b);const tu={i:0,n:3,m:2,d:8},ev=[0,1,2].map(k=>{const L=by.get(b*PPQ+k*TR);return L?{d:8,tu,...chord(L,q)}:{d:8,tu,r:1}});putTuplet(S,pi,si,0,b*PPQ,ev);return}
       const L=by.get(q),len=Math.max(...L.map(n=>n.e-n.t));let stop=on[i+1]!=null?on[i+1]:lim;const nb=Math.floor(stop/PPQ+1e-6);if(stop<lim&&tri(nb))stop=nb*PPQ;stop=Math.floor(stop/G)*G;
       let e=q+Math.max(G,Math.ceil(len/G-.35)*G);const up=Math.ceil((q+len)/PPQ-1e-6)*PPQ;if(len/(up-q)>.88)e=up;if(stop-e<=G&&stop>q)e=stop;e=Math.min(e,stop);if(e>q)putLong(S,at,pi,si,0,q,e-q,chord(L,q))})}));
-  S.nid+=1;return{S,skipped};
+  S.nid+=1;return S;
 }

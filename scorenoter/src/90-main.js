@@ -116,7 +116,7 @@ function barSec(b,top){
 }
 const L0=()=>!!E.bar||E.input;
 function layoutSec(L){const ids=L.map(o=>o.e.id),set=(l,k,v)=>edit(l,S=>eachEvent(S,ids,e=>{if(!e.n)return;if(v)e[k]=v;else delete e[k]}));return section("i-lay","レイアウト","Layout",[sub("棒の向き"),chips([["","自動"],["up","上"],["down","下"]],one(L,o=>o.e.stem||""),v=>set("棒の向き","stem",v)),sub("連桁"),chips([["","自動"],["break","前と切る"],["join","前とつなぐ"]],one(L,o=>o.e.bm||""),v=>set("連桁","bm",v))],{open:false,mod:L.some(o=>o.e.stem||o.e.bm)})}
-function songSec(){const S=E.S,f=(k,l,ph)=>fl(l,tf(S[k],v=>edit(l,S=>{S[k]=v.trim()}),{"aria-label":l,placeholder:ph||null}));return section("i-song","曲","Song",[f("title","曲名","無題"),f("subtitle","副題"),f("composer","作曲者"),f("lyricist","作詞者")])}
+function songSec(){const S=E.S,f=(k,l,ph)=>fl(l,tf(S[k],v=>edit(l,S=>{S[k]=v.trim()}),{"aria-label":l,placeholder:ph||null}));return section("i-song","曲","Song",[f("title","曲名","無題"),f("subtitle","副題"),f("composer","作曲者"),f("lyricist","作詞者"),linkName()?[el("p",{class:"hint",style:"margin-top:12px"},`${linkName()}「${S.link.docName||"無題"}」から作った楽譜です。`),el("div",{class:"acts-l"},link(`${linkName()} で直す`,editSource))]:null])}
 function pageSec(){const O=E.S.layout,D=LAYOUT0,set=(l,k,v)=>edit(l,S=>{S.layout[k]=v}),mod=Object.keys(D).some(k=>O[k]!==D[k]),sl=(l,k,o)=>slider(l,O[k],{...o,def:D[k],fn:(v,f)=>{E.S.layout[k]=v;f?commit(l):relayout()}});
   return section("i-page","ページ","Page",[el("div",{class:"g2",style:"gap:14px 16px"},fl("用紙",sel(Object.keys(PAGES).map(k=>[k,k]),O.page,v=>set("用紙","page",v))),fl("書体",sel([["mincho","明朝"],["gothic","ゴシック"]],O.font,v=>set("書体","font",v)))),el("div",{style:"margin-top:12px"},chips([[0,"縦"],[1,"横"]],O.land?1:0,v=>set("用紙の向き","land",v))),
     el("div",{style:"margin-top:10px"},sl("五線の高さ","staff",{min:4,max:12,step:.5,fmt:v=>v+" mm"}),sl("余白","margin",{min:5,max:35,fmt:v=>v+" mm"}),sl("音符の間隔","density",{min:.7,max:1.8,step:.05,fmt:v=>Math.round(v*100)+"%"}),sl("組段の間隔","sysGap",{min:6,max:24,step:.5}),sl("段の間隔","staffGap",{min:4,max:16,step:.5})),
@@ -124,8 +124,8 @@ function pageSec(){const O=E.S.layout,D=LAYOUT0,set=(l,k,v)=>edit(l,S=>{S.layout
 function refresh(){if(!E.S)return;refreshBar();refreshStatus();refreshLeft();refreshRight();const d=$("#dname");if(document.activeElement!==d)d.value=E.S.title;document.title=(E.S.title||"無題")+" — ScoreNoter"}
 
 /* ---------- メニュー ---------- */
-const Link=window.AppLink?.ok?window.AppLink:null;
-const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],["書き出し…","export",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()]]:[]),["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
+const Link=window.AppLink?.ok?window.AppLink:null,linkName=()=>{const L=E.S&&E.S.link;return Link&&L&&Link.isApp(L.app)?Link.NAMES[L.app]:""};
+const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],["書き出し…","export",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()],["Melodix に送る…","",()=>Link.send("melodix")],...(linkName()?[[`元の曲を ${linkName()} で直す`,"",editSource]]:[])]:[]),["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
 ["編集",()=>[["取り消し"+(E.hp?"："+E.hist[E.hp].label:""),"undo",undo,{off:!E.hp}],["やり直し"+(E.hist[E.hp+1]?"："+E.hist[E.hp+1].label:""),"redo",redo,{off:!E.hist[E.hp+1]}],"-",...clipItems(),"-",["すべてを選択","selAll",selAll],["移調…","transpose",transposeDlg,{off:!E.sel.length}],["連符","",null,{sub:tupletMenu()}]]],
 ["追加",()=>{const o={off:!E.sel.length};return[["入力","input",()=>setInput(!E.input),{on:E.input}],"-",["スラー","slur",()=>doSpan("slur","スラー"),o],["クレッシェンド","cresc",()=>doSpan("cresc","クレッシェンド"),o],["デクレッシェンド","dim",()=>doSpan("dim","デクレッシェンド"),o],["タイ","tie",doTie,o],"-",["歌詞","ly",()=>startText("ly"),o],["歌詞をまとめて流し込む…","",pourDialog,o],["コードネーム","ch",()=>startText("ch"),o],["文字","tx",()=>startText("tx"),o],"-",["小節","",null,{sub:barItems()}],["パート…","addPart",addPartDlg]]}],
 ["表示",()=>[["ページ","",()=>setView({view:"page"}),{on:E.view==="page"}],["横に流す","scrollView",()=>setView({view:"scroll"}),{on:E.view==="scroll"}],"-",["実音で表示","",()=>setView({concert:!E.concert}),{on:E.concert}],["表示するパート","",null,{sub:[["総譜","",()=>setView({part:null}),{on:E.part==null}],"-",...E.S.parts.map((p,i)=>[p.name,"",()=>setView({part:i,sel:[]}),{on:E.part===i}])]}],"-",["拡大","zoomIn",()=>setZoom(E.zoom*1.2)],["縮小","zoomOut",()=>setZoom(E.zoom/1.2)],["幅に合わせる","fit",fitZoom],["100%","zoom100",()=>setZoom(1)],"-",["パネルを隠す","panels",togglePanels,{on:$("#ed").classList.contains("bare")}],["入力した音を鳴らす","",()=>{E.sound=!E.sound;LS.set("sound",E.sound)},{on:E.sound}],["MIDI キーボードを使う","",toggleMidi,{on:!!midi}]]],
@@ -225,11 +225,12 @@ let saveT=0,dirty=false,saving=null;const setState=(t,err)=>{const s=$("#sstate"
 function saveSoon(){dirty=true;setState("保存中…");clearTimeout(saveT);saveT=setTimeout(()=>drag?saveSoon():saveNow(),1500)}
 async function thumb(S){try{const L=layoutScore(S,{concert:false});return await pagePNG(L.pages[0],S.layout.font,62,true)}catch(e){return null}}
 /* 楽譜を先に書き、見本の画像は後から足す。前の保存が終わるまで次は待つ（順番が入れ替わらないように） */
-let saveNo=0;
+let saveNo=0,stored=Promise.resolve(true);   /* stored：楽譜そのものを書き終えたか（見本の画像は待たない）。書けなければ false */
+const storeNow=()=>{dirty=true;saveNow();return stored};
 function saveNow(){
-  if(!dirty||!E.S)return saving;clearTimeout(saveT);dirty=false;const no=++saveNo,data=JSON.parse(JSON.stringify(E.S)),meta={id:E.id,name:data.title,at:Date.now(),parts:data.parts.length,bars:data.measures.length};
-  return saving=(saving||Promise.resolve()).then(async()=>{try{const old=await DB.meta(meta.id);meta.thumb=old&&old.thumb||null;await DB.put(meta,data);if(!dirty&&no===saveNo)setState("保存済み");if(no===saveNo){meta.thumb=await thumb(data);if(no===saveNo||!E.S)await DB.put(meta)}}
-    catch(e){console.error(e);if(!saveNow.told){saveNow.told=true;toast("自動保存に失敗しました（ファイル > 保存 で、ファイルに残してください）",true)}setState("保存されません",true)}});
+  if(!dirty||!E.S)return saving;clearTimeout(saveT);dirty=false;let wrote;stored=new Promise(r=>wrote=r);const no=++saveNo,data=JSON.parse(JSON.stringify(E.S)),meta={id:E.id,name:data.title,at:Date.now(),parts:data.parts.length,bars:data.measures.length};
+  return saving=(saving||Promise.resolve()).then(async()=>{try{const old=await DB.meta(meta.id);meta.thumb=old&&old.thumb||null;await DB.put(meta,data);wrote(true);if(!dirty&&no===saveNo)setState("保存済み");if(no===saveNo){meta.thumb=await thumb(data);if(no===saveNo||!E.S)await DB.put(meta)}}
+    catch(e){wrote(false);console.error(e);if(!saveNow.told){saveNow.told=true;toast("自動保存に失敗しました（ファイル > 保存 で、ファイルに残してください）",true)}setState("保存されません",true)}});
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&dirty)saveNow()});addEventListener("pagehide",()=>{if(dirty)saveNow()});
 function saveFile(){closeInline(true);download(new Blob([JSON.stringify({app:"scorenoter",...E.S})],{type:"application/json"}),fileName(E.S.title)+".scorenoter");toast("ファイルに保存しました")}
@@ -237,7 +238,7 @@ function saveFile(){closeInline(true);download(new Blob([JSON.stringify({app:"sc
 /* ---------- 開く ---------- */
 function openScore(S,id){
   stopPlay(true);E.S=S;E.id=id||"s"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);Object.assign(E,{sel:[],input:false,part:null,concert:false,bar:null,last:null,resume:0,cur:{mi:0,pi:0,si:0,vi:0,t:0},voice:0,anchor:null});$("#ed").classList.remove("input");E.ix=buildIndex(S);E.hist=[snap("開いたとき")];E.hp=0;leftKey="";
-  $("#home").hidden=true;$("#ed").hidden=false;scrollTo(0,0);for(const p of pageEls){io.unobserve(p.box);p.box.remove()}pageEls=[];seen=new Set();relayout();refresh();work.scrollTop=0;work.scrollLeft=0;if(work.clientWidth<700)fitZoom();if(id)setState("保存済み");else saveSoon();work.focus({preventScroll:true});if(!LS.get("toured",false)&&innerWidth>1023)setTimeout(tour,400);
+  $("#home").hidden=true;$("#ed").hidden=false;scrollTo(0,0);for(const p of pageEls){io.unobserve(p.box);p.box.remove()}pageEls=[];seen=new Set();relayout();refresh();work.scrollTop=0;work.scrollLeft=0;if(work.clientWidth<700)fitZoom();if(id)setState("保存済み");else saveSoon();work.focus({preventScroll:true});if(!LS.get("toured",false)&&innerWidth>1023)setTimeout(tour,400);Link?.drain();
 }
 async function goHome(){closeInline(true);stopPlay(true);if(dirty)await saveNow();await saving;E.S=null;$("#ed").hidden=true;$("#home").hidden=false;document.title="ScoreNoter";scrollTo(0,0);drawRecent()}
 const openFile=()=>{$("#fileIn").value="";$("#fileIn").click()};$("#fileIn").addEventListener("change",e=>{const f=e.target.files[0];if(f)loadFile(f)});
@@ -253,7 +254,7 @@ addEventListener("drop",e=>{if(!hasFile(e))return;e.preventDefault();dragN=0;$("
 /* ---------- 起動画面 ---------- */
 const dt=t=>{const d=new Date(t),z=n=>String(n).padStart(2,"0");return`${d.getFullYear()}.${z(d.getMonth()+1)}.${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`};let urls=[];
 async function drawRecent(){
-  const R=$("#hRecent");let L;try{L=(await DB.list()).sort((a,b)=>b.at-a.at)}catch(e){R.replaceChildren(el("p",{class:"note",style:"margin:0"},"この環境では楽譜を端末に保存できません。ファイルに保存してください。"));return}urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  drawInbox();const R=$("#hRecent");let L;try{L=(await DB.list()).sort((a,b)=>b.at-a.at)}catch(e){R.replaceChildren(el("p",{class:"note",style:"margin:0"},"この環境では楽譜を端末に保存できません。ファイルに保存してください。"));return}urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
   if(!L.length){R.replaceChildren(el("p",{class:"note",style:"margin:0"},"まだ楽譜はありません。作った楽譜は自動で保存され、ここに並びます。"));$("#hUsage").textContent="";return}
   const open=async id=>{try{const d=await DB.get(id);openScore(checkScore(d.S),id)}catch(e){console.error(e);toast("この楽譜を開けませんでした（保存されたデータを読めません）",true)}},copyS=async m=>{try{const d=await DB.get(m.id);const n={...m,id:"s"+Date.now().toString(36),name:(m.name||"無題")+" のコピー",at:Date.now()};d.S.title=n.name;await DB.put(n,d.S);drawRecent()}catch(e){toast("複製できませんでした（保存領域を確認してください）",true)}};
   R.replaceChildren(el("div",{class:"rcs"},L.map(m=>{const u=m.thumb?URL.createObjectURL(m.thumb):null;u&&urls.push(u);const nm=m.name||"無題";return el("div",{class:"rc"},u?el("img",{class:"th",src:u,alt:"",onclick:()=>open(m.id)}):el("span",{class:"th"}),el("div",null,el("button",{class:"nm",type:"button",onclick:()=>open(m.id)},nm),el("small",null,`${m.parts} パート · ${m.bars} 小節 · ${dt(m.at)}`)),el("div",{class:"acts"},link("複製",()=>copyS(m)),
@@ -272,15 +273,44 @@ function tour(){
 addEventListener("resize",()=>{if(E.S&&IN)closeInline(true)});
 /* 書体が届いたら、文字の幅を測り直す */
 if(document.fonts)document.fonts.ready.then(()=>{if(E.S&&E.S.layout.font==="gothic")relayout()});
+/* ---------- ほかのアプリとの受け渡し（../applink.js） ---------- */
+/* 元の曲を、作ったアプリで開いて直す */
+async function editSource(){if(PL.on)stopPlay();closeInline(true);const{app,doc,sub,opts,key}=E.S.link,n=linkName();await storeNow();const r=await Link.edit({app,doc,sub,opts,back:{app:"scorenoter",project:E.id,name:E.S.title||"無題",media:key}});
+  if(r==="tab")toast(`${n} でこの曲を開いているタブがあります。そのタブに切り替えて直してください`);else if(r==="blocked")toast("新しいタブを開けませんでした。ブラウザのポップアップの設定を確認してください",true);else if(r==="bad")toast("元のアプリが分からないため開けません",true)}
+/* Melodix の曲を受け取る。新しく届いたものは新しい楽譜にし、直して戻ってきたものは変わった小節だけを替える */
+async function receiveSong(it){
+  const now=Link.score(it.score),n=Link.NAMES[it.from.app]||"",nm=it.from.docName;if(!now){toast(`${n}「${nm}」を読み込めませんでした`,true);return true}
+  const I=now.info,out=[I.drum&&"ドラム",I.audio&&"オーディオ"].filter(Boolean).join("と"),L={key:String(it.media||it.id),app:it.from.app,doc:it.from.doc,docName:nm,sub:it.from.sub,opts:it.from.opts,base:now};
+  if(it.kind!=="update"){const S=songToScore(now);S.link={...L,k:S.measures[0].key};if(E.S)await goHome();openScore(S);const ok=await storeNow();toast(`${n}「${nm}」を ${S.parts.length} パート・${S.measures.length} 小節の楽譜にしました${out?`。${out}のトラックは入っていません`:""}`);return ok}
+  if(!E.S||E.id!==it.project)return false;if(!E.S.link||E.S.link.key!==it.media){toast(`${n}「${nm}」を反映する相手が、この楽譜にありません`,true);return true}
+  closeInline(true);let r=null;const was=Link.score(E.S.link.base);if(was)edit(`${n} の変更を反映`,S=>{const k0=S.link,view=E.part!=null&&S.parts[E.part].id;S.link={...k0,base:was};r=mergeSong(S,now);S.link=r?{...S.link,...L,k:S.link.k,base:now}:k0;if(view){const i=S.parts.findIndex(p=>p.id===view);E.part=i<0?null:i}fixCur()});
+  if(!r){toast(`${n} で拍子が変わりましたが、この楽譜は小節を増やしたり減らしたりしているため、反映できませんでした。${n} から新しい楽譜として送り直してください`,true);return true}
+  const T=[r.ch&&`変更 ${r.ch} 小節`,r.add&&`追加 ${r.add} 小節`,r.del&&`削除 ${r.del} 小節`,r.partAdd&&`パートの追加 ${r.partAdd}`,r.partDel&&`パートの削除 ${r.partDel}`,...r.set].filter(Boolean).join("・");
+  toast(`${n}「${nm}」の変更を反映しました（${T||"違いなし"}）`+(r.over?`。${r.over} 小節は、ここで直した音も ${n} の内容になりました`:"")+(r.miss?`。${r.miss} 小節は、ここで消したか拍子を変えたため、そのままにしました`:"")+(r.lost?`。歌詞や記号 ${r.lost} 個は、付ける音がなくなったため外れました`:"")+(r.kept.length?`。ここで変えた${r.kept.join("と")}は、そのままにしました`:""));
+  return storeNow()}
+/* 起動画面に、まだ受け取っていないものを出す */
+async function drawInbox(){const B=$("#hInbox"),L=Link?await Link.inbox().catch(()=>[]):[],N=new Map(L.length?(await DB.list().catch(()=>[])).map(r=>[r.id,r.name||"無題"]):[]);B.hidden=!L.length;
+  B.replaceChildren(...(L.length?[el("p",null,`ほかのアプリから届いた曲が ${L.length} 件あります。`),...L.map(x=>{const up=x.kind==="update",has=N.has(x.project);return el("p",{style:"display:flex;gap:6px 20px;flex-wrap:wrap;align-items:baseline;margin:0;padding:8px 0;border-bottom:1px solid var(--line)"},el("span",{style:"margin-right:auto"},`${Link.NAMES[x.from.app]||""}「${x.from.docName}」${up?has?`：「${N.get(x.project)}」を開くと、変更が反映されます`:"（反映先の楽譜がありません）":""}`),
+    up?null:link("楽譜にする",()=>Link.take(x.id)),link("受け取らない",async()=>{await Link.discard(x.id);drawInbox()},"del"))})]:[]))}
 relabel();drawRecent();
-
-/* ---------- moviedit との受け渡し（../applink.js） ---------- */
+/* Melodix に渡すと失われるものを、送る前に知らせる */
+function songNote(){const o=scoreToSong(E.S),I=o.info;return["強弱と奏法は音の強さと長さに、反復は演奏の順に展開して渡します。歌詞・コードネーム・記号は渡りません。",
+  I.tempo?`Melodix のテンポは曲を通して 1 つなので、${+o.bpm.toFixed(1)} BPM にします。「楽譜どおりの速さ」では、速さが変わるところとフェルマータから後ろの音が、Melodix の拍の目盛りからずれます。「拍をそろえる」では、速さの変化とフェルマータがなくなります。`:"",
+  I.was||I.sig?`Melodix の拍子は曲を通して 1 つで、選べる種類も決まっているため、${o.sig.join("/")} にします。${I.sig?"拍子が変わるところから後ろは、小節の区切りがずれます。":""}`:""].filter(Boolean)}
 const linkPages=(part,concert=E.concert)=>layoutScore(E.S,{parts:part==null?null:[part],concert}).pages;
 Link?.init({app:"scorenoter",slot:"#bExport",toast,
-  current:()=>E.S?{doc:E.id,name:E.S.title||"無題"}:null,
-  check(){if(PL.on)stopPlay();closeInline(true);return""},
-  async save(){dirty=true;await saveNow()},
+  current:()=>E.S?{doc:E.id,name:E.S.title||"無題",solo:true}:null,
+  canTake:it=>!!E.S&&!!it.score&&it.kind==="update"&&it.project===E.id&&!drag&&!$("dialog[open]"),
+  receive:receiveSong,changed(){if(!E.S)drawInbox()},
+  score:to=>to==="melodix",
+  note:to=>to==="melodix"?songNote():[],
+  check(to){if(PL.on)stopPlay();closeInline(true);return to==="melodix"&&!perform(E.S).notes.length?"先に音符を入れてください":""},
+  save:storeNow,
   async open(it){if(E.S&&E.id===it.doc)return true;const d=await DB.get(it.doc);if(!d)return false;if(E.S)await goHome();openScore(checkScore(d.S),it.doc);return true},
-  options(last){const n=linkPages(E.part).length;return[...(n>1?[{k:"page",label:"ページ",v:0,list:Array.from({length:n},(_,i)=>[i,`${i+1} ページ`])}]:[]),...(E.S.parts.length>1?[{k:"part",label:"内容",v:E.part,list:[[null,"総譜"],...E.S.parts.map((p,i)=>[i,p.name])]}]:[]),{k:"clear",label:"地",v:last.clear??false,list:[[false,"白"],[true,"透明"]]}]},
-  async render(q,job){/* 直して戻すときも同じ譜面になるように、実音か移調譜かを覚えておく */q.opts.concert??=E.concert;const{part=null,page=0,clear}=q.opts,ok=Number.isInteger(part)&&part>=0&&part<E.S.parts.length;job.tick(.2);await new Promise(r=>setTimeout(r,30));
+  options(last,to){if(to==="melodix")return scoreToSong(E.S).info.tempo?[{k:"tempo",label:"途中のテンポ",v:last.tempo||"keep",list:[["keep","楽譜どおりの速さ"],["beat","拍をそろえる"]]}]:[];
+    const n=linkPages(E.part).length;return[...(n>1?[{k:"page",label:"ページ",v:0,list:Array.from({length:n},(_,i)=>[i,`${i+1} ページ`])}]:[]),...(E.S.parts.length>1?[{k:"part",label:"内容",v:E.part,list:[[null,"総譜"],...E.S.parts.map((p,i)=>[i,p.name])]}]:[]),{k:"clear",label:"地",v:last.clear??false,list:[[false,"白"],[true,"透明"]]}]},
+  async render(q,job){if(q.to==="melodix"){job.tick(.5);const score=scoreToSong(E.S,{tempo:q.opts.tempo==="beat"?"beat":"keep"});if(!score.parts.some(p=>p.notes.length))throw Link.fail("音符がありません");return{score}}
+    /* 直して戻すときも同じ譜面になるように、実音か移調譜かを覚えておく */q.opts.concert??=E.concert;const{part=null,page=0,clear}=q.opts,ok=Number.isInteger(part)&&part>=0&&part<E.S.parts.length;job.tick(.2);await new Promise(r=>setTimeout(r,30));
     const L=linkPages(ok?part:null,!!q.opts.concert),i=clamp(Math.round(+page)||0,0,L.length-1),blob=await pagePNG(L[i],fam(),300,clear!==true);return{blob,name:fileName(E.S.title)+(L.length>1?"-"+String(i+1).padStart(2,"0"):"")+".png"}}});
+if(Link){/* 書き込み中などで受け取れなかったものは、この画面に戻ったときに受け取る */addEventListener("focus",()=>Link.drain());
+  const u=new URL(location.href),id=u.searchParams.get("project");if(id){u.searchParams.delete("project");history.replaceState(history.state,"",u);DB.get(id).then(d=>{if(d&&!E.S)openScore(checkScore(d.S),id)}).catch(e=>console.error(e))}}

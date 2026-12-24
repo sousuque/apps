@@ -296,6 +296,8 @@ function setTimeSig(S,mi,ts,len){
   for(let i=0;i<n;i++){const m=emptyMeasure(S),o=old[i];if(o){for(const k in o)if(k!=="st"&&k!=="len")m[k]=o[k];for(const p of S.parts)o.st[p.id].forEach((c,si)=>{if(c.clef)m.st[p.id][si].clef=c.clef})}fresh.push(m)}
   if(old.length!==n){const bl=old[old.length-1].bl;if(bl){delete fresh[Math.min(n,old.length)-1].bl;fresh[n-1].bl=bl}}
   for(let i=n;i<old.length;i++){const o=old[i];if(o.re)fresh[n-1].re=o.re;for(const k of["key","tempo"])if(o[k]!=null)fresh[n-1][k]=o[k]}
+  /* 小節の長さが変わったら、Melodix の曲の何小節目かの印は外す（中身が前後の小節へ動くため） */
+  if(first!==at[mi].cap||cap!==at[Math.min(end-1,mi+1)].cap)fresh.forEach(m=>delete m.src);
   fresh[0].ts=ts;if(len)fresh[0].len=len;const next=S.measures[end];if(next&&!next.ts)next.ts=at[end].ts;S.measures.splice(mi,end-mi,...fresh);
   const al=attrs(S),base=al[mi].abs,lim=base+first+(n-1)*cap;let lost=0;
   for(const it of src){const T=base+it.t;if(it.tu){if(T>=lim-1e-6||!putTuplet(S,it.pi,it.si,it.vi,T,it.evs,true))lost++;continue}
@@ -362,7 +364,7 @@ function checkScore(S){
   const f=S.measures[0];f.ts=f.ts||{n:4,d:4};if(f.key==null)f.key=0;f.tempo=f.tempo||{bpm:100,d:4,dots:0,txt:""};
   for(const m of S.measures){m.st=m.st||{};for(const p of S.parts){const c=m.st[p.id]=m.st[p.id]||emptyCells(S,p);while(c.length<p.staves)c.push({v:[[restBar(S)]]});
     for(const x of c)for(const L of x.v){if(!Array.isArray(L)||!L.length)bad();for(const e of L){if(!DURS.includes(e.d)||!e.r&&!(Array.isArray(e.n)&&e.n.length))bad();max=Math.max(max,e.id|0,e.tu?e.tu.i|0:0)}}}}
-  S.nid=Math.max(S.nid||0,max+1000);
+  S.nid=Math.max(S.nid||0,max+1000);if(!S.link||typeof S.link!=="object"||!S.link.base)delete S.link;
   const at=attrs(S);S.measures.forEach((m,i)=>S.parts.forEach(p=>m.st[p.id].forEach(c=>c.v.forEach(L=>{if(Math.abs(L.reduce((a,e)=>a+evTicks(e,at[i].cap),0)-at[i].cap)>1)bad()}))));
   prune(S);return S;
 }

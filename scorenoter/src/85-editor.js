@@ -6,13 +6,13 @@ const PL=new Player(),work=$("#work"),pagesEl=$("#pages"),MM=96/25.4,pxmm=()=>MM
 const fam=()=>E.S.layout.font;
 
 /* ---------- 履歴：小節ごとの文字列で持ち、同じ小節は前の段と共有する ---------- */
-function snap(label,prev){const{measures,nid,...head}=E.S,p=prev&&prev.ms;return{label,head:JSON.stringify(head),ms:measures.map((m,i)=>{const s=JSON.stringify(m);return p?(p[i]===s?p[i]:s):s}),sel:E.sel}}
-const sameSnap=(a,b)=>a.head===b.head&&a.ms.length===b.ms.length&&a.ms.every((s,i)=>s===b.ms[i]);
+function snap(label,prev){const{measures,nid,link,...head}=E.S,p=prev&&prev.ms;return{label,link,head:JSON.stringify(head),ms:measures.map((m,i)=>{const s=JSON.stringify(m);return p?(p[i]===s?p[i]:s):s}),sel:E.sel}}
+const sameSnap=(a,b)=>a.head===b.head&&a.link===b.link&&a.ms.length===b.ms.length&&a.ms.every((s,i)=>s===b.ms[i]);
 function commit(label){const s=snap(label,E.hist[E.hp]);if(sameSnap(s,E.hist[E.hp])){refresh();return false}E.hist.length=E.hp+1;E.hist.push(s);if(E.hist.length>201)E.hist.shift();E.hp=E.hist.length-1;relayout();refresh();saveSoon();return true}
 /* 楽譜を変える操作はすべてここを通す */
 function edit(label,fn){if(PL.on)stopPlay();const r=fn(E.S);const ids=buildIndex(E.S).map;E.sel=E.sel.filter(s=>ids.has(s.id));commit(label);return r}
 function travel(d){const n=E.hp+d;if(n<0||n>=E.hist.length)return;if(PL.on)stopPlay();const from=E.hist[E.hp],to=E.hist[n],mix=new Map(E.S.parts.map(p=>[p.id,p])),S=JSON.parse(to.head);S.measures=to.ms.map((s,i)=>s===from.ms[i]?E.S.measures[i]:JSON.parse(s));
-  for(const p of S.parts){const o=mix.get(p.id);if(o){p.vol=o.vol;p.mute=o.mute;p.solo=o.solo}}S.nid=E.S.nid;E.S=S;E.hp=n;if(E.part!=null&&E.part>=S.parts.length)E.part=null;const ids=buildIndex(S).map;E.sel=(d<0?from.sel:to.sel).filter(s=>ids.has(s.id));fixCur();relayout();refresh();saveSoon();toast((d<0?"取り消し：":"やり直し：")+(d<0?from.label:to.label))}
+  for(const p of S.parts){const o=mix.get(p.id);if(o){p.vol=o.vol;p.mute=o.mute;p.solo=o.solo}}S.nid=E.S.nid;if(to.link)S.link=to.link;E.S=S;E.hp=n;if(E.part!=null&&E.part>=S.parts.length)E.part=null;const ids=buildIndex(S).map;E.sel=(d<0?from.sel:to.sel).filter(s=>ids.has(s.id));fixCur();relayout();refresh();saveSoon();toast((d<0?"取り消し：":"やり直し：")+(d<0?from.label:to.label))}
 const undo=()=>travel(-1),redo=()=>travel(1);
 
 /* ---------- 組版と描画 ---------- */

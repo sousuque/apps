@@ -22,6 +22,7 @@
 - EQ・コンプ・ディレイ・リバーブとミキサー
 - パソコンのキーと MIDI キーボードでの演奏と録音
 - MIDI の読み込みと書き出し、WAV / MP3 / OGG の書き出し
+- [ScoreNoter](https://apps.sousuque.com/scorenoter/) との行き来: 楽譜をパートごとのトラックにして受け取り、打ち込んだ曲を楽譜にして送る
 
 MP3 の書き出しだけは、変換ライブラリ（`@breezystack/lamejs`、LGPL-3.0）を取りに行くためインターネット接続が必要です。
 

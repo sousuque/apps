@@ -109,3 +109,52 @@ test("ひな形はどれもノートを作れる", () => {
   for (const p of C.PROGS) for (let k = 0; k < 12; k++) { const n = C.progNotes(p, k, 1920); assert.ok(n.every(x => x.p > 35 && x.p < 90), p[0] + k); const pc = new Set(n.filter(x => x.t === 0).map(x => x.p % 12)); assert.ok(pc.has((p[1][0][0] + k) % 12), p[0]) }
 });
 test("打楽器の波形はすべて有限で、大きすぎない", () => { for (const k in C.KITS) for (const p of C.PADS) { const w = C.drumWave(p.p, k, 44100); assert.ok(w.length > 500 && w.every(x => Math.abs(x) <= 1), k + p.name) } });
+
+/* ---- 楽譜との受け渡し ---- */
+const N = l => l.map(([k, t, d, p, v = 80]) => [k, t, d, p, v]);
+const PART = (id, notes, o = {}) => ({ id, name: id, prog: 0, vol: .8, notes: N(notes), ...o });
+const SONG = (parts, o = {}) => ({ name: "曲", bpm: 100, sig: [4, 4], key: 0, len: 3840, info: {}, parts, ...o });
+const mk = { inst: g => ({ kind: "synth", g }), name: n => n, track: (x, k, song) => ({ id: "T" + x.id, name: x.name, type: "midi", inst: mk.inst(x.prog), vol: 0, src: { k, id: x.id, name: x.name }, clips: [{ ...clip({ len: song.len }), src: { k, id: x.id }, notes: x.notes.map((n, s) => ({ id: C.uid(), t: n[1], d: n[2], p: n[3], v: n[4], s })) }] }) };
+const project = (song, own = true) => { const L = { key: "K", own, base: song }; return { L, P: { name: song.name, bpm: song.bpm, sig: song.sig, key: C.keyOfFifths(song.key), links: [L], tracks: song.parts.map(x => mk.track(x, "K", song)) } }; };
+const nn = (P, i = 0, j = 0) => P.tracks[i].clips[j].notes.map(n => [n.t, n.d, n.p, n.v]).sort((a, b) => a[0] - b[0] || a[2] - b[2]);
+const A = PART("a", [["1.1", 0, 450, 60], ["2.1", 480, 450, 62], ["3.1", 960, 450, 64], ["3.1", 960, 450, 67], ["4.1", 1920, 900, 65]]), B = PART("b", [["9.1", 0, 1900, 48]]);
+
+test("楽譜：調号とスケール", () => {
+  for (const k of [-5, -3, -1, 0, 1, 2, 4, 6]) assert.equal(C.fifthsOf(C.keyOfFifths(k)), k); assert.equal(C.fifthsOf({ root: 9, scale: "minor" }), 0); assert.equal(C.fifthsOf({ root: 2, scale: "dorian" }), 0); assert.equal(C.fifthsOf({ root: 0, scale: "none" }), null); near(C.volDb(.8), 0); near(C.volDb(.4), -12.04, .01);
+});
+test("楽譜：同じものが戻っても、作品は変わらない", () => {
+  const s = SONG([A, B]), { P, L } = project(s), b = JSON.stringify(P.tracks), r = C.mergeScore(P, L, C.clone(s), mk); assert.equal(JSON.stringify(P.tracks), b); eq([r.ch, r.add, r.del, r.parts, r.gone, r.skip, r.kept], [0, 0, 0, 0, 0, 0, []]);
+});
+test("楽譜：変わった音だけを直し、Melodix で変えた分は残す", () => {
+  const s = SONG([A, B]), { P, L } = project(s), c = P.tracks[0].clips[0]; P.tracks[0].inst = { kind: "synth", g: 99 }; P.tracks[0].vol = -7; P.tracks[0].name = "主役";
+  c.notes[0].v = 120; c.notes[1].t += 15; c.notes.splice(4, 1); c.notes.push({ id: "own", t: 3000, d: 100, p: 72, v: 90 });
+  /* 1 音目を半音上げ、2 音目を 1 拍遅らせて長くし、和音の上を消し、1 音足す */
+  const m = SONG([PART("a", [["1.1", 0, 450, 61], ["2.1", 960, 900, 62], ["3.1", 960, 450, 64], ["4.1", 1920, 900, 65], ["5.1", 2880, 450, 69]]), B]), r = C.mergeScore(P, L, m, mk);
+  eq(nn(P), [[0, 450, 61, 120], [960, 450, 64, 80], [975, 900, 62, 80], [2880, 450, 69, 80], [3000, 100, 72, 90]]); eq([r.ch, r.add, r.del], [2, 1, 1]); assert.equal(P.tracks[0].inst.g, 99); assert.equal(P.tracks[0].vol, -7); assert.equal(P.tracks[0].name, "主役"); assert.equal(L.base, m);
+  /* もう一度直しても、対応は切れない */ const m2 = C.clone(m); m2.parts[0].notes[0][3] = 60; C.mergeScore(P, L, m2, mk); eq(nn(P)[0], [0, 450, 60, 120]);
+});
+test("楽譜：動かしたり分割したりしたクリップにも届き、長さが付いてくる", () => {
+  const s = SONG([A]), { P, L } = project(s), t = P.tracks[0]; t.clips = C.splitClip(t.clips[0], 1920, 100); t.clips[1].start += 1920;
+  const m = SONG([PART("a", [...A.notes.slice(0, 4), ["4.1", 1920, 900, 77], ["6.1", 3840, 450, 70]])], { len: 5760 }); C.mergeScore(P, L, m, mk); assert.equal(t.clips[0].len, 1920); assert.equal(t.clips[1].len, 3840);
+  eq(t.clips.flatMap(C.expandClip).map(n => [n.t, n.p]), [[0, 60], [480, 62], [960, 64], [960, 67], [3840, 77], [5760, 70]]);
+  C.mergeScore(P, L, SONG([PART("a", A.notes.slice(0, 2))], { len: 1920 }), mk); assert.equal(t.clips.length, 1);
+});
+test("楽譜：パートの追加・削除・並べ替えと、名前・音色・音量", () => {
+  const s = SONG([A, B]), { P, L } = project(s); P.tracks[1].clips[0].notes.push({ id: "x", t: 0, d: 10, p: 90, v: 1 }); P.tracks.push({ id: "D", type: "drum", name: "ドラム", inst: { kind: "drum" }, vol: 0, clips: [] });
+  const r = C.mergeScore(P, L, SONG([PART("c", [["7.1", 0, 100, 50]]), { ...A, name: "旋律", prog: 40, vol: .4 }]), mk); eq(P.tracks.map(t => t.name), ["c", "旋律", "b", "ドラム"]);
+  eq([r.parts, r.gone], [1, 1]); const a = P.tracks.find(t => t.name === "旋律"); assert.equal(a.inst.g, 40); near(a.vol, -12, .1); const b = P.tracks.find(t => t.name === "b"); assert.equal(b.src, undefined); eq(b.clips[0].notes.map(n => n.id), ["x"]);
+  const q = project(SONG([A, B])); C.mergeScore(q.P, q.L, SONG([B, A]), mk); eq(q.P.tracks.map(t => t.name), ["b", "a"]);
+});
+test("楽譜：Melodix で消したトラックは戻らず、変えたテンポも残る", () => {
+  const s = SONG([A, B]), { P, L } = project(s); P.tracks.splice(1, 1); P.bpm = 140; const m = SONG([A, PART("b", [["9.1", 0, 1900, 50]])], { bpm: 80, sig: [3, 4], key: 2, name: "新" }), r = C.mergeScore(P, L, m, mk);
+  assert.equal(P.tracks.length, 1); assert.equal(r.skip, 1); assert.equal(P.bpm, 140); eq(r.kept, ["テンポ"]); eq(P.sig, [3, 4]); assert.equal(P.name, "新"); eq(P.key, { root: 2, scale: "major" });
+  const q = project(SONG([A]), false); q.P.bpm = 100; C.mergeScore(q.P, q.L, SONG([A], { bpm: 80 }), mk); assert.equal(q.P.bpm, 100);
+});
+test("楽譜：入れ直した同じ音は、位置と高さで見つける", () => { eq(C.pairNotes(N([["1.1", 0, 9, 60], ["2.1", 480, 9, 62]]), N([["8.1", 0, 9, 60], ["2.1", 480, 9, 64]])), [0, 1]); eq(C.pairNotes(N([["", 0, 9, 60], ["", 5, 9, 60]]), N([["", 5, 9, 60]])), [-1, 0]); });
+test("作品から楽譜へ：範囲・くり返し・スイング・ドラム", () => {
+  const T = (id, o = {}) => ({ id, name: id, type: "midi", inst: null, vol: 0, clips: [], ...o }), c1 = clip({ id: "c1", start: 1920, len: 1920, loop: 480, swing: 100, notes: [note(120, 60, 60)] }), c2 = clip({ id: "c2", start: 0, len: 1920, notes: [note(0, 72, 1900)] });
+  const P = { name: "x", bpm: 90, sig: [4, 4], key: { root: 7, scale: "major" }, tracks: [T("a", { clips: [c2, c1] }), T("d", { type: "drum", clips: [clip({ notes: [note(0, 36)] })] }), T("e")] };
+  const all = C.scoreOf(P, {}, () => 5); eq(all.parts.map(p => p.id), ["a"]); assert.equal(all.parts[0].prog, 5); eq(all.parts[0].notes.map(n => n[1]), [0, 2040, 2520, 3000, 3480]); assert.equal(all.key, 1); assert.equal(all.len, 3840); eq(all.info, { drum: 1, audio: 0 }); near(all.parts[0].vol, .8);
+  const one = C.scoreOf(P, { what: "clip", ids: ["c1"] }); eq(one.parts[0].notes.map(n => n[1]), [120, 600, 1080, 1560]); assert.equal(one.len, 1920); eq(C.scoreOf(P, { what: "loop", from: 1920, to: 2880 }).parts[0].notes.map(n => n[1]), [120, 600]);
+  P.tracks[0].clips = [c2, ...C.splitClip(c1, 2880, 90)]; eq(C.scoreOf(P, { what: "clip", ids: ["c1"] }).parts[0].notes.length, 4); assert.equal(C.scoreOf(P, { what: "track", ids: ["zz"] }), null); assert.equal(C.scoreOf(P, { what: "track", ids: ["d"] }), null);
+});
