@@ -634,9 +634,11 @@ function splitClip(c,s,bpm){
   else{a.len=d;b.len=len-d;b.off=c.off+d;if(c.loop)b.off%=c.loop;b.of=c.of||c.id;b.notes.forEach(n=>n.id=uid())}
   return[a,b];
 }
+/* 短くしたとき、フェードがクリップの長さを超えないようにする */
+const fitFade=c=>{c.fi=Math.min(c.fi||0,c.dur);c.fo=Math.min(c.fo||0,c.dur-c.fi)};
 /* 左端を s まで動かす。中身の位置は曲の上で変えない */
 function trimLeft(c,s,bpm){
-  if(c.kind==="audio"){const min=c.start-secToTick(c.off,bpm),max=c.start+secToTick(c.dur,bpm)-30;s=clamp(s,Math.max(0,min),max);const x=tickToSec(s-c.start,bpm);c.off=Math.max(0,c.off+x);c.dur-=x}
+  if(c.kind==="audio"){const min=c.start-secToTick(c.off,bpm),max=c.start+secToTick(c.dur,bpm)-30;s=clamp(s,Math.max(0,min),max);const x=tickToSec(s-c.start,bpm);c.off=Math.max(0,c.off+x);c.dur-=x;fitFade(c)}
   else{const min=c.loop?0:c.start-c.off;s=clamp(s,Math.max(0,min),c.start+c.len-30);const d=s-c.start;c.len-=d;c.off+=d;if(c.loop)c.off=((c.off%c.loop)+c.loop)%c.loop}
   c.start=s;
 }
@@ -885,7 +887,7 @@ function voicing(root,type,prev){const pc=CH[type].map(x=>(root+x)%12),c=prev?pr
   let best=null,bd=1e9;for(let inv=0;inv<pc.length;inv++)for(const base of[36,48,60]){let last=base+pc[inv];const v=[last];for(let i=1;i<pc.length;i++){let n=base+pc[(inv+i)%pc.length];while(n<=last)n+=12;v.push(n);last=n}const m=v.reduce((a,b)=>a+b,0)/v.length,dd=Math.abs(m-c);if(dd<bd){bd=dd;best=v}}return best}
 function progNotes(def,root,bar){const o=[];let prev=null;def[1].forEach(([r,ty],i)=>{const v=voicing(root+r,ty,prev);prev=v;for(const p of v)o.push({id:uid(),p,t:i*bar,d:bar-20,v:84})});return o}
 
-return{PPQ,clamp,uid,clone,barTicks,beatTicks,secToTick,tickToSec,posText,timeText,snapTo,snapFloor,GRIDS,NOTE,noteName,isBlack,SCALES,inScale,midiHz,dbGain,gainDb,posDb,dbPos,dbText,PADS,PADNAME,padOf,KITS,drumWave,clipLen,clipEnd,songEnd,swingAt,expandClip,splitClip,trimLeft,quantize,compile,tempoFit,fitTempo,keyOfFifths,fifthsOf,volDb,pairNotes,mergeScore,scoreOf,calc,parseMidi,writeMidi,encodeWav,muxOpus,crc32,zipParts,unzip,parseSf2,RHYTHMS,rhythmNotes,PROGS,progNotes,voicing};
+return{PPQ,clamp,uid,clone,fitFade,barTicks,beatTicks,secToTick,tickToSec,posText,timeText,snapTo,snapFloor,GRIDS,NOTE,noteName,isBlack,SCALES,inScale,midiHz,dbGain,gainDb,posDb,dbPos,dbText,PADS,PADNAME,padOf,KITS,drumWave,clipLen,clipEnd,songEnd,swingAt,expandClip,splitClip,trimLeft,quantize,compile,tempoFit,fitTempo,keyOfFifths,fifthsOf,volDb,pairNotes,mergeScore,scoreOf,calc,parseMidi,writeMidi,encodeWav,muxOpus,crc32,zipParts,unzip,parseSf2,RHYTHMS,rhythmNotes,PROGS,progNotes,voicing};
 })();
 </script>
 <script id="engine">
@@ -1229,7 +1231,8 @@ async function save(){
 addEventListener("visibilitychange",()=>{if(document.hidden)save()});addEventListener("pagehide",()=>save());
 /* どの作品とバックアップからも使われていない素材を消す */
 async function sweep(){try{const used=new Set(P?Object.keys(P.assets):[]);for(const st of["projects","backups"])for(const r of await DB.all(st))for(const k in r.data.assets)used.add(k);
-  const ids=await DB.run("assets","readonly",s=>s.getAllKeys());for(const id of ids)if(!used.has(id))await DB.del("assets",id)}catch(e){console.error(e)}}
+  const ids=await DB.run("assets","readonly",s=>s.getAllKeys());/* 別のタブで読み込んだばかりで、まだ作品が保存されていない素材を消さないよう、1 時間は残す */
+  for(const id of ids)if(!used.has(id)&&Date.now()-((await DB.get("assets",id))?.t||0)>36e5)await DB.del("assets",id)}catch(e){console.error(e)}}
 
 /* ---------- メニュー（スタイルガイドの部品） ----------
    項目は [名前, キー, 動作, {on, off, sub, title}]。"-" は区切り */
@@ -1455,7 +1458,7 @@ acv.addEventListener("pointerdown",e=>{
       if(dr!==null)S.track=P.tracks[me.row+dr].id;drawArr()},
     up(){if(mv)commit(copies?"クリップを複製":"クリップを移動");else if(was&&S.clips.size>1){S.clips=new Set([h.c.id]);refresh()}},cancel:undoAll});
   else drag(e,{move(v){mv=true;edge(ascr,v);const g=aGrid(v),T=C.snapTo(aT(lpos(v)[0]),g),d=T-(h.part==="l"?me.s:me.s+C.clipLen(me.o,P.bpm));
-      for(const o of orig){Object.assign(o.c,clone(o.o));if(h.part==="l")C.trimLeft(o.c,o.s+d,P.bpm);else if(o.c.kind==="audio"){const b=player.bank.audio.get(o.c.asset),max=b?b.duration-o.c.off:o.o.dur;o.c.dur=clamp(C.tickToSec(C.secToTick(o.o.dur,P.bpm)+d,P.bpm),.02,max)}else o.c.len=Math.max(g||30,o.o.len+d)}drawArr()},
+      for(const o of orig){Object.assign(o.c,clone(o.o));if(h.part==="l")C.trimLeft(o.c,o.s+d,P.bpm);else if(o.c.kind==="audio"){const b=player.bank.audio.get(o.c.asset),max=b?b.duration-o.c.off:o.o.dur;o.c.dur=clamp(C.tickToSec(C.secToTick(o.o.dur,P.bpm)+d,P.bpm),.02,max);C.fitFade(o.c)}else o.c.len=Math.max(g||30,o.o.len+d)}drawArr()},
     up(){if(mv)commit("クリップの長さ")},cancel:undoAll});
 });
 function startBox(e,x,y){const base=new Set(S.clips),sx=ascr.scrollLeft,sy=ascr.scrollTop;drag(e,{move(v){edge(ascr,v);const[a,b]=lpos(v),x0=x+sx-ascr.scrollLeft,y0=y+sy-ascr.scrollTop;A.box=[x0,y0,a,b];S.clips=new Set(base);const l=aT(Math.min(a,x0)),r=aT(Math.max(a,x0)),u=rowAt(Math.min(b,y0)),d=rowAt(Math.max(b,y0));P.tracks.forEach((t,i)=>{if(i>=u&&i<=d)for(const c of t.clips)if(c.start<r&&C.clipEnd(c,P.bpm)>l)S.clips.add(c.id)});drawArr()},up(){A.box=null;if(S.clips.size){const f=selClips()[0];S.track=f.t.id;if(f.c.kind==="notes")S.clip=f.c.id}refresh()},cancel(){A.box=null;S.clips=base;refresh()}})}
@@ -1502,14 +1505,16 @@ const own=({s,...n})=>({...n,id:uid()});
 const rollOn=()=>S.focus==="roll"&&UI.tab==="roll"&&!!openClip();
 const selNotes=()=>{const o=openClip();return o?o.c.notes.filter(n=>S.notes.has(n.id)):[]};
 function copy(){if(rollOn()){const n=selNotes();if(!n.length)return false;const t0=Math.min(...n.map(x=>x.t));CB={k:"notes",n:clone(n).map(x=>({...x,t:x.t-t0}))};return true}
-  const s=selClips();if(!s.length)return false;const t0=Math.min(...s.map(x=>x.c.start)),r0=Math.min(...s.map(x=>P.tracks.indexOf(x.t)));CB={k:"clips",c:s.map(({t,c})=>({row:P.tracks.indexOf(t)-r0,type:t.type,c:{...clone(c),start:c.start-t0}}))};return true}
+  const s=selClips();if(!s.length)return false;const t0=Math.min(...s.map(x=>x.c.start)),r0=Math.min(...s.map(x=>P.tracks.indexOf(x.t)));const a={};for(const{c}of s)if(P.assets[c.asset])a[c.asset]=clone(P.assets[c.asset]);CB={k:"clips",a,c:s.map(({t,c})=>({row:P.tracks.indexOf(t)-r0,type:t.type,c:{...clone(c),start:c.start-t0}}))};return true}
 function cut(){if(copy())del()}
 function rollPos(o){const c=o.c,t=player.now()-c.start+c.off;return clamp(c.loop?t%c.loop:t,0,(c.loop||c.off+c.len)-1)}
 function paste(at){if(!CB)return;
   if(CB.k==="notes"){const o=openClip();if(!o)return toast("貼り付けるクリップを選んでください");const t=C.snapTo(rollPos(o),Roll.g()),n=CB.n.map(x=>({...own(x),t:x.t+t}));o.c.notes.push(...n);S.notes=new Set(n.map(x=>x.id));growClip(o.c);commit("ノートを貼り付け");return}
-  const T=typeof at==="number"?at:Math.round(player.now()),r0=Math.max(0,P.tracks.findIndex(t=>t.id===S.track));S.clips.clear();let miss=0;
-  for(const x of CB.c){let t=P.tracks[r0+x.row];if(!t||t.type!==x.type)t=P.tracks.find(t=>t.type===x.type);if(!t){miss++;continue}const c=clone(x.c);c.id=uid();delete c.of;c.start+=T;(c.notes||[]).forEach(n=>n.id=uid());t.clips.push(c);S.clips.add(c.id)}
-  if(miss)toast("同じ種類のトラックを選んでください");if(S.clips.size)commit("クリップを貼り付け")}
+  const T=typeof at==="number"?at:Math.round(player.now()),r0=Math.max(0,P.tracks.findIndex(t=>t.id===S.track));S.clips.clear();let miss=0,lost=0;
+  for(const x of CB.c){let t=P.tracks[r0+x.row];if(!t||t.type!==x.type)t=P.tracks.find(t=>t.type===x.type);if(!t){miss++;continue}
+    /* 別の作品で写したオーディオは、素材も一緒に持ってくる */
+    const as=x.c.asset;if(as&&!P.assets[as]){if(!CB.a[as]||!BLOB.has(as)){lost++;continue}P.assets[as]=clone(CB.a[as]);keepAsset(as,BLOB.get(as))}const c=clone(x.c);c.id=uid();delete c.of;c.start+=T;(c.notes||[]).forEach(n=>n.id=uid());t.clips.push(c);S.clips.add(c.id)}
+  if(miss)toast("同じ種類のトラックを選んでください");if(lost)toast("素材が見つからないため、貼り付けられないクリップがありました",true);if(S.clips.size)commit("クリップを貼り付け")}
 function dup(){if(rollOn()){const n=selNotes();if(!n.length)return;const g=Roll.g()||120,a=Math.min(...n.map(x=>x.t)),b=Math.max(...n.map(x=>x.t+x.d)),d=Math.max(g,Math.ceil((b-a-1)/g)*g),m=n.map(x=>({...own(x),t:x.t+d})),c=openClip().c;c.notes.push(...m);S.notes=new Set(m.map(x=>x.id));growClip(c);commit("ノートを複製");return}
   const s=selClips();if(!s.length)return toast("クリップを選んでください");const a=Math.min(...s.map(x=>x.c.start)),b=Math.max(...s.map(x=>C.clipEnd(x.c,P.bpm))),d=s.some(x=>x.c.kind==="audio")&&aGrid()?Math.max(aGrid(),Math.ceil((b-a-1)/aGrid())*aGrid()):b-a;S.clips.clear();
   for(const{t,c}of s){const n=clone(c);n.id=uid();delete n.of;n.start+=d;(n.notes||[]).forEach(x=>x.id=uid());t.clips.push(n);S.clips.add(n.id);if(n.kind==="notes")S.clip=n.id}commit("クリップを複製")}
@@ -1541,7 +1546,7 @@ function renderRoll(box){
   rui={};const bar=rollBar(o),v=el(`<div class="roll"><div class="rc0"></div><div class="rr"><canvas></canvas><div class="ph"></div></div><div class="keys"><canvas></canvas></div><div class="lanes"><div class="scr" tabindex="0" aria-label="ノートの編集"><div class="sp0"><canvas></canvas></div></div><div class="ph"></div></div><div class="vc">ベロシティ</div><div class="vl"><canvas></canvas></div></div>`);
   Object.assign(rui,{scr:$(".scr",v),cv:$(".scr canvas",v),spc:$(".sp0",v),rr:$(".rr",v),keys:$(".keys",v),vl:$(".vl",v),bar});box.replaceChildren(bar,v);sizeRoll();
   if(Roll.center||Roll.y===undefined){centerRoll()}else{rui.scr.scrollTop=Roll.y;rui.scr.scrollLeft=Roll.x}
-  rui.scr.addEventListener("scroll",()=>{Roll.x=rui.scr.scrollLeft;Roll.y=rui.scr.scrollTop;drawRoll()});
+  const scr=rui.scr;scr.addEventListener("scroll",()=>{if(!rui||rui.scr!==scr)return;/* タブを替えた直後に届くものは使わない */Roll.x=scr.scrollLeft;Roll.y=scr.scrollTop;drawRoll()});
   const zoom=(k,px)=>{const t=rT(px);Roll.ppb=clamp(Roll.ppb*k,16,600);sizeRoll();rui.scr.scrollLeft=t/PPQ*Roll.ppb-px;drawRoll()};
   wheelZoom(rui.scr,zoom,(k,py)=>{const q=(py+rui.scr.scrollTop)/Roll.rh;Roll.rh=clamp(Roll.rh*k,8,28);sizeRoll();rui.scr.scrollTop=q*Roll.rh-py;drawRoll()});twoFinger(rui.cv,rui.scr,(k,x)=>zoom(k,x-rui.scr.getBoundingClientRect().left));
   rui.keys.addEventListener("wheel",e=>{rui.scr.scrollTop+=e.deltaY},{passive:true});rollEvents();drawRoll()}
@@ -1841,7 +1846,7 @@ const decode=async b=>new OfflineAudioContext(2,1,48000).decodeAudioData(await b
 /* 1 秒を超えるときだけ「読み込み中…」で覆う */
 async function busy(fn,text="読み込み中…"){let b=null;const t=setTimeout(()=>{b=el(`<div class="busy" style="z-index:30">${text}</div>`);($("#ed").hidden?document.body:$(".mid")).append(b);if($("#ed").hidden)b.style.position="fixed"},700);try{return await fn()}finally{clearTimeout(t);b&&b.remove()}}
 const BLOB=new Map();
-async function keepAsset(id,blob){BLOB.set(id,blob);try{await DB.put("assets",{id,blob})}catch(e){console.error(e);DB.ok=false;state("ng");toast("素材を保存できませんでした（「ファイルに保存」で残してください）",true)}}
+async function keepAsset(id,blob){BLOB.set(id,blob);try{await DB.put("assets",{id,blob,t:Date.now()})}catch(e){console.error(e);DB.ok=false;state("ng");toast("素材を保存できませんでした（「ファイルに保存」で残してください）",true)}}
 async function addAudio(f){try{const blob=new Blob([await f.arrayBuffer()],{type:f.type}),b=await decode(blob),id=uid();player.bank.audio.set(id,b);P.assets[id]={name:f.name,kind:"audio",size:f.size,dur:b.duration};await keepAsset(id,blob);return id}catch(e){console.error(e);toast(`「${f.name}」を読み込めませんでした（対応していない形式です）`,true);return null}}
 async function addSf2(f){try{const blob=new Blob([await f.arrayBuffer()]),s=C.parseSf2(await blob.arrayBuffer()),id=uid();player.bank.sf.set(id,s);P.assets[id]={name:f.name,kind:"sf2",size:f.size,dur:0};await keepAsset(id,blob);UI.ltab="inst";UI.acc["lib-sf"+id]=true;return s.presets.length}catch(e){console.error(e);toast(`「${f.name}」を読み込めませんでした（${/[ぁ-ん]/.test(e.message)?e.message:"ファイルが壊れています"}）`,true);return null}}
 function midiTracks(m){const b=barTicks(P.sig);return m.tracks.map(x=>{const drum=x.ch===9,inst=drum?E.drumInst():E.gmPreset(x.prog),end=Math.max(...x.notes.map(n=>n.t+n.d)),c=newClip(0,Math.max(b,Math.ceil((end-1)/b)*b),{notes:x.notes});const t=newTrack(drum?"drum":"midi",{inst,vol:x.vol===null?0:+C.gainDb((x.vol/100)**2).toFixed(1),pan:x.pan===null?0:clamp(Math.round((x.pan-64)/.63),-100,100)});t.vol=Math.min(6,t.vol);t.name=uniq(x.name||(drum?"ドラム":inst.preset));t.clips=[c];P.tracks.push(t);return t})}
@@ -1850,7 +1855,7 @@ async function openMidi(f){let m;try{m=C.parseMidi(await f.arrayBuffer());if(!m.
   await leave();const sig=SIGS.includes(m.sig.join("/"))?m.sig:[4,4];P=newProject({name:base(f.name),bpm:clamp(+m.bpm.toFixed(2),20,300),sig});const p=P;midiTracks(m);await openProject(p,true);midiNote(m)}
 async function importFiles(files,{at,tid}={}){
   if(!files.length)return;if(recording())return;const pj=files.find(f=>ext(f.name)==="melodix");if(pj)return openFile(pj);
-  if($("#ed").hidden){const m=files.find(f=>/^midi?$/.test(ext(f.name)));if(m)return openMidi(m);await leave();await openProject(newProject({name:base(files[0].name)}),true)}
+  if($("#ed").hidden){if(!files.some(f=>/^(midi?|sf2|sf3)$/.test(ext(f.name))||AEXT.includes(ext(f.name))||f.type.startsWith("audio/")))return toast(`${files.length} 件のファイルは対応していない形式です`,true);const m=files.find(f=>/^midi?$/.test(ext(f.name)));if(m)return openMidi(m);await leave();await openProject(newProject({name:base(files[0].name)}),true)}
   await busy(async()=>{let n=0,k=0,pos=at,bad=0;for(const f of files){const x=ext(f.name);
       if(/^midi?$/.test(x)){try{const m=C.parseMidi(await f.arrayBuffer()),t=midiTracks(m);if(!t.length)throw new Error("ノートがありません");S.track=t[0].id;n+=t.length;midiNote(m)}catch(e){toast(`「${f.name}」を読み込めませんでした（${/[ぁ-ん]/.test(e.message)?e.message:"ファイルが壊れています"}）`,true)}}
       else if(x==="sf2"||x==="sf3"){const c=await addSf2(f);if(c){n++;toast(`${c} 個の音色を読み込みました`)}}
@@ -2124,7 +2129,7 @@ function frame(){raf=0;if(!P||!player.ctx){return}
   const gr=$("#bview")._gr;if(gr&&gr.isConnected){const s=target().id===MASTER?player.g.master:player.g.strips.get(target().id),c=s&&s.n.c;gr.style.transform=`scaleX(${c?clamp(-c.reduction/24,0,1):0})`}
   quiet=player.playing||mx>0||LIVE.size?0:quiet+1;if(quiet<90)loop()}
 for(const n of["note","audition","sample"]){const f=player[n].bind(player);player[n]=(...a)=>{const r=f(...a);quiet=0;loop();return r}}
-new ResizeObserver(()=>{if(!P||$("#ed").hidden)return;sizeArr();drawArr()}).observe(ascr);new ResizeObserver(()=>{if(rui&&rui.scr&&openClip()){sizeRoll();drawRoll()}}).observe($("#bview"));
+new ResizeObserver(()=>{if(!P||$("#ed").hidden)return;sizeArr();drawArr()}).observe(ascr);new ResizeObserver(()=>{if(P&&rui&&rui.scr&&openClip()){sizeRoll();drawRoll()}}).observe($("#bview"));
 addEventListener("resize",()=>{if(P)layout()});document.fonts&&document.fonts.ready.then(()=>P&&drawAll());
 if(innerWidth<=1023)UI.left=UI.right=false;
 $$("[data-key]").forEach(x=>x.textContent=key(x.dataset.key));
