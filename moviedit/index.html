@@ -274,6 +274,7 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .grp[aria-expanded=true] .ic{transform:translateY(2px) rotate(-135deg)}
 .pn{padding:0 14px 16px}
 .grp[aria-expanded=false]+.pn{display:none}
+#rampCv{display:block;width:100%;height:132px;margin:12px 0 6px;cursor:crosshair;touch-action:none}.rampp .chip{margin:0 4px 4px 0}
 .kv{display:grid;grid-template-columns:7.5em 1fr;row-gap:6px;column-gap:10px;font-size:13px}
 .kv dt{color:var(--mute);font-size:12px;letter-spacing:.08em}
 .kv dd{min-width:0;overflow-wrap:anywhere}
@@ -2727,7 +2728,7 @@ function seekTo(t, { keepView = false } = {}) {
 // キーフレームのある値と ◆ は時刻で変わるので、再生ヘッドが動いたらインスペクターを描き直す（入力中は描き直さない）
 let inspRaf = 0;
 function refreshInspectorForTime() {
-  if (S.sel.size !== 1 || inspRaf) return;
+  if (inspRaf || inspClips().length !== 1) return;
   inspRaf = requestAnimationFrame(() => {
     inspRaf = 0;
     const a = document.activeElement;
@@ -4307,13 +4308,13 @@ function showSpeed() {
   const c = list[0], media = list.filter(isMedia);
   let ripple = true;
   showDialog(`<h3>速度・デュレーション</h3>
-    <div class="g2">${media.length ? `<label class="field"><span>速度（%）</span><input class="in mono" id="spPct" type="number" min="25" max="400" step="1" value="${Math.round((c.speed || 1) * 100)}"></label>` : '<span></span>'}
+    <div class="g2">${media.length ? `<label class="field"><span>速度（%）</span><input class="in mono" id="spPct" type="number" min="25" max="400" step="1" value="${Math.round((hasRamp(c) ? avgSpeed(c) : c.speed || 1) * 100)}"></label>` : '<span></span>'}
       <label class="field"><span>デュレーション</span><input class="in mono" id="spDur" value="${tc(clipDur(c))}" spellcheck="false"></label></div>
     <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="spRip" checked> 後ろのクリップをずらす（リップル）</label>
-    ${media.some(audioClipOf) ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:8px"><input type="checkbox" id="spKeep"${media.map(audioClipOf).filter(Boolean).every(x => (x.speed || 1) === 1 || x.audio?.pitch === 'keep') ? ' checked' : ''}> 音の高さを保つ</label>` : ''}
-    <p class="hint">速度は 25〜400%。「音の高さを保つ」を外すと、速くしたときに声が高くなります。${list.length > 1 ? `選んだ ${list.length} 個のクリップに同じ値を使います。` : ''}</p>
+    ${media.some(audioClipOf) ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:8px"><input type="checkbox" id="spKeep"${media.map(audioClipOf).filter(Boolean).every(x => (!hasRamp(x) && (x.speed || 1) === 1) || x.audio?.pitch === 'keep') ? ' checked' : ''}> 音の高さを保つ</label>` : ''}
+    <p class="hint">速度は 25〜400%。「音の高さを保つ」を外すと、速くしたときに声が高くなります。${media.some(hasRamp) ? '速度ランプのあるクリップでは平均の速さで、変えると、すべての点が同じ割合で変わります。' : ''}${list.length > 1 ? `選んだ ${list.length} 個のクリップに同じ値を使います。` : ''}</p>
     <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="button" id="spOk">OK</button></div>`);
-  const pct = $('#spPct'), dur = $('#spDur');
+  const pct = $('#spPct'), dur = $('#spDur'), pct0 = pct?.value;
   if (pct) pct.oninput = () => { const sp = clamp(+pct.value || 100, 25, 400) / 100; dur.value = tc((c.out - c.in) / sp); };
   dur.oninput = () => { const d = parseTc(dur.value, clipDur(c)); if (pct && d > 0 && isMedia(c)) pct.value = Math.round((c.out - c.in) / d * 100); };
   $('#spOk').onclick = () => {
@@ -4324,34 +4325,162 @@ function showSpeed() {
     dlg.close();
     edit('速度・デュレーション', () => {
       const all = [...new Set(list.flatMap(x => [x, ...partners(x)]))].filter(x => !isLocked(x.trackId));
-      const ids = new Set(all.map(x => x.id));
       const change = x => {
-        if (isMedia(x) && sp) x.speed = sp;
+        if (hasRamp(x) && sp) { if (pct.value !== pct0) { const k = sp / avgSpeed(x); x.ramp = x.ramp.map(p => ({ ...p, v: clamp(p.v * k, RAMP_MIN, RAMP_MAX) })); } }
+        else if (isMedia(x) && sp) x.speed = sp;
         else if (!isMedia(x) && d > 0) x.out = x.in + d;
-        if (isMedia(x) && !sp && d > 0) x.speed = clamp((x.out - x.in) / d, 0.25, 4);
+        if (isMedia(x) && !sp && d > 0 && !hasRamp(x)) x.speed = clamp((x.out - x.in) / d, 0.25, 4);
         if (isAudioClip(x) && keep != null) { x.audio = x.audio || newAudio(); if (keep) x.audio.pitch = 'keep'; else delete x.audio.pitch; }
       };
-      for (const tid of new Set(all.map(x => x.trackId))) {
-        if (ripple) {
-          // 前から順に、長さの変わった分だけ後ろへずらす（選んだクリップどうしが続いていても重ならない）
-          let shift = 0;
-          for (const o of clipsOn(tid)) {
-            const len = clipDur(o);
-            o.start = q(Math.max(0, o.start + shift));
-            if (ids.has(o.id)) { change(o); shift += clipDur(o) - len; }
-          }
-        } else {
-          const xs = clipsOn(tid).filter(x => ids.has(x.id));
-          xs.forEach((x, i) => {
-            const oldEnd = clipEnd(x), next = xs[i + 1];
-            change(x);
-            if (next && clipEnd(x) > next.start) x.out = srcAt(x, next.start);
-            if (clipEnd(x) > oldEnd) clearRange(tid, oldEnd, clipEnd(x), ids);
-          });
-        }
-      }
+      retime(all, change, ripple);
     });
   };
+}
+// all の速さや長さを change で変え、同じトラックの後ろをずらす（ripple）か、伸びた分だけ上書きする
+function retime(all, change, ripple) {
+  const ids = new Set(all.map(x => x.id));
+  for (const tid of new Set(all.map(x => x.trackId))) {
+    if (ripple) {
+      // 前から順に、長さの変わった分だけ後ろへずらす（選んだクリップどうしが続いていても重ならない）
+      let shift = 0;
+      for (const o of clipsOn(tid)) {
+        const len = clipDur(o);
+        o.start = q(Math.max(0, o.start + shift));
+        if (ids.has(o.id)) { change(o); shift += clipDur(o) - len; }
+      }
+    } else {
+      const xs = clipsOn(tid).filter(x => ids.has(x.id));
+      xs.forEach((x, i) => {
+        const oldEnd = clipEnd(x), next = xs[i + 1];
+        change(x);
+        if (next && clipEnd(x) > next.start) x.out = srcAt(x, next.start);
+        if (clipEnd(x) > oldEnd) clearRange(tid, oldEnd, clipEnd(x), ids);
+      });
+    }
+  }
+}
+
+/* ---------- 速度ランプ ----------
+   1 つのクリップの中で速さを変える。点（clip.ramp）と式は、このファイルのはじめの「速さと時刻」にある。
+   映像と音声がリンクしていれば、両方に同じ点を付ける */
+const RAMP_PRESETS = {
+  slowfast: ['ゆっくり → 速く', [[0, 0.5], [1, 2]]], fastslow: ['速く → ゆっくり', [[0, 2], [1, 0.5]]],
+  hero: ['真ん中でゆっくり', [[0, 3], [0.3, 3], [0.42, 0.4], [0.58, 0.4], [0.7, 3], [1, 3]]], burst: ['真ん中で速く', [[0, 0.6], [0.3, 0.6], [0.42, 4], [0.58, 4], [0.7, 0.6], [1, 0.6]]],
+  ends: ['始めと終わりを速く', [[0, 4], [0.25, 1], [0.75, 1], [1, 4]]],
+};
+const RAMP_EASES = [['smooth', 'なめらかに'], ['linear', 'まっすぐに'], ['hold', '次の点で急に']];
+const canRamp = c => isMedia(c) && !!mediaById(c.mediaId) && mediaById(c.mediaId).type !== 'image';
+const rampGroup = c => [c, ...freePartners(c).filter(p => p.mediaId === c.mediaId)];
+const avgSpeed = c => (c.out - c.in) / Math.max(1e-6, clipDur(c));
+let rampTap = { t: 0, x: 0, y: 0 }; // 前に押した時刻と場所
+let rampRipple = true, rampSel = null; // rampSel = { id: クリップ, s: 選んだ点の素材の時刻 }
+// 点を入れ替える（edit の中で呼ぶ）。null なら外して 100% に戻す
+function setRamp(c, ramp) {
+  retime(rampGroup(c), x => {
+    if (!ramp) { delete x.ramp; x.speed = 1; return; }
+    if (isAudioClip(x) && !hasRamp(x) && (x.speed || 1) === 1) (x.audio ||= newAudio()).pitch = 'keep'; // はじめは、音の高さを保つ
+    x.ramp = ramp.map(p => ({ s: p.s, v: Math.round(clamp(p.v, RAMP_MIN, RAMP_MAX) * 1000) / 1000, e: p.e || 'smooth' })).sort((p, r) => p.s - r.s);
+    x.speed = 1;
+  }, rampRipple);
+}
+const rampPts = c => (hasRamp(c) ? c.ramp.map(p => ({ ...p })).sort((a, b) => a.s - b.s) : [{ s: c.in, v: c.speed || 1, e: 'smooth' }, { s: c.out, v: c.speed || 1, e: 'smooth' }]);
+function rampPreset(c, k) { const d = c.out - c.in; rampSel = null; edit(`速度ランプ：${RAMP_PRESETS[k][0]}`, () => setRamp(c, RAMP_PRESETS[k][1].map(([u, v]) => ({ s: c.in + d * u, v, e: 'smooth' })))); }
+function rampAdd(c, s) {
+  const ps = rampPts(c), gap = FR() * 0.5;
+  s = clamp(s, c.in, c.out);
+  const at = ps.find(p => Math.abs(p.s - s) < gap);
+  rampSel = { id: c.id, s: at ? at.s : s };
+  if (at && hasRamp(c)) { renderInspector(); return; }
+  if (!at) ps.push({ s, v: rateAt(c, localOf(c, s)), e: 'smooth' });
+  edit('速度の点を追加', () => setRamp(c, ps));
+}
+function rampSec(c) {
+  if (!canRamp(c)) return '';
+  const on = hasRamp(c), ps = on ? rampPts(c) : [], p = on && rampSel?.id === c.id ? ps.find(x => Math.abs(x.s - rampSel.s) < 1e-6) : null;
+  return sec('ramp', '速度ランプ', 'Speed ramp', `
+    <div class="chips rampp">${Object.entries(RAMP_PRESETS).map(([k, r]) => `<button type="button" class="chip" data-rp="${k}">${r[0]}</button>`).join('')}</div>
+    ${on ? `<canvas id="rampCv" height="132" tabindex="0" aria-label="速さのグラフ。点をドラッグで変更、ダブルクリックで追加、Delete で削除"></canvas>
+      <p class="hint mono" id="rampInfo"></p>
+      ${p ? `<div class="g2"><label class="field"><span>点の速度（%）</span><input class="in mono" id="rpV" type="number" min="10" max="1000" step="5" value="${Math.round(p.v * 100)}"></label>
+        <label class="field"><span>点の位置（素材の時間）</span><input class="in mono" id="rpS" value="${tc(p.s)}" spellcheck="false"></label></div>
+        <label class="field"><span>次の点までの変わり方</span><select class="in" id="rpE">${RAMP_EASES.map(([v, l]) => `<option value="${v}"${v === p.e ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}` : ''}
+    <div class="row" style="gap:8px">${`<button class="btn" type="button" id="rpAdd">再生ヘッドに点を追加</button>`}${p && ps.length > 1 ? '<button class="btn del" type="button" id="rpDel">点を削除</button>' : ''}${on ? '<button class="btn" type="button" id="rpOff">外す（100% に戻す）</button>' : ''}</div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:10px"><input type="checkbox" id="rpRip"${rampRipple ? ' checked' : ''}> 後ろのクリップをずらす（リップル）</label>
+    <p class="hint">${on ? 'グラフの横は素材の時間、縦は速さ（真ん中の線が 100%）。点をドラッグして動かし、何もない所のダブルクリックで足せます。' : '1 つのクリップの中で、だんだん速く・遅くします。形を選ぶか、再生ヘッドの位置に点を足して始めます。'}${rampGroup(c).length > 1 ? 'リンクした映像と音声に、同じように効きます。' : ''}</p>`);
+}
+function bindRamp(c) {
+  const root = $('#insp');
+  if (!$('[data-sec="ramp"]', root)) return;
+  for (const b of $$('[data-rp]', root)) b.onclick = () => rampPreset(c, b.dataset.rp);
+  $('#rpAdd').onclick = () => (S.t >= c.start - EPS && S.t <= clipEnd(c) + EPS ? rampAdd(c, srcAt(c, S.t)) : toast('再生ヘッドを、このクリップの上に動かしてください'));
+  $('#rpRip').onchange = e => { rampRipple = e.target.checked; };
+  if ($('#rpOff')) $('#rpOff').onclick = () => { rampSel = null; edit('速度ランプを外す', () => setRamp(c, null)); };
+  const cvs = $('#rampCv');
+  if (!cvs) return;
+  const find = ps => ps.find(x => Math.abs(x.s - rampSel?.s) < 1e-6);
+  const del = () => { const ps = rampPts(c); if (rampSel?.id !== c.id || !find(ps) || ps.length < 2) return; edit('速度の点を削除', () => setRamp(c, ps.filter(x => x !== find(ps)))); rampSel = null; renderInspector(); };
+  const change = (label, fn) => { const ps = rampPts(c), p = find(ps); if (!p) return; fn(p, ps); rampSel.s = p.s; edit(label, () => setRamp(c, ps)); };
+  if ($('#rpDel')) $('#rpDel').onclick = del;
+  if ($('#rpV')) $('#rpV').onchange = e => change('点の速度', p => { p.v = clamp((+e.target.value || 100) / 100, RAMP_MIN, RAMP_MAX); });
+  if ($('#rpE')) $('#rpE').onchange = e => change('速度の変わり方', p => { p.e = e.target.value; });
+  if ($('#rpS')) $('#rpS').onchange = e => { const t = parseTc(e.target.value, rampSel.s); if (t == null) return renderInspector(); change('点の位置', (p, ps) => { const i = ps.indexOf(p); p.s = clamp(t, ps[i - 1] ? ps[i - 1].s + FR() : c.in, ps[i + 1] ? ps[i + 1].s - FR() : c.out); }); };
+  drawRampGraph(c);
+  const at = e => { const r = cvs.getBoundingClientRect(), G = rampGeo(c, r.width, r.height); return { G, x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const hit = e => { const { G, x, y } = at(e); let best = null, d = 11; for (const p of rampPts(c)) { const k = Math.hypot(G.X(p.s) - x, G.Y(p.v) - y); if (k < d) { d = k; best = p; } } return best; };
+  cvs.onpointerdown = e => {
+    if (e.button !== 0) return;
+    const p0 = hit(e);
+    // 描き直しで canvas が替わるので、ダブルクリックは時間と場所で見分ける
+    const twice = e.timeStamp - rampTap.t < 400 && Math.hypot(e.clientX - rampTap.x, e.clientY - rampTap.y) < 6;
+    rampTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    if (!p0 && twice) { const { G, x } = at(e); rampAdd(c, G.S(x)); return; }
+    if (!p0) { const { G, x } = at(e); if (P.playing) pause(); seekTo(localOf(c, clamp(G.S(x), c.in, c.out)), { keepView: true }); drawRampGraph(c); return; }
+    rampSel = { id: c.id, s: p0.s };
+    const before = snapState(), clips0 = JSON.stringify(S.project.clips), trs0 = JSON.stringify(S.project.transitions), pts = rampPts(c), i = pts.findIndex(x => x.s === p0.s), x0 = e.clientX, y0 = e.clientY;
+    let moved = false;
+    drawRampGraph(c);
+    try { cvs.setPointerCapture(e.pointerId); } catch { }
+    cvs.onpointermove = ev => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+      moved = true;
+      const { G, x, y } = at(ev), ps = pts.map(z => ({ ...z })), p = ps[i], edge = i === 0 || i === ps.length - 1; // 端の点は、縦だけに動く
+      if (!edge) p.s = clamp(G.S(x), ps[i - 1].s + FR(), ps[i + 1].s - FR());
+      p.v = G.V(y);
+      if (Math.abs(G.Y(1) - y) < 5) p.v = 1; // 100% に吸い付く
+      // いつも、動かす前の並びから作り直す（後ろのクリップが何度もずれないように）
+      S.project.clips = JSON.parse(clips0); S.project.transitions = JSON.parse(trs0);
+      c = clipById(c.id);
+      setRamp(c, ps);
+      rampSel = { id: c.id, s: c.ramp[i].s };
+      drawRampGraph(c); scheduleTimeline();
+      if (!P.playing) renderStill();
+    };
+    cvs.onpointerup = cvs.onpointercancel = () => { cvs.onpointermove = cvs.onpointerup = cvs.onpointercancel = null; if (moved && snapState() !== before) pushUndo('速度ランプ', before); if (moved) afterEdit(); else renderInspector(); };
+  };
+  cvs.onkeydown = e => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); del(); } };
+}
+// グラフの座標：横は使っている範囲の素材の時刻、縦は 10%〜1000%（対数）
+function rampGeo(c, w, h) {
+  const L = 10, R = 10, Tp = 10, B = 10, len = Math.max(1e-6, c.out - c.in), a = Math.log(RAMP_MIN), z = Math.log(RAMP_MAX);
+  return { X: s => L + (s - c.in) / len * (w - L - R), S: x => c.in + (x - L) / (w - L - R) * len, Y: v => Tp + (z - Math.log(v)) / (z - a) * (h - Tp - B), V: y => clamp(Math.exp(z - (y - Tp) / (h - Tp - B) * (z - a)), RAMP_MIN, RAMP_MAX) };
+}
+function drawRampGraph(c) {
+  const cvs = $('#rampCv');
+  if (!cvs || !hasRamp(c)) return;
+  const w = cvs.clientWidth, h = 132, dpr = devicePixelRatio || 1, G = rampGeo(c, w, h);
+  cvs.width = Math.round(w * dpr); cvs.height = Math.round(h * dpr);
+  const x = cvs.getContext('2d'); x.scale(dpr, dpr);
+  x.strokeStyle = colors.line; x.lineWidth = 1; x.strokeRect(.5, .5, w - 1, h - 1);
+  x.font = '10px ' + getComputedStyle(document.body).getPropertyValue('--mono'); x.fillStyle = colors.mute; x.textBaseline = 'bottom';
+  for (const v of [0.25, 0.5, 1, 2, 4]) { x.globalAlpha = v === 1 ? 1 : .6; x.fillRect(1, Math.round(G.Y(v)), w - 2, v === 1 ? 1 : .5); if (v !== 0.5 && v !== 2) x.fillText(v * 100 + '%', 4, G.Y(v) - 1); }
+  x.globalAlpha = 1;
+  x.strokeStyle = colors.acc; x.lineWidth = 1.5; x.beginPath();
+  for (let i = 0; i <= w - 20; i++) { const s = c.in + (c.out - c.in) * i / (w - 20), y = G.Y(rateAt(c, localOf(c, s))); i ? x.lineTo(G.X(s), y) : x.moveTo(G.X(s), y); }
+  x.stroke();
+  if (S.t >= c.start && S.t <= clipEnd(c)) { x.fillStyle = colors.acc; x.fillRect(Math.round(G.X(srcAt(c, S.t))), 1, 1, h - 2); }
+  for (const p of rampPts(c)) { if (p.s < c.in - 1e-6 || p.s > c.out + 1e-6) continue; const on = rampSel?.id === c.id && Math.abs(rampSel.s - p.s) < 1e-6; x.beginPath(); x.rect(G.X(p.s) - 4, G.Y(p.v) - 4, 8, 8); x.fillStyle = on ? colors.acc : colors.bg; x.fill(); x.strokeStyle = colors.acc; x.lineWidth = 1; x.stroke(); }
+  const p = rampPts(c).find(z => rampSel?.id === c.id && Math.abs(rampSel.s - z.s) < 1e-6);
+  $('#rampInfo').textContent = `長さ ${tc(clipDur(c))}（100% なら ${tc(c.out - c.in)}）・平均 ${Math.round(avgSpeed(c) * 100)}%${p ? `・選んだ点 ${Math.round(p.v * 100)}%` : ''}`;
 }
 
 /* ---------- フリーズフレーム（Shift+R） ---------- */
@@ -4486,7 +4615,8 @@ function motionSec(c) {
 }
 function mediaFxSecs(c) {
   const f = c.filters, cr = c.crop;
-  return sec('speed', '速度', 'Speed', `<dl class="kv"><dt>速度</dt><dd class="mono">${Math.round((c.speed || 1) * 100)}%</dd></dl><div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="speed">速度・デュレーション…</button>${mediaById(c.mediaId)?.type === 'video' ? `<button class="btn" type="button" data-act="reverse" style="margin-left:8px">${mediaById(c.mediaId).rev ? '元の向きに戻す' : '逆再生'}</button>` : ''}<kbd style="margin-left:8px">${esc(keyOf('speed'))}</kbd></div>`)
+  return sec('speed', '速度', 'Speed', `<dl class="kv"><dt>速度</dt><dd class="mono">${hasRamp(c) ? `平均 ${Math.round(avgSpeed(c) * 100)}%（速度ランプ）` : Math.round((c.speed || 1) * 100) + '%'}</dd></dl><div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="speed">速度・デュレーション…</button>${mediaById(c.mediaId)?.type === 'video' ? `<button class="btn" type="button" data-act="reverse" style="margin-left:8px">${mediaById(c.mediaId).rev ? '元の向きに戻す' : '逆再生'}</button>` : ''}<kbd style="margin-left:8px">${esc(keyOf('speed'))}</kbd></div>`)
+    + rampSec(c)
     + sec('crop', 'クロップ・フィット', 'Crop', `
       <div class="g2">${fNum('crop.top', '上（%）', cr.top, 0, 99)}${fNum('crop.bottom', '下（%）', cr.bottom, 0, 99)}</div>
       <div class="g2">${fNum('crop.left', '左（%）', cr.left, 0, 99)}${fNum('crop.right', '右（%）', cr.right, 0, 99)}</div>
@@ -5195,8 +5325,8 @@ async function exportFramePng() {
    ========================================================= */
 // 裏で動かすので、この関数の中から外の変数を使わない
 function wsolaWorker() {
-  onmessage = ({ data: { id, ch, sr, sp } }) => {
-    const n = ch[0].length, m = Math.max(1, Math.round(n / sp)), N = Math.round(sr * 0.04) & ~1, H = N / 2, D = Math.round(sr * 0.012);
+  onmessage = ({ data: { id, ch, sr, sp, tab, len } }) => { // tab は速度ランプのとき、切れ端ごとの素材の位置（標本の数）
+    const n = ch[0].length, m = tab ? len : Math.max(1, Math.round(n / sp)), N = Math.round(sr * 0.04) & ~1, H = N / 2, D = Math.round(sr * 0.012);
     const mono = new Float32Array(n);
     for (const c of ch) for (let i = 0; i < n; i++) mono[i] += c[i] / ch.length;
     const out = ch.map(() => new Float32Array(m + N)), w = new Float32Array(N);
@@ -5205,7 +5335,7 @@ function wsolaWorker() {
     const score = (p, q, s) => { let c = 0, e = 1e-9; for (let i = 0; i < H; i += s) { const a = mono[p + i] || 0; c += a * (mono[q + i] || 0); e += a * a; } return c / Math.sqrt(e); };
     let prev = -H;
     for (let k = 0; k * H < m; k++) {
-      const want = Math.round(k * H * sp), next = prev + H;
+      const want = tab ? Math.round(tab[Math.min(k, tab.length - 1)]) : Math.round(k * H * sp), next = prev + H;
       let pos = want;
       if (k && next < n) {
         let best = -Infinity;
@@ -5223,10 +5353,10 @@ function wsolaWorker() {
 }
 let stretchW = null, stretchId = 0;
 const stretchJobs = new Map(), stretchRt = new Map(); // key -> { buf, s0, use, p }
-const keepsPitch = c => c.audio?.pitch === 'keep' && Math.abs((c.speed || 1) - 1) > 1e-3;
+const keepsPitch = c => c.audio?.pitch === 'keep' && (hasRamp(c) || Math.abs((c.speed || 1) - 1) > 1e-3);
 function stretchKey(c) {
   const d = mediaRt.get(c.mediaId)?.abuf?.duration || 0, a = Math.max(0, Math.floor((c.in - 3) / 10) * 10), b = Math.min(d, Math.ceil((c.out + 3) / 10) * 10);
-  return { a, b, key: [c.mediaId, c.speed, a, b.toFixed(3)].join('|') };
+  return { a, b, key: [c.mediaId, hasRamp(c) ? JSON.stringify(c.ramp) : c.speed, a, b.toFixed(3)].join('|') };
 }
 // 伸び縮みさせた音。まだなければ作り始めて null を返す
 function stretched(c) {
@@ -5251,7 +5381,13 @@ function stretched(c) {
     for (const [k, v] of all) { sum += v.buf?.duration || 0; if (sum > 1200 && v.buf && !keep.has(k)) stretchRt.delete(k); }
     if (P.playing) syncClock(S.t);
   });
-  stretchW.postMessage({ id, ch, sr, sp: c.speed }, ch.map(d => d.buffer));
+  let ramp = {};
+  if (hasRamp(c)) { // 切れ端の間隔は、wsolaWorker の H と同じ
+    const H = (Math.round(sr * 0.04) & ~1) / 2, len = Math.max(1, Math.round(spanT(c, a, a + (i1 - i0) / sr) * sr)), tab = new Float64Array(Math.ceil(len / H) + 1);
+    for (let k = 0; k < tab.length; k++) tab[k] = (srcAfter(c, a, k * H / sr) - a) * sr;
+    ramp = { tab, len };
+  }
+  stretchW.postMessage({ id, ch, sr, sp: c.speed, ...ramp }, ch.map(d => d.buffer));
   return null;
 }
 // 書き出しの前に、必要な音をすべて作っておく
@@ -5274,6 +5410,7 @@ async function reverseClips() {
     const d = a - x.in, was = mediaById(x.mediaId)?.name;
     x.mediaId = m.id; x.in = a; x.out = b;
     for (const k in x.keyframes || {}) for (const p of x.keyframes[k]) p.s += d;
+    if (hasRamp(x)) x.ramp = x.ramp.map(p => ({ ...p, s: p.s + d }));
     if (!x.name || x.name === was) x.name = m.seq ? '' : m.name;
     dropVideo(x.id);
   };
@@ -5458,7 +5595,7 @@ const ATTRS = [
   ['anim', '登場・退場のアニメーション', c => c.anim, ['anim'], null],
   ['style', '文字の見た目', c => c.kind === 'text' && c.text, [], null],
   ['shape', '図形の見た目', c => c.shape, ['shape'], null],
-  ['speed', '速度', c => isMedia(c), [], null],
+  ['speed', '速度・速度ランプ', c => isMedia(c), [], null],
   ['audio', '音量・パン・フェード', c => isAudioClip(c) && c.audio, [], /^audio\./],
   ['sub', '字幕の書式', c => c.kind === 'subtitle' && c.text, [], null],
 ];
@@ -5468,7 +5605,7 @@ function pasteAttrsTo(src, dst, keys) {
   // キーフレームは、クリップの頭からの秒が同じになるように移す
   const kfs = re => { dst.keyframes = dst.keyframes || {}; for (const k in dst.keyframes) if (re.test(k)) delete dst.keyframes[k]; for (const k in src.keyframes || {}) if (re.test(k)) dst.keyframes[k] = src.keyframes[k].map(p => ({ ...J(p), s: srcAfter(dst, dst.in, spanT(src, src.in, p.s)) })); };
   if (isMedia(dst) || dst.transform) ensureMotion(dst);
-  if (has('speed') && keys.has('speed')) { const len = dst.out - dst.in; dst.speed = src.speed || 1; dst.out = dst.in + len; if (dst.audio && src.audio) { if (src.audio.pitch) dst.audio.pitch = src.audio.pitch; else delete dst.audio.pitch; } }
+  if (has('speed') && keys.has('speed')) { const len = dst.out - dst.in; dst.speed = src.speed || 1; if (hasRamp(src) && canRamp(dst)) dst.ramp = src.ramp.map(p => ({ ...p, s: p.s + dst.in - src.in })); else delete dst.ramp; dst.out = dst.in + len; if (dst.audio && src.audio) { if (src.audio.pitch) dst.audio.pitch = src.audio.pitch; else delete dst.audio.pitch; } }
   if (has('motion')) { const o = dst.transform.opacity; dst.transform = { ...J(src.transform), opacity: o }; kfs(ATTRS[0][4]); }
   if (has('opacity')) { dst.transform.opacity = src.transform.opacity ?? 100; kfs(ATTRS[1][4]); }
   if (has('crop')) { dst.crop = J(src.crop); dst.fit = src.fit; dst.blurFill = J(src.blurFill || {}); kfs(ATTRS[2][4]); }
@@ -5909,6 +6046,16 @@ function drawStrips() {
       x.drawImage(img, lx - off + (tw - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s);
       x.restore();
     }
+    if (hasRamp(c)) rampLine(x, c, off, x1 - x0, h);
+  }
+}
+// 速度ランプのクリップに、速さの線を重ねる（真ん中が 100%、上が速い）
+function rampLine(x, c, off, w, h) {
+  const y = v => h / 2 - Math.log(v) / Math.log(RAMP_MAX) * (h / 2 - 3);
+  for (const [col, lw] of [[colors.bg, 4], [colors.acc, 1.5]]) {
+    x.strokeStyle = col; x.lineWidth = lw; x.beginPath();
+    for (let px = 0; px <= w; px += 2) { const v = y(rateAt(c, c.start + (off + px) / S.pps)); px ? x.lineTo(px, v) : x.moveTo(px, v); }
+    x.stroke();
   }
 }
 // 波形（クリップの音量とフェードを反映）
@@ -5927,6 +6074,7 @@ function drawWave(x, c, peaks, off, w, h) {
     const top = mid - Math.min(1, hi * g) * (mid - 1), bot = mid - Math.max(-1, lo * g) * (mid - 1);
     x.fillRect(px, top, 1, Math.max(1, bot - top));
   }
+  if (hasRamp(c)) rampLine(x, c, off, w, h);
   // フェードの線
   if (fi > 0 || fo > 0) {
     x.strokeStyle = colors.acc; x.lineWidth = 1;
@@ -6744,7 +6892,7 @@ lanesEl.addEventListener('contextmenu', e => {
    Inspector
    ========================================================= */
 const RES = [[1920, 1080, '1920×1080（フル HD）'], [1280, 720, '1280×720（HD）'], [3840, 2160, '3840×2160（4K）'], [1080, 1920, '1080×1920（縦）'], [1080, 1080, '1080×1080（正方形）']];
-const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'crop', 'filters', 'kb', 'censor']);
+const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor']);
 
 function sec(id, title, en, body) {
   const open = openSecs.has(id);
@@ -6752,11 +6900,17 @@ function sec(id, title, en, body) {
 }
 function kv(rows) { return `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`; }
 
+// リンクした映像と音声の 1 組だけを選んでいるときは、映像のクリップとして見せる（音声の設定も一緒に出る）
+function inspClips() {
+  const l = selClips();
+  if (l.length === 2 && l[0].linkId && l[0].linkId === l[1].linkId && isAudioClip(l[0]) !== isAudioClip(l[1])) return l.filter(c => !isAudioClip(c));
+  return l;
+}
 function renderInspector() {
   const el = $('#insp');
   const trSel = S.selTr && S.project.transitions.find(x => x.id === S.selTr);
   if (trSel) { el.innerHTML = trInspector(trSel); bindTr(trSel); return; }
-  const sel = [...S.sel].map(clipById).filter(Boolean);
+  const sel = inspClips();
   if (sel.length === 1 && !isMedia(sel[0])) {
     const c = sel[0];
     el.innerHTML = sec('clip', 'クリップ', 'Clip', kv([
@@ -6788,8 +6942,10 @@ function renderInspector() {
     ]))
       + (isAudioClip(c) ? '' : motionSec(c) + mediaFxSecs(c))
       + (audioClipOf(c) ? audioSec(audioClipOf(c)) : '')
+      + (isAudioClip(c) ? rampSec(c) : '')
       + sec('media', '素材', 'Source', mediaKv(m));
     if (audioClipOf(c)) bindAudio(audioClipOf(c));
+    bindRamp(c);
     if (!isAudioClip(c)) { bindGen(c); bindKfRows(c, 'モーション'); bindMotionExtras(c); }
   } else if (sel.length > 1) {
     el.innerHTML = sec('clip', 'クリップ', 'Clip', kv([
@@ -6844,7 +7000,7 @@ function audioSec(ac) {
       <label class="field" style="margin:0"><span>イン</span><input class="in mono" id="aFi" type="number" min="0" step="0.1" value="${(+a.fadeIn).toFixed(2)}"></label><span></span>
       <label class="field" style="margin:0"><span>アウト</span><input class="in mono" id="aFo" type="number" min="0" step="0.1" value="${(+a.fadeOut).toFixed(2)}"></label></div></div>
     ${normRow(a)}
-    ${(ac.speed || 1) !== 1 ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px"><input type="checkbox" id="aKeep"${a.pitch === 'keep' ? ' checked' : ''}> 速度を変えても、音の高さを保つ</label>` : ''}
+    ${hasRamp(ac) || (ac.speed || 1) !== 1 ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:8px"><input type="checkbox" id="aKeep"${a.pitch === 'keep' ? ' checked' : ''}> 速度を変えても、音の高さを保つ</label>` : ''}
     <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="aMute"${a.muted ? ' checked' : ''}> このクリップをミュート</label>
     <div class="row" style="margin-top:12px"><button class="btn" type="button" data-act="duck">${ac.duck ? '声に合わせた調整を直す…' : '声に合わせて下げる…'}</button></div>
     <p class="hint">${st === 'loading' ? '音声を解析中です。' : st === 'error' ? '<span style="color:var(--warn)">この素材の音声は読み込めませんでした。</span>' : 'フェードは、タイムラインのクリップ上端の小さな四角をドラッグしても変えられます。'}</p>`);
