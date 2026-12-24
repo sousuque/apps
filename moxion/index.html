@@ -557,10 +557,12 @@ const selected=()=>comp().layers.filter(l=>S.sel.has(l.id));
 const FPS=[12,15,23.976,24,25,29.97,30,50,59.94,60];
 const TR={ap:{label:'アンカーポイント',n:2,unit:'px',key:'A'},pos:{label:'位置',n:2,unit:'px',key:'P'},scale:{label:'スケール',n:2,unit:'%',key:'S'},rot:{label:'回転',n:1,unit:'°',key:'R'},op:{label:'不透明度',n:1,unit:'%',min:0,max:100,def:100,slider:1,key:'T'}};
 const TEXT={size:{label:'大きさ',n:1,unit:'px',min:1,max:2000},track:{label:'字間',n:1,min:-500,max:2000},lead:{label:'行間',n:1,unit:'%',min:20,max:500},fill:{label:'塗りの色',color:1},stroke:{label:'線の色',color:1},sw:{label:'線の太さ',n:1,unit:'px',min:0,max:500}};
-const SHAPE={size:{label:'大きさ',n:2,unit:'px',min:0},round:{label:'角丸',n:1,unit:'px',min:0},path:{label:'パス',path:1},fill:{label:'塗りの色',color:1},stroke:{label:'線の色',color:1},sw:{label:'線の太さ',n:1,unit:'px',min:0,max:1000}};
+const SHAPE={size:{label:'大きさ',n:2,unit:'px',min:0},round:{label:'角丸',n:1,unit:'px',min:0},path:{label:'パス',path:1},fill:{label:'塗りの色',color:1},stroke:{label:'線の色',color:1},sw:{label:'線の太さ',n:1,unit:'px',min:0,max:1000},ts:{label:'線の始まり',n:1,min:0,max:100,def:0,step:1,unit:'%',slider:1},te:{label:'線の終わり',n:1,min:0,max:100,def:100,step:1,unit:'%',slider:1},tf:{label:'線のずれ',n:1,unit:'%'}};
 const MASK={path:{label:'マスクパス',path:1},feather:{label:'ぼかし',n:1,unit:'px',min:0,max:500,def:0,slider:1},op:{label:'マスクの不透明度',short:'不透明度',n:1,unit:'%',min:0,max:100,def:100,slider:1}};
 const AUDIO={vol:{label:'音量',n:1,unit:'dB',min:-60,max:12,def:0,slider:1}};
 const sl=(label,min,max,def,step=1,unit='')=>({label,n:1,min,max,def,step,unit,slider:1});
+/* 文字ごとの動き */
+const TA={prog:sl('進み具合',0,200,100,1,'%'),ov:sl('重なり',0,100,60,1,'%'),xy:{label:'位置のずれ',n:2,unit:'px'},sc:{label:'文字の大きさ',n:1,unit:'%',min:0,max:1000},rot:{label:'文字の回転',n:1,unit:'°'},op:sl('文字の不透明度',0,100,0,1,'%')};
 const FX={
   blur:{name:'ブラー',en:'Blur',note:'全体や縦横だけをぼかす',p:{r:sl('半径',0,300,20)},o:{dir:{label:'方向',vals:[['both','縦横'],['h','横'],['v','縦']],def:'both'},edge:{label:'端の色をのばす',bool:1,def:false}}},
   glow:{name:'グロー',en:'Glow',note:'明るいところを光らせる',p:{th:sl('しきい値',0,100,50),r:sl('半径',0,300,40),amt:sl('強さ',0,400,100)},o:{}},
@@ -574,10 +576,10 @@ const looks=()=>S.p?S.p.assets.filter(a=>a.kind==='lut'):[];
 const BLENDS=[['normal','通常'],0,['darken','比較（暗）'],['multiply','乗算'],['burn','焼き込みカラー'],0,['lighten','比較（明）'],['screen','スクリーン'],['dodge','覆い焼きカラー'],['add','加算'],0,['overlay','オーバーレイ'],['soft','ソフトライト'],['hard','ハードライト'],0,['diff','差'],['excl','除外'],0,['hue','色相'],['sat','彩度'],['color','カラー'],['lum','輝度']];
 const BLEND_ID=Object.fromEntries(BLENDS.filter(Boolean).map((b,i)=>[b[0],i]));
 const MATTES=[['alpha','アルファ'],['alphaInv','アルファ反転'],['luma','ルミナンス'],['lumaInv','ルミナンス反転']];
-const TYPES={text:['テキスト','text'],shape:['シェイプ','path'],image:['画像','image'],video:['動画','film'],audio:['音声','audio'],null:['ヌル','null'],adjust:['調整レイヤー','adjust']},KINDS={image:TYPES.image,video:TYPES.video,audio:TYPES.audio,lut:['写真の色','adjust']};
+const TYPES={text:['テキスト','text'],shape:['シェイプ','path'],image:['画像','image'],video:['動画','film'],audio:['音声','audio'],null:['ヌル','null'],adjust:['調整レイヤー','adjust'],comp:['コンポジション','comp']},KINDS={image:TYPES.image,video:TYPES.video,audio:TYPES.audio,lut:['写真の色','adjust']};
 const layerIcon=l=>l.type==='shape'?{rect:'rect',ellipse:'ellipse',path:'path'}[l.shape.kind]:TYPES[l.type][1];
 const P=(...v)=>({v});
-const visual=l=>l.type!=='audio'&&l.type!=='null',hasAudio=l=>l.type==='audio'||(l.type==='video'&&!!l.audio);
+const visual=l=>l.type!=='audio'&&l.type!=='null',hasAudio=l=>l.type==='audio'||((l.type==='video'||l.type==='comp')&&!!l.audio);
 
 function newComp(o={}){return{id:uid(),name:o.name||'コンポジション 1',w:o.w||1920,h:o.h||1080,fps:o.fps||30,dur:o.dur||300,bg:o.bg||[0,0,0],work:[0,o.dur||300],layers:[]}}
 function newLayer(type,o={},c=comp()){
@@ -599,14 +601,15 @@ function getProp(l,pid){if(!l)return null;const a=pid.split('.');
   if(a[0]==='fx'){const e=l.fx.find(e=>e.id===a[1]);return e?e.p[a[2]]:null}
   return l[a[0]]?l[a[0]][a[1]]||null:null}
 function getDef(l,pid){const a=pid.split('.');if(a[0]==='mask')return MASK[a[2]];if(a[0]==='fx'){const e=l.fx.find(e=>e.id===a[1]);return e&&FX[e.type].p[a[2]]}
-  return{tr:TR,text:TEXT,shape:SHAPE,audio:AUDIO}[a[0]][a[1]]}
+  return{tr:TR,text:TEXT,shape:SHAPE,audio:AUDIO,ta:TA}[a[0]][a[1]]}
 function listProps(l){const out=[],add=(pid,g,gl)=>{const p=getProp(l,pid);if(p&&p.v)out.push({pid,p,d:getDef(l,pid),g,gl})};
   if(l.text)for(const k in TEXT)if(!((k==='stroke'||k==='sw')&&!l.text.strokeOn)&&!(k==='fill'&&!l.text.fillOn))add('text.'+k,'text','テキスト');
-  if(l.shape)for(const k in SHAPE)if(!((k==='stroke'||k==='sw')&&!l.shape.strokeOn)&&!(k==='fill'&&!l.shape.fillOn))add('shape.'+k,'shape','シェイプ');
+  if(l.ta?.on)for(const k in TA)add('ta.'+k,'ta','文字ごとの動き');
+  if(l.shape)for(const k in SHAPE)if(!((k==='stroke'||k==='sw')&&!l.shape.strokeOn)&&!(k[0]==='t'&&!(l.shape.strokeOn&&l.shape.trimOn))&&!(k==='fill'&&!l.shape.fillOn))add('shape.'+k,'shape','シェイプ');
   for(const m of l.masks)for(const k in MASK)add(`mask.${m.id}.${k}`,'m'+m.id,m.name);
   for(const e of l.fx)for(const k in FX[e.type].p)add(`fx.${e.id}.${k}`,'f'+e.id,FX[e.type].name);
   if(l.type!=='audio')for(const k in TR)if(!(k==='op'&&l.type==='null'))add('tr.'+k,'tr','トランスフォーム');
-  if(l.audio)add('audio.vol','audio','音声');
+  if(l.audio&&(l.type!=='comp'||loud(l)))add('audio.vol','audio','音声');
   return out}
 
 /* 補間：区間を 0〜1 とした三次ベジェ */
@@ -690,18 +693,47 @@ function setEdit(e){S.edit=e;S.vsel.clear();mark('ov','insp','sync')}
 const mc=document.createElement('canvas').getContext('2d');
 let fontEpoch=0,mediaEpoch=0;
 const fontCss=(T,size)=>`${T.italic?'italic ':''}${T.weight} ${size}px "${T.font}", "Zen Kaku Gothic New", "Yu Gothic", sans-serif`;
+/* 文字ごとの動き。行・単語・1 文字に分け、順番に「出る前の姿」から元の姿へ動かす。進み具合は 0 で出る前、100 でそろい、200 で去ったあと */
+const newTa=()=>({on:true,unit:'char',order:'fwd',ease:'ease',prog:P(100),ov:P(60),xy:P(0,60),sc:P(100),rot:P(0),op:P(0)});
+const segChar=window.Intl?.Segmenter?new Intl.Segmenter('ja',{granularity:'grapheme'}):null,segWord=window.Intl?.Segmenter?new Intl.Segmenter('ja',{granularity:'word'}):null;
+function splitUnits(s,unit){const out=[];if(unit==='line')out.push([0,s]);else if(unit==='word'&&segWord)for(const x of segWord.segment(s))out.push([x.index,x.segment]);else if(segChar)for(const x of segChar.segment(s))out.push([x.index,x.segment]);else{let i=0;for(const c of s){out.push([i,c]);i+=c.length}}return out.filter(x=>x[1].trim())}
+const TAE={ease:q=>1-(1-q)**3,lin:q=>q,over:q=>1+2.7*(q-1)**3+1.7*(q-1)**2,step:q=>q>=.5?1:0};
+/* それぞれの単位が、出る前の姿にどれだけ近いか（0 で元の姿）。去るときは向きを逆にする */
+function taRun(A,t,n){const g=k=>evd(A[k],t,TA[k]),pr=g('prog')[0]/100,out=pr>1,x=out?pr-1:pr,ov=g('ov')[0]/100,d=n>1?1/n+(1-1/n)*ov:1,E=TAE[A.ease]||TAE.ease;let R=null;
+  if(A.order==='rand'){R=[...Array(n).keys()];let s=n*7919+13;for(let i=n-1;i>0;i--){s=Math.imul(s^(s>>>15),2246822519)+i>>>0;const j=s%(i+1);[R[i],R[j]]=[R[j],R[i]]}}
+  const at=i=>n<2?0:A.order==='back'?1-i/(n-1):A.order==='mid'?Math.abs(2*i/(n-1)-1):R?R[i]/(n-1):i/(n-1);
+  return{out,xy:g('xy'),sc:g('sc')[0]/100,rot:g('rot')[0],op:g('op')[0]/100,k:Array.from({length:n},(_,i)=>{const q=clamp((x-(1-d)*at(i))/d,0,1);return round(out?1-E(1-q):1-E(q),4)})}}
+let taM=new Map;
+/* 分けた文字の置き場所（行の左端からの px）。測り直しを減らすために覚えておく */
+function taUnits(L,unit,track,font){const key=fontEpoch+font+'|'+track+'|'+unit+'|'+L.join('\n');let u=taM.get(key);if(u)return u;mc.font=font;mc.letterSpacing=track+'px';u=[];L.forEach((s,i)=>{for(const[j,w]of splitUnits(s,unit))u.push({i,s:w,x:j?mc.measureText(s.slice(0,j)).width:0,w:Math.max(0,mc.measureText(w).width-track)})});if(taM.size>120)taM.clear();taM.set(key,u);return u}
+/* 線を途中まで描く。道筋と長さを返す。始まりは、長方形が左上、楕円形が真上、パスは最初の点 */
+function strokeLine(G,v,b,r){const q=new Path2D,[x,y,w,hh]=b,H=Math.PI/2;let n=0;const far=(f,m)=>{let p=f(0),s=0;for(let i=1;i<=m;i++){const z=f(i/m);s+=Math.hypot(z[0]-p[0],z[1]-p[1]);p=z}return s};
+  if(G.kind==='path'){path2d(v,G.closed,q);const m=v.length/6;for(let i=1;i<m+(G.closed?1:0);i++){const a=(i-1)*6,c=(i%m)*6;n+=far(s=>[cub(v[a],v[a]+v[a+4],v[c]+v[c+2],v[c],s),cub(v[a+1],v[a+1]+v[a+5],v[c+1]+v[c+3],v[c+1],s)],v[a+4]||v[a+5]||v[c+2]||v[c+3]?64:1)}}
+  else if(G.kind==='ellipse'){q.ellipse(0,0,w/2,hh/2,0,-H,H*3);q.closePath();n=far(s=>[Math.cos(s*4*H)*w/2,Math.sin(s*4*H)*hh/2],360)}
+  else{q.moveTo(x+r,y);q.lineTo(x+w-r,y);q.arc(x+w-r,y+r,r,-H,0);q.lineTo(x+w,y+hh-r);q.arc(x+w-r,y+hh-r,r,0,H);q.lineTo(x+r,y+hh);q.arc(x+r,y+hh-r,r,H,2*H);q.lineTo(x,y+r);q.arc(x+r,y+r,r,2*H,3*H);q.closePath();n=2*(w+hh-4*r)+4*H*r}
+  return{q,n}}
+/* 描く区間 [[始まり, 終わり]…]（0〜1）。全部なら null */
+function trimSegs(g){const a=g('ts')[0]/100,b=g('te')[0]/100,lo=Math.min(a,b),n=Math.max(a,b)-lo;if(n>=.9999)return null;if(n<=1e-4)return[];const s=(((lo+g('tf')[0]/100)%1)+1)%1,e=s+n;return(e<=1+1e-9?[[s,Math.min(1,e)]]:[[s,1],[0,e-1]]).map(x=>x.map(v=>round(v,6)))}
 /* 中身の形。bounds は選択の枠、rect は描く範囲、draw は自分の座標で描く */
 function geo(l,t){
+  if(l.type==='comp'){const c=compOf(l);return{b:[0,0,c?c.w:100,c?c.h:100]}}
   if(l.type==='text'){const T=l.text,g=k=>evd(T[k],t,TEXT[k]),size=g('size')[0],track=g('track')[0]*size/1000,lh=size*g('lead')[0]/100,L=T.s.split('\n'),fill=g('fill'),st=g('stroke'),sw=T.strokeOn?g('sw')[0]:0,font=fontCss(T,size);
     mc.font=font;mc.letterSpacing=track+'px';const W=L.map(s=>s?Math.max(0,mc.measureText(s).width-track):0),fm=mc.measureText('あ'),asc=fm.fontBoundingBoxAscent,desc=fm.fontBoundingBoxDescent,bw=Math.max(...W,1),bh=lh*L.length;
     const x0=T.align==='left'?0:T.align==='right'?-bw:-bw/2,pad=size*.4+sw,b=[x0,-bh/2,bw,bh];
+    if(l.ta?.on){const U=taUnits(L,l.ta.unit,track,font),R=taRun(l.ta,t,U.length);if(R.k.some(k=>Math.abs(k)>5e-4)){const mw=Math.max(1,...U.map(u=>u.w),lh),g2=Math.max(1,1+(R.sc-1)*1.2),far=Math.max(Math.abs(R.xy[0]),Math.abs(R.xy[1]))*1.15+(g2-1)*mw/2+(R.rot?mw*g2/2:0),e=pad+far,sg=R.out?-1:1;
+      return{b,rect:[x0-e,-bh/2-e,bw+e*2,bh+e*2],key:'a'+fontEpoch+JSON.stringify([T.s,font,T.align,track,lh,T.fillOn&&fill,sw&&st,sw,l.ta.unit,R]),draw(c){c.font=font;c.letterSpacing=track+'px';c.lineJoin='round';let tmp=null;
+        U.forEach((u,n)=>{const k=R.k[n],al=clamp(1+(R.op-1)*k,0,1);if(!al)return;const X=(T.align==='left'?0:T.align==='right'?-W[u.i]:-W[u.i]/2)+u.x+u.w/2,cy=-bh/2+u.i*lh+lh/2,by=(lh-asc-desc)/2+asc-lh/2,z=1+(R.sc-1)*k;
+          const paint=(q,a)=>{q.save();q.translate(X+R.xy[0]*k*sg,cy+R.xy[1]*k*sg);q.rotate(R.rot*k*sg*Math.PI/180);q.scale(z,z);q.globalAlpha=a;if(sw){q.strokeStyle=css(st);q.lineWidth=sw*2;q.strokeText(u.s,-u.w/2,by)}if(T.fillOn){q.fillStyle=css(fill);q.fillText(u.s,-u.w/2,by)}q.restore()};
+          /* 縁取りのある文字を薄くするときは、別の紙に描いてから重ねる（縁が文字に透けないように） */
+          if(al<1&&sw&&T.fillOn){if(!tmp){tmp=document.createElement('canvas').getContext('2d');tmp.canvas.width=c.canvas.width;tmp.canvas.height=c.canvas.height;tmp.setTransform(c.getTransform());tmp.font=font;tmp.letterSpacing=track+'px';tmp.lineJoin='round'}else{tmp.save();tmp.resetTransform();tmp.clearRect(0,0,tmp.canvas.width,tmp.canvas.height);tmp.restore()}
+            paint(tmp,1);c.save();c.resetTransform();c.globalAlpha=al;c.drawImage(tmp.canvas,0,0);c.restore()}else paint(c,al)})}}}}
     return{b,rect:[x0-pad,-bh/2-pad,bw+pad*2,bh+pad*2],key:'t'+fontEpoch+JSON.stringify([T.s,font,T.align,track,lh,T.fillOn&&fill,sw&&st,sw]),draw(c){c.font=font;c.letterSpacing=track+'px';c.lineJoin='round';
       const go=f=>L.forEach((s,i)=>{const x=T.align==='left'?0:T.align==='right'?-W[i]:-W[i]/2,y=-bh/2+i*lh+(lh-asc-desc)/2+asc;f(s,x,y)});
       if(sw){c.strokeStyle=css(st);c.lineWidth=sw*2;go((s,x,y)=>c.strokeText(s,x,y))}if(T.fillOn){c.fillStyle=css(fill);go((s,x,y)=>c.fillText(s,x,y))}}}}
-  if(l.type==='shape'){const G=l.shape,g=k=>evd(G[k],t,SHAPE[k]),fill=g('fill'),st=g('stroke'),sw=G.strokeOn?g('sw')[0]:0,p=new Path2D;let b,sig;
+  if(l.type==='shape'){const G=l.shape,g=k=>evd(G[k],t,SHAPE[k]),fill=g('fill'),st=g('stroke'),sw=G.strokeOn?g('sw')[0]:0,p=new Path2D;let b,sig,rr=0;
     if(G.kind==='path'){const v=ev(G.path,t);path2d(v,G.closed,p);b=pathBox(v,G.closed);sig=v}
-    else{const[w,hh]=g('size');b=[-w/2,-hh/2,w,hh];if(G.kind==='ellipse'){p.ellipse(0,0,w/2,hh/2,0,0,7);sig=[w,hh]}else{const r=Math.min(g('round')[0],w/2,hh/2);p.roundRect(b[0],b[1],w,hh,r);sig=[w,hh,r]}}
-    const e=(G.join==='miter'&&G.kind==='path'?sw*5:sw/2)+1;return{b,p,sw,rect:[b[0]-e,b[1]-e,b[2]+e*2,b[3]+e*2],key:'s'+JSON.stringify([G.kind,G.closed,sig,G.fillOn&&fill,sw&&st,sw,G.join,G.cap,G.rule]),draw(c){if(G.fillOn){c.fillStyle=css(fill);c.fill(p,G.rule||'nonzero')}if(sw){c.strokeStyle=css(st);c.lineWidth=sw;c.lineJoin=G.join||(G.kind==='path'?'round':'miter');c.lineCap=G.cap||'round';c.stroke(p)}}}}
+    else{const[w,hh]=g('size');b=[-w/2,-hh/2,w,hh];if(G.kind==='ellipse'){p.ellipse(0,0,w/2,hh/2,0,0,7);sig=[w,hh]}else{const r=rr=Math.min(g('round')[0],w/2,hh/2);p.roundRect(b[0],b[1],w,hh,r);sig=[w,hh,r]}}
+    const cut=sw&&G.trimOn&&G.ts&&G.te&&G.tf?trimSegs(g):null;const e=(G.join==='miter'&&G.kind==='path'?sw*5:sw/2)+1;return{b,p,sw,rect:[b[0]-e,b[1]-e,b[2]+e*2,b[3]+e*2],key:'s'+JSON.stringify([G.kind,G.closed,sig,G.fillOn&&fill,sw&&st,sw,G.join,G.cap,G.rule,...(cut?[cut]:[])]),draw(c){if(G.fillOn){c.fillStyle=css(fill);c.fill(p,G.rule||'nonzero')}if(sw){c.strokeStyle=css(st);c.lineWidth=sw;c.lineJoin=G.join||(G.kind==='path'?'round':'miter');c.lineCap=G.cap||'round';if(cut){const{q,n}=strokeLine(G,sig,b,rr);for(const[u,v]of cut){c.setLineDash([(v-u)*n+(v===1?n:0),n*3]);c.lineDashOffset=-u*n;c.stroke(q)}c.setLineDash([])}else c.stroke(p)}}}}
   if(l.type==='image'||l.type==='video'){const a=asset(l.asset);return{b:[0,0,a?a.w:100,a?a.h:100]}}
   if(l.type==='adjust'){const c=comp();return{b:[0,0,c.w,c.h]}}
   return{b:[-50,-50,100,100]}}
@@ -769,7 +801,7 @@ function texTrim(){let n=0;for(const e of G.tex.values())n+=e.w*e.h*4;for(const[
 function lutTex(id){const r=RT.get(id),v=r?.lut;return v?texKeep('L'+id+r.ep,()=>{const gl=G.gl,n=v.size,d=new Float32Array(n**3*4),t=gl.createTexture();for(let b=0,i=0;b<n;b++)for(let g=0;g<n;g++)for(let q=0;q<n;q++,i+=3){const j=(g*n*n+b*n+q)*4;for(let c=0;c<3;c++)d[j+c]=v.data[i+c]/65535;d[j+3]=1}
   gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,n*n,n,0,gl.RGBA,gl.FLOAT,d);texPar(gl.LINEAR);return{t,w:n*n,h:n,n}}):null}
 /* 描き先のバッファ。使い終わったら rel で返す */
-function rt(w,hh){const gl=G.gl,f=G.hq&&G.f16;let i=G.pool.findIndex(r=>r.w===w&&r.h===hh&&r.f===f),r;if(i>=0)r=G.pool.splice(i,1)[0];else{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,f?gl.RGBA16F:gl.RGBA8,w,hh);texPar(gl.LINEAR);const b=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,b);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);r={t,b,w,h:hh,f}}
+function rt(w,hh,fl){const gl=G.gl,f=!!((G.hq||fl)&&G.f16);let i=G.pool.findIndex(r=>r.w===w&&r.h===hh&&r.f===f),r;if(i>=0)r=G.pool.splice(i,1)[0];else{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,f?gl.RGBA16F:gl.RGBA8,w,hh);texPar(gl.LINEAR);const b=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,b);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);r={t,b,w,h:hh,f}}
   gl.bindFramebuffer(gl.FRAMEBUFFER,r.b);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);return r}
 const rel=r=>{G.pool.push(r)};
 function poolTrim(){let n=0;for(const r of G.pool)n+=r.w*r.h*(r.f?8:4);while(G.pool.length&&(n>4e8||G.pool.length>24)){const r=G.pool.shift();n-=r.w*r.h*(r.f?8:4);G.gl.deleteTexture(r.t);G.gl.deleteFramebuffer(r.b)}}
@@ -777,7 +809,7 @@ const FULL=[2,0,0,0,2,0,-1,-1,1],FLIP=[2,0,0,0,-2,0,-1,1,1],LIM=[0,0,1,1];
 /* レイヤーの座標の四角 r を、行列 M で W×H の描き先へ置く */
 const quad=(M,r,W,H2)=>{const a=M[0]*r[2],b=M[1]*r[2],c=M[2]*r[3],d=M[3]*r[3],o=app(M,r[0],r[1]);return[2*a/W,2*b/H2,0,2*c/W,2*d/H2,0,2*o[0]/W-1,2*o[1]/H2-1,1]};
 function pass(name,dst,tex,u={},m=FULL,blend=false){const gl=G.gl,{p,u:U}=G.pr[name];gl.useProgram(p);gl.bindFramebuffer(gl.FRAMEBUFFER,dst?dst.b:null);gl.viewport(0,0,dst?dst.w:G.cv.width,dst?dst.h:G.cv.height);
-  if(blend){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
+  if(blend){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,blend==='add'?gl.ONE:gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
   let n=0;const all={t:tex,m,lim:LIM,...u};for(const k in all){const x=U[k];if(!x)continue;const v=all[k];
     if(x.t===gl.SAMPLER_2D){gl.activeTexture(gl.TEXTURE0+n);gl.bindTexture(gl.TEXTURE_2D,v.t);gl.uniform1i(x.l,n++)}else if(x.t===gl.FLOAT_MAT3)gl.uniformMatrix3fv(x.l,false,v);else if(x.t===gl.INT)gl.uniform1i(x.l,v);else if(x.t===gl.FLOAT)gl.uniform1f(x.l,v);else if(x.t===gl.FLOAT_VEC2)gl.uniform2fv(x.l,v);else if(x.t===gl.FLOAT_VEC3)gl.uniform3fv(x.l,v);else gl.uniform4fv(x.l,v)}
   gl.activeTexture(gl.TEXTURE0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
@@ -810,27 +842,39 @@ const maxScale=m=>Math.max(Math.hypot(m[0],m[1]),Math.hypot(m[2],m[3]));
 function layerBuf(l,f,c,st,bare){const t=f-l.start,W=mul([st.s,0,0,st.s,0,0],world(l,f,c)),ms=maxScale(W);if(!(ms>1e-4)||Math.abs(W[0]*W[3]-W[1]*W[2])<1e-9)return null;
   const g=geo(l,t),R=g.rect||(l.type==='adjust'?[0,0,c.w,c.h]:g.b);let tex,rs=2**(Math.ceil(Math.log2(ms)*2-.001)/2);
   if(l.type==='image'){const a=RT.get(l.asset);if(!a||!a.bmp)return null;tex=texKeep('i'+l.asset+(a.ep||0),()=>{const x=texFrom(a.bmp,a.bmp.width,a.bmp.height);G.gl.generateMipmap(G.gl.TEXTURE_2D);texPar(G.gl.LINEAR_MIPMAP_LINEAR);return x})}
-  else if(l.type==='video'){const v=st.media&&st.media.get(l.id);if(!v)return null;const gl=G.gl;tex=texKeep('v'+l.id+l.asset,()=>texFrom(v,v.width,v.height));gl.bindTexture(gl.TEXTURE_2D,tex.t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,v);const mip=rs<.6;if(mip)gl.generateMipmap(gl.TEXTURE_2D);texPar(mip?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR)}
+  else if(l.type==='video'){const v=st.media&&st.media.get((st.pre||'')+l.id);if(!v)return null;const gl=G.gl;tex=texKeep('v'+(st.pre||'')+l.id+l.asset,()=>texFrom(v,v.width,v.height));gl.bindTexture(gl.TEXTURE_2D,tex.t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,v);const mip=rs<.6;if(mip)gl.generateMipmap(gl.TEXTURE_2D);texPar(mip?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR)}
   const fx=bare?[]:l.fx,ex=fx.reduce((a,e)=>a+fxPad(e,t),0);
   const lim=(G.max-8)/Math.max(R[2]+ex*2,R[3]+ex*2);rs=Math.max(1/64,Math.min(rs,lim));
   const pd=ex+2/rs,x0=Math.floor((R[0]-pd)*rs)/rs,y0=Math.floor((R[1]-pd)*rs)/rs,w=Math.max(1,Math.ceil((R[0]+R[2]+pd-x0)*rs)),hh=Math.max(1,Math.ceil((R[1]+R[3]+pd-y0)*rs)),rect=[x0,y0,w/rs,hh/rs];
+  /* 入れ子は、要る大きさで中を描いてから 1 枚の絵として扱う。背景色は入れない */
+  let own=null;if(l.type==='comp'){const cc=compOf(l),ff=cc?innerF(l,f,c,cc):-1;if(ff<0||(st.deep||0)>20)return null;const k=Math.min(rs,G.max/Math.max(cc.w,cc.h));tex=own=compRT(cc,ff,{...st,s:k,w:Math.max(1,Math.round(cc.w*k)),h:Math.max(1,Math.round(cc.h*k)),trans:true,pre:(st.pre||'')+l.id+'/',deep:(st.deep||0)+1})}
   let b=rt(w,hh);
   if(g.draw){tex=texKeep(hash(g.key+rs+'|'+(rect[0]-R[0]).toFixed(3)+w+'x'+hh),()=>{const cv=document.createElement('canvas');cv.width=w;cv.height=hh;const x=cv.getContext('2d');x.setTransform(rs,0,0,rs,-x0*rs,-y0*rs);g.draw(x);return texFrom(cv,w,hh)});pass('copy',b,tex,{k:1})}
-  else pass('copy',b,tex||G.white,{k:1},quad([rs,0,0,rs,-x0*rs,-y0*rs],R,w,hh));
+  else pass('copy',b,tex||G.white,{k:1},quad([rs,0,0,rs,-x0*rs,-y0*rs],R,w,hh));if(own)rel(own);
   const m=maskTex(l,t,rect,rs,w,hh);if(m){const q=rt(w,hh);pass('mask',q,b,{a:m});rel(b);b=q}
   if(fx.length){const z=(g.sw||0)/2,E=l.type==='shape'?[g.b[0]-z,g.b[1]-z,g.b[2]+z*2,g.b[3]+z*2]:R;/* 端の色をのばすときの、中身の端 */b=runFx(b,fx,t,rs,[(E[0]-x0)*rs/w+.5/w,(E[1]-y0)*rs/hh+.5/hh,(E[0]+E[2]-x0)*rs/w-.5/w,(E[1]+E[3]-y0)*rs/hh-.5/hh],t)}
   return{b,rect,W}}
 /* 見えるレイヤー（上から） */
 function active(c,f){const solo=c.layers.some(l=>l.solo);return c.layers.filter(l=>visual(l)&&l.on&&(!solo||l.solo)&&f>=l.in&&f<l.out)}
-function placed(l,f,c,st,w,hh,bare){const L=layerBuf(l,f,c,st,bare);const r=rt(w,hh);if(L){pass('copy',r,L.b,{k:evd(l.tr.op,f-l.start,TR.op)[0]/100},quad(L.W,L.rect,w,hh),true);rel(L.b)}return r}
-function renderComp(c,f,st){const gl=G.gl,w=st.w,hh=st.h;G.hq=!!st.hq;let acc=rt(w,hh);if(!st.trans){gl.clearColor(c.bg[0]/255,c.bg[1]/255,c.bg[2]/255,1);gl.clear(gl.COLOR_BUFFER_BIT)}
+/* モーションブラー：シャッターが開いている間の位置・回転・スケールを細かく分けて重ね、平均する。動いていなければ null */
+function blurSteps(l,f,c,st,R){if(!l.mb||!(c.shut!==0))return null;const hf=(c.shut??180)/720,S0=[st.s,0,0,st.s,0,0],at=d=>mul(S0,world(l,f+d*hf,c)),A=[-1,-.5,0,.5,1].map(at),P4=[[R[0],R[1]],[R[0]+R[2],R[1]],[R[0]+R[2],R[1]+R[3]],[R[0],R[1]+R[3]]];let far=0;for(const p of P4){let s=0,q=app(A[0],...p);for(let i=1;i<5;i++){const z=app(A[i],...p);s+=Math.hypot(z[0]-q[0],z[1]-q[1]);q=z}far=Math.max(far,s)}
+  if(far<.5)return null;const n=Math.round(clamp(far/(st.hq?1.2:2.5),6,st.hq?128:40));return Array.from({length:n},(_,i)=>at((i+.5)/n*2-1))}
+/* 中身のバッファ q を、レイヤーの位置に置く */
+function lay(dst,q,l,f,c,st){const w=st.w,hh=st.h,k=evd(l.tr.op,f-l.start,TR.op)[0]/100,M=blurSteps(l,f,c,st,q.rect);if(!M){pass('copy',dst,q.b,{k},quad(q.W,q.rect,w,hh),true);return}
+  const a=rt(w,hh,true);for(const m of M)pass('copy',a,q.b,{k:1/M.length},quad(m,q.rect,w,hh),'add');pass('copy',dst,a,{k},FULL,true);rel(a)}
+function placed(l,f,c,st,w,hh,bare){const L=layerBuf(l,f,c,st,bare);const r=rt(w,hh);if(L){lay(r,L,l,f,c,st);rel(L.b)}return r}
+/* 入れ子の中のフレーム。範囲の外は -1 */
+const innerF=(l,f,c,cc)=>{const q=Math.floor((f-l.start)/c.fps*cc.fps+1e-6);return q>=0&&q<cc.dur?q:-1};
+function compRT(c,f,st){const gl=G.gl,w=st.w,hh=st.h;let acc=rt(w,hh);if(!st.trans){gl.clearColor(c.bg[0]/255,c.bg[1]/255,c.bg[2]/255,1);gl.clear(gl.COLOR_BUFFER_BIT)}
   const L=active(c,f);for(let i=L.length-1;i>=0;i--){const l=L[i],adj=l.type==='adjust',src=l.matte&&layer(l.matte.src,c);
-    if(!src&&!adj&&l.blend==='normal'){const q=layerBuf(l,f,c,st);if(q){pass('copy',acc,q.b,{k:evd(l.tr.op,f-l.start,TR.op)[0]/100},quad(q.W,q.rect,w,hh),true);rel(q.b)}continue}
+    if(!src&&!adj&&l.blend==='normal'){const q=layerBuf(l,f,c,st);if(q){lay(acc,q,l,f,c,st);rel(q.b)}continue}
     let T=placed(l,f,c,st,w,hh,adj);
     if(src){const m=f>=src.in&&f<src.out?placed(src,f,c,st,w,hh):rt(w,hh),q=rt(w,hh);pass('matte',q,T,{a:m,md:MATTES.findIndex(x=>x[0]===l.matte.mode)});rel(m);rel(T);T=q}
     if(adj){let q=rt(w,hh);pass('copy',q,acc,{k:1});q=runFx(q,l.fx,f-l.start,st.s,LIM,f-l.start,true);if(l.blend!=='normal'){const z=rt(w,hh);pass('blend',z,acc,{a:q,md:BLEND_ID[l.blend]});rel(q);q=z}const z=rt(w,hh);pass('mixa',z,acc,{a:q,cv:T});rel(q);rel(acc);acc=z}
     else{const z=rt(w,hh);pass('blend',z,acc,{a:T,md:BLEND_ID[l.blend]});rel(acc);acc=z}
     rel(T)}
+  return acc}
+function renderComp(c,f,st){const gl=G.gl,w=st.w,hh=st.h;G.hq=!!st.hq;const acc=compRT(c,f,st);
   if(G.cv.width!==w||G.cv.height!==hh){G.cv.width=w;G.cv.height=hh}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);pass('copy',null,acc,{k:1},FLIP);rel(acc);texTrim();poolTrim()}
 
@@ -875,26 +919,31 @@ class Reader{constructor(aid){this.aid=aid;this.r=RT.get(aid);this.sink=new MB.C
   async close(){const it=this.it,np=this.np;this.it=this.np=null;if(it)try{await np;await it.return()}catch(e){}}}
 function closeReader(id){const r=readers.get(id);if(r){readers.delete(id);r.close()}}
 /* このコマを描くのに要る動画 */
-function needs(c,f){const out=[],seen=new Set,add=l=>{if(l.type==='video'&&!seen.has(l.id)&&RT.get(l.asset)?.vt&&f>=l.in&&f<l.out){seen.add(l.id);out.push([l,(f-l.start)/c.fps])}};for(const l of active(c,f)){add(l);const m=l.matte&&layer(l.matte.src,c);if(m)add(m)}return out}
-async function fetchMedia(list,set=readers){const m=new Map;for(const[l,t]of list){let r=set.get(l.id);if(!r||r.r!==RT.get(l.asset)){r&&r.close();r=new Reader(l.asset);set.set(l.id,r)}const v=await r.at(t+1e-3);if(v)m.set(l.id,v)}return m}
+function needs(c,f,pre='',deep=0){const out=[],seen=new Set,add=l=>{if(seen.has(l.id)||f<l.in||f>=l.out)return;if(l.type==='comp'){const cc=compOf(l),ff=cc?innerF(l,f,c,cc):-1;seen.add(l.id);if(ff>=0&&deep<20)out.push(...needs(cc,ff,pre+l.id+'/',deep+1))}else if(l.type==='video'&&RT.get(l.asset)?.vt){seen.add(l.id);out.push([l,(f-l.start)/c.fps,pre+l.id])}};for(const l of active(c,f)){add(l);const m=l.matte&&layer(l.matte.src,c);if(m)add(m)}return out}
+async function fetchMedia(list,set=readers){const m=new Map;for(const[l,t,k]of list){let r=set.get(k);if(!r||r.r!==RT.get(l.asset)){r&&r.close();r=new Reader(l.asset);set.set(k,r)}const v=await r.at(t+1e-3);if(v)m.set(k,v)}return m}
 /* 動画を待つ描画は 1 つずつ */
 let chain=Promise.resolve();const locked=fn=>{const p=chain.then(fn,fn);chain=p.catch(()=>{});return p};
 
 /* 音声の予約。再生と書き出しで同じものを使う */
-function audible(c){const solo=c.layers.some(l=>l.solo);return c.layers.filter(l=>hasAudio(l)&&!l.mute&&(!solo||l.solo)&&RT.get(l.asset)?.abuf)}
+function audible(c){const solo=c.layers.some(l=>l.solo);return c.layers.filter(l=>hasAudio(l)&&!l.mute&&(!solo||l.solo)&&(l.type==='comp'?loud(l):RT.get(l.asset)?.abuf))}
 const gainOf=db=>db<=-60?0:10**(db/20);
-function schedule(x,dest,c,f0,f1,t0){const out=[];for(const l of audible(c)){const a=Math.max(l.in,f0),b=Math.min(l.out,f1);if(b<=a)continue;const buf=RT.get(l.asset).abuf,off=(a-l.start)/c.fps;if(off>=buf.duration||off<0)continue;
-  const s=x.createBufferSource(),g=x.createGain();s.buffer=buf;s.connect(g).connect(dest);const when=t0+(a-f0)/c.fps,d=(b-a)/c.fps,p=l.audio.vol,db=f=>gainOf(evd(p,f-l.start,AUDIO.vol)[0]);
-  if(p.k&&b-a>1)g.gain.setValueCurveAtTime(Float32Array.from({length:b-a+1},(_,i)=>db(a+i)),when,d);else g.gain.value=db(a);s.start(when,off,d);out.push(s)}return out}
+function schedule(x,dest,c,f0,f1,t0){const out=[];for(const l of audible(c)){const a=Math.max(l.in,f0),b=Math.min(l.out,f1);if(b<=a)continue;const cc=l.type==='comp'&&compOf(l),buf=cc?null:RT.get(l.asset).abuf,off=(a-l.start)/c.fps;if(off>=(cc?cc.dur/cc.fps:buf.duration)||off<0)continue;
+  const g=x.createGain();g.connect(dest);const when=t0+(a-f0)/c.fps,d=(b-a)/c.fps,p=l.audio.vol,db=f=>gainOf(evd(p,f-l.start,AUDIO.vol)[0]);
+  if(p.k&&b-a>1){const n=Math.ceil(b-a);g.gain.setValueCurveAtTime(Float32Array.from({length:n+1},(_,i)=>db(a+(b-a)*i/n)),when,d)}else g.gain.value=db(a);
+  /* 入れ子は、中の音をこのレイヤーの音量に通す */
+  if(cc){out.push(...schedule(x,g,cc,off*cc.fps,Math.min(cc.dur,(b-l.start)/c.fps*cc.fps),when));continue}
+  const s=x.createBufferSource();s.buffer=buf;s.connect(g);s.start(when,off,d);out.push(s)}return out}
 
 /* ---------- 5 プレビュー ---------- */
 /* フレームの絵を決める情報。同じなら描き直さない */
-let sigRev=-1,sigs=new Map;
-const skipKeys=new Set(['name','lock','start','in','out','solo','on','mute','audio']);
-function layerSig(l){if(sigRev!==S.rev){sigs=new Map;sigRev=S.rev}let s=sigs.get(l.id);if(!s){const j=JSON.stringify(l,function(k,v){return this===l&&skipKeys.has(k)?undefined:v});s={h:hash(j),v:j.includes('"k":[')||l.type==='video'||l.fx.some(e=>e.on&&e.o.anim)};s.h+='.'+(l.asset?RT.get(l.asset)?.ep||0:'')+(l.type==='text'?'f'+fontEpoch:'');sigs.set(l.id,s)}return s}
-function frameKey(c,f,sc,trans){let k=`${c.w}x${c.h}@${sc}${trans?'t':c.bg}`;const one=l=>{const s=layerSig(l);return s.h+(s.v?':'+(f-l.start):'')};
+let sigRev=-1,sigs=new Map,nkeys=new Map;
+const skipKeys=new Set(['name','lock','start','in','out','solo','on','mute','audio','mo']);
+function layerSig(l){if(sigRev!==S.rev){sigs=new Map;nkeys=new Map;sigRev=S.rev}let s=sigs.get(l.id);if(!s){const j=JSON.stringify(l,function(k,v){return this===l&&skipKeys.has(k)?undefined:v});s={h:hash(j),v:j.includes('"k":[')||l.type==='video'||l.fx.some(e=>e.on&&e.o.anim)};s.h+='.'+(l.asset?RT.get(l.asset)?.ep||0:'')+(l.type==='text'?'f'+fontEpoch:'');sigs.set(l.id,s)}return s}
+/* 入れ子の中の絵の鍵 */
+function nestKey(l,f,c,sc){const cc=compOf(l),ff=cc?innerF(l,f,c,cc):-1;if(ff<0)return'{}';const q=cc.id+'/'+ff+'@'+sc;let k=nkeys.get(q);if(!k)nkeys.set(q,k='{'+hash(frameKey(cc,ff,sc,true))+'}');return k}
+function frameKey(c,f,sc,trans){let k=`${c.w}x${c.h}@${sc}${trans?'t':c.bg}`;const one=l=>{const s=layerSig(l);return s.h+(s.v?':'+(f-l.start):'')+(l.type==='comp'?nestKey(l,f,c,sc):'')};
   for(const l of active(c,f)){k+='|'+l.id+one(l);let p=l,n=0;while(p.parent&&(p=layer(p.parent,c))&&n++<50)k+='^'+one(p);const m=l.matte&&layer(l.matte.src,c);if(m){k+='~'+(f>=m.in&&f<m.out)+one(m);p=m;n=0;while(p.parent&&(p=layer(p.parent,c))&&n++<50)k+='^'+one(p)}}
-  return k+(needsFps(c)?'/'+c.fps:'')}
+  return k+(needsFps(c)?'/'+c.fps:'')+(c.layers.some(l=>l.mb)?'b'+(c.shut??180):'')}
 const needsFps=c=>c.layers.some(l=>l.type==='video');
 const CA={m:new Map,n:0,max:LS.get('cache',1024)*1048576,get(k){const b=this.m.get(k);if(b){this.m.delete(k);this.m.set(k,b)}return b},put(k,b){if(this.m.has(k))return;this.m.set(k,b);this.n+=b.width*b.height*4;for(const[q,v]of this.m){if(this.n<=this.max||q===k)break;this.drop(q,v)}},drop(q,v){this.m.delete(q);this.n-=v.width*v.height*4;v.close()},clear(){this.m.forEach(v=>v.close());this.m.clear();this.n=0}};
 const V={z:.5,x:0,y:0,fit:true,res:LS.get('res','auto'),safe:LS.get('safe',false),grid:LS.get('grid',false),snap:LS.get('snap',true)};
@@ -1026,17 +1075,19 @@ function syncBinds(){for(const k in binds)for(const f of binds[k])f();syncTime()
 const bind=(k,el)=>{binds[k].push(()=>el.sync());return el};
 const UI={tabL:LS.get('tabL','media'),tabR:'set',acc:LS.get('acc',{}),lock:true};
 function tabs(el,vals,cur,set){el.replaceChildren(...vals.map(([v,l])=>h('button',{type:'button',class:'tab',role:'tab','aria-selected':v===cur,onclick(){set(v)}},l)))}
-let dragItem=null;/* 画面の中で引いているもの {asset} か {fx} */
+let dragItem=null;/* 画面の中で引いているもの。レイヤーに付ける {fx}・{mo} か、新しく置く {asset}・{comp} */
+const onLayer=()=>!!(dragItem&&(dragItem.fx||dragItem.mo)),dropOn=id=>{const d=dragItem;if(!S.sel.has(id)||d.fx)select(id);d.fx?addFx(d.fx,d.src):addMove(d.mo)},dropNew=o=>dragItem.comp?addComp(dragItem.comp,o):addMedia(dragItem.asset,o);
 
-function renderLeft(){tabs($('#tabL'),[['media','素材'],['fx','エフェクト']],UI.tabL,v=>{UI.tabL=v;LS.set('tabL',v);renderLeft()});const B=$('#bodyL'),top=B.scrollTop;
+function renderLeft(){tabs($('#tabL'),[['media','素材'],['fx','エフェクト'],['mo','動き']],UI.tabL,v=>{UI.tabL=v;LS.set('tabL',v);renderLeft()});const B=$('#bodyL'),top=B.scrollTop;
+  if(UI.tabL==='mo'){renderMoves(B);B.scrollTop=top;return}
   if(UI.tabL==='fx'){B.replaceChildren(h('p',{class:'hint',style:'margin:10px 0'},'ダブルクリックか、レイヤーへのドラッグで付けます。'),...Object.entries(FX).map(([k,d])=>h('button',{type:'button',class:'fxr',draggable:'true',title:'ダブルクリックで、選んだレイヤーに付ける',ondragstart(e){dragItem={fx:k};e.dataTransfer.setData('text/plain',d.name);e.dataTransfer.effectAllowed='copy'},ondragend(){dragItem=null},ondblclick(){addFx(k)},onkeydown(e){if(e.key==='Enter'){e.preventDefault();addFx(k)}}},h('span',{},d.name),h('small',{},d.note))));return}
-  const p=S.p,row=c=>h('div',{class:'lr',role:'option','aria-selected':c.id===S.cid,tabindex:'0',onclick(){openComp(c.id)},onkeydown(e){if(e.key==='Enter')openComp(c.id)},ondblclick(){compDialog(c)},oncontextmenu(e){e.preventDefault();openComp(c.id);openMenu([M('compSet'),M('compDup'),...(linkName(c)?[{label:linkName(c)+' で直す',run:()=>editSource(c)}]:[]),'-',M('compDel')],e.clientX,e.clientY)}},ic('comp'),h('span',{class:'nm'},c.name),h('small',{},`${c.w}×${c.h}`));
+  const p=S.p,row=c=>h('div',{class:'lr',role:'option','aria-selected':c.id===S.cid,tabindex:'0',draggable:'true',title:'クリックで開く。ほかのコンポジションを開いて、タイムラインか作業面に引くと、レイヤーとして置けます',ondragstart(e){dragItem={comp:c.id};e.dataTransfer.setData('text/plain',c.name);e.dataTransfer.effectAllowed='copy'},ondragend(){dragItem=null},onclick(){openComp(c.id)},onkeydown(e){if(e.key==='Enter')openComp(c.id)},ondblclick(){compDialog(c)},oncontextmenu(e){e.preventDefault();if(c.id!==S.cid){openMenu([{label:`「${comp().name}」に置く`,off:nests(c.id,S.cid),run:()=>addComp(c.id)},{label:'開く',run:()=>openComp(c.id)}],e.clientX,e.clientY);return}openMenu([M('compSet'),M('compDup'),...(linkName(c)?[{label:linkName(c)+' で直す',run:()=>editSource(c)}]:[]),'-',M('compDel')],e.clientX,e.clientY)}},ic('comp'),h('span',{class:'nm'},c.name),h('small',{},`${c.w}×${c.h}`));
   const used=new Set;for(const c of p.comps)for(const l of c.layers){if(l.asset)used.add(l.asset);for(const e of l.fx)if(e.type==='lut')used.add(e.o.src)}
   const tile=a=>{const r=RT.get(a.id),th=h('span',{class:'th'},r&&r.thumb?h('img',{src:r.thumb,alt:'',draggable:'false'}):ic(KINDS[a.kind][1]),!r?h('span',{class:'badge err'},'見つかりません'):!used.has(a.id)?h('span',{class:'badge'},'未使用'):null);
     return h('button',{type:'button',class:'tile',title:a.name,draggable:'true','aria-pressed':'false',ondragstart(e){dragItem=a.kind==='lut'?{fx:'lut',src:a.id}:{asset:a.id};e.dataTransfer.setData('text/plain',a.name);e.dataTransfer.effectAllowed='copy'},ondragend(){dragItem=null},ondblclick(){addMedia(a.id)},onkeydown(e){if(e.key==='Enter'){e.preventDefault();addMedia(a.id)}},oncontextmenu(e){e.preventDefault();openMenu([...(a.kind==='lut'?[{label:'選んだレイヤーにかける',run:()=>addMedia(a.id)}]:[{label:'コンポジションに追加',run:()=>addMedia(a.id)},{label:'差し替え…',run:()=>replaceAsset(a)}]),...(linkName(a)?[{label:linkName(a)+' で直す',run:()=>editSource(a)}]:[]),'-',{label:'外す',run:()=>dropAsset(a.id)}],e.clientX,e.clientY)}},th,h('span',{class:'nm'},a.name),h('span',{class:'mt'},KINDS[a.kind][0]+(a.w?` · ${a.w} × ${a.h}`:'')+(a.dur?' · '+Math.floor(a.dur/60)+':'+String(Math.floor(a.dur%60)).padStart(2,'0'):'')))};
   B.replaceChildren(h('p',{class:'sub',style:'margin-top:12px'},h('span',{},'コンポジション'),h('button',{type:'button',class:'link',onclick:()=>compDialog()},'新規')),h('div',{role:'listbox','aria-label':'コンポジション'},p.comps.map(row)),h('p',{class:'sub'},h('span',{},'素材'),h('button',{type:'button',class:'link',onclick:()=>run('import')},'読み込む')),
     p.assets.length?h('div',{class:'tiles',id:'assets'},p.assets.map(tile)):h('p',{class:'empty'},'画像・動画・音声を',h('br'),'ここにドロップするか、',h('br'),'「読み込む」から選んでください'));B.scrollTop=top}
-function openComp(id){if(id===S.cid)return;stop();S.cid=id;S.p.active=id;S.f=0;S.sel.clear();S.ksel.clear();S.psel.clear();S.edit=null;TL.fit=true;fitView();S.rev++;mark('prev');refresh();Save.soon()}
+function openComp(id,f=0){if(id===S.cid)return;stop();S.cid=id;S.p.active=id;S.f=clamp(Math.round(f)||0,0,comp().dur-1);S.sel.clear();S.ksel.clear();S.psel.clear();S.edit=null;TL.fit=true;fitView();S.rev++;mark('prev');refresh();Save.soon()}
 
 /* 開閉する区切り。mod は初期値から変えた項目があるか */
 function acc(id,label,en,body,o={}){const open=UI.acc[id]??(o.open!==false),pn=h('div',{class:'pn',id:'pn-'+id},h('div',{},h('div',{class:'inner'},body)));const e=h('div',{class:'acc'+(open?' open':'')},h('h3',{},h('button',{type:'button',class:'grp','aria-expanded':open,'aria-controls':'pn-'+id,onclick(ev){const b=ev.currentTarget,v=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',v);e.classList.toggle('open',v);UI.acc[id]=v;LS.set('acc',UI.acc)}},h('span',{},label),h('i',{class:'dot'}),h('small',{},en),h('i',{class:'ic'}))),pn);
@@ -1068,7 +1119,7 @@ let inspKey='';
 function renderRight(){tabs($('#tabR'),[['set','設定'],['hist','履歴']],UI.tabR,v=>{UI.tabR=v;inspKey='';renderRight()});const B=$('#bodyR'),c=comp(),s=selected();
   if(UI.tabR==='hist'){inspKey='';binds.insp=[];B.replaceChildren(h('div',{style:'padding-top:10px'},H.list.map((x,i)=>h('button',{type:'button',class:'hi'+(i>H.i?' fut':''),'aria-current':i===H.i?'step':null,onclick(){restore(i);Save.soon()}},h('i',{class:'dot'}),x.label))));$('[aria-current]',B)?.scrollIntoView({block:'nearest'});return}
   /* 形が同じなら作り直さず、値だけ合わせる（入力中の欄を失わないため） */
-  const shape=l=>[l.id,l.type,l.lock,l.text&&[l.text.fillOn,l.text.strokeOn,l.text.align,l.text.italic,l.text.weight,l.text.font],l.shape&&[l.shape.kind,l.shape.closed,l.shape.fillOn,l.shape.strokeOn],l.masks.map(m=>[m.id,m.name,m.on,m.mode,m.inv]),l.fx.map(e=>[e.id,e.on,e.o]),l.beat?.map(b=>[b.act,b.name])];
+  const shape=l=>[l.id,l.type,l.lock,l.text&&[l.text.fillOn,l.text.strokeOn,l.text.align,l.text.italic,l.text.weight,l.text.font],l.shape&&[l.shape.kind,l.shape.closed,l.shape.fillOn,l.shape.strokeOn],l.masks.map(m=>[m.id,m.name,m.on,m.mode,m.inv]),l.fx.map(e=>[e.id,e.on,e.o]),l.ta&&[l.ta.on,l.ta.unit,l.ta.order,l.ta.ease],l.shape?.trimOn,l.mb,l.comp&&[l.comp,loud(l)],l.mo&&Object.entries(l.mo).map(([k,x])=>k+x.id),l.beat?.map(b=>[b.act,b.name])];
   const key=JSON.stringify([c.id,s.map(shape),s.length?0:[c.name,c.w,c.h,c.fps,c.dur,c.bg,c.link?.key],c.layers.map(l=>[l.id,l.name,l.parent,l.matte,l.blend]),ksKey()]);if(key===inspKey)return;inspKey=key;binds.insp=[];const top=B.scrollTop,ids=s.map(l=>l.id);
   if(!s.length){B.replaceChildren(h('div',{class:'accs'},acc('comp','コンポジション','Composition',compInfo(c)),acc('help','はじめに','Start',h('p',{class:'hint',style:'margin:0'},'レイヤーを選ぶと、ここで位置や色を変えられます。左の◆でキーを打つと、時刻ごとの値を覚えて動きます。'),{open:!c.layers.length})));return}
   const out=[],l=s[0],one=s.length===1;const tr=s.every(x=>x.type!=='audio');
@@ -1078,12 +1129,14 @@ function renderRight(){tabs($('#tabR'),[['set','設定'],['hist','履歴']],UI.t
   if(one&&l.text)A.append(acc('text','テキスト','Text',textPanel(l)));
   if(one&&l.shape)A.append(acc('shape','シェイプ','Shape',shapePanel(l)));
   if(tr)A.append(acc('tr','トランスフォーム','Transform',[h('p',{class:'sub'},h('span',{}),h('button',{type:'button',class:'link',onclick(){for(const x of selected())if(!x.lock){x.tr.scale=P(100,100);x.tr.rot=P(0);x.tr.op=P(100);x.tr.pos=P(comp().w/2,comp().h/2);if(x.parent){const m=inv(parentM(x,S.f,comp()));if(m)x.tr.pos.v=app(m,comp().w/2,comp().h/2).map(z=>round(z))}}commit('トランスフォームをリセット')}},'リセット')),propRow(ids,'tr.pos'),propRow(ids,'tr.scale',{link:linkBtn()}),propRow(ids,'tr.rot'),s.some(x=>x.type!=='null')?propRow(ids,'tr.op'):null,propRow(ids,'tr.ap',{label:'アンカー'})],{mod:()=>selected().some(x=>['scale','rot','op'].some(k=>changed(x,k)))}));
+  if(one&&l.mo)A.append(acc('mo','付けた動き','Motion',movePanel(l)));
   if(one&&l.beat)A.append(acc('beat','曲に合わせた動き','Beat',beatPanel(l)));
-  if(tr)A.append(acc('comp2','合成','Composite',compositePanel(ids),{mod:()=>selected().some(x=>x.blend!=='normal'||x.matte||x.parent)}));
+  if(tr)A.append(acc('comp2','合成','Composite',compositePanel(ids),{mod:()=>selected().some(x=>x.blend!=='normal'||x.matte||x.parent||x.mb)}));
   if(one&&visual(l))A.append(acc('mask','マスク','Mask',maskPanel(l),{open:!!l.masks.length,mod:()=>layer(l.id)?.masks.length}));
   if(one&&visual(l))A.append(acc('fx','エフェクト','Effects',fxPanel(l),{mod:()=>layer(l.id)?.fx.length}));
-  if(one&&l.audio)A.append(acc('audio','音声','Audio',[propRow(ids,'audio.vol'),h('p',{class:'hint'},'-60 dB で無音になります。')],{mod:()=>{const v=layer(l.id)?.audio.vol;return v&&(v.k||v.v[0]!==0)}}));
+  if(one&&l.audio&&(l.type!=='comp'||loud(l)))A.append(acc('audio','音声','Audio',[propRow(ids,'audio.vol'),h('p',{class:'hint'},'-60 dB で無音になります。')],{mod:()=>{const v=layer(l.id)?.audio.vol;return v&&(v.k||v.v[0]!==0)}}));
   if(one&&l.asset)A.append(acc('src','素材','Source',srcInfo(l),{open:false}));
+  if(one&&l.type==='comp'&&compOf(l)){const q=compOf(l);A.append(acc('nest','中のコンポジション','Nested',[kv({'名前':q.name,'大きさ':`${q.w} × ${q.h} px`,'長さ':(q.dur/q.fps).toFixed(2)+' 秒'}),h('div',{style:'margin-top:10px'},h('button',{type:'button',class:'btn sm',onclick:()=>openNest(layer(l.id))},'中を開く'))]))}
   B.replaceChildren(...out);B.scrollTop=top}
 const kv=o=>h('dl',{class:'kv'},Object.entries(o).filter(x=>x[1]!=null).map(([k,v])=>[h('dt',{},k),h('dd',{},v)]));
 const srcInfo=l=>{const a=asset(l.asset);return a?[kv({'ファイル名':a.name,'大きさ':a.w?`${a.w} × ${a.h}`:null,'長さ':a.dur?a.dur.toFixed(2)+' 秒':null,'状態':RT.has(a.id)?'有効':'見つかりません'}),h('div',{style:'margin-top:10px'},h('button',{type:'button',class:'link',onclick:()=>replaceAsset(a)},'差し替え…'),linkName(a)?h('button',{type:'button',class:'link',style:'margin-left:16px',title:'元のアプリで開いて直し、この素材に戻します（Ctrl+E）',onclick:()=>editSource(a)},linkName(a)+' で直す'):null)]:null};
@@ -1106,15 +1159,19 @@ function textPanel(l){const id=l.id,T=()=>layer(id).text,ta=h('textarea',{class:
   const ws=(FONTS.find(f=>f[0]===l.text.font)||[,[300,400,500,700,900]])[1];const known=fontList().some(f=>f&&f[0]===l.text.font);
   const set=(k,lab)=>v=>edit(id,l=>{l.text[k]=v;if(k==='font'){const w=(FONTS.find(f=>f[0]===v)||[,[l.text.weight]])[1];if(!w.includes(l.text.weight))l.text.weight=w.reduce((a,b)=>Math.abs(b-l.text.weight)<Math.abs(a-l.text.weight)?b:a)}needFont(l.text)},lab);
   return[ta,h('p',{class:'sub'},h('span',{},'フォント'),h('button',{type:'button',class:'link',onclick:useLocal},'端末のフォント')),h('div',{class:'g2',style:'margin-bottom:8px'},sel(known?fontList():[[l.text.font,l.text.font],...fontList()],()=>T().font,set('font','フォント'),{label:'フォント'}),sel(ws.map(w=>[w,W[w]||w]),()=>T().weight,v=>set('weight','文字の太さ')(+v),{label:'太さ'})),
-    plain('そろえ',chips([['left','左'],['center','中央'],['right','右']],()=>T().align,set('align','そろえ'))),plain('形',tgl('斜体',()=>T().italic,set('italic','斜体'))),propRow([id],'text.size'),propRow([id],'text.track'),propRow([id],'text.lead'),...paintRows(l,'text')]}
+    plain('そろえ',chips([['left','左'],['center','中央'],['right','右']],()=>T().align,set('align','そろえ'))),plain('形',tgl('斜体',()=>T().italic,set('italic','斜体'))),propRow([id],'text.size'),propRow([id],'text.track'),propRow([id],'text.lead'),...paintRows(l,'text'),...taRows(l)]}
+function taRows(l){const id=l.id,A=()=>layer(id).ta,set=(k,lab)=>v=>edit(id,l=>{l.ta[k]=v},lab),on=!!l.ta?.on;return[h('p',{class:'sub'},h('span',{},'文字ごとの動き')),h('div',{class:'chips',style:'margin-bottom:6px'},tgl('使う',()=>!!A()?.on,v=>edit(id,l=>{l.ta??=newTa();l.ta.on=v},'文字ごとの動き'))),
+  ...(on?[propRow([id],'ta.prog'),h('p',{class:'hint',style:'margin:0 0 8px'},'「進み具合」にキーを打つと動きます。0 で出る前、100 でそろい、200 で去ったあとの姿です。'),plain('分け方',chips([['char','1 文字'],['word','単語'],['line','行']],()=>A().unit,set('unit','文字の分け方'))),plain('順番',chips([['fwd','前から'],['back','後ろから'],['mid','中央から'],['rand','ばらばら']],()=>A().order,set('order','文字の順番'))),plain('緩急',chips([['ease','ゆるやか'],['lin','一定'],['over','弾む'],['step','切り替え']],()=>A().ease,set('ease','文字の緩急'))),propRow([id],'ta.ov'),h('p',{class:'sub'},h('span',{},'出る前の姿')),propRow([id],'ta.xy',{label:'ずれ'}),propRow([id],'ta.sc',{label:'大きさ'}),propRow([id],'ta.rot',{label:'回転'}),propRow([id],'ta.op',{label:'不透明度'})]:[])]}
 function paintRows(l,g){const id=l.id,on=k=>()=>layer(id)[g][k],set=(k,lab)=>v=>edit(id,l=>{l[g][k]=v},lab);return[h('p',{class:'sub'},h('span',{},'塗りと線')),h('div',{class:'chips',style:'margin-bottom:6px'},tgl('塗り',on('fillOn'),set('fillOn','塗り')),tgl('線',on('strokeOn'),set('strokeOn','線'))),l[g].fillOn?propRow([id],g+'.fill'):null,l[g].strokeOn?propRow([id],g+'.stroke'):null,l[g].strokeOn?propRow([id],g+'.sw'):null]}
-const shapePanel=l=>[l.shape.size?propRow([l.id],'shape.size',{ax:['W','H']}):null,l.shape.round?propRow([l.id],'shape.round'):null,l.shape.path?propRow([l.id],'shape.path'):null,l.shape.path?plain('形',tgl('閉じる',()=>layer(l.id).shape.closed,v=>edit(l.id,l=>{l.shape.closed=v},'パスを閉じる'))):null,...paintRows(l,'shape')];
+const shapePanel=l=>[l.shape.size?propRow([l.id],'shape.size',{ax:['W','H']}):null,l.shape.round?propRow([l.id],'shape.round'):null,l.shape.path?propRow([l.id],'shape.path'):null,l.shape.path?plain('形',tgl('閉じる',()=>layer(l.id).shape.closed,v=>edit(l.id,l=>{l.shape.closed=v},'パスを閉じる'))):null,...paintRows(l,'shape'),
+  ...(l.shape.strokeOn?[h('div',{class:'chips',style:'margin:8px 0 6px'},tgl('線を途中まで描く',()=>!!layer(l.id).shape.trimOn,v=>edit(l.id,l=>{const s=l.shape;s.trimOn=v;s.ts??=P(0);s.te??=P(100);s.tf??=P(0)},'線を途中まで描く'),'「線の終わり」に 0 から 100 のキーを打つと、線が描かれていきます')),...(l.shape.trimOn?['ts','te','tf'].map(k=>propRow([l.id],'shape.'+k)):[])]:[])];
 /* 合成 */
 const parentOpts=(l,c=comp())=>[['','なし'],...c.layers.filter(x=>x.id!==l.id&&x.type!=='audio'&&!isAncestor(l.id,x,c)).map(x=>[x.id,x.name])];
 const matteOpts=l=>[['','なし'],...comp().layers.filter(x=>x.id!==l.id&&visual(x)&&x.type!=='adjust').map(x=>[x.id,x.name])];
 function setMatte(l,src){if(!src){l.matte=null;return}l.matte={src,mode:l.matte?.mode||'alpha'};layer(src).on=false}
 function compositePanel(ids){const l=layer(ids[0]),one=ids.length===1,each=(fn,lab)=>{for(const i of ids){const x=layer(i);if(x&&!x.lock)fn(x)}commit(lab)},out=[];
   if(l.type!=='null')out.push(h('label',{class:'fl'},h('span',{},'ブレンドモード'),sel(BLENDS,()=>layer(ids[0]).blend,v=>each(x=>{x.blend=v},'ブレンドモード'),{label:'ブレンドモード'})));
+  if(l.type!=='null')out.push(h('div',{class:'chips',style:'margin-top:12px'},tgl('モーションブラー',()=>!!layer(ids[0]).mb,v=>each(x=>{if(v)x.mb=true;else delete x.mb},'モーションブラー'),'位置・回転・スケールの速さに合わせてぶれさせる。強さは「コンポジション設定」のシャッター角度')));
   if(one&&l.type!=='null'){out.push(h('div',{class:'g2',style:'margin-top:12px'},h('label',{class:'fl'},h('span',{},'トラックマット'),sel(matteOpts(l),()=>layer(ids[0]).matte?.src,v=>each(x=>setMatte(x,v),'トラックマット'),{label:'トラックマット'})),l.matte?h('label',{class:'fl'},h('span',{},'マットの種類'),sel(MATTES,()=>layer(ids[0]).matte?.mode,v=>each(x=>{x.matte.mode=v},'マットの種類'),{label:'マットの種類'})):null))}
   if(one)out.push(h('label',{class:'fl',style:'margin-top:12px'},h('span',{},'親'),sel(parentOpts(l),()=>layer(ids[0]).parent,v=>each(x=>setParent(x,v||null),'親子付け'),{label:'親'})));return out}
 /* マスク */
@@ -1159,7 +1216,7 @@ function reveal(set){const ls=S.sel.size?selected():comp().layers;for(const l of
 
 let headKey='';
 function renderHeads(){TL.rows=buildRows();const key=JSON.stringify([S.cid,TL.rows.map(r=>r.k==='l'?[r.l.id,r.l.name,r.l.on,r.l.solo,r.l.lock,r.l.mute,r.l.blend,r.l.matte,r.l.parent,layerIcon(r.l),!!openState(r.l.id),S.sel.has(r.l.id)]:r.k==='g'?[r.g,r.label,!!openState(r.l.id)?.shut?.has(r.g)]:[r.l.id,r.pid,!!r.p.k,r.l.lock,S.psel.has(r.l.id+'|'+r.pid)])]);
-  $('#tlname').textContent=comp().name;if(key===headKey)return;headKey=key;binds.heads=[];const B=$('#heads'),top=B.scrollTop;B.replaceChildren(...TL.rows.map(headRow));B.scrollTop=top;
+  {const q=host();$('#tlname').replaceChildren(comp().name,q?h('button',{type:'button',class:'link',style:'margin-left:12px',title:'このコンポジションを置いているところへ戻る',onclick:openHost},`「${q.c.name}」へ戻る`):'')}if(key===headKey)return;headKey=key;binds.heads=[];const B=$('#heads'),top=B.scrollTop;B.replaceChildren(...TL.rows.map(headRow));B.scrollTop=top;
   let e=$('.tlempty');if(!comp().layers.length){if(!e)$('#lanes').append(h('p',{class:'empty tlempty'},'レイヤーがありません。上の道具で文字や図形を置くか、素材をここにドロップしてください'))}else e?.remove()}
 function headRow(r){const l=r.l,id=l.id;
   if(r.k==='g'){const o=openState(id),shut=o.shut?.has(r.g);return h('div',{class:'tr g'},h('button',{type:'button',class:'car','aria-expanded':!shut,'aria-label':r.label+'を開閉',onclick(){o.shut??=new Set;shut?o.shut.delete(r.g):o.shut.add(r.g);mark('heads','tl')}},h('i')),h('span',{class:'nm'},r.label))}
@@ -1178,7 +1235,7 @@ function headRow(r){const l=r.l,id=l.id;
     if(e.shiftKey&&S.sel.size){const L=comp().layers,a=L.findIndex(x=>S.sel.has(x.id)),b=L.findIndex(x=>x.id===id);select(L.slice(Math.min(a,b),Math.max(a,b)+1).filter(x=>!x.lock).map(x=>x.id))}else if(e.ctrlKey||e.metaKey){S.sel.has(id)?S.sel.delete(id):S.sel.add(id);S.ksel.clear();reselect()}else if(!S.sel.has(id))select(id);const was=S.sel.size>1&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey;
     const B=$('#heads');let to=null;const clear=()=>$$('.before,.after',B).forEach(x=>x.classList.remove('before','after'));grab(B,e,{late:true,move(a,b,ev){clear();const rows=$$('.tr.l',B);let best=null;for(const x of rows){const q=x.getBoundingClientRect();if(ev.clientY<q.top+q.height/2){best=[x,'before'];break}best=[x,'after']}to=best&&{id:best[0].dataset.id,pos:best[1]};best&&best[0].classList.add(best[1])},up(m,ok){clear();if(!m){if(was)select(id);return}if(!ok||!to)return;const c=comp(),mv=c.layers.filter(x=>S.sel.has(x.id)),rest=c.layers.filter(x=>!S.sel.has(x.id));if(S.sel.has(to.id))return;const i=rest.findIndex(x=>x.id===to.id)+(to.pos==='after'?1:0);rest.splice(i,0,...mv);c.layers=rest;commit('並び替え')}})});
   row.addEventListener('dblclick',e=>{if(e.target.closest('.nm'))rename(row,id)});row.addEventListener('contextmenu',e=>{e.preventDefault();if(l.lock)openMenu([{label:'ロックを解除',run:()=>{X().lock=false;commit('ロックを解除')}}],e.clientX,e.clientY);else openMenu(layerMenu(),e.clientX,e.clientY)});
-  row.addEventListener('dragover',e=>{if(dragItem?.fx){e.preventDefault();e.stopPropagation()}});row.addEventListener('drop',e=>{if(dragItem?.fx){e.preventDefault();e.stopPropagation();select(id);addFx(dragItem.fx,dragItem.src)}});return row}
+  row.addEventListener('dragover',e=>{if(onLayer()){e.preventDefault();e.stopPropagation()}});row.addEventListener('drop',e=>{if(onLayer()){e.preventDefault();e.stopPropagation();if(l.lock)return;dropOn(id)}});return row}
 function rename(row,id){const n=$('.nm',row),l=layer(id),i=h('input',{class:'ren',value:l.name,'aria-label':'レイヤーの名前',spellcheck:'false'});let ok=true;n.replaceWith(i);i.focus();i.select();i.addEventListener('keydown',e=>{e.stopPropagation();if(e.isComposing)return;if(e.key==='Enter')i.blur();if(e.key==='Escape'){ok=false;i.blur()}});i.addEventListener('blur',()=>{headKey='';if(ok&&i.value.trim()&&i.value!==l.name){layer(id).name=i.value.trim();commit('名前を変更')}else mark('heads')})}
 
 /* 帯・キー・目盛りを canvas に描く */
@@ -1226,7 +1283,7 @@ function rowAt(y){const i=Math.floor((y-RULER+$('#heads').scrollTop)/RH());retur
 function hitBar(x,r){const a=fx2(r.l.in),b=fx2(r.l.out);if(x<a-5||x>b+5)return null;const e=Math.min(7,(b-a)/4+2);return x<a+e?'in':x>b-e?'out':'move'}
 const hitKey=(x,r)=>r.p.k?.find(k=>Math.abs(fx2(k.t+r.l.start)-x)<=7);
 L.addEventListener('pointermove',e=>{if(e.buttons)return;const[x,y]=at(e);let c='';if(y<RULER)c=y<9&&(Math.abs(x-fx2(comp().work[0]))<7||Math.abs(x-fx2(comp().work[1]))<7)?'ew-resize':'';else if(!TL.graph){const r=rowAt(y);if(r?.k==='l'&&!r.l.lock){const q=hitBar(x,r);c=q==='move'?'grab':q?'ew-resize':''}}L.style.cursor=c});
-const mediaMax=l=>{const a=asset(l.asset);return a&&a.dur&&(l.type==='video'||l.type==='audio')?Math.max(1,Math.floor(a.dur*comp().fps+1e-6)):null};
+const mediaMax=l=>{if(l.type==='comp'){const c=compOf(l);return c?nestLen(c,comp()):null}const a=asset(l.asset);return a&&a.dur&&(l.type==='video'||l.type==='audio')?Math.max(1,Math.floor(a.dur*comp().fps+1e-6)):null};
 function moveKeys(d0,snap){const it=[...S.ksel].map(([k,x])=>({k,x,l:layer(x.lid),p:getProp(layer(x.lid),x.pid),t:k.t}));return{it,apply(d){for(const q of it){q.k.t=q.t+d}for(const q of it)q.p.k.sort((a,b)=>a.t-b.t)},end(){/* 同じ時刻に重なったら、動かした方を残す */for(const p of new Set(it.map(q=>q.p)))p.k=p.k.filter(k=>S.ksel.has(k)||!p.k.some(z=>z!==k&&z.t===k.t&&S.ksel.has(z)))}}}
 L.addEventListener('pointerdown',e=>{if(e.button===1){e.preventDefault();const x0=TL.x;grab(L,{button:0,pointerId:e.pointerId,clientX:e.clientX,clientY:e.clientY},{cur:'grabbing',move(dx){TL.x=Math.max(0,x0-dx/TL.z);TL.fit=false;syncScroll();mark('tl')}});return}if(e.button)return;document.activeElement?.blur?.();const[x,y]=at(e),c=comp(),add=e.shiftKey||e.ctrlKey||e.metaKey;
   if(y<RULER){if(y<9)for(const i of[0,1])if(Math.abs(x-fx2(c.work[i]))<7){const v0=c.work[i];grab(L,e,{cur:'ew-resize',move(dx){let f=v0+dx/TL.z;f=Math.round(f+snapD([f],0,snapPts(new Set)));c.work[i]=i?clamp(f,c.work[0]+1,c.dur):clamp(f,0,c.work[1]-1);mark('tl')},up(m,ok){TL.snapX=null;ok?m&&commit('ワークエリア'):revert()}});return}
@@ -1245,12 +1302,12 @@ function graphDown(e,x,y,add){const gp=graphProps();if(!gp.length||!TL.y)return;
   for(const g of gp)for(const k of g.p.k)if(S.ksel.has(k))for(let i=0;i<k.v.length;i++)for(const w of['o','i']){const s=handlePos(g,k,w,i);if(s&&Math.hypot(s.x-x,s.y-y)<8){if(g.l.lock)return;const dt=s.b.t-s.a.t;grab(L,e,{move(dx,dy,ev){const q=w==='o'?s.a.o:s.b.i,tx=clamp((xf(s.x+dx)-g.l.start-s.a.t)/dt,0,1);if(Math.abs(s.dv)>1e-6&&!ev.shiftKey)q[1]=round(clamp((yg(s.y+dy)-s.a.v[i])/s.dv,-3,4));q[0]=round(tx);touch()},up(m,ok){if(m)ok?commit('緩急'):revert()}});return}}
   for(const g of gp)for(const k of g.p.k)for(let i=0;i<k.v.length;i++)if(Math.abs(fx2(k.t+g.l.start)-x)<7&&Math.abs(gy(k.v[i])-y)<7){if(g.l.lock)return;pickKey(k,g.l,g.pid,add);if(!S.ksel.has(k))return;const mv=moveKeys(),v0=mv.it.map(q=>[...q.k.v]),y0=yg(y),pts=snapPts(new Set,S.ksel);grab(L,e,{move(dx,dy,ev){const h=ev.shiftKey&&Math.abs(dx)>Math.abs(dy),v=ev.shiftKey&&!h;mv.apply(v?0:Math.round(snapD(mv.it.map(q=>q.t+q.l.start),dx/TL.z,pts)));mv.it.forEach((q,n)=>{const d=getDef(q.l,q.x.pid);q.k.v=v0[n].map((z,j)=>j===i||(q.x.pid==='tr.scale'&&UI.lock&&v0[n][0]===v0[n][1])?round(clamp(z+(h?0:yg(y+dy)-y0),d.min??-1e6,d.max??1e6)):z)});touch()},up(m,ok){TL.snapX=null;if(!m)return;if(!ok)return revert();mv.end();commit('キーを変更')}});return}
   marquee(e,x,y,add)}
-L.addEventListener('dblclick',e=>{const[x,y]=at(e);if(y<RULER||TL.graph)return;const r=rowAt(y);if(r?.k==='p'){const k=hitKey(x,r);if(k)setFrame(k.t+r.l.start)}});
+L.addEventListener('dblclick',e=>{const[x,y]=at(e);if(y<RULER||TL.graph)return;const r=rowAt(y);if(r?.k==='p'){const k=hitKey(x,r);if(k)setFrame(k.t+r.l.start)}else if(r?.l.type==='comp'&&hitBar(x,r)&&!r.l.lock)openNest(r.l)});
 L.addEventListener('contextmenu',e=>{e.preventDefault();const[x,y]=at(e);if(y<RULER){openMenu([M('workIn'),M('workOut'),M('workAll')],e.clientX,e.clientY);return}if(TL.graph){for(const g of graphProps())for(const k of g.p.k)if(k.v.some(v=>Math.abs(fx2(k.t+g.l.start)-x)<7&&Math.abs(gy(v)-y)<7)&&!S.ksel.has(k))pickKey(k,g.l,g.pid);if(S.ksel.size)openMenu(easeMenu(),e.clientX,e.clientY);return}const r=rowAt(y);if(!r||r.l.lock)return;const k=r.k==='p'&&hitKey(x,r);if(k){if(!S.ksel.has(k))pickKey(k,r.l,r.pid);openMenu(easeMenu(),e.clientX,e.clientY)}else{if(!S.sel.has(r.l.id))select(r.l.id);openMenu(layerMenu(),e.clientX,e.clientY)}});
 const easeMenu=()=>[...EASES.map(([v,l,t])=>({label:l,key:{ease:'F9',in:'Shift+F9',out:'Ctrl+Shift+F9'}[v],run:()=>applyEase(v)})),'-',M('copy'),M('del')];
 L.addEventListener('wheel',e=>{e.preventDefault();if(e.ctrlKey||e.metaKey||e.altKey){zoomTL(Math.exp(-e.deltaY*.0022),at(e)[0]);return}const dx=e.shiftKey?e.deltaY||e.deltaX:e.deltaX;if(dx){TL.x=Math.max(0,TL.x+dx/TL.z);TL.fit=false;syncScroll()}if(!e.shiftKey)$('#heads').scrollTop+=e.deltaY;mark('tl')},{passive:false});
 $('#heads').addEventListener('scroll',()=>mark('tl'));$('#hsc').addEventListener('scroll',e=>{const v=e.target.scrollLeft/TL.z;if(Math.abs(v-TL.x)*TL.z>1){TL.x=v;mark('tl')}});
-L.addEventListener('dragover',e=>{if(dragItem){e.preventDefault();e.dataTransfer.dropEffect='copy'}});L.addEventListener('drop',e=>{if(!dragItem)return;e.preventDefault();e.stopPropagation();const[x,y]=at(e),r=y>RULER&&rowAt(y);if(dragItem.fx){if(r&&!r.l.lock){select(r.l.id);addFx(dragItem.fx,dragItem.src)}else toast('レイヤーの上に落としてください');return}addMedia(dragItem.asset,{start:clamp(Math.round(xf(x)),0,comp().dur-1),before:r&&r.l.id})});
+L.addEventListener('dragover',e=>{if(dragItem){e.preventDefault();e.dataTransfer.dropEffect='copy'}});L.addEventListener('drop',e=>{if(!dragItem)return;e.preventDefault();e.stopPropagation();const[x,y]=at(e),r=y>RULER&&rowAt(y);if(onLayer()){if(r&&!r.l.lock)dropOn(r.l.id);else toast('レイヤーの上に落としてください');return}dropNew({start:clamp(Math.round(xf(x)),0,comp().dur-1),before:r&&r.l.id})});
 
 /* ---------- 9 作業面 ---------- */
 const WK=$('#work'),OV=$('#ov');
@@ -1368,11 +1425,91 @@ WK.addEventListener('pointermove',e=>{if(touches.has(e.pointerId)){touches.set(e
   if(S.tool==='select'&&!e.buttons){const q=hndAt(sx,sy,()=>7);WK.style.cursor=q?q.t==='rot'?'grab':q.t==='sc'?scCursor(q):'pointer':'default'}});
 function scCursor(q){const p=HND.filter(z=>z.t==='sc').map(z=>z.p),c=[(p[0][0]+p[4][0])/2,(p[0][1]+p[4][1])/2],a=(Math.atan2(q.p[1]-c[1],q.p[0]-c[0])*180/Math.PI+360)%180;return a<22.5||a>157.5?'ew-resize':a<67.5?'nwse-resize':a<112.5?'ns-resize':'nesw-resize'}
 for(const t of['pointerup','pointercancel'])addEventListener(t,e=>{touches.delete(e.pointerId);if(touches.size<2)pinch=null});
-WK.addEventListener('dblclick',e=>{if(S.tool==='pen'){if(S.pen){S.pen.v.length-=S.pen.v.length>6?6:0;endPen(false)}return}if(S.tool!=='select')return;const l=pick(...s2c(...wpos(e)));if(!l)return;if(l.type==='text')focusText();else if(l.shape?.kind==='path')setEdit({lid:l.id,pid:'shape.path'})});
+WK.addEventListener('dblclick',e=>{if(S.tool==='pen'){if(S.pen){S.pen.v.length-=S.pen.v.length>6?6:0;endPen(false)}return}if(S.tool!=='select')return;const l=pick(...s2c(...wpos(e)));if(!l)return;if(l.type==='text')focusText();else if(l.type==='comp')openNest(l);else if(l.shape?.kind==='path')setEdit({lid:l.id,pid:'shape.path'})});
 WK.addEventListener('contextmenu',e=>{e.preventDefault();const l=pick(...s2c(...wpos(e)));if(l){if(!S.sel.has(l.id))select(l.id);openMenu(layerMenu(),e.clientX,e.clientY)}else openMenu([...newMenu(),'-',M('compSet'),M('fit'),M('paste')],e.clientX,e.clientY)});
 WK.addEventListener('wheel',e=>{e.preventDefault();const[x,y]=wpos(e);if(e.ctrlKey||e.metaKey)zoomView(V.z*Math.exp(-e.deltaY*.0022),x,y);else{V.x-=e.shiftKey?e.deltaY:e.deltaX;V.y-=e.shiftKey?0:e.deltaY;V.fit=false;placeCv();mark('ov')}},{passive:false});
-WK.addEventListener('dragover',e=>{if(dragItem){e.preventDefault();e.dataTransfer.dropEffect='copy'}});WK.addEventListener('drop',e=>{if(!dragItem)return;e.preventDefault();e.stopPropagation();const p=s2c(...wpos(e));if(dragItem.fx){const l=pick(...p);if(l){select(l.id);addFx(dragItem.fx,dragItem.src)}else toast('レイヤーの上に落としてください');return}addMedia(dragItem.asset,{at:p.map(v=>round(v,1))})});
+WK.addEventListener('dragover',e=>{if(dragItem){e.preventDefault();e.dataTransfer.dropEffect='copy'}});WK.addEventListener('drop',e=>{if(!dragItem)return;e.preventDefault();e.stopPropagation();const p=s2c(...wpos(e));if(onLayer()){const l=pick(...p);if(l)dropOn(l.id);else toast('レイヤーの上に落としてください');return}dropNew({at:p.map(v=>round(v,1))})});
 function focusText(){const s=selected();if(s.length!==1||!s[0].text)return;UI.tabR='set';UI.acc.text=true;inspKey='';if(LAY.noR){LAY.noR=false;applyLayout();onResize()}if(innerWidth<=1023)$('#ed').classList.add('dR');renderRight();const t=$('#ttext');if(t){t.focus({preventScroll:innerWidth>720});t.select()}}
+
+/* ---------- 動きのプリセット ----------
+   登場・退場・くり返しを、ふつうのキーとして打つ。付けたものは layer.mo に覚え、付け直すときと外すときに使う。
+   n = 名前 [登場, 退場]、go = 進む向き、far = 画面の外の側、sc・rot・op = 出る前の姿、ta = 文字ごと、T = 1 周の長さ（選んだ長さの何倍か） */
+const EZ={in:{o:[.2,.7],i:[.3,1]},out:{o:[.7,0],i:[.8,.3]},lin:{o:LIN_O,i:LIN_I},over:{o:[.3,0],i:[.35,1.45]},back:{o:[.65,-.45],i:[.7,1]},both:{o:[.45,0],i:[.25,1]}};
+const MOVES={fade:{n:['フェード','フェード'],note:'濃さだけを変える',op:0},
+  up:{n:['下から','上へ'],note:'少し動きながら',go:[0,-1],op:0},down:{n:['上から','下へ'],note:'少し動きながら',go:[0,1],op:0},right:{n:['左から','右へ'],note:'少し動きながら',go:[1,0],op:0},left:{n:['右から','左へ'],note:'少し動きながら',go:[-1,0],op:0},
+  farL:{n:['画面の左の外から','画面の左の外へ'],note:'画面の端まで動く',far:'L'},farR:{n:['画面の右の外から','画面の右の外へ'],note:'画面の端まで動く',far:'R'},farT:{n:['画面の上の外から','画面の上の外へ'],note:'画面の端まで動く',far:'T'},farB:{n:['画面の下の外から','画面の下の外へ'],note:'画面の端まで動く',far:'B'},
+  pop:{n:['ポップ','縮んで消える'],note:'行きすぎて戻る',sc:0,over:1},zoom:{n:['大きいところから','大きくなって消える'],note:'薄いところから',sc:1.35,op:0},spin:{n:['回りながら','回りながら消える'],note:'半回転する',rot:-180,sc:0},
+  blur:{n:['ぼけから','ぼけて消える'],note:'ピントが合うように',blur:1,op:0},wipe:{n:['ワイプ','ワイプ'],note:'左から順に見せる',wipe:1},
+  chars:{n:['1 文字ずつ 浮かぶ','1 文字ずつ 浮いて消える'],note:'テキスト',ta:{xy:[0,.5],op:0,ov:70,ease:'ease'},pace:.05},charPop:{n:['1 文字ずつ 弾む','1 文字ずつ 縮む'],note:'テキスト',ta:{xy:[0,0],sc:0,op:100,ov:60,ease:'over'},pace:.06},charMix:{n:['1 文字ずつ ばらばらに','1 文字ずつ ばらばらに消える'],note:'テキスト',ta:{xy:[0,0],op:0,ov:40,ease:'lin',order:'rand'},pace:.05},type:{n:['タイプライター','タイプライターで消える'],note:'テキスト',ta:{xy:[0,0],op:0,ov:0,ease:'step'},pace:.1},
+  draw:{n:['線を描く','線を消す'],note:'シェイプ',draw:1}};
+const LOOPS={float:{n:'ふわふわ',note:'上下にゆっくり',pid:'tr.pos',T:4},sway:{n:'ゆれる',note:'左右に傾く',pid:'tr.rot',T:4},pulse:{n:'脈打つ',note:'少し大きくなって戻る',pid:'tr.scale',T:2,half:1},blink:{n:'点滅',note:'薄くなって戻る',pid:'tr.op',T:2,half:1},turn:{n:'回り続ける',note:'同じ速さで回る',pid:'tr.rot',T:8,turn:1}};
+const MOK={in:'登場',out:'退場',loop:'くり返し'},moName=(k,id)=>k==='loop'?LOOPS[id]?.n:MOVES[id]?.n[k==='out'?1:0];
+const MU={len:LS.get('mvLen',.5),gap:LS.get('mvGap',0),kind:'in'};
+/* 退場は a から b へ、登場は a から b へ。残す側の値は今の動きから取り、付ける範囲にあった前のキーは除く */
+function seg(l,pid,out,a,b,from,e){const p=getProp(l,pid),d=getDef(l,pid),K=p.k||[],hold=cutKey(K,out?a:b,p.v),k={t:out?b:a,v:from(hold.v).map(x=>round(clamp(x,d.min??-1e6,d.max??1e6))),o:[...LIN_O],i:[...LIN_I],h:0},[x,y]=out?[hold,k]:[k,hold];
+  x.o=[...e.o];x.h=0;y.i=[...e.i];delete x.so;delete y.si;p.k=out?[...K.filter(q=>q.t<=a),k]:[k,...K.filter(q=>q.t>=b)]}
+/* 画面の座標の動きを、親の中の動きに直す */
+const inParent=(l,f,c,v)=>{const m=inv(parentM(l,f,c));return m?[m[0]*v[0]+m[2]*v[1],m[1]*v[0]+m[3]*v[1]]:v};
+function unmove(l,k){const m=l.mo?.[k];if(!m)return false;l.fx=l.fx.filter(e=>e.mo!==k);l.masks=l.masks.filter(x=>x.mo!==k);
+  for(const pid of m.pids){const p=getProp(l,pid);if(!p?.k)continue;p.k=p.k.filter(q=>k==='in'?q.t>=m.b:k==='out'?q.t<=m.a:q.t<=m.a||q.t>=m.b);if(m.add)p.k.forEach(q=>{if(q.t>=m.b)q.v=q.v.map(x=>round(x-m.add))});
+    const K=p.k;if(!K.length)delete p.k;else if(K.every(q=>!q.so&&!q.si&&sameV(q.v,K[0].v))){p.v=[...K[0].v];delete p.k}}
+  /* 線を描くために入れた線は、切った状態に戻す */
+  if(m.st&&l.shape){const o=l.mo[k==='in'?'out':'in'];if(o?.id==='draw')o.st=true;else l.shape.strokeOn=l.shape.trimOn=false}
+  delete l.mo[k];if(!Object.keys(l.mo).length)delete l.mo;return true}
+function putMove(l,kind,id,c,n,off){const m=MOVES[id],out=kind==='out',vis=visual(l);if(m.ta&&!l.text||m.draw&&!l.shape||(m.blur||m.wipe)&&!vis)return false;unmove(l,kind);
+  const full=l.out-l.in-1,room=Math.max(1,l.mo?.[out?'in':'out']?full>>1:full);if(m.ta)n=Math.max(n,Math.min(Math.round(splitUnits(l.text.s.replace(/\n/g,' '),'char').length*m.pace*c.fps),Math.round(full*.45)));n=clamp(n,1,room);off=clamp(off,0,room-n);
+  const a=out?l.out-l.start-1-off-n:l.in-l.start+off,b=a+n,F=l.start+(out?a:b),e=out?EZ.out:EZ.in,pids=[],go=(pid,from,z=e)=>{seg(l,pid,out,a,b,from,z);if(!/^(fx|mask)\./.test(pid))pids.push(pid)};
+  if(m.op!=null&&l.type!=='null')go('tr.op',v=>[v[0]*m.op]);
+  if(m.go){const s=Math.min(c.w,c.h)*.12*(out?1:-1),d=inParent(l,F,c,m.go.map(x=>x*s));go('tr.pos',v=>[v[0]+d[0],v[1]+d[1]])}
+  if(m.far){const g=geo(l,F-l.start).b,M=world(l,F,c),q=[[g[0],g[1]],[g[0]+g[2],g[1]],[g[0]+g[2],g[1]+g[3]],[g[0],g[1]+g[3]]].map(z=>app(M,...z)),X=q.map(z=>z[0]),Y=q.map(z=>z[1]),z=Math.min(c.w,c.h)*.03;
+    const d=inParent(l,F,c,{L:[-Math.max(...X)-z,0],R:[c.w-Math.min(...X)+z,0],T:[0,-Math.max(...Y)-z],B:[0,c.h-Math.min(...Y)+z]}[m.far]);go('tr.pos',v=>[v[0]+d[0],v[1]+d[1]])}
+  if(m.sc!=null)go('tr.scale',v=>v.map(x=>x*m.sc),m.over?out?EZ.back:EZ.over:e);
+  if(m.rot)go('tr.rot',v=>[v[0]+(out?-m.rot:m.rot)]);
+  if(m.blur){const x=newFx('blur');x.mo=kind;x.p.r=P(0);l.fx.push(x);go(`fx.${x.id}.r`,()=>[Math.round(Math.min(c.w,c.h)*.06)])}
+  if(m.wipe){const g=geo(l,F-l.start),[x,y,w,hh]=g.rect||g.b,k=newMask(l,rectPath(x,y,w,hh).map(v=>round(v)),{mode:'int',mo:kind,name:'ワイプ（'+MOK[kind]+'）'});l.masks.push(k);const z=rectPath(out?x+w:x,y,0,hh).map(v=>round(v));go(`mask.${k.id}.path`,()=>z,EZ.both)}
+  if(m.ta){const t=m.ta,s=ev(l.text.size,F-l.start)[0],A=l.ta??=newTa();if(!A.prog.k)A.prog.v=[100];Object.assign(A,{on:true,unit:'char',order:t.order||'fwd',ease:t.ease,ov:P(t.ov),xy:P(...t.xy.map(v=>round(v*s,1))),sc:P((t.sc??1)*100),rot:P(0),op:P(t.op)});go('ta.prog',()=>[out?200:0],EZ.lin)}
+  let st=false;if(m.draw){const s=l.shape;st=!s.strokeOn;s.strokeOn=s.trimOn=true;s.ts??=P(0);s.te??=P(100);s.tf??=P(0);go(out?'shape.ts':'shape.te',()=>[out?100:0],EZ.both)}
+  l.mo={...l.mo,[kind]:{id,a,b,pids,...(st?{st}:{})}};return true}
+/* 値が変わらない、いちばん長い区間を探して、くり返しを入れる */
+function putLoop(l,id,c,T,off){const m=LOOPS[id];if(id==='blink'&&l.type==='null')return false;unmove(l,'loop');const p=getProp(l,m.pid),d=getDef(l,m.pid),A=l.in-l.start,B=l.out-l.start-1,K=p.k||[],ts=[...new Set([A,...K.map(k=>k.t).filter(t=>t>A&&t<B),B])];let best=null;
+  for(let i=1;i<ts.length;i++){const a=ts[i-1],b=ts[i],v=ev(p,a);if([.25,.5,.75,1].every(q=>ev(p,a+(b-a)*q).every((x,j)=>Math.abs(x-v[j])<1e-6))&&(!best||b-a>best[1]-best[0]))best=[a,b]}
+  if(!best)return false;let[a,b]=best;a=Math.min(a+off,b);if(b-a<4)return false;const k0=cutKey(K,a,p.v),k1=cutKey(K,b,p.v),v=[...k0.v],n=clamp(Math.round((b-a)/Math.max(8,T)),1,300),lim=x=>x.map(q=>round(clamp(q,d.min??-1e6,d.max??1e6)));let add=0;p.k=K;k0.h=0;delete k0.so;delete k1.si;
+  if(m.turn){add=360*n;k0.o=[...LIN_O];k1.i=[...LIN_I];K.forEach(k=>{if(k.t>=b)k.v=k.v.map(x=>round(x+add))})}
+  else{const y=inParent(l,l.start+a,c,[0,c.h*.015]),f={float:s=>[v[0]-y[0]*s,v[1]-y[1]*s],sway:s=>[v[0]+5*s],pulse:s=>v.map(x=>x*(1+.08*s)),blink:s=>[v[0]*(1-.85*s)]}[id],t=(b-a)/n,mk=(q,s)=>K.push({t:Math.round(a+q*t),v:lim(f(s)),o:[.36,0],i:[.64,1],h:0});
+    for(let i=0;i<n;i++)if(m.half){mk(i+.5,1);if(i<n-1)mk(i+1,0)}else{mk(i+.25,1);mk(i+.75,-1)}
+    k0.o=m.half?[.36,0]:[.36,.57];k1.i=m.half?[.64,1]:[.64,.43];K.sort((x,z)=>x.t-z.t);p.k=K.filter((k,i)=>!i||k.t>K[i-1].t||k===k1)}
+  l.mo={...l.mo,loop:{id,a,b,pids:[m.pid],...(add?{add}:{})}};return true}
+function addMove(key){const[kind,id]=key.split(':'),c=comp(),s=selected().filter(l=>!l.lock&&l.type!=='audio');if(!s.length){toast('先にレイヤーを選んでください');return}
+  const n=Math.max(1,Math.round(MU.len*c.fps)),g=Math.round(MU.gap*c.fps);let done=0;s.forEach((l,i)=>{const off=g*(kind==='out'?s.length-1-i:i);if(kind==='loop'?putLoop(l,id,c,Math.round(n*LOOPS[id].T),off):putMove(l,kind,id,c,n,off)){done++;if(l.text)needFont(l.text)}});
+  if(!done){toast(kind==='loop'?'動かない区間がないため、付けられません':MOVES[id].ta?'テキストのレイヤーを選んでください':MOVES[id].draw?'シェイプのレイヤーを選んでください':'このレイヤーには付けられません');return}
+  S.ksel.clear();inspKey='';commit(`${MOK[kind]}「${moName(kind,id)}」`)}
+const moveMenu=()=>[...Object.keys(MOK).map(k=>({label:MOK[k],off:!one(),sub:one()?Object.keys(k==='loop'?LOOPS:MOVES).map(id=>({label:moName(k,id),on:selected().some(l=>l.mo?.[k]?.id===id),run:()=>addMove(k+':'+id)})):null})),M('moveOff')];
+function renderMoves(B){const row=(k,id)=>{const n=moName(k,id);return h('button',{type:'button',class:'fxr',draggable:'true',title:'ダブルクリックで、選んだレイヤーに付ける',ondragstart(e){dragItem={mo:k+':'+id};e.dataTransfer.setData('text/plain',n);e.dataTransfer.effectAllowed='copy'},ondragend(){dragItem=null},ondblclick(){addMove(k+':'+id)},onkeydown(e){if(e.key==='Enter'){e.preventDefault();addMove(k+':'+id)}}},h('span',{},n),h('small',{},(k==='loop'?LOOPS:MOVES)[id].note))};
+  const pick=(k,v)=>{MU[k]=+v;LS.set(k==='len'?'mvLen':'mvGap',+v)};
+  B.replaceChildren(h('p',{class:'hint',style:'margin:10px 0'},'ダブルクリックか、レイヤーへのドラッグで付けます。ふつうのキーになるので、あとから直せます。'),h('p',{class:'sub'},'長さ'),chips([[.3,'0.3 秒'],[.5,'0.5 秒'],[1,'1 秒'],[2,'2 秒']],()=>MU.len,v=>pick('len',v)),h('p',{class:'sub'},'いくつも選んだとき'),chips([[0,'同時'],[.1,'0.1 秒ずつ'],[.2,'0.2 秒ずつ']],()=>MU.gap,v=>pick('gap',v)),
+    h('p',{class:'sub'},'種類'),chips(Object.entries(MOK),()=>MU.kind,v=>{MU.kind=v;renderLeft()}),h('div',{style:'margin-top:6px'},Object.keys(MU.kind==='loop'?LOOPS:MOVES).map(id=>row(MU.kind,id))))}
+const movePanel=l=>Object.keys(MOK).filter(k=>l.mo?.[k]).map(k=>plain(MOK[k],h('div',{class:'row',style:'justify-content:space-between;gap:8px;flex:1'},h('span',{},moName(k,l.mo[k].id)||''),h('button',{type:'button',class:'link',onclick:()=>edit(l.id,x=>unmove(x,k),MOK[k]+'の動きを外す')},'外す'))));
+
+/* ---------- コンポジションの入れ子 ---------- */
+const compOf=l=>S.p.comps.find(c=>c.id===l.comp);
+/* id のコンポジションの中に into があるか。あれば、into には置けない */
+const nests=(id,into,n=0)=>id===into||n<50&&!!S.p.comps.find(c=>c.id===id)?.layers.some(l=>l.type==='comp'&&nests(l.comp,into,n+1));
+const nestLen=(cc,c)=>Math.max(1,Math.floor(cc.dur/cc.fps*c.fps+1e-6));
+const loud=l=>{const cc=compOf(l);return!!cc&&audible(cc).length>0};
+function nestLayer(cc,o,c){return newLayer('comp',{name:cc.name,comp:cc.id,audio:{vol:P(0)},...o,tr:{ap:P(cc.w/2,cc.h/2),...o.tr}},c)}
+function addComp(id,o={}){const c=comp(),cc=S.p.comps.find(x=>x.id===id);if(!cc)return;if(nests(id,c.id)){toast(id===c.id?'自分の中には置けません':`「${cc.name}」の中に「${c.name}」があるため、置けません`);return}
+  const st=o.start||0,l=nestLayer(cc,{start:st,in:st,out:st+nestLen(cc,c),...(o.at?{tr:{pos:P(...o.at)}}:{})},c),i=o.before?c.layers.findIndex(x=>x.id===o.before):c.layers.findIndex(x=>S.sel.has(x.id));c.layers.splice(i<0?0:i,0,l);S.sel=new Set([l.id]);S.ksel.clear();S.edit=null;commit(l.name+'を追加')}
+/* 選んだレイヤーを新しいコンポジションに移し、その場所に 1 枚のレイヤーとして置く。マットの相手は一緒に移す */
+async function precomp(){const c=comp(),ids=new Set(selected().filter(l=>!l.lock).map(l=>l.id));if(!ids.size){toast('先にレイヤーを選んでください');return}
+  for(let n=-1;n!==ids.size;){n=ids.size;for(const l of c.layers)if(l.matte&&(ids.has(l.id)||ids.has(l.matte.src))){ids.add(l.id);ids.add(l.matte.src)}}
+  const L=c.layers.filter(l=>ids.has(l.id)),nm=await askName('1 つのコンポジションにまとめる',L.length===1?L[0].name:c.name+' の部品');if(!nm||comp()!==c||!L.every(l=>c.layers.includes(l)))return;
+  const at=c.layers.indexOf(L[0]);for(const l of c.layers)if(l.parent&&ids.has(l.id)!==ids.has(l.parent))setParent(l,null,S.f,c);
+  const nc=newComp({name:nm,w:c.w,h:c.h,fps:c.fps,dur:c.dur,bg:[...c.bg]});if(c.shut!=null)nc.shut=c.shut;nc.layers=L;const i=clamp(Math.min(...L.map(l=>l.in)),0,c.dur-1),solo=L.some(l=>l.solo);L.forEach(l=>{l.solo=false});S.p.comps.splice(S.p.comps.indexOf(c)+1,0,nc);
+  const nl=nestLayer(nc,{in:i,out:clamp(Math.max(...L.map(l=>l.out)),i+1,c.dur),solo},c);c.layers=c.layers.filter(l=>!ids.has(l.id));c.layers.splice(at,0,nl);S.sel=new Set([nl.id]);S.ksel.clear();S.psel.clear();S.edit=null;commit('1 つのコンポジションにまとめる');toast('まとめました。ダブルクリックで中を開けます')}
+function openNest(l){const c=comp(),cc=compOf(l);if(cc)openComp(cc.id,Math.max(0,innerF(l,clamp(S.f,l.in,l.out-1),c,cc)))}
+/* 今のコンポジションを置いているところ */
+const host=()=>{const id=S.cid;for(const c of S.p.comps){const l=c.layers.find(l=>l.comp===id);if(l)return{c,l}}return null};
+function openHost(){const q=host(),c=comp();if(!q)return;const f=q.l.start+Math.round(S.f/c.fps*q.c.fps);openComp(q.c.id,f);select(q.l.id)}
 
 /* ---------- 10 命令とキー ---------- */
 function addLayer(type,o={},label){const c=comp(),l=newLayer(type,o,c),i=c.layers.findIndex(x=>S.sel.has(x.id));c.layers.splice(i<0?0:i,0,l);S.sel=new Set([l.id]);S.ksel.clear();S.psel.clear();S.edit=null;if(l.text)needFont(l.text);commit(label||l.name+'を追加');return l}
@@ -1405,7 +1542,9 @@ const one=()=>S.sel.size>0;
 const CMD={
   goHome:['起動画面へ','',()=>goHome()],open:['作品を開く…','Ctrl+O',()=>pickFiles('.moxion',true)],import:['素材を読み込む…','Ctrl+I',()=>pickFiles('image/*,video/*,audio/*,.svg,.mov',false)],save:['作品ファイルに保存','Ctrl+S',()=>saveFile()],saveAs:['別名で保存…','Ctrl+Shift+S',()=>saveFile(true)],versions:['版の履歴…','',()=>Keep.show()],export:['書き出し…','Ctrl+M',()=>exportDialog()],still:['今のフレームを PNG で書き出す','',()=>exportStill()],toMoviedit:['moviedit に送る…','',()=>Link.send()],editSrc:['オリジナルを編集（元のアプリで直す）','Ctrl+E',()=>{const a=linkedSel();a?editSource(a):toast('ほかのアプリから送った素材か、コンポジションを開いてください')},()=>!!linkedSel()],beat:['曲に合わせて動かす…','',()=>beatDialog()],
   undo:['取り消し','Ctrl+Z',()=>undo(-1),()=>H.i>0],redo:['やり直し','Ctrl+Shift+Z',()=>undo(1),()=>H.i<H.list.length-1],cut:['切り取り','Ctrl+X',()=>copy(true),()=>one()||S.ksel.size],copy:['コピー','Ctrl+C',()=>copy(),()=>one()||S.ksel.size],paste:['貼り付け','Ctrl+V',paste,()=>CLIP],dup:['複製','Ctrl+D',()=>{if(!one())return;const c=comp();insertCopies(selected(),c.layers.findIndex(l=>S.sel.has(l.id)));commit('複製')},one],split:['再生位置で分割','Ctrl+Shift+D',split,one],del:['削除','Delete',delSel,()=>one()||S.ksel.size],all:['すべてを選択','Ctrl+A',()=>select(comp().layers.filter(l=>!l.lock).map(l=>l.id))],none:['選択を解除','Ctrl+Shift+A',()=>select([])],
-  compNew:['新規コンポジション…','',()=>compDialog()],compSet:['コンポジション設定…','Ctrl+K',()=>compDialog(comp())],compDup:['コンポジションを複製','',()=>{const c=clone(comp());c.id=uid();c.name+=' のコピー';delete c.link;c.layers.forEach(l=>{delete l.src});const map=new Map;c.layers.forEach(l=>{const o=l.id;freshIds(l);map.set(o,l.id)});c.layers.forEach(l=>{l.parent=map.get(l.parent)||null;if(l.matte)l.matte.src=map.get(l.matte.src)});S.p.comps.push(c);commit('コンポジションを複製');openComp(c.id)}],compDel:['コンポジションを削除','',()=>{const i=S.p.comps.findIndex(c=>c.id===S.cid);S.p.comps.splice(i,1);S.cid=null;S.sel.clear();fixSel();S.p.active=S.cid;commit('コンポジションを削除');fitView()},()=>S.p.comps.length>1],
+  compNew:['新規コンポジション…','',()=>compDialog()],compSet:['コンポジション設定…','Ctrl+K',()=>compDialog(comp())],compDup:['コンポジションを複製','',()=>{const c=clone(comp());c.id=uid();c.name+=' のコピー';delete c.link;c.layers.forEach(l=>{delete l.src});const map=new Map;c.layers.forEach(l=>{const o=l.id;freshIds(l);map.set(o,l.id)});c.layers.forEach(l=>{l.parent=map.get(l.parent)||null;if(l.matte)l.matte.src=map.get(l.matte.src)});S.p.comps.push(c);commit('コンポジションを複製');openComp(c.id)}],compDel:['コンポジションを削除','',()=>{const id=S.cid,i=S.p.comps.findIndex(c=>c.id===id);let n=0;S.p.comps.splice(i,1);for(const c of S.p.comps){const g=new Set(c.layers.filter(l=>l.comp===id).map(l=>l.id));n+=g.size;if(g.size)dropLayers(g,c)}S.cid=null;S.sel.clear();fixSel();S.p.active=S.cid;commit('コンポジションを削除');fitView();if(n)toast(`ほかのコンポジションに置いていた ${n} 個のレイヤーも外しました`)},()=>S.p.comps.length>1],
+  precomp:['1 つのコンポジションにまとめる…','Ctrl+Shift+C',precomp,()=>one()],nestOpen:['コンポジションの中を開く','',()=>{const l=selected().find(l=>l.type==='comp');if(l)openNest(l)},()=>selected().some(l=>l.type==='comp')],
+  mblur:['モーションブラー','',()=>{const v=!selected().every(l=>l.mb);each(l=>{if(v)l.mb=true;else delete l.mb},v?'モーションブラー':'モーションブラーを切る',l=>visual(l))},()=>selected().some(visual),()=>one()&&selected().every(l=>l.mb)],moveOff:['付けた動きを外す','',()=>each(l=>{for(const k in l.mo)unmove(l,k)},'付けた動きを外す',l=>l.mo),()=>selected().some(l=>l.mo)],
   workIn:['ワークエリアの開始','B',()=>{const w=comp().work;w[0]=Math.min(S.f,w[1]-1);commit('ワークエリア')}],workOut:['ワークエリアの終了','N',()=>{const w=comp().work;w[1]=Math.max(S.f+1,w[0]+1);commit('ワークエリア')}],workAll:['ワークエリアを全体に','',()=>{comp().work=[0,comp().dur];commit('ワークエリア')}],
   nText:['テキスト','',()=>{addLayer('text');focusText()}],nRect:['長方形','',()=>addLayer('shape',{shape:{kind:'rect'}})],nEll:['楕円形','',()=>addLayer('shape',{shape:{kind:'ellipse',size:P(300,300)}})],nNull:['ヌル','Ctrl+Alt+Shift+Y',()=>addLayer('null')],nAdj:['調整レイヤー','Ctrl+Alt+Y',()=>addLayer('adjust')],
   vis:['表示','',()=>{const v=!selected().every(l=>l.on);each(l=>{l.on=v},v?'表示する':'非表示にする')},one,()=>one()&&selected().every(l=>l.on)],solo:['ソロ','',()=>{const v=!selected().every(l=>l.solo);each(l=>{l.solo=v},v?'ソロ':'ソロを解除')},one,()=>one()&&selected().every(l=>l.solo)],lock:['ロック','Ctrl+L',()=>{const s=selected();if(!s.length)return;s.forEach(l=>{l.lock=true});S.sel.clear();S.edit=null;commit('ロック')},one],unlock:['すべてのロックを解除','Ctrl+Shift+L',()=>{comp().layers.forEach(l=>{l.lock=false});commit('ロックを解除')},()=>comp().layers.some(l=>l.lock)],
@@ -1423,11 +1562,11 @@ const pan=k=>{LAY[k]=!LAY[k];LS.set('layout',LAY);applyLayout();onResize()};
 function run(id){const c=CMD[id];if(c[3]&&!c[3]())return;c[2]()}
 const M=id=>{const[label,key,,ok,on]=CMD[id];return{label,key,run:()=>run(id),off:ok?!ok():false,...(on?{on:on()}:{})}};
 const setEach=(k,v,label)=>()=>each(l=>{l[k]=v},label);
-function layerMenu(){const s=selected(),l=s[0];return[M('cut'),M('copy'),M('dup'),M('split'),'-',Link&&l&&l.type!=='audio'?M('beat'):null,Link&&l&&linkedSel()?M('editSrc'):null,l&&visual(l)?{label:'ブレンドモード',sub:BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))}:null,l&&visual(l)?{label:'エフェクトを追加',sub:Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}:null,l&&visual(l)?{label:'マスクを追加',sub:[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')},{label:'ペンで描く',run(){S.target='mask';setTool('pen')}}]}:null,'-',M('front'),M('back'),M('centre'),M('lock'),'-',M('del')]}
+function layerMenu(){const s=selected(),l=s[0];return[M('cut'),M('copy'),M('dup'),M('split'),'-',Link&&l&&l.type!=='audio'?M('beat'):null,Link&&l&&linkedSel()?M('editSrc'):null,l?.type==='comp'?M('nestOpen'):null,M('precomp'),l&&visual(l)?{label:'ブレンドモード',sub:BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))}:null,l&&visual(l)?{label:'エフェクトを追加',sub:Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}:null,l&&visual(l)?{label:'マスクを追加',sub:[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')},{label:'ペンで描く',run(){S.target='mask';setTool('pen')}}]}:null,'-',M('front'),M('back'),M('centre'),M('lock'),'-',M('del')]}
 const MENUS={ファイル:()=>[M('goHome'),'-',M('open'),M('import'),'-',M('save'),M('saveAs'),...(Keep?[M('versions')]:[]),'-',M('export'),M('still'),...(Link?[M('toMoviedit')]:[])],編集:()=>[M('undo'),M('redo'),'-',M('cut'),M('copy'),M('paste'),M('dup'),M('split'),M('del'),'-',M('all'),M('none'),...(Link?['-',M('editSrc')]:[])],
-  コンポジション:()=>[M('compNew'),M('compSet'),M('compDup'),M('compDel'),'-',M('workIn'),M('workOut'),M('workAll')],
+  コンポジション:()=>[M('compNew'),M('compSet'),M('compDup'),M('compDel'),'-',{label:'ほかのコンポジションを置く',off:!S.p.comps.some(c=>!nests(c.id,S.cid)),sub:S.p.comps.filter(c=>!nests(c.id,S.cid)).map(c=>({label:c.name,run:()=>addComp(c.id)}))},M('precomp'),M('nestOpen'),'-',M('workIn'),M('workOut'),M('workAll')],
   レイヤー:()=>{const s=selected(),l=s.find(visual);return[{label:'新規',sub:newMenu()},'-',M('vis'),M('solo'),M('lock'),M('unlock'),'-',M('front'),M('back'),M('centre'),M('fitIn'),M('fitOut'),'-',M('mIn'),M('mOut'),M('tIn'),M('tOut'),'-',{label:'ブレンドモード',off:!l,sub:l&&BLENDS.filter(Boolean).map(([v,n])=>({label:n,on:l.blend===v,run:setEach('blend',v,'ブレンドモード')}))},{label:'トラックマット',off:!(l&&s.length===1),sub:l&&s.length===1&&matteOpts(l).map(([v,n])=>({label:n,on:(l.matte?.src||'')===v,run:()=>edit(l.id,x=>setMatte(x,v),'トラックマット')}))},{label:'マスクを追加',off:!l,sub:l&&[{label:'長方形',run:()=>addMask('rect')},{label:'楕円形',run:()=>addMask('ellipse')}]},{label:'エフェクトを追加',off:!l,sub:l&&Object.entries(FX).map(([k,d])=>({label:d.name,run:()=>addFx(k)}))}]},
-  アニメーション:()=>[...Object.keys(TR).map(k=>M('k_'+k)),'-',{label:'イージング',off:!S.ksel.size,sub:S.ksel.size?easeMenu().slice(0,7):null},...(Link?[M('beat')]:[]),'-',M('kPrev'),M('kNext'),M('onlyKeys')],
+  アニメーション:()=>[...Object.keys(TR).map(k=>M('k_'+k)),'-',{label:'イージング',off:!S.ksel.size,sub:S.ksel.size?easeMenu().slice(0,7):null},'-',...moveMenu(),'-',...(Link?[M('beat')]:[]),M('mblur'),'-',M('kPrev'),M('kNext'),M('onlyKeys')],
   表示:()=>[M('zin'),M('zout'),M('fit'),M('z100'),'-',{label:'プレビューの画質',sub:[['auto','自動'],['1','フル'],['0.5','1/2'],['0.25','1/4']].map(([v,n])=>({label:n,on:String(V.res)===v,run:()=>setRes(v)}))},{label:'キャッシュの上限',sub:[512,1024,2048].map(n=>({label:n<1024?n+' MB':n/1024+' GB',on:CA.max===n*1048576,run(){CA.max=n*1048576;LS.set('cache',n)}}))},'-',M('safe'),M('grid'),M('trans'),M('snap'),'-',M('graph'),M('panL'),M('panR'),M('panB')],ヘルプ:()=>[M('guide'),M('tour'),M('keys')]};
 function buildMenus(){for(const k in MENUS){const b=h('button',{type:'button',class:'mb','aria-haspopup':'true','aria-expanded':false},k),op=()=>{const r=b.getBoundingClientRect();openMenu(MENUS[k](),r.left,r.bottom+2,b)};b.addEventListener('click',()=>OPEN&&OPEN.btn===b?closeMenu():op());b.addEventListener('pointerenter',()=>{if(OPEN&&OPEN.btn&&OPEN.btn!==b)op()});$('#menus').append(b)}}
 /* キー → 命令 */
@@ -1443,19 +1582,21 @@ addEventListener('keydown',e=>{if(e.isComposing||$('dialog[open]')||$('#ed').hid
   const id=KEYMAP.get(c);if(id){e.preventDefault();if(c==='Space'&&e.repeat)return;run(id)}});
 /* 押したボタンに残ったフォーカスで Space が二度効かないようにする */
 $('#ed').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail>0&&document.activeElement===b)b.blur()});
-function keysDialog(){const G={再生:['play','prev','next','prev10','next10','home','end','kPrev','kNext','toIn','toOut','workIn','workOut'],道具:TOOLS.filter(t=>t&&t[0]!=='ellipse').map(t=>'t_'+t[0]),編集:['undo','redo','cut','copy','paste','dup','split','del','all','none','front','back','centre','lock','unlock','mIn','mOut','tIn','tOut','nAdj','nNull'],アニメーション:[...Object.keys(TR).flatMap(k=>['s_'+k]),'onlyKeys',...Object.keys(TR).map(k=>'k_'+k),'graph'],表示:['fit','z100','zin','zout','tzin','tzout'],ファイル:['import','open','save','saveAs','export','compSet']};
+function keysDialog(){const G={再生:['play','prev','next','prev10','next10','home','end','kPrev','kNext','toIn','toOut','workIn','workOut'],道具:TOOLS.filter(t=>t&&t[0]!=='ellipse').map(t=>'t_'+t[0]),編集:['undo','redo','cut','copy','paste','dup','split','del','all','none','front','back','centre','lock','unlock','mIn','mOut','tIn','tOut','nAdj','nNull','precomp'],アニメーション:[...Object.keys(TR).flatMap(k=>['s_'+k]),'onlyKeys',...Object.keys(TR).map(k=>'k_'+k),'graph'],表示:['fit','z100','zin','zout','tzin','tzout'],ファイル:['import','open','save','saveAs','export','compSet']};
   const extra={アニメーション:[['イーズ','F9'],['イーズイン ／ イーズアウト','Shift+F9 ／ Ctrl+Shift+F9']],編集:[['1px ／ 10px 動かす','矢印 ／ Shift+矢印']],道具:[['ペンを終える ／ やめる','Enter ／ Esc'],['頂点の角と曲線を切り替える','Alt+クリック']],表示:[['作業面の拡大・縮小','Ctrl+ホイール'],['表示を動かす','中ボタンのドラッグ ／ ホイール']]};
   dialog({title:'ショートカット',id:'dKeys',body:h('table',{class:'kt'},h('tbody',{},Object.entries(G).map(([g,ids])=>[h('tr',{},h('th',{colspan:2},g)),...ids.map(i=>h('tr',{},h('td',{},CMD[i][0].replace('…','').replace('ツール','')),h('td',{},keyText(CMD[i][1])))),...(extra[g]||[]).map(([a,b])=>h('tr',{},h('td',{},a),h('td',{},keyText(b))))]))),acts:[{label:'閉じる',v:''}]})}
 
 /* コンポジションの設定 */
 const PRE=[[1920,1080,'1920 × 1080'],[1080,1920,'1080 × 1920'],[1080,1080,'1080 × 1080'],[1280,720,'1280 × 720'],[3840,2160,'3840 × 2160']];
 const parseDur=(v,fps)=>{const n=/[:：]/.test(v)?parseTc(v,fps):calc(v)*fps;return n>0?clamp(Math.round(n),1,Math.round(600*fps)):null};
-async function compDialog(c){const nw=!c,o=c||{...newComp({}),name:'コンポジション '+(S.p.comps.length+1),fps:comp().fps,w:comp().w,h:comp().h,dur:comp().dur};let bg=[...o.bg];const I=(v,l,m)=>h('input',{class:'in',value:v,'aria-label':l,inputmode:m||'decimal',spellcheck:'false'}),nm=I(o.name,'名前','text'),w=I(o.w,'幅'),hh=I(o.h,'高さ'),d=I(round(o.dur/o.fps,3),'長さ'),f=h('select',{class:'in','aria-label':'フレームレート'},FPS.map(x=>h('option',{value:x,selected:x===o.fps},x+' fps'))),err=h('p',{class:'hint'});
+async function compDialog(c){const nw=!c,o=c||{...newComp({}),name:'コンポジション '+(S.p.comps.length+1),fps:comp().fps,w:comp().w,h:comp().h,dur:comp().dur};let bg=[...o.bg];const I=(v,l,m)=>h('input',{class:'in',value:v,'aria-label':l,inputmode:m||'decimal',spellcheck:'false'}),nm=I(o.name,'名前','text'),w=I(o.w,'幅'),hh=I(o.h,'高さ'),d=I(round(o.dur/o.fps,3),'長さ'),sh=I(o.shut??180,'シャッター角度'),f=h('select',{class:'in','aria-label':'フレームレート'},FPS.map(x=>h('option',{value:x,selected:x===o.fps},x+' fps'))),err=h('p',{class:'hint'});
   const F=(l,e)=>h('label',{class:'field'},h('span',{},l),e),ch=chips(PRE.map(p=>[p[0]+'x'+p[1],p[2]]),()=>w.value+'x'+hh.value,v=>{[w.value,hh.value]=v.split('x')});w.addEventListener('input',ch.sync);hh.addEventListener('input',ch.sync);
-  const r=await dialog({title:nw?'新規コンポジション':'コンポジション設定',body:[F('名前',nm),h('div',{class:'field'},h('span',{},'大きさ（px）'),ch,h('div',{class:'num2'},w,h('span',{},'×'),hh)),h('div',{class:'g2w'},F('フレームレート',f),F('長さ（秒）',d)),err],acts:[{label:'キャンセル',v:''},{label:nw?'作成する':'変更する',c:'pri',run(){const a=calc(w.value),b=calc(hh.value),q=parseDur(d.value,+f.value);if(!(a>=16&&a<=4096&&b>=16&&b<=4096)){err.textContent='大きさは 16〜4096 px で入れてください。';return false}if(!q){err.textContent='長さを秒で入れてください。';return false}o.v={w:Math.round(a),h:Math.round(b),fps:+f.value,dur:q,name:nm.value.trim()||o.name};return'ok'}}]});if(r!=='ok')return;const v=o.v;delete o.v;
-  if(nw){const n=newComp({...v,bg});S.p.comps.push(n);commit('新規コンポジション');openComp(n.id);return}
-  if(v.fps!==c.fps){const k=v.fps/c.fps,q=x=>Math.round(x*k);for(const l of c.layers){l.start=q(l.start);l.in=q(l.in);l.out=Math.max(l.in+1,q(l.out));for(const z of listProps(l))if(z.p.k){const m=new Map;z.p.k.forEach(x=>{x.t=q(x.t);m.set(x.t,x)});z.p.k=[...m.values()].sort((a,b)=>a.t-b.t)}}c.work=c.work.map(q);S.f=q(S.f)}
-  const full=c.work[1]>=(v.fps!==c.fps?Math.round(c.dur*v.fps/c.fps):c.dur),old=c.dur*v.fps/c.fps;for(const l of c.layers)if(!mediaMax(l)&&Math.abs(l.out-old)<1&&v.dur>l.out)l.out=v.dur;Object.assign(c,v);c.work=[clamp(c.work[0],0,v.dur-1),full?v.dur:clamp(c.work[1],1,v.dur)];if(c.work[1]<=c.work[0])c.work=[0,v.dur];S.f=clamp(S.f,0,v.dur-1);commit('コンポジション設定');TL.fit=true;V.fit=true;fitView();$('#vpos').textContent=''}
+  const r=await dialog({title:nw?'新規コンポジション':'コンポジション設定',body:[F('名前',nm),h('div',{class:'field'},h('span',{},'大きさ（px）'),ch,h('div',{class:'num2'},w,h('span',{},'×'),hh)),h('div',{class:'g2w'},F('フレームレート',f),F('長さ（秒）',d)),h('details',{open:o.shut!=null},h('summary',{},'モーションブラー'),h('div',{style:'padding-top:8px'},F('シャッター角度（0〜720°）',sh),h('p',{class:'hint'},'180 でふつうの映像と同じぶれ方、大きいほど長くぶれます。ぶれるのは「モーションブラー」を入れたレイヤーだけです。'))),err],acts:[{label:'キャンセル',v:''},{label:nw?'作成する':'変更する',c:'pri',run(){const a=calc(w.value),b=calc(hh.value),q=parseDur(d.value,+f.value),z=calc(sh.value);if(!(z>=0&&z<=720)){err.textContent='シャッター角度は 0〜720 で入れてください。';return false}if(!(a>=16&&a<=4096&&b>=16&&b<=4096)){err.textContent='大きさは 16〜4096 px で入れてください。';return false}if(!q){err.textContent='長さを秒で入れてください。';return false}o.v={w:Math.round(a),h:Math.round(b),fps:+f.value,dur:q,name:nm.value.trim()||o.name,...(z!==180||o.shut!=null?{shut:round(z,1)}:{})};return'ok'}}]});if(r!=='ok')return;const v=o.v;delete o.v;
+  if(nw){const n=newComp({...v,bg});if(v.shut!=null)n.shut=v.shut;S.p.comps.push(n);commit('新規コンポジション');openComp(n.id);return}
+  if(v.fps!==c.fps){const k=v.fps/c.fps,q=x=>Math.round(x*k);for(const l of c.layers){l.start=q(l.start);l.in=q(l.in);l.out=Math.max(l.in+1,q(l.out));for(const z of listProps(l))if(z.p.k){const m=new Map;z.p.k.forEach(x=>{x.t=q(x.t);m.set(x.t,x)});z.p.k=[...m.values()].sort((a,b)=>a.t-b.t)}for(const n in l.mo){l.mo[n].a=q(l.mo[n].a);l.mo[n].b=q(l.mo[n].b)}}c.work=c.work.map(q);S.f=q(S.f)}
+  const full=c.work[1]>=(v.fps!==c.fps?Math.round(c.dur*v.fps/c.fps):c.dur),old=c.dur*v.fps/c.fps;for(const l of c.layers)if(!mediaMax(l)&&Math.abs(l.out-old)<1&&v.dur>l.out)l.out=v.dur;
+  /* ほかのコンポジションに置いてあるとき、中心を軸にしていたら、新しい中心に合わせる */
+  for(const x of S.p.comps)for(const l of x.layers)if(l.comp===c.id&&!l.tr.ap.k&&l.tr.ap.v[0]===c.w/2&&l.tr.ap.v[1]===c.h/2)l.tr.ap.v=[v.w/2,v.h/2];Object.assign(c,v);c.work=[clamp(c.work[0],0,v.dur-1),full?v.dur:clamp(c.work[1],1,v.dur)];if(c.work[1]<=c.work[0])c.work=[0,v.dur];S.f=clamp(S.f,0,v.dur-1);commit('コンポジション設定');TL.fit=true;V.fit=true;fitView();$('#vpos').textContent=''}
 
 /* 使い方の案内 */
 let TOUR=null;const STEPS=[['#pL','素材','画像・動画・音声をここに読み込みます。ダブルクリックでレイヤーになります。'],['#tools','道具','文字・図形・ペンの道具です。重ねると名前とキーが出ます。'],['#work','作業面','レイヤーを引いて動かします。角の四角で大きさ、上の丸で回転を変えます。'],['#tl','タイムライン','項目の◆を押すとキーを打ちます。別の時刻で値を変えると、その間が動きになります。'],['#goExport','書き出す','できあがったら、MP4・WebM・GIF・PNG に書き出します。']];
@@ -1515,7 +1656,9 @@ async function packProject(){const z=new Zip,p=clone(S.p);p.active=S.cid;for(con
 let Handle=null;
 async function saveFile(as){const n=fileName(S.p.name)+'.moxion';try{if(window.showSaveFilePicker){if(!Handle||as)Handle=await showSaveFilePicker({suggestedName:n,types:[{description:'Moxion の作品',accept:{'application/octet-stream':['.moxion']}}]});const w=await Handle.createWritable();await w.write(await packProject());await w.close();toast(`「${Handle.name}」に保存しました`)}else{download(await packProject(),n);toast('作品ファイルに保存しました')}}catch(e){if(e.name==='AbortError')return;console.error(e);Handle=null;toast(e.message==='4gb'?'保存できませんでした（4GB を超えています）':'作品ファイルに保存できませんでした（保存先を確認してください）',true)}}
 /* 開いた作品の形を確かめる。足りないところは初期値で補う */
-function checkProject(p){if(!p||p.app!=='moxion'||!Array.isArray(p.comps)||!p.comps.length)throw new Error('format');if(p.format>1)throw new Error('newer');p.assets=(p.assets||[]).filter(a=>a&&a.id&&Object.hasOwn(KINDS,a.kind));for(const c of p.comps){c.w=clamp(c.w|0||1920,16,4096);c.h=clamp(c.h|0||1080,16,4096);c.fps=+c.fps||30;c.dur=Math.max(1,c.dur|0);c.bg??=[0,0,0];c.work??=[0,c.dur];c.layers=(c.layers||[]).filter(l=>l&&l.id&&TYPES[l.type]&&l.tr);for(const l of c.layers){l.masks??=[];l.fx=(l.fx||[]).filter(e=>FX[e.type]);if(!(l.blend in BLEND_ID))l.blend='normal';if(l.parent&&!layer(l.parent,c))l.parent=null;if(l.matte&&!layer(l.matte.src,c))l.matte=null}}return p}
+function checkProject(p){if(!p||p.app!=='moxion'||!Array.isArray(p.comps)||!p.comps.length)throw new Error('format');if(p.format>1)throw new Error('newer');p.assets=(p.assets||[]).filter(a=>a&&a.id&&Object.hasOwn(KINDS,a.kind));for(const c of p.comps){c.w=clamp(c.w|0||1920,16,4096);c.h=clamp(c.h|0||1080,16,4096);c.fps=+c.fps||30;c.dur=Math.max(1,c.dur|0);c.bg??=[0,0,0];c.work??=[0,c.dur];c.layers=(c.layers||[]).filter(l=>l&&l.id&&TYPES[l.type]&&l.tr);for(const l of c.layers){l.masks??=[];l.fx=(l.fx||[]).filter(e=>FX[e.type]);if(!(l.blend in BLEND_ID))l.blend='normal';if(l.parent&&!layer(l.parent,c))l.parent=null;if(l.matte&&!layer(l.matte.src,c))l.matte=null;if(l.ta){if(l.type!=='text')delete l.ta;else{const d=newTa();for(const k in d)l.ta[k]??=d[k]}}if(l.shape?.trimOn){l.shape.ts??=P(0);l.shape.te??=P(100);l.shape.tf??=P(0)}}}
+  /* 入れ子：相手がないものと、自分の中に戻ってくるものは外す */
+  const ids=new Map(p.comps.map(c=>[c.id,c])),into=(id,to,n=0)=>id===to||n<50&&!!ids.get(id)?.layers.some(l=>l.type==='comp'&&into(l.comp,to,n+1));for(const c of p.comps){const bad=new Set(c.layers.filter(l=>l.type==='comp'&&(!ids.has(l.comp)||into(l.comp,c.id))).map(l=>l.id));if(bad.size){for(const l of c.layers){if(bad.has(l.parent))l.parent=null;if(l.matte&&bad.has(l.matte.src))l.matte=null}c.layers=c.layers.filter(l=>!bad.has(l.id))}}return p}
 async function openFile(f){let p;try{const z=await unzip(f);p=checkProject(JSON.parse(await z.get('project.json').text()));p.id=uid();p.updated=Date.now();const map=new Map;for(const a of p.assets){const b=a.file&&z.get(a.file),o=a.id;a.id=uid();map.set(o,a.id);delete a.file;if(b){a.blob=new File([b],a.name,{type:a.mime||''});await DB.put('assets',{id:a.id,blob:a.blob,t:Date.now(),music:okMusic(a.music)}).catch(()=>{})}}for(const c of p.comps)for(const l of c.layers){if(l.asset)l.asset=map.get(l.asset);for(const e of l.fx)if(e.type==='lut')e.o.src=map.get(e.o.src)||''}}catch(e){console.warn(e);toast(e.message==='newer'?'新しい版の Moxion で作られた作品です（ページを読み込み直してください）':'作品ファイルを開けませんでした（ファイルを確認してください）',true);return}if(S.p)await Save.now();await openProject(p,undefined,true);Save.soon()}
 /* どの作品と版からも使われていない素材を消す */
 async function sweep(){try{const used=new Set(await Keep?.refs());for(const r of await DB.all('projects'))for(const a of JSON.parse(r.data).assets)used.add(a.id);if(S.p)for(const a of S.p.assets)used.add(a.id);if(S.p)return;/* 別のタブで読み込んだばかりの素材を消さないよう、1 時間は残す */for(const k of await DB.keys('assets'))if(!used.has(k)&&Date.now()-((await DB.get('assets',k))?.t||0)>36e5)await DB.del('assets',k)}catch(e){}}
