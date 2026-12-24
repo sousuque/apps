@@ -272,3 +272,44 @@ test("SoundFont：壊れたファイルは、理由のある失敗になる", ()
   for (let k = 0; k < 300; k++) { /* どこを壊しても、止まらず、知らない種類の失敗にもならない */ const u = ok.slice(), base = at("phdr") - 20; for (let i = 0; i < 4; i++) u[base + (k * 7919 + i * 104729) % (u.length - base)] = (k * 31 + i * 97) & 255; try { const f = C.parseSf2(u); for (const p of f.presets) { for (const r of f.zonesOf(p)) C.sfVoice(r, 60, 100); f.regions(p); } } catch (e) { assert.ok(/SoundFont|RangeError|Offset/.test(e.message + e.name), String(e)); } }
   assert.equal(C.oggRate(new Uint8Array([79, 103, 103, 83, ...new Array(22).fill(0), 1, 30, 1, ...new TextEncoder().encode("vorbis"), 0, 0, 0, 0, 1, 0x80, 0xbb, 0, 0, ...new Array(20).fill(0)])), 48000);
 });
+
+/* ---------- 音程補正 ---------- */
+/* 声に近い音：倍音 12 個に、母音のような山を付ける。f(秒) が高さ（半音の番号） */
+const SRP = 44100, voiceOf = (sec, f, { amp = () => .3, sr = SRP, harm = 12 } = {}) => { const x = new Float32Array(Math.round(sec * sr)); let ph = 0; for (let i = 0; i < x.length; i++) { const t = i / sr, m = f(t); if (m === null) continue; const h = 440 * 2 ** ((m - 69) / 12); ph += 2 * Math.PI * h / sr; let s = 0; for (let k = 1; k <= harm; k++) if (h * k < sr * .45) s += Math.sin(ph * k + k) / k * (1 + 2 * Math.exp(-(((h * k - 800) / 300) ** 2))); x[i] = s * amp(t) * .4; } return x; };
+const steps = (L, d = .5) => t => L[Math.floor(t / d)] ?? null, fade = d => t => .3 * Math.min(1, (t % d) / .02, (d - t % d) / .02);
+test("音程：ずれた歌の高さを、ノートごとに見つける", () => {
+  const want = [60.3, 61.8, 64.2, 57.1, 72.45], r = C.pitchTrack(voiceOf(2.5, steps(want)), SRP); assert.equal(r.notes.length, 5, JSON.stringify(r.notes.map(n => [n.a, n.b, n.p]))); r.notes.forEach((n, i) => { near(n.p, want[i], .03); near(n.a, i * .5, .04); near(n.b, i * .5 + .5, .04); assert.equal(n.t, n.p); assert.ok(Math.abs(n.c.length - (n.b - n.a) * 100) <= 1); }); assert.ok(r.bad < .1, r.bad);
+});
+test("音程：低い声・高い声・48kHz、ゆれでは分けない、同じ高さの弾き直しは分ける", () => {
+  for (const [m, sr] of [[38, 44100], [45, 48000], [81, 44100], [88, 48000]]) { const r = C.pitchTrack(voiceOf(.6, () => m + .2, { sr }), sr); assert.equal(r.notes.length, 1, m); near(r.notes[0].p, m + .2, .03); }
+  const v = C.pitchTrack(voiceOf(1.5, t => 64.1 + .9 * Math.sin(2 * Math.PI * 5.5 * t)), SRP); assert.equal(v.notes.length, 1, JSON.stringify(v.notes.map(n => [n.a, n.b, n.p]))); near(v.notes[0].p, 64.1, .1); assert.ok(Math.max(...v.notes[0].c) > 60 && Math.min(...v.notes[0].c) < -60);
+  const same = C.pitchTrack(voiceOf(1.5, () => 62, { amp: fade(.5) }), SRP); assert.equal(same.notes.length, 3, JSON.stringify(same.notes.map(n => [n.a, n.b, n.p])));
+});
+test("音程：向かない素材を見分ける", () => {
+  let s = 1; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2147483648 - 1; }, noise = Float32Array.from({ length: SRP }, () => rnd() * .3); assert.ok(C.pitchTrack(noise, SRP).bad > .7);
+  const add = (...L) => { const o = new Float32Array(L[0].length); for (const x of L) x.forEach((v, i) => { o[i] += v / L.length; }); return o; };
+  for (const ch of [[60, 64, 67], [57, 60, 64], [55, 62], [60, 64, 67, 71]]) assert.ok(C.pitchTrack(add(...ch.map(m => voiceOf(1, () => m))), SRP).bad > .5, ch.join());
+  assert.deepEqual(C.pitchTrack(new Float32Array(SRP), SRP), { notes: [], bad: 1 }); assert.deepEqual(C.pitchTrack(new Float32Array(100), SRP).notes, []);
+});
+const fixed = (x, notes, keep = true, sr = SRP) => { const y = x.slice(); for (const g of C.repitch([x], sr, notes, keep)) y.set(g.d[0], g.at); return y; }, rmsOf = (x, a, b) => { let s = 0; for (let i = Math.round(a * SRP); i < b * SRP; i++) s += x[i] * x[i]; return Math.sqrt(s / ((b - a) * SRP)); };
+test("音程：直すと、ねらった高さになる", () => {
+  const x = voiceOf(1.5, steps([60.4, 62.35, 63.7])), n = C.pitchTrack(x, SRP).notes; assert.equal(n.length, 3);
+  for (const keep of [true, false]) for (const d of [0, 2, -3, 5]) { const y = fixed(x, n.map(q => ({ ...q, t: Math.round(q.p) + d })), keep), r = C.pitchTrack(y, SRP).notes; assert.equal(r.length, 3, `${keep} ${d} ${JSON.stringify(r.map(q => [q.a, q.b, q.p]))}`); r.forEach((q, i) => near(q.p, Math.round(n[i].p) + d, .04)); for (const [a, b] of [[.1, .4], [.6, .9], [1.1, 1.4]]) { const k = 20 * Math.log10(rmsOf(y, a, b) / rmsOf(x, a, b)); assert.ok(Math.abs(k) < 3, `${keep} ${d} ${k}`); } }
+});
+test("音程：触っていないところは、1 標本も変えない", () => {
+  const x = voiceOf(2, t => (t > .9 && t < 1.1 ? null : t < 1 ? 60.4 : 65.3)), n = C.pitchTrack(x, SRP).notes; assert.equal(n.length, 2); assert.deepEqual(C.repitch([x], SRP, n, true), []);
+  const y = fixed(x, [{ ...n[0], t: 60 }, n[1]]); let first = -1, last = 0; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) { if (first < 0) first = i; last = i; } assert.ok(first / SRP < .05 && last / SRP < .93, [first / SRP, last / SRP].join());
+  /* ほんの少しだけ動かすと、音もほとんど変わらない（切って重ね直すだけでは崩れない） */ const z = fixed(x, [{ ...n[0], k: 101 }, n[1]]); let e = 0, s = 0; for (let i = 4410; i < 35000; i++) { e += (z[i] - x[i]) ** 2; s += x[i] ** 2; } assert.ok(e / s < .02, e / s);
+});
+test("音程：ゆれを残す・減らす、つながった音は途切れない", () => {
+  const f = t => 64.3 + .5 * Math.sin(2 * Math.PI * 5 * t), x = voiceOf(1.2, f), n = C.pitchTrack(x, SRP).notes[0], w = y => { const c = C.pitchTrack(y, SRP).notes[0].c.slice(10, -10); return Math.max(...c) - Math.min(...c); }; near(w(x), 100, 12); near(w(fixed(x, [{ ...n, t: 64 }])), 100, 15); assert.ok(w(fixed(x, [{ ...n, t: 64, k: 0 }])) < 18); near(w(fixed(x, [{ ...n, k: 50 }])), 50, 15);
+  const y = voiceOf(1, steps([60.4, 62.3])), m = C.pitchTrack(y, SRP).notes, q = fixed(y, [{ ...m[0], t: 60 }, { ...m[1], t: 62 }]); for (let t = .05; t < .93; t += .01) assert.ok(rmsOf(q, t, t + .02) > .5 * rmsOf(y, t, t + .02), t);
+});
+test("音程：検出の直し（分ける・つなぐ・1 オクターブ）", () => {
+  const q = { id: "a", a: 1, b: 2, p: 60, t: 61, k: 100, c: Array.from({ length: 100 }, (_, i) => (i < 50 ? -50 : 50)) }, [l, r] = C.pcSplit(q, 1.5); near(l.p, 59.5); near(r.p, 60.5); near(l.t, 60.5); near(r.t, 61.5); assert.equal(l.b, 1.5); assert.equal(r.a, 1.5); assert.ok(l.c.every(v => v === 0)); assert.notEqual(l.id, r.id); assert.equal(C.pcSplit(q, 1.01), null);
+  const j = C.pcJoin({ ...l, t: l.p }, { ...r, t: r.p }); near(j.p, 60, .01); assert.equal(j.c.length, 100); near(j.t, j.p); assert.equal(j.b, 2);
+  /* 1 オクターブ低く検出したものを直すと、周期の取り方が変わって正しく動く */ const x = voiceOf(1, () => 60), n = C.pitchTrack(x, SRP).notes[0], low = { ...n, p: n.p - 12, t: n.p - 12 }, up = { ...low, p: low.p + 12, t: 62 }; near(C.pitchTrack(fixed(x, [up]), SRP).notes[0].p, 62, .04);
+});
+test("音程：伸縮と一緒に使える", () => {
+  const x = voiceOf(1, () => 60.4), n = C.pitchTrack(x, SRP).notes, y = C.stretch([fixed(x, n.map(q => ({ ...q, t: 60 })))], SRP, 1.5)[0], r = C.pitchTrack(y, SRP).notes; near(y.length, SRP * 1.5, 2); near(r[0].p, 60, .05); near(r[0].b, 1.5, .06);
+});
