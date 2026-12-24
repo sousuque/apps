@@ -175,6 +175,7 @@ const PRE = `(() => {
 export async function kit(p) {
   await p.ev(async () => {
     const T = window.T = {};
+    for (const s of ['mask', 'wheels', 'curve', 'key', 'mfx', 'stab', 'eq', 'nr']) if (typeof openSecs !== 'undefined') openSecs.add(s); // はじめは閉じている欄を、開いておく
     await mbReady;
     T.fmt = await detectFormat(320, 180, 1e6);
     T.video = async ({ sec = 4, f = 30, w = 320, h = 180, hue = 0, name = 'v', sound = true, step = 0.5, off = 0, alpha = false, fine = false } = {}) => { // fine は、縮めると灰色になる細かいしまを、帯の下半分に入れる

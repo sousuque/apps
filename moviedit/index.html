@@ -487,7 +487,7 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
       <button class="ul" role="tab" aria-selected="false" data-tab="fx">エフェクト</button>
     </div>
     <div id="binMedia" style="display:flex;flex-direction:column;flex:1;min-height:0">
-      <div class="bin-tools"><button class="btn" id="importBtn" type="button"><svg class="i"><use href="#i-plus"/></svg>読み込む</button><small id="binCount"></small></div>
+      <div class="bin-tools"><button class="btn" id="importBtn" type="button"><svg class="i"><use href="#i-plus"/></svg>読み込む</button><button class="btn" id="capBtn" type="button" title="画面・カメラ・ナレーションを録る" style="padding:2px 14px">録画</button><small id="binCount"></small></div>
       <div class="bin-filter">
         <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input type="search" id="binQ" placeholder="素材を検索" spellcheck="false" aria-label="素材を検索"></label>
         <div class="chips" id="binChips"><button type="button" class="chip" data-bt="all" aria-pressed="true">すべて</button><button type="button" class="chip" data-bt="video" aria-pressed="false">動画</button><button type="button" class="chip" data-bt="audio" aria-pressed="false">音声</button><button type="button" class="chip" data-bt="image" aria-pressed="false">画像</button><button type="button" class="chip" data-bt="seq" aria-pressed="false" hidden>タイムライン</button><button type="button" class="chip" data-bu aria-pressed="false">未使用のみ</button><button type="button" class="chip" data-act="newFolder" title="新しいフォルダー" aria-label="新しいフォルダー" style="float:right"><svg class="i"><use href="#i-folderadd"/></svg></button></div>
@@ -624,7 +624,7 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 <dialog id="dlg"></dialog>
 <div class="dd ctx" id="ctx" role="menu"></div>
-<div class="recbar" id="recBar" role="status"><span class="dot"></span><span>録音中</span><span class="mono" id="recTime">0:00</span><button class="btn del" type="button" data-act="record">停止</button></div>
+<div class="recbar" id="recBar" role="status"><span class="dot"></span><span id="recWhat">録音中</span><span class="mono" id="recTime">0:00</span><button class="btn del" type="button" data-act="record">停止</button></div>
 
 <script src="../applink.js"></script>
 <script src="../keep.js"></script>
@@ -1297,6 +1297,7 @@ $('#binTabs').addEventListener('click', e => {
 });
 
 $('#importBtn').onclick = () => $('#fileIn').click();
+$('#capBtn').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); showCtx(r.left, r.bottom + 4, [['画面を録画…', 'captureScreen', captureScreen], ['カメラで録画…', 'captureCamera', captureCamera], '-', ['ナレーション録音…', 'record', () => recordFlow(null)]]); };
 $('#binQ').oninput = e => { BIN.q = e.target.value; renderBin(); };
 $('#binChips').addEventListener('click', e => {
   const t = e.target.closest('[data-bt]'), u = e.target.closest('[data-bu]');
@@ -1324,7 +1325,7 @@ $('#binCount').addEventListener('click', e => {
 $('#binGrid').addEventListener('contextmenu', e => {
   const card = e.target.closest('.card');
   e.preventDefault();
-  if (!card) return showCtx(e.clientX, e.clientY, [['素材を読み込む…', 'import', () => $('#fileIn').click()], ['新しいフォルダー…', '', () => newFolder()]]);
+  if (!card) return showCtx(e.clientX, e.clientY, [['素材を読み込む…', 'import', () => $('#fileIn').click()], ['画面を録画…', 'captureScreen', captureScreen], ['カメラで録画…', 'captureCamera', captureCamera], ['新しいフォルダー…', '', () => newFolder()]]);
   const fid = card.dataset.fid, d = folderById(fid);
   if (d) {
     BIN.fold = fid; S.selMedia = null; syncBinSel();
@@ -3288,9 +3289,11 @@ function stopRecording() {
   $('#recBar').classList.remove('on');
   $('#recBtn').setAttribute('aria-pressed', 'false');
   renderTimeline();
-  try { r.src.disconnect(); } catch { }
+  $('#recWhat').textContent = '録音中';
+  try { r.src?.disconnect(); } catch { }
   updateBuses();
   if (P.playing) pause();
+  if (r.parts) { recEnd = endCapture(r).catch(e => { console.error(e); toast('録画をまとめられませんでした：' + (e.message || e), true); }); return; }
   recEnd = new Promise(done => { r.recorder.onstop = () => made().catch(e => console.error(e)).finally(done); });
   const made = async () => {
     r.stream.getTracks().forEach(t => t.stop());
@@ -3313,6 +3316,145 @@ function stopRecording() {
     toast('ナレーションを追加しました');
   };
   r.recorder.stop();
+}
+
+/* =========================================================
+   画面録画・カメラ録画
+   録ったものは、時間の情報を付け直してから素材ビンに入れ、録り始めた位置に置く。録音（REC）と同じ所で、始まり・終わりを扱う
+   ========================================================= */
+const CAP = { sys: true, mic: false, cam: false, play: true, size: 1080, camId: '', micId: '' }; // 前に選んだもの
+const CAP_TYPES = ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+const micAsk = id => ({ echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...(id ? { deviceId: { exact: id } } : {}) });
+const camAsk = id => ({ width: { ideal: Math.round(CAP.size * 16 / 9) }, height: { ideal: CAP.size }, frameRate: { ideal: 30 }, ...(id ? { deviceId: { exact: id } } : {}) });
+const stopStream = s => s?.getTracks().forEach(t => t.stop());
+const capError = (e, what) => toast(e?.name === 'NotAllowedError' ? `${what}を使う許可がありません。ブラウザの設定を確かめてください` : e?.name === 'NotFoundError' ? `${what}が見つかりません` : `${what}を使えませんでした（${e?.message || e}）`, true);
+const capRow = (id, on, label) => `<label style="display:flex;gap:8px;align-items:center;font-size:14px;padding:4px 0"><input type="checkbox" id="${id}"${on ? ' checked' : ''}> ${label}</label>`;
+function capReady(kind) {
+  if (REC) { stopRecording(); return false; }
+  if (EXJ) return false;
+  if (!window.MediaRecorder || (kind === 'screen' ? !navigator.mediaDevices?.getDisplayMedia : !navigator.mediaDevices?.getUserMedia)) { toast(kind === 'screen' ? 'このブラウザでは画面を録画できません' : 'このブラウザではカメラを使えません', true); return false; }
+  showMonitor('program'); if (P.playing) pause();
+  return true;
+}
+function captureScreen() {
+  if (!capReady('screen')) return;
+  showDialog(`<h3>画面を録画</h3>
+    <p class="hint"><span class="mono">${tc(S.t)}</span> に置きます。「選んで録画」を押すと、録る画面・ウィンドウ・タブをブラウザが聞きます。選んだあと、3 秒で始まります。</p>
+    ${capRow('cpSys', CAP.sys, 'パソコンの音も録る')}<p class="hint" style="margin:0 0 6px 26px">ブラウザの選ぶ画面で「音声も共有」を入れてください。Windows では画面全体とタブ、Mac ではタブの音を録れます。</p>
+    ${capRow('cpMic', CAP.mic, 'マイクの声も録る')}${capRow('cpCam', CAP.cam, 'カメラも一緒に録る（右下に小さく重ねます）')}
+    <p class="hint">止めるときは、この画面の「停止」か、ブラウザの「共有を停止」を押します。録ったものは端末の中だけで扱い、どこにも送りません。</p>
+    <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="button" id="cpGo">選んで録画</button></div>`);
+  $('#cpGo').onclick = async () => {
+    Object.assign(CAP, { sys: $('#cpSys').checked, mic: $('#cpMic').checked, cam: $('#cpCam').checked });
+    dlg.close();
+    let screen = null, own = null;
+    try { screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 } }, audio: CAP.sys, ...(CAP.sys ? { systemAudio: 'include' } : {}), surfaceSwitching: 'include', selfBrowserSurface: 'exclude' }); }
+    catch (e) { if (e?.name !== 'NotAllowedError') capError(e, '画面'); else toast('画面を選ばなかったので、録画をやめました'); return; }
+    if (CAP.mic || CAP.cam) try { own = await navigator.mediaDevices.getUserMedia({ ...(CAP.mic ? { audio: micAsk(CAP.micId) } : {}), ...(CAP.cam ? { video: camAsk(CAP.camId) } : {}) }); } catch (e) { capError(e, CAP.cam && CAP.mic ? 'カメラとマイク' : CAP.cam ? 'カメラ' : 'マイク'); stopStream(screen); return; }
+    if (CAP.sys && !screen.getAudioTracks().length) toast('パソコンの音は共有されていないので、映像だけを録ります');
+    await countdown();
+    if (!screen.getVideoTracks().some(t => t.readyState === 'live')) { stopStream(own); toast('共有が止まったので、録画をやめました'); return; }
+    beginCapture('screen', [{ name: '画面', video: screen, audio: [screen, own] }, ...(CAP.cam ? [{ name: 'カメラ', video: own, audio: [], small: true }] : [])], [screen, own], false);
+  };
+}
+async function captureCamera() {
+  if (!capReady('camera')) return;
+  let stream = null;
+  const get = async () => { stopStream(stream); stream = null; stream = await navigator.mediaDevices.getUserMedia({ video: camAsk(CAP.camId), audio: micAsk(CAP.micId) }); };
+  try { await get(); } catch (e) { // 前に選んだ機器がなければ、標準の機器で。マイクがなければ、映像だけ
+    CAP.camId = CAP.micId = '';
+    try { await get(); } catch { try { stream = await navigator.mediaDevices.getUserMedia({ video: camAsk('') }); toast('マイクを使えないので、映像だけを録ります'); } catch (x) { capError(x, 'カメラ'); return; } }
+  }
+  const devs = await navigator.mediaDevices.enumerateDevices(), idOf = kind => stream.getTracks().find(t => t.kind === kind)?.getSettings().deviceId, opts = (kind, cur) => devs.filter(d => d.kind === kind).map((d, i) => `<option value="${esc(d.deviceId)}"${d.deviceId === cur ? ' selected' : ''}>${esc(d.label || (kind === 'videoinput' ? 'カメラ ' : 'マイク ') + (i + 1))}</option>`).join('');
+  showDialog(`<h3>カメラで録画</h3>
+    <video id="cpView" muted playsinline autoplay style="display:block;width:100%;height:300px;object-fit:contain;background:var(--ph);transform:scaleX(-1)"></video>
+    <p class="hint">確かめやすいように、左右を逆にして出しています。録画は、そのままの向きです。</p>
+    <div class="g2"><label class="field"><span>カメラ</span><select class="in" id="cpCamId">${opts('videoinput', idOf('video'))}</select></label><label class="field"><span>マイク</span><select class="in" id="cpMicId">${opts('audioinput', idOf('audio')) || '<option value="">なし</option>'}</select></label></div>
+    <div class="field"><span>大きさ</span><div class="chips" style="padding-top:6px">${[[720, '720p'], [1080, '1080p']].map(([v, l]) => `<button type="button" class="chip" data-cpsize="${v}" aria-pressed="${CAP.size === v}">${l}</button>`).join('')}</div></div>
+    ${seqEnd() > S.t + .1 ? capRow('cpPlay', CAP.play, 'タイムラインを再生しながら録る') : ''}
+    <p class="hint"><span class="mono">${tc(S.t)}</span> に置きます。3 秒数えてから始まり、「停止」か Space で止まります。端末の中だけで扱い、どこにも送りません。</p>
+    <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="button" id="cpGo">録画を開始</button></div>`);
+  const view = () => { const v = $('#cpView'); if (v) v.srcObject = stream; };
+  view();
+  let go = false, busy = false;
+  const again = async () => { if (busy) return; busy = true; $('#cpGo').disabled = true; try { await get(); view(); } catch (e) { capError(e, 'このカメラかマイク'); } busy = false; if (!dlg.open && !go) stopStream(stream); else if ($('#cpGo')) $('#cpGo').disabled = !stream; };
+  $('#cpCamId').onchange = e => { CAP.camId = e.target.value; again(); }; $('#cpMicId').onchange = e => { CAP.micId = e.target.value; again(); };
+  $$('[data-cpsize]', dlg).forEach(b => b.onclick = () => { CAP.size = +b.dataset.cpsize; $$('[data-cpsize]', dlg).forEach(x => x.setAttribute('aria-pressed', x === b)); again(); });
+  $('#cpGo').onclick = () => { go = true; if ($('#cpPlay')) CAP.play = $('#cpPlay').checked; dlg.close(); };
+  dlg.addEventListener('close', async () => {
+    if (!go) { stopStream(stream); return; }
+    await countdown();
+    beginCapture('camera', [{ name: 'カメラ', video: stream, audio: [stream] }], [stream], CAP.play);
+  }, { once: true });
+}
+// parts = [{ name, video: 映像の流れ, audio: 混ぜる音の流れ, small: 右下に小さく置く }]。all は、終わったら止める流れ
+function beginCapture(kind, parts, all, playing) {
+  const mime = CAP_TYPES.find(m => MediaRecorder.isTypeSupported(m)) || '', nodes = [];
+  for (const p of parts) {
+    const tracks = [p.video.getVideoTracks()[0]], au = p.audio.filter(s => s?.getAudioTracks().length);
+    if (au.length) { const out = actx.createMediaStreamDestination(); for (const s of au) { const n = actx.createMediaStreamSource(new MediaStream(s.getAudioTracks())); n.connect(out); n.connect(splitter); nodes.push(n); } tracks.push(out.stream.getAudioTracks()[0]); } // いくつかの音は 1 本に混ぜる。メーターにも出す
+    const { width: w = 1280, height: h = 720 } = tracks[0].getSettings();
+    p.chunks = []; p.rec = new MediaRecorder(new MediaStream(tracks), { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: Math.round(clamp(w * h * 30 * .12, 2.5e6, 24e6)), audioBitsPerSecond: 192000 });
+    p.rec.ondataavailable = e => { if (e.data.size) p.chunks.push(e.data); };
+  }
+  resumeAudio();
+  REC = { kind, parts, all, nodes, seq: curSeq(), trackId: null, start: q(S.t), muteOthers: false, t0: performance.now() };
+  for (const p of parts) p.rec.start(500);
+  REC.t0 = performance.now();
+  for (const s of all) s?.getVideoTracks().forEach(t => t.addEventListener('ended', () => { if (REC?.all === all) stopRecording(); })); // ブラウザの「共有を停止」や、カメラが外れたとき
+  $('#recBar').classList.add('on'); $('#recWhat').textContent = '録画中';
+  $('#recBtn').setAttribute('aria-pressed', 'true');
+  renderTimeline(); updateRecBar();
+  if (playing && seqEnd() > S.t + 0.1) play(1); else { requestAnimationFrame(drawMeter); recTicker(); }
+}
+// 録ったファイルには長さや頭出しの情報がないので、中身（符号化したもの）はそのままに、入れ物だけを作り直す
+async function tidyCapture(blob, name) {
+  const mp4 = /mp4/.test(blob.type), raw = new File([blob], name + (mp4 ? '.mp4' : '.webm'), { type: mp4 ? 'video/mp4' : 'video/webm' });
+  await mbReady;
+  if (!MB) return raw;
+  try {
+    const input = new MB.Input({ source: new MB.BlobSource(blob), formats: MB.ALL_FORMATS }), vt = await input.getPrimaryVideoTrack(), at = await input.getPrimaryAudioTrack();
+    if (!vt) return raw;
+    const out = new MB.Output({ format: mp4 ? new MB.Mp4OutputFormat({ fastStart: 'in-memory' }) : new MB.WebMOutputFormat(), target: new MB.BufferTarget() }), t0 = Math.min(await vt.getFirstTimestamp(), at ? await at.getFirstTimestamp() : Infinity), jobs = [];
+    for (const t of [vt, at].filter(Boolean)) {
+      const codec = await t.getCodec(), src = t === vt ? new MB.EncodedVideoPacketSource(codec) : new MB.EncodedAudioPacketSource(codec), cfg = await t.getDecoderConfig();
+      t === vt ? out.addVideoTrack(src, { rotation: await t.getRotation() }) : out.addAudioTrack(src);
+      jobs.push(async () => { let first = true; for await (const p of new MB.EncodedPacketSink(t).packets()) { await src.add(p.clone({ timestamp: Math.max(0, p.timestamp - t0) }), first ? { decoderConfig: cfg } : undefined); first = false; } src.close(); });
+    }
+    await out.start(); await Promise.all(jobs.map(j => j())); await out.finalize();
+    return new File([out.target.buffer], raw.name, { type: raw.type });
+  } catch (e) { console.warn('録画の情報を付け直せませんでした', e); return raw; }
+}
+const capCount = { 画面: 0, カメラ: 0 };
+async function endCapture(r) {
+  const real = (performance.now() - r.t0) / 1000;
+  await Promise.all(r.parts.map(p => new Promise(res => { p.rec.onstop = res; try { p.rec.stop(); } catch { res(); } })));
+  for (const n of r.nodes) try { n.disconnect(); } catch { }
+  r.all.forEach(stopStream);
+  toast('録画をまとめています');
+  const made = [];
+  for (const p of r.parts) {
+    const blob = new Blob(p.chunks, { type: p.rec.mimeType || 'video/webm' });
+    if (!blob.size) continue;
+    const m = await addMedia(await tidyCapture(blob, p.name + ' ' + ++capCount[p.name]));
+    if (m && mediaRt.get(m.id)?.status === 'ready') { if (!m.duration || !isFinite(m.duration)) m.duration = real; made.push([p, m]); }
+  }
+  if (!made.length) { toast('録画できませんでした', true); return; }
+  backTo(r.seq);
+  edit(r.kind === 'screen' ? '画面録画' : 'カメラ録画', () => {
+    const ids = [], { width: W, height: H } = S.project.settings, len = Math.max(...made.map(x => x[1].duration)), free = type => tracksOf(type).filter(t => roomOn(t, r.start, r.start + len));
+    let above = -1;
+    for (const [p, m] of made) {
+      const vt = free('video').find(t => vtracks().indexOf(t) > above) || addTrack('video'), v = makeClip(m, vt.id, r.start);
+      above = vtracks().indexOf(vt);
+      if (p.small) { ensureMotion(v); const k = Math.min(W / m.width, H / m.height), w = m.width * k * .26, h = m.height * k * .26, g = Math.round(H * .04); Object.assign(v.transform, { scale: 26, x: Math.round(W - w / 2 - g), y: Math.round(H - h / 2 - g) }); }
+      S.project.clips.push(v); ids.push(v.id);
+      if (m.hasAudio) { const at = free('audio')[0] || addTrack('audio'), a = makeClip(m, at.id, r.start); a.linkId = v.linkId = uid(); S.project.clips.push(a); ids.push(a.id); }
+    }
+    S.sel = new Set(ids);
+  });
+  seekTo(r.start);
+  toast(`${r.kind === 'screen' ? '画面' : 'カメラ'}の録画（${fmtDur(real)}）を追加しました`);
 }
 
 /* =========================================================
@@ -5230,6 +5372,11 @@ function drawCurve(c) {
   const s = P[curveSel];
   $('#curveInfo').textContent = s ? `入力 ${Math.round(s[0] * 255)} → 出力 ${Math.round(s[1] * 255)}` : '';
 }
+// 開いている欄のグラフだけを描く（閉じている間は描かないので、欄が増えても重くならない）
+function drawPanels(c) {
+  if (openSecs.has('wheels')) for (const w of $$('.wheel', $('#insp'))) drawWheel(w, c.grade?.wheel?.[w.dataset.wheel]);
+  if (openSecs.has('curve')) drawCurve(c);
+}
 let curveTap = { t: 0, x: 0, y: 0 };
 function bindGrade(c) {
   const root = $('#insp');
@@ -5239,7 +5386,6 @@ function bindGrade(c) {
   const done = (label, before) => { cleanGrade(c); if (snapState() !== before) pushUndo(label, before); renderInspector(); renderStill(); };
   for (const cvs of $$('.wheel', root)) {
     const k = cvs.dataset.wheel;
-    drawWheel(cvs, c.grade?.wheel?.[k]);
     cvs.onpointerdown = e => {
       if (e.button) return;
       const before = snapState(), w0 = wh(k).slice(), x0 = e.clientX, y0 = e.clientY, R = cvs.clientWidth / 2 * .95;
@@ -5262,7 +5408,6 @@ function bindGrade(c) {
   for (const b of $$('[data-curvech]', root)) b.onclick = () => { curveCh = b.dataset.curvech; curveSel = -1; renderInspector(); };
   for (const b of $$('[data-curveoff]', root)) b.onclick = () => edit('トーンカーブを戻す', () => { if (b.dataset.curveoff === 'all') delete c.grade.curve; else delete c.grade.curve[curveCh]; curveSel = -1; cleanGrade(c); });
   const cvs = $('#curveCv'), put = P => { ((c.grade ||= {}).curve ||= {})[curveCh] = P.map(p => p.map(v => +v.toFixed(4))); };
-  drawCurve(c);
   const at = e => { const r = cvs.getBoundingClientRect(), G = curveGeo(r.width, r.height); return { G, x: e.clientX - r.left, y: e.clientY - r.top }; };
   const drop = i => { const P = curvePts(c.grade?.curve?.[curveCh]); if (i <= 0 || i >= P.length - 1) return; const b = snapState(); put(P.filter((_, k) => k !== i)); curveSel = -1; done('トーンカーブの点を削除', b); };
   cvs.onpointerdown = e => {
@@ -5345,6 +5490,7 @@ function setMfx(c, k, v) {
 function applyMfx(list, key) {
   const [label, k, v] = MFX_PRESETS[key], l = editable(list).filter(maskable);
   if (!l.length) { toast('映像・テキスト・図形・調整レイヤーのクリップを選んでから使ってください'); return; }
+  openSecs.add('mfx');
   edit(label, () => { for (const c of l) setMfx(c, k, v); });
 }
 function mfxSec(c) {
@@ -5508,7 +5654,7 @@ pvMask.addEventListener('pointerup', endMaskDrag);
 pvMask.addEventListener('pointercancel', endMaskDrag);
 
 function bindMotionExtras(c) {
-  bindMask(c); bindGrade(c); bindKey(c); bindMfx(c); bindStab(c);
+  bindMask(c); bindGrade(c); bindKey(c); bindMfx(c); bindStab(c); drawPanels(c);
   for (const b of $$('[data-track]', $('#insp'))) b.onclick = () => runTrack(c, +b.dataset.track);
   if ($('#trkSize')) $('#trkSize').onchange = e => { trackSize = e.target.checked; };
   for (const b of $$('[data-align]', $('#insp'))) b.onclick = () => alignSel(b.dataset.align);
@@ -6593,7 +6739,7 @@ function bindEq(ac) {
   const own = () => { const e = ac.audio.eq ||= eqBase(); if (!Array.isArray(e.bands)) e.bands = []; EQ_TYPES.forEach((_, i) => { e.bands[i] = eqBand(e, i); }); return e; };
   const tidy = () => { const e = ac.audio.eq; if (e && !e.off && !(e.hp > 20) && !(e.lp > 0) && EQ_TYPES.every((_, i) => { const b = eqBand(e, i); return !b.g && b.f === EQ_F[i] && b.q === 1; })) delete ac.audio.eq; };
   const done = (label, before) => { tidy(); if (snapState() !== before) pushUndo(label, before); if (P.playing) syncClock(S.t); renderInspector(); };
-  drawEq(ac);
+  if (openSecs.has('eq')) drawEq(ac);
   for (const b of $$('[data-eqp]', root)) b.onclick = () => edit('イコライザー：' + EQ_PRESETS[b.dataset.eqp][0], () => { const p = EQ_PRESETS[b.dataset.eqp][1]; ac.audio.eq = { hp: p.hp || 0, lp: p.lp || 0, bands: EQ_F.map((f, i) => ({ f, g: p.g[i], q: 1 })) }; });
   for (const i of $$('[data-eq]', root)) i.onchange = () => { const before = snapState(), k = i.dataset.eq, v = +i.value || 0, e = own(); if (k === 'hp') e.hp = clamp(v, 0, 2000); else if (k === 'lp') e.lp = clamp(v, 0, 20000); else { e.bands[eqSel][k] = v; e.bands[eqSel] = eqBand(e, eqSel); } done('イコライザー', before); };
   const off = $('[data-eqoff]', root), del = $('[data-eqdel]', root);
@@ -6837,6 +6983,7 @@ async function runStab(list = null) {
     }
     if (CUR !== cur) throw new Error('canceled');
     finishExportUi(made.size > 1 ? made.size + ' 個のクリップの手ぶれを補正しました' : '手ぶれを補正しました');
+    openSecs.add('stab');
     edit('手ぶれ補正', () => { for (const c of all) if (clipById(c.id)) clipById(c.id).stab = { smooth: c.stab?.smooth ?? 50, limit: c.stab?.limit ?? 130, fix: !!c.stab?.fix, ...made.get(c.id) }; });
   } catch (e) {
     if (EXJ?.cancel || e.message === 'canceled') finishExportUi('手ぶれ補正をやめました'); else { console.error(e); finishExportUi('手ぶれを調べられませんでした：' + (e.message || e), true); }
@@ -8304,7 +8451,7 @@ lanesEl.addEventListener('contextmenu', e => {
    Inspector
    ========================================================= */
 const RES = [[1920, 1080, '1920×1080（フル HD）'], [1280, 720, '1280×720（HD）'], [3840, 2160, '3840×2160（4K）'], [1080, 1920, '1080×1920（縦）'], [1080, 1080, '1080×1080（正方形）']];
-const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor', 'mask', 'wheels', 'curve', 'key', 'mfx', 'stab', 'eq', 'nr']);
+const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor']); // ここにない欄（マスク・色の補正・イコライザーなど）は、はじめは閉じておく
 
 function sec(id, title, en, body) {
   const open = openSecs.has(id);
@@ -8510,6 +8657,9 @@ $('#insp').addEventListener('click', e => {
   const open = g.getAttribute('aria-expanded') !== 'true';
   g.setAttribute('aria-expanded', open);
   open ? openSecs.add(g.dataset.sec) : openSecs.delete(g.dataset.sec);
+  const c = inspClips()[0], ac = c && isMedia(c) && audioClipOf(c);
+  if (c && open) { drawPanels(c); if (ac && openSecs.has('eq')) drawEq(ac); }
+  updateSelOverlay(); // マスクの形は、マスクの欄を開いている間だけ出す
 });
 $('#pname').oninput = e => { S.project.name = e.target.value; const f = $('#fName'); if (f) f.value = e.target.value; };
 
@@ -8541,7 +8691,7 @@ const A = {
   addTrack: () => { edit('トラックを追加', () => addTrack('video')); },
   addAudioTrack: () => { edit('音声トラックを追加', () => addTrack('audio')); },
   link: toggleLink,
-  record: () => recordFlow(null),
+  record: () => recordFlow(null), captureScreen, captureCamera: () => { captureCamera(); },
   insertSource: () => sourceEdit('insert'), overwriteSource: () => sourceEdit('overwrite'), matchFrame,
   monSource: () => showMonitor('source'), monProgram: () => showMonitor('program'),
   scoreMusic: () => (Link ? scoreDialog() : 0),
@@ -8650,7 +8800,7 @@ mv.ondblclick = () => { mv.value = 0; mv.oninput(); };
 // [ラベル, はじめのキー, アクション名, チェック状態の関数, 押せるかの関数]。画面に出すキーは、変えたあとのもの（keyOf）
 const hasSel = () => S.sel.size > 0;
 const MENUS = [
-  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['素材ビンに新しいフォルダー…', '', 'newFolder'], ['調整レイヤーを追加', '', 'addAdjust'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['色のファイルを読み込む（.cube）…', '', 'importCube'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
+  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['素材ビンに新しいフォルダー…', '', 'newFolder'], ['調整レイヤーを追加', '', 'addAdjust'], '-', ['画面を録画…', '', 'captureScreen'], ['カメラで録画…', '', 'captureCamera'], '-', ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['色のファイルを読み込む（.cube）…', '', 'importCube'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
   ['編集', [['元に戻す', 'Ctrl+Z', 'undo', null, () => H.undo.length > 0], ['やり直し', 'Ctrl+Shift+Z', 'redo', null, () => H.redo.length > 0], ['操作履歴の一覧', '', 'toggleHistory', () => !$('#hist').hidden], '-',
     ['切り取り', 'Ctrl+X', 'cut', null, hasSel], ['コピー', 'Ctrl+C', 'copy', null, hasSel], ['貼り付け', 'Ctrl+V', 'paste', null, () => !!CB], ['挿入して貼り付け', 'Ctrl+Shift+V', 'pasteInsert', null, () => !!CB], ['効果だけを貼り付け…', 'Ctrl+Alt+V', 'pasteAttrs', null, () => !!CB && hasSel()],
     ['消去', 'Delete', 'delete', null, () => hasSel() || !!S.gap], ['リップル削除', 'Shift+Delete', 'rippleDelete', null, () => hasSel() || !!S.gap], '-',
