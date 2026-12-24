@@ -674,7 +674,7 @@ const clipById = id => S.project.clips.find(c => c.id === id);
    ふつうは speed 倍で一定。clip.ramp = [{ s: 素材の時刻, v: 速さ（1 = 100%）, e: 次の点までの変わり方 }] があれば、speed は使わず、点の間で速さを変える。
    点は素材の時刻に付くので、分割してもトリミングしても、点を直さなくてよい。ramp の配列は書き換えず、いつも新しいものに替える（計算の結果を配列ごとに覚えているため） */
 const RAMP_MIN = 0.1, RAMP_MAX = 10, rampRt = new WeakMap();
-const hasRamp = c => !!c.ramp?.length;
+const hasRamp = c => Array.isArray(c.ramp) && c.ramp.length > 0;
 // 点の間の区間 { s0, s1, t0, T, v0, v1, e }。T はその区間を通るのにかかる時間。最初の点を時刻 0 とする
 function rampOf(c) {
   let r = rampRt.get(c.ramp);
@@ -785,7 +785,7 @@ const ownOf = m => (m.seq ? seqById(m.id) : m);
 const isSeqClip = c => isMedia(c) && !!seqById(c.mediaId);
 // タイムライン a の中（奥も含む）で b を使っているか
 function seqUses(a, b, seen = new Set()) { if (a === b) return true; if (seen.has(a)) return false; seen.add(a); return seqData(a).clips.some(c => seqById(c.mediaId) && seqUses(c.mediaId, b, seen)); }
-const canNest = id => !seqById(id) || !seqUses(id, curSeq()); // 自分自身を含むものは置けない
+const canNest = id => !seqById(id) || (seqMedia(id).duration > 1e-3 && !seqUses(id, curSeq())); // 自分自身を含むものと、空のものは置けない
 const seqUsers = id => seqIds().filter(x => x !== id && seqData(x).clips.some(c => c.mediaId === id));
 const NEST_MAX = 8; // 入れ子の深さの限り
 
@@ -1129,6 +1129,7 @@ function countIn(id) { const ids = new Set(foldersIn(id).map(d => d.id)); let n 
 function renderBin() {
   if (BIN.dir && !folderById(BIN.dir)) BIN.dir = '';
   const g = $('#binGrid');
+  if (!PROJ.seqs && BIN.type === 'seq') { BIN.type = 'all'; $$('[data-bt]').forEach(b => b.setAttribute('aria-pressed', b.dataset.bt === 'all')); }
   const all = binItems(), used = usedMedia();
   const qv = BIN.q.trim().toLowerCase(), flat = !!qv || BIN.unused; // 探しているときは、すべてのフォルダーから出す
   const list = all.filter(m => (flat || folderOf(m) === BIN.dir) && (!qv || m.name.toLowerCase().includes(qv)) && (BIN.type === 'all' || (m.seq ? 'seq' : m.type) === BIN.type) && (!BIN.unused || (!m.seq && !used.has(m.id))));
@@ -1360,15 +1361,26 @@ async function dropFiles(files) {
 const H = { undo: [], redo: [] };
 const seqJson = new WeakMap(); // data → JSON。開いていないタイムラインは変わらないので、1 度だけ作る
 const dataJson = d => { let s = seqJson.get(d); if (!s) seqJson.set(d, s = JSON.stringify(d)); return s; };
+// 履歴の 1 つ 1 つに、開いていないタイムラインの中身を写すと重くなるので、番号（ref）だけを書き、中身はここで共有する
+const seqStore = new Map(), seqRefs = new Map(); // 番号 → JSON、JSON → 番号
+let seqRefNo = 0;
+const refOf = d => { const s = dataJson(d); let r = seqRefs.get(s); if (!r) { r = 'r' + ++seqRefNo; seqRefs.set(s, r); seqStore.set(r, s); } return r; };
+function sweepRefs() { // 履歴にも今の作品にもない番号を捨てる
+  if (seqStore.size < 60) return;
+  const used = new Set((PROJ.seqs || []).filter(e => e.data).map(e => refOf(e.data)));
+  for (const e of [...H.undo, ...H.redo]) for (const m of e.state.slice(e.state.lastIndexOf(',"seqs":[')).matchAll(/"ref":"(r\d+)"/g)) used.add(m[1]);
+  for (const [r, s] of seqStore) if (!used.has(r)) { seqStore.delete(r); seqRefs.delete(s); }
+}
 const snapState = () => {
   const { clips, tracks, markers, transitions, luts = [], folders, seqs } = PROJ;
   const s = JSON.stringify({ clips, tracks, markers, transitions, luts, ...(folders ? { folders, inFolder: Object.fromEntries(S.project.media.map(m => [m.id, folderOf(m)])) } : {}) });
-  return seqs ? `${s.slice(0, -1)},"seq":${JSON.stringify(curSeq())},"seqs":[${seqs.map(({ data, ...e }) => JSON.stringify(e).slice(0, -1) + (data ? `,"data":${dataJson(data)}}` : '}')).join()}]}` : s;
+  return seqs ? `${s.slice(0, -1)},"seq":${JSON.stringify(curSeq())},"seqs":[${seqs.map(({ data, ...e }) => JSON.stringify(data ? { ...e, ref: refOf(data) } : e)).join()}]}` : s;
 };
 function pushUndo(label, before) {
   H.undo.push({ label, state: before, at: Date.now(), seq: curSeq() }); // seq は、操作したあとに開いていたタイムライン。やり直すときに、そこへ移る
   if (H.undo.length > 100) { H.undo.shift(); H.cut = true; } // cut は、古いものを捨てた印
   H.redo.length = 0;
+  sweepRefs();
   renderHistory();
 }
 // 編集をひとまとめにして履歴に積む
@@ -1385,7 +1397,7 @@ function restoreState(state, want = null) { // want は、開きたいタイム�
   for (const id of seqIds()) { const d = seqData(id); seqMeta.set(id, pickKeys(d, SEQ_META)); for (const t of d.tracks) hs.set(t.id, t.h); }
   const { folders, inFolder = {}, seq = SEQ0, seqs, ...st } = JSON.parse(state);
   Object.assign(PROJ, st);
-  if (seqs) { PROJ.seq = seq; PROJ.seqs = seqs.map(e => (e.data ? { ...e, data: { ...pickKeys(e.data, SEQ_EDIT), ...(seqMeta.get(e.id) || pickKeys(e.data, SEQ_META)) } } : e)); } else { delete PROJ.seq; delete PROJ.seqs; }
+  if (seqs) { PROJ.seq = seq; PROJ.seqs = seqs.map(({ ref, ...e }) => { const d = ref && JSON.parse(seqStore.get(ref)); return d ? { ...e, data: { ...pickKeys(d, SEQ_EDIT), ...(seqMeta.get(e.id) || pickKeys(d, SEQ_META)) } } : e; }); } else { delete PROJ.seq; delete PROJ.seqs; }
   const pos = viewPos();
   if (seq !== was) setMeta(seqMeta.get(seq));
   if (want && want !== seq) swapSeq(want);
@@ -1578,7 +1590,7 @@ function trackEnd(tid) { return S.project.clips.filter(c => c.trackId === tid).r
 const addClip = (mediaId, start, trackId = null, mode = 'overwrite') => addClips([mediaId], start, trackId, mode);
 function addClips(ids, start, trackId = null, mode = 'overwrite', newTrack = '') { // newTrack は、新しいトラックを足して置くときの種類
   const ready = ids.map(mediaById).filter(m => m && mediaRt.get(m.id)?.status === 'ready'), list = ready.filter(m => canNest(m.id));
-  if (list.length < ready.length) toast('自分自身を含むタイムラインは置けません');
+  if (list.length < ready.length) toast('自分自身を含むタイムラインと、空のタイムラインは置けません');
   if (!list.length) return;
   const trackFor = m => (trackId ? track(trackId) : tracksOf(m.type === 'audio' ? 'audio' : 'video').find(t => !t.locked));
   if (!newTrack && list.some(m => { const t = trackFor(m); return !t || t.locked; })) { toast('トラックがロックされています'); return; }
@@ -1770,7 +1782,7 @@ function replaceClip(c, mediaId) {
   const m = mediaById(mediaId), rt = mediaRt.get(mediaId);
   if (!m || !rt || rt.status !== 'ready') return;
   if (isLocked(c.trackId)) { toast('トラックがロックされています'); return; }
-  if (!canNest(m.id)) { toast('自分自身を含むタイムラインは置けません'); return; }
+  if (!canNest(m.id)) { toast('自分自身を含むタイムラインと、空のタイムラインは置けません'); return; }
   const audioTrack = isAudioClip(c);
   if (audioTrack && !m.hasAudio) { toast('音声のない素材は音声トラックに差し替えられません'); return; }
   if (!audioTrack && m.type === 'audio') { toast('音声の素材は映像トラックに差し替えられません'); return; }
@@ -2374,7 +2386,7 @@ function refreshSeqAudio(id) {
     drawStrips(); renderBin();
     if (P.playing) syncClock(S.t);
     if (id === SM.id) updateSrcUi();
-   } catch (e) { console.warn('複合クリップの音を作れませんでした', e); if (r.aKey === key) Object.assign(r, { abuf: null, peaks: null, audio: 'error', aDone: key }); }
+   } catch (e) { console.warn('複合クリップの音を作れませんでした', e); if (r.aKey === key) { Object.assign(r, { abuf: null, peaks: null, audio: 'error', aDone: key }); toast(`複合クリップ「${seqName(id)}」の音を用意できませんでした（長すぎて、メモリが足りない可能性があります）`, true); } }
   });
 }
 function refreshSeqStrip(id) {
@@ -3061,7 +3073,7 @@ function srcMark(side, t, dragging = false) {
 function sourceEdit(mode) {
   const m = srcMedia();
   if (!srcReady(m)) { toast('先に、素材ビンの素材をダブルクリックして、ソースモニターで開いてください'); return; }
-  if (!canNest(m.id)) { toast('自分自身を含むタイムラインは置けません'); return; }
+  if (!canNest(m.id)) { toast('自分自身を含むタイムラインと、空のタイムラインは置けません'); return; }
   const tr = [srcTarget(m, 'video'), srcTarget(m, 'audio')].filter(Boolean);
   if (!tr.length) { toast('置くトラックを選んでください'); return; }
   if (tr.some(t => t.locked)) { toast('トラックがロックされています'); return; }
@@ -3790,7 +3802,7 @@ $('#binGen').addEventListener('dragend', () => { dragGen = null; clearDropUi(); 
 const getPath = (o, k) => k.split('.').reduce((a, p) => a?.[p], o);
 function setPath(o, k, v) { const ps = k.split('.'); let a = o; for (const p of ps.slice(0, -1)) a = a[p] = a[p] || {}; a[ps[ps.length - 1]] = v; }
 const fNum = (k, label, v, min, max, step = 1) => `<label class="field"><span>${label}</span><input class="in mono" type="number" data-k="${k}" data-t="num" value="${+(+v).toFixed(2)}" min="${min}" max="${max}" step="${step}"></label>`;
-const fColor = (k, label, v) => `<div class="field"><span>${label}</span><div style="display:flex;align-items:center;gap:10px;padding-top:6px"><input type="color" class="swatch" data-k="${k}" data-t="str" value="${v}"><span class="mono" style="font-size:12px">${v}</span></div></div>`;
+const fColor = (k, label, v) => `<div class="field"><span>${label}</span><div style="display:flex;align-items:center;gap:10px;padding-top:6px"><input type="color" class="swatch" data-k="${k}" data-t="str" value="${esc(v)}"><span class="mono" style="font-size:12px">${esc(v)}</span></div></div>`;
 const fSel = (k, label, opts, v) => `<label class="field"><span>${label}</span><select class="in" data-k="${k}" data-t="str">${opts.map(([o, l]) => `<option value="${o}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
 const fChips = (k, label, opts, v, type = 'str') => `<div class="field"><span>${label}</span><div class="chips" style="padding-top:6px">${opts.map(([o, l]) => `<button type="button" class="chip" data-k="${k}" data-t="${type}" data-v="${o}" aria-pressed="${String(o) === String(v)}">${l}</button>`).join('')}</div></div>`;
 const fToggle = (k, label, v) => `<button type="button" class="chip" data-k="${k}" data-t="toggle" aria-pressed="${!!v}">${label}</button>`;
@@ -7424,7 +7436,7 @@ function chordsOf(e) {
 // メニューやボタンの説明に出ているキーを、今の割り当てに合わせる
 function syncKeys() {
   KEYMAP.clear();
-  for (const a of CMDS.keys()) for (const k of keysOf(a)) if (!KEYMAP.has(k)) KEYMAP.set(k, a);
+  for (const a of [...Object.keys(myKeys), ...CMDS.keys()]) for (const k of keysOf(a)) if (!KEYMAP.has(k)) KEYMAP.set(k, a); // 自分で決めたキーを、あとから増えたはじめのキーより優先する
   buildMenus();
   for (const b of $$('.top [title],.app [title]')) {
     const a = b.dataset.tool ? 'tool' + b.dataset.tool[0].toUpperCase() + b.dataset.tool.slice(1) : b.dataset.act;
@@ -7857,7 +7869,7 @@ function resetEditor() {
   H.undo.length = 0; H.redo.length = 0; H.cut = false; renderHistory();
   S.sel = new Set(); S.selTr = null; S.gap = null; S.selMedia = null; S.t = 0;
   Object.assign(BIN, { dir: '', sel: new Set(), fold: null });
-  seqPos.clear(); seqMeta.clear();
+  seqPos.clear(); seqMeta.clear(); seqStore.clear(); seqRefs.clear();
   closeSource(); SM.v = SM.a = 'auto';
   CB = null;
 }
@@ -7891,6 +7903,12 @@ async function loadProjectData(data, id, created, fresh = false) {
   S.settingsTouched = !!data.settingsTouched;
   delete data.settingsTouched;
   Object.assign(S.project, defaultProject(), data);
+  // フォルダーは、輪になっていたら上に出す（中の素材が見えなくならないように）
+  if (PROJ.folders) {
+    PROJ.folders = (Array.isArray(PROJ.folders) ? PROJ.folders : []).filter((d, i, l) => d && typeof d.id === 'string' && l.findIndex(x => x?.id === d.id) === i);
+    for (const d of PROJ.folders) { d.name = String(d.name || 'フォルダー'); const seen = new Set(); let x = d; while (x && !seen.has(x.id)) { seen.add(x.id); x = folderById(x.parent); } if (x) d.parent = ''; }
+  }
+  if (!Array.isArray(PROJ.tabs)) delete PROJ.tabs;
   // 壊れたタイムラインは外す。開いているものが分からなければ、直下にあるものを足す
   if (PROJ.seqs) {
     PROJ.seqs = (Array.isArray(PROJ.seqs) ? PROJ.seqs : []).filter((e, i, l) => e && typeof e.id === 'string' && l.findIndex(x => x?.id === e.id) === i && (e.id === PROJ.seq || (e.data && SEQ_EDIT.every(k => Array.isArray(e.data[k])))));
