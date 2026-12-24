@@ -27,7 +27,7 @@ export const setup = async () => {
   clipsOn('a1')[0].groupId = clipsOn('v1')[0].groupId = 'grp';
   const n = clipsOn('v1')[0]; edit('t', () => setRamp(n, [{ s: 0, v: 1 }, { s: 2, v: 2 }]));
   // 新しい項目を足したら、ここにも足す
-  n.blend = 'screen'; n.masks = [{ id: 'k1', form: 'rect', x: 0, y: 0, w: 50, h: 40, r: 0, feather: 5, expand: 1, opacity: 90, invert: false, off: false }, { id: 'k2', form: 'path', x: 0, y: 0, w: 50, h: 40, r: 0, feather: 5, expand: 0, opacity: 100, smooth: true, pts: [[0, -.5], [.5, .5], [-.5, .5]] }]; n.keyframes['masks.0.x'] = [{ s: 0, v: 1, ease: 'linear' }];
+  n.blend = 'screen'; n.masks = [{ id: 'k1', form: 'rect', x: 0, y: 0, w: 50, h: 40, r: 0, feather: 5, expand: 1, opacity: 90, invert: false, off: false }, { id: 'k2', form: 'path', x: 0, y: 0, w: 50, h: 40, r: 0, feather: 5, expand: 0, opacity: 100, smooth: true, pts: [[0, -.5], [.5, .5], [-.5, .5]] }]; n.key = { color: '#00ff00', tol: 20, soft: 10, shade: 30, spill: 50, choke: 5, off: false }; n.grade = { curve: { m: [[0, 0], [.5, .6], [1, 1]], r: [[0, .1], [1, 1]] }, wheel: { lift: [.1, 0, .1], gain: [0, .1, 0] }, sharp: 50, sharpR: 2 }; n.keyframes['masks.0.x'] = [{ s: 0, v: 1, ease: 'linear' }];
   let e = null; edit('t', () => { e = addSeq('下', cloneSeqData(PROJ)); });
   edit('t', () => { S.project.clips.push(makeClip(seqMedia(e.id), addTrack('video').id, 0)); });
   await flushSave();

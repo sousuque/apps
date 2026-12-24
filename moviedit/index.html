@@ -238,7 +238,7 @@ textarea.in.ta:focus{border-color:var(--acc)}
 /* ===== Preview ===== */
 .pv-wrap{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--bg);container-type:inline-size}
 .pv-stage{flex:1;min-height:0;background:var(--ph);display:grid;place-items:center;overflow:hidden;position:relative}
-#pv{display:block;background:#000}
+#pv{display:block;background:#000}#pv.pick{cursor:crosshair!important}
 .transport{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:6px 14px;border-top:1px solid var(--line);flex:none}
 .tbtns{display:flex;gap:2px;align-items:center}
 .tbtns .ib{width:30px;height:30px}.tbtns .ib.big{width:40px;height:40px}
@@ -278,6 +278,8 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .grp[aria-expanded=true] .ic{transform:translateY(2px) rotate(-135deg)}
 .pn{padding:0 14px 16px}
 .grp[aria-expanded=false]+.pn{display:none}
+.wheels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:10px}.wheels>div{min-width:0;text-align:center;font-size:11px;color:var(--mute)}.wheel{display:block;width:100%;aspect-ratio:1;touch-action:none;cursor:grab;margin-bottom:6px}
+#curveCv{display:block;width:100%;aspect-ratio:1;margin:12px 0 6px;cursor:crosshair;touch-action:none}
 #rampCv{display:block;width:100%;height:132px;margin:12px 0 6px;cursor:crosshair;touch-action:none}.rampp .chip{margin:0 4px 4px 0}
 .kv{display:grid;grid-template-columns:7.5em 1fr;row-gap:6px;column-gap:10px;font-size:13px}
 .kv dt{color:var(--mute);font-size:12px;letter-spacing:.08em}
@@ -491,8 +493,8 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
     <div id="binFx" class="gen" style="display:none"></div>
     <div id="binTr" class="gen" style="display:none"></div>
     <div id="binSoon" class="soon" style="display:none"></div>
-    <input type="file" id="fileIn" multiple accept="video/*,audio/*,image/*,.mov,.mkv,.m4a,.flac,.srt,.vtt" hidden>
-    <input type="file" id="subIn" multiple accept=".srt,.vtt" hidden>
+    <input type="file" id="fileIn" multiple accept="video/*,audio/*,image/*,.mov,.mkv,.m4a,.flac,.srt,.vtt,.cube" hidden>
+    <input type="file" id="subIn" multiple accept=".srt,.vtt" hidden><input type="file" id="cubeIn" multiple accept=".cube" hidden>
     <input type="file" id="relinkIn" multiple accept="video/*,audio/*,image/*,.mov,.mkv,.m4a,.flac" hidden>
     <input type="file" id="projIn" accept=".json,.moviedit,application/json" hidden>
     <input type="file" id="fontIn" multiple accept=".ttf,.otf,.woff,.woff2" hidden>
@@ -868,11 +870,12 @@ async function importFiles(files) {
   const list = [...files];
   if (!list.length) return;
   const subs = list.filter(f => /\.(srt|vtt)$/i.test(f.name));
-  const fonts = list.filter(f => /\.(ttf|otf|woff2?)$/i.test(f.name));
+  const fonts = list.filter(f => /\.(ttf|otf|woff2?)$/i.test(f.name)), cubes = list.filter(f => /\.cube$/i.test(f.name));
   for (const f of subs) await importSubtitles(f);
+  for (const f of cubes) await importCube(f);
   if (fonts.length) await importFontFiles(fonts);
   const dir = BIN.dir;
-  await Promise.all(list.filter(f => !subs.includes(f) && !fonts.includes(f)).map(f => addMedia(f, dir)));
+  await Promise.all(list.filter(f => ![...subs, ...fonts, ...cubes].includes(f)).map(f => addMedia(f, dir)));
 }
 
 async function addMedia(file, dir = '') { // dir は、入れるフォルダー
@@ -2093,7 +2096,7 @@ function breakCompound() {
   const list = [...new Set(selClips().filter(isSeqClip).flatMap(c => [c, ...freePartners(c)]))].filter(c => isSeqClip(c) && !isLocked(c.trackId));
   if (!list.length) { toast('複合クリップを選んでください'); return; }
   if (list.some(c => hasRamp(c) || (c.speed || 1) !== 1)) { toast('速度を変えた複合クリップは分解できません。速度を 100% に戻してからお試しください'); return; }
-  const plain = c => (isAudioClip(c) ? sameAs({ ...newAudio(), ...c.audio }, newAudio()) : sameAs(filterCss({ ...FX0, ...c.filters }), 'none') && !c.filters?.lut && !c.filters?.vignette && !c.filters?.temperature && ['scale', 'rotation', 'opacity', 'flipH', 'flipV'].every(k => (c.transform?.[k] ?? TF0[k]) === TF0[k]) && (c.transform?.x ?? S.project.settings.width / 2) === S.project.settings.width / 2 && (c.transform?.y ?? S.project.settings.height / 2) === S.project.settings.height / 2) && !Object.keys(c.keyframes || {}).length;
+  const plain = c => (isAudioClip(c) ? sameAs({ ...newAudio(), ...c.audio }, newAudio()) : sameAs(filterCss({ ...FX0, ...c.filters }), 'none') && !c.filters?.lut && !c.filters?.vignette && !c.filters?.temperature && ['scale', 'rotation', 'opacity', 'flipH', 'flipV'].every(k => (c.transform?.[k] ?? TF0[k]) === TF0[k]) && (c.transform?.x ?? S.project.settings.width / 2) === S.project.settings.width / 2 && (c.transform?.y ?? S.project.settings.height / 2) === S.project.settings.height / 2 && !['blend', 'masks', 'grade', 'key', 'fx', 'stab'].some(k => c[k])) && !Object.keys(c.keyframes || {}).length;
   const lost = !list.every(plain), sizeDiff = list.some(c => { const m = mediaById(c.mediaId); return m.width !== S.project.settings.width || m.height !== S.project.settings.height; });
   edit('複合クリップを分解', () => {
     const sel = new Set(), done = new Map(); // 映像と音声に分けて置いてあるので、同じ位置のものは 1 組として ID を付ける
@@ -3945,7 +3948,7 @@ function bindGen(c, list = [c]) {
       live();
     });
     el.addEventListener('change', () => {
-      if (k === 'shape.type' || k === 'fit' || k.startsWith('anim.')) { commit(); renderInspector(); return; }
+      if (k === 'shape.type' || k === 'fit' || k === 'grade.sharp' || k.startsWith('anim.')) { cleanGrade(c); commit(); renderInspector(); return; }
       commit();
       if (scope(el) === 'over') markOver(list);
     });
@@ -3989,6 +3992,7 @@ function cornerAt(b, px, py, k) {
 const pvPoint = e => { const { r, k } = pvScale(); return { px: (e.clientX - r.left) / k, py: (e.clientY - r.top) / k, k }; };
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0 || P.playing) return;
+  if (keyPick) { pickKeyAt(e); return; }
   const { px, py, k } = pvPoint(e);
   const selId = pvClip()?.id;
   const sb = selId && pvBoxes.find(b => b.id === selId);
@@ -4237,6 +4241,49 @@ function removeLut(id) {
   toast(n ? `写真の色「${l.name}」を外しました（使っていた ${n} 個のクリップからも外れました）` : `写真の色「${l.name}」を外しました`);
 }
 
+/* ---------- .cube ファイル ----------
+   Premiere Pro・DaVinci Resolve などの色の表（LUT）。写真の色と同じ形（一辺 65 までの立体の表）に直して持つ */
+function parseCube(text) {
+  let n1 = 0, n3 = 0, lo = [0, 0, 0], hi = [1, 1, 1], r1 = null, title = '';
+  const rows = [], num = s => { const v = s.trim().split(/\s+/).map(Number); return v.length >= 3 && v.slice(0, 3).every(Number.isFinite) ? v.slice(0, 3) : null; };
+  for (let l of text.split(/\r?\n/)) {
+    l = l.replace(/#.*$/, '').trim();
+    if (!l) continue;
+    const [k, ...a] = l.split(/\s+/), v = a.join(' ');
+    if (k === 'TITLE') title = v.replace(/^"|"$/g, '');
+    else if (k === 'LUT_1D_SIZE') n1 = +a[0]; else if (k === 'LUT_3D_SIZE') n3 = +a[0];
+    else if (k === 'DOMAIN_MIN') lo = num(v) || lo; else if (k === 'DOMAIN_MAX') hi = num(v) || hi;
+    else if (k === 'LUT_1D_INPUT_RANGE') r1 = a.map(Number); else if (k === 'LUT_3D_INPUT_RANGE') { lo = [+a[0], +a[0], +a[0]]; hi = [+a[1], +a[1], +a[1]]; }
+    else if (/^[-+.\d]/.test(k)) { const q = num(l); if (!q) throw new Error('数の並びを読めません'); rows.push(q); }
+  }
+  const okN = (n, m) => Number.isInteger(n) && n >= 2 && n <= m;
+  if (!(n1 || n3) || (n1 && !okN(n1, 65536)) || (n3 && !okN(n3, 256))) throw new Error('大きさ（LUT_3D_SIZE か LUT_1D_SIZE）が書かれていないか、扱えない大きさです');
+  if (rows.length !== n1 + n3 ** 3) throw new Error(`数の並びが ${n1 + n3 ** 3} 行のはずが、${rows.length} 行です`);
+  if (hi.some((h, i) => !(h > lo[i]))) throw new Error('範囲（DOMAIN）が正しくありません');
+  const R1 = rows.slice(0, n1), R3 = rows.slice(n1), a1 = r1 && r1[1] > r1[0] ? [r1[0], r1[0], r1[0]] : n3 ? [0, 0, 0] : lo, b1 = r1 && r1[1] > r1[0] ? [r1[1], r1[1], r1[1]] : n3 ? [1, 1, 1] : hi, unit = lo.every(v => v === 0) && hi.every(v => v === 1);
+  const N = n3 && n3 <= 65 && unit && !n1 ? n3 : Math.min(65, Math.max(33, n3 || 65)), out = new Uint16Array(N ** 3 * 3), q16 = v => Math.round(clamp(v, 0, 1) * 65535);
+  const one = (v, i) => { if (!n1) return v; const p = clamp((v - a1[i]) / (b1[i] - a1[i]), 0, 1) * (n1 - 1), k = Math.min(n1 - 2, Math.floor(p)); return R1[k][i] + (R1[k + 1][i] - R1[k][i]) * (p - k); };
+  const three = c => {
+    if (!n3) return c;
+    const p = c.map((v, i) => clamp((v - lo[i]) / (hi[i] - lo[i]), 0, 1) * (n3 - 1)), k = p.map(v => Math.min(n3 - 2, Math.floor(v))), f = p.map((v, i) => v - k[i]), o = [0, 0, 0];
+    for (let m = 0; m < 8; m++) { const w = (m & 1 ? f[0] : 1 - f[0]) * (m & 2 ? f[1] : 1 - f[1]) * (m & 4 ? f[2] : 1 - f[2]); if (!w) continue; const e = R3[k[0] + (m & 1) + (k[1] + (m >> 1 & 1)) * n3 + (k[2] + (m >> 2)) * n3 * n3]; for (let i = 0; i < 3; i++) o[i] += e[i] * w; }
+    return o;
+  };
+  if (N === n3 && unit && !n1) R3.forEach((e, i) => { for (let k = 0; k < 3; k++) out[i * 3 + k] = q16(e[k]); });
+  else for (let b = 0, i = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++) for (const v of three([r, g, b].map((x, j) => one(x / (N - 1), j)))) out[i++] = q16(v);
+  return { size: N, data: out, title };
+}
+async function importCube(f) {
+  let v;
+  try { if (f.size > 6e7) throw new Error('ファイルが大きすぎます'); v = parseCube(await f.text()); } catch (e) { console.warn(e); toast(`${f.name} を読めませんでした：${e.message}`, true); return; }
+  const file = uid(), name = f.name.replace(/\.cube$/i, '');
+  lutRt.set(file, { size: v.size, data: v.data });
+  await persistMedia(file, new File([v.data], name));
+  edit('写真の色を追加', () => { (S.project.luts ||= []).push({ id: uid(), name, file, link: null }); });
+  renderFxBin(); renderInspector();
+  toast(`「${name}」を「エフェクト」の「写真の色」に入れました。クリップにドラッグすると、色がかかります`);
+}
+
 /* ---------- 色と形の処理（WebGL2） ----------
    2D のキャンバスの絵に、いくつかの処理を続けてかける。中身は、色に透明度を掛けた値（premultiplied）のまま受け渡し、色を変える処理だけが割り戻す。
    画素の数で決まる大きさは、呼ぶ側で inPx や拡大率を通してから渡す */
@@ -4247,9 +4294,9 @@ const GX_LIB = '#version 300 es\nprecision highp float; in vec2 uv; out vec4 o; 
   + 'uint hs(uint a, uint b, uint c){ uint n = a * 1597334677u ^ b * 3812015801u ^ c * 2798796415u; n ^= n >> 15; n *= 2246822519u; n ^= n >> 13; n *= 3266489917u; return n ^ n >> 16; }\n'
   + 'float rn(float a, float b, float c){ return float(hs(uint(int(a)), uint(int(b)), uint(int(c))) >> 8) / 16777216.; }\n';
 const GX_SRC = {
-  // クロマキー。k は抜く色の色み（Cb, Cr）。同じ色みで暗い所（影）は、色みが弱くなるので、sh の分だけ弱い色みも同じ色とみなす
+  // クロマキー。k は抜く色の色み（Cb, Cr）。違いは、抜く色の色みの強さを 1 として測る（灰色が 1）。同じ色みで暗い所（影）は、色みが弱くなるので、sh の分だけ弱い色みも同じ色とみなす
   key: 'uniform vec2 k; uniform float tol, soft, sh, spill, choke, view, r;\n'
-    + 'float mt(vec2 p){ vec4 s = texture(t, p); vec2 c = cc(un(s)); float u = clamp(dot(c, k) / dot(k, k), 1. - sh, 1.35); return smoothstep(tol, tol + soft, distance(c, k * u)); }\n'
+    + 'float mt(vec2 p){ vec4 s = texture(t, p); vec2 c = cc(un(s)); float u = clamp(dot(c, k) / dot(k, k), 1. - sh, 1.35); return smoothstep(tol, tol + soft, distance(c, k * u) / length(k)); }\n'
     + 'void main(){ vec4 s = texture(t, uv); float a = mt(uv); if (choke > 0.) { float m = a; for (int i = 0; i < 8; i++) { float w = float(i) * .785398; m += mt(uv + vec2(cos(w), sin(w)) * px * r); } a = min(a, smoothstep(choke, 1., m / 9.)); }\n'
     + 'vec3 c = un(s); vec2 q = cc(c), d = normalize(k); float over = max(0., dot(q, d)) * spill; q = -d * over; c = clamp(c + vec3(1.402 * q.y, -.344136 * q.x - .714136 * q.y, 1.772 * q.x), 0., 1.);\n'
     + 'o = view > .5 ? vec4(vec3(a * s.a), 1.) : vec4(c, 1.) * a * s.a; }',
@@ -4369,15 +4416,15 @@ function gradePass(grade) {
   return { name: 'grade', g: { tex: t } };
 }
 // シャープの半径は、プロジェクトの px（1080p が基準）で決め、描く細かさ k に合わせる
-const sharpPass = (g, k) => ({ name: 'sharp', k: clamp(g.sharp, 0, 300) / 100 * 1.6, r: Math.max(.35, clamp(+g.sharpR || 1.5, .5, 10) * hk() * k) });
+const sharpPass = (g, k) => ({ name: 'sharp', k: clamp(g.sharp, 0, 300) / 100 * 1.6, r: clamp(+g.sharpR || 1.5, .5, 10) * hk() * k });
 
 /* ---------- クロマキー ---------- */
-const KEY0 = { color: '#00b140', tol: 25, soft: 15, shade: 40, spill: 60, choke: 0 };
+const KEY0 = { color: '#00b140', tol: 25, soft: 15, shade: 40, spill: 80, choke: 0 };
 let keyView = ''; // 抜け具合を白黒で見ているクリップ（画面だけ。書き出しには出ない）
 const hexRGB = h => { const s = String(h || '').replace('#', ''), n = parseInt(s.length === 3 ? [...s].map(c => c + c).join('') : s.slice(0, 6), 16) || 0; return [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => v / 255); };
 const rgbCC = ([r, g, b]) => [-.168736 * r - .331264 * g + .5 * b, .5 * r - .418688 * g - .081312 * b];
-const keyOn = k => !!k && !k.off && Math.hypot(...rgbCC(hexRGB(k.color))) > .02; // 灰色は、色みがないので抜けない
-function keyPass(c, k) { const v = { ...KEY0, ...c.key }; return { name: 'key', k: rgbCC(hexRGB(v.color)), tol: clamp(v.tol, 0, 100) / 100 * .5, soft: .004 + clamp(v.soft, 0, 100) / 100 * .4, sh: clamp(v.shade, 0, 100) / 100 * .9, spill: clamp(v.spill, 0, 100) / 100, choke: clamp(v.choke, 0, 100) / 100 * .95, r: Math.max(.5, 1.5 * hk() * k), view: keyView === c.id && !EXJ ? 1 : 0 }; }
+const keyOn = (k, c) => !!k && !k.off && !(c && keyPick === c.id && !EXJ) && Math.hypot(...rgbCC(hexRGB(k.color))) > .02; // 灰色は、色みがないので抜けない
+function keyPass(c, k) { const v = { ...KEY0, ...c.key }; return { name: 'key', k: rgbCC(hexRGB(v.color)), tol: clamp(v.tol, 0, 100) / 100, soft: .01 + clamp(v.soft, 0, 100) / 100, sh: clamp(v.shade, 0, 100) / 100 * .9, spill: clamp(v.spill, 0, 100) / 100, choke: clamp(v.choke, 0, 100) / 100 * .95, r: (1 + clamp(v.choke, 0, 100) / 50) * hk() * k, view: keyView === c.id && !EXJ ? 1 : 0 }; }
 
 /* ---------- 映像・画像の描画 ---------- */
 const scratch = document.createElement('canvas'), sctx = scratch.getContext('2d');
@@ -4397,7 +4444,7 @@ function filterCss(f) {
 /* 下書き k に、もとの絵を描いて色の効果をかける。put(k, css) は、もとの絵を css のフィルター付きで k に描く。k0 は、プロジェクトの 1 px が k の何画素になるか */
 const HC = document.createElement('canvas'), hx = HC.getContext('2d');
 function treat(k, put, c, f, fcss, look, k0) {
-  const pw = k.canvas.width, ph = k.canvas.height, key = isMedia(c) && keyOn(c.key), g = c.grade;
+  const pw = k.canvas.width, ph = k.canvas.height, key = isMedia(c) && keyOn(c.key, c), g = c.grade;
   k.save();
   if (key) { // 色を変える前の絵から抜き、抜いた絵を「もとの絵」として続ける
     put(k, 'none'); glChain(k, [keyPass(c, k0)]);
@@ -4454,7 +4501,7 @@ function drawMedia(x, c, t, src) {
   }
   const fcss = filterCss(f), look = lutFor(f);
   let img = src, isx = sx * rx, isy = sy * ry, isw = cw * rx, ish = ch * ry;
-  if (f.temperature || f.vignette || look || keyOn(c.key) || gradeOn(c.grade) || c.grade?.sharp > 0) {
+  if (f.temperature || f.vignette || look || keyOn(c.key, c) || gradeOn(c.grade) || c.grade?.sharp > 0) {
     // 色温度・写真の色・ビネットなどは、いったん別のキャンバスに描いてから重ねる
     const m = x.getTransform(), q = Math.max(0.1, Math.hypot(m.a, m.b)) * T.scale / 100;
     const pw = clamp(Math.round(dw * q), 1, 4096), ph = clamp(Math.round(dh * q), 1, 4096);
@@ -5078,7 +5125,9 @@ function mediaFxSecs(c) {
       <div class="g2">${fNum('filters.grayscale', 'グレースケール（%）', f.grayscale, 0, 100)}${fNum('filters.sepia', 'セピア（%）', f.sepia, 0, 100)}</div>
       ${fNum('filters.invert', '反転（%）', f.invert, 0, 100)}
       ${S.project.luts?.length ? `<div class="g2">${fSel('filters.lut', '写真の色', [['', 'なし'], ...S.project.luts.map(l => [l.id, esc(l.name)])], lutById(f.lut) ? f.lut : '')}${fNum('filters.lutAmount', '写真の色の強さ（%）', f.lutAmount, 0, 100)}</div>` : ''}
+      <div class="g2">${fNum('grade.sharp', 'シャープ（%）', c.grade?.sharp || 0, 0, 300)}${c.grade?.sharp > 0 ? fNum('grade.sharpR', 'シャープの半径', c.grade.sharpR || 1.5, .5, 10, .1) : '<span></span>'}</div>
       ${linkName(lutById(f.lut)) ? `<div class="row"><button class="btn" type="button" data-src-edit="${esc(f.lut)}" title="${linkName(lutById(f.lut))} で開いて直し、この色に戻します">${linkName(lutById(f.lut))} で色を直す</button></div>` : ''}`)
+    + gradeSecs(c) + keySec(c)
     + sec('kb', 'ズーム・パン', 'Zoom & Pan', `
       <div class="chips" style="margin-bottom:10px">${[[110, '弱'], [120, '中'], [140, '強']].map(([v, l]) => `<button type="button" class="chip" data-kbs="${v}" aria-pressed="${kbStrength === v}">${l}</button>`).join('')}</div>
       <div class="chips">${KB_PRESETS.map(([k, l]) => `<button type="button" class="chip" data-kb="${k}">${l}</button>`).join('')}</div>
@@ -5096,6 +5145,149 @@ function censorSec(c) {
     ${kfEaseRow(c, props)}
     <p class="hint">このクリップより下のトラックの映像を隠します。範囲はプレビュー上でドラッグ（四隅で大きさ）。動く対象は、位置と大きさにキーフレームを打って追いかけます。「角のぼかし」は、範囲の外側へ向かって少しずつ薄くします（範囲の中は隠れたままです）。</p>`);
 }
+/* ---------- 色の補正の画面（トーンカーブ・カラーホイール） ---------- */
+const CURVE_CH = [['m', '全体'], ['r', '赤'], ['g', '緑'], ['b', '青']];
+let curveCh = 'm', curveSel = -1;
+const cleanGrade = c => { const g = c.grade; if (!g) return; for (const k of Object.keys(g.curve || {})) if (flatCurve(g.curve[k])) delete g.curve[k]; for (const k of Object.keys(g.wheel || {})) if (flatWheel(g.wheel[k])) delete g.wheel[k]; for (const k of ['curve', 'wheel']) if (g[k] && !Object.keys(g[k]).length) delete g[k]; if (!(g.sharp > 0)) { delete g.sharp; delete g.sharpR; } if (!Object.keys(g).length) delete c.grade; }; // 効いていない項目は残さない
+function gradeSecs(c) {
+  const g = c.grade || {}, used = CURVE_CH.filter(([k]) => !flatCurve(g.curve?.[k])).map(x => x[0]);
+  return sec('wheels', 'カラーホイール', 'Color wheels', `
+      <div class="wheels">${WHEELS.map(([k, l]) => `<div><canvas class="wheel" data-wheel="${k}" width="160" height="160" tabindex="0" aria-label="${l}の色。中心からドラッグで色を足し、ダブルクリックで戻す"></canvas><input type="range" class="sl" data-wheelv="${k}" min="-100" max="100" step="1" value="${Math.round((+g.wheel?.[k]?.[2] || 0) * 100)}" title="${l}の明るさ（ダブルクリックで戻す）" aria-label="${l}の明るさ"><span>${l}</span></div>`).join('')}</div>
+      ${g.wheel ? '<div class="row"><button class="btn" type="button" data-wheeloff>ホイールを戻す</button></div>' : ''}
+      <p class="hint">暗い所・中間・明るい所に分けて、色と明るさを足します。丸の中の点をドラッグした向きの色が足されます。下のつまみは明るさです。</p>`)
+    + sec('curve', 'トーンカーブ', 'Curves', `
+      <div class="chips">${CURVE_CH.map(([k, l]) => `<button type="button" class="chip" data-curvech="${k}" aria-pressed="${curveCh === k}">${l}${used.includes(k) ? '•' : ''}</button>`).join('')}</div>
+      <canvas id="curveCv" tabindex="0" aria-label="トーンカーブ。押すと点が増え、ドラッグで動く。ダブルクリックか Delete で点を消す"></canvas>
+      <p class="hint mono" id="curveInfo"></p>
+      ${used.length ? `<div class="row" style="gap:8px">${used.includes(curveCh) ? '<button class="btn" type="button" data-curveoff="one">この線を戻す</button>' : ''}<button class="btn" type="button" data-curveoff="all">すべて戻す</button></div>` : ''}
+      <p class="hint">横がもとの明るさ、縦が直したあとの明るさです。線を押すと点が増えます。上に引くと明るく、下に引くと暗くなります。</p>`);
+}
+// 色の丸。横が青の量（Cb）、縦が赤の量（Cr）で、ベクトルスコープと同じ向き
+let wheelBg = null;
+function drawWheel(cvs, w) {
+  if (!wheelBg) { wheelBg = document.createElement('canvas'); wheelBg.width = wheelBg.height = 160; const x = wheelBg.getContext('2d'), d = x.createImageData(160, 160); for (let y = 0; y < 160; y++) for (let u = 0; u < 160; u++) { const a = (u - 79.5) / 76, b = (79.5 - y) / 76, r = Math.hypot(a, b), i = (y * 160 + u) * 4; if (r > 1.013) continue; const k = .42 * r; d.data[i] = 255 * (.56 + 1.402 * b * k); d.data[i + 1] = 255 * (.56 - (.344136 * a + .714136 * b) * k); d.data[i + 2] = 255 * (.56 + 1.772 * a * k); d.data[i + 3] = 255 * clamp((1.013 - r) * 76, 0, 1); } x.putImageData(d, 0, 0); }
+  const x = cvs.getContext('2d'), px = 79.5 + clamp(+w?.[0] || 0, -1, 1) * 76, py = 79.5 - clamp(+w?.[1] || 0, -1, 1) * 76;
+  x.clearRect(0, 0, 160, 160); x.drawImage(wheelBg, 0, 0);
+  x.strokeStyle = 'rgba(255,255,255,.5)'; x.lineWidth = 1; x.beginPath(); x.moveTo(79.5, 70); x.lineTo(79.5, 89); x.moveTo(70, 79.5); x.lineTo(89, 79.5); x.stroke();
+  for (const [col, lw] of [['#000', 5], ['#fff', 2]]) { x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); x.arc(px, py, 8, 0, Math.PI * 2); x.stroke(); }
+}
+const curveGeo = (w, h) => ({ X: v => 8 + v * (w - 16), Y: v => h - 8 - v * (h - 16), U: x => clamp((x - 8) / (w - 16), 0, 1), V: y => clamp((h - 8 - y) / (h - 16), 0, 1) });
+function drawCurve(c) {
+  const cvs = $('#curveCv');
+  if (!cvs) return;
+  const w = cvs.clientWidth, h = cvs.clientHeight, dpr = devicePixelRatio || 1, G = curveGeo(w, h), P = curvePts(c.grade?.curve?.[curveCh]), f = curveFn(P);
+  if (!w) return;
+  cvs.width = Math.round(w * dpr); cvs.height = Math.round(h * dpr);
+  const x = cvs.getContext('2d'); x.scale(dpr, dpr);
+  x.strokeStyle = colors.line; x.lineWidth = 1;
+  for (const v of [0, .25, .5, .75, 1]) { x.strokeRect(G.X(0) + .5, Math.round(G.Y(v)) + .5, w - 17, 0); x.strokeRect(Math.round(G.X(v)) + .5, G.Y(1) + .5, 0, h - 17); }
+  x.setLineDash([3, 3]); x.beginPath(); x.moveTo(G.X(0), G.Y(0)); x.lineTo(G.X(1), G.Y(1)); x.stroke(); x.setLineDash([]);
+  const line = (fn, col, lw) => { x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); for (let i = 0; i <= w - 16; i++) { const u = i / (w - 16); i ? x.lineTo(G.X(u), G.Y(fn(u))) : x.moveTo(G.X(0), G.Y(fn(0))); } x.stroke(); };
+  for (const [k, , col] of [['r', '', '#d0524a'], ['g', '', '#3fa66a'], ['b', '', '#3d8fd6']]) if (k !== curveCh && !flatCurve(c.grade?.curve?.[k])) line(curveFn(c.grade.curve[k]), col, 1); // ほかの色の線も薄く出す
+  line(f, { m: colors.ink, r: '#d0524a', g: '#3fa66a', b: '#3d8fd6' }[curveCh], 1.75);
+  P.forEach((p, i) => { x.beginPath(); x.rect(G.X(p[0]) - 4, G.Y(p[1]) - 4, 8, 8); x.fillStyle = i === curveSel ? colors.acc : colors.bg; x.fill(); x.strokeStyle = colors.acc; x.lineWidth = 1; x.stroke(); });
+  const s = P[curveSel];
+  $('#curveInfo').textContent = s ? `入力 ${Math.round(s[0] * 255)} → 出力 ${Math.round(s[1] * 255)}` : '';
+}
+let curveTap = { t: 0, x: 0, y: 0 };
+function bindGrade(c) {
+  const root = $('#insp');
+  if (!$('[data-sec="wheels"]', root)) return;
+  // ホイール
+  const wh = k => { const g = c.grade ||= {}, w = g.wheel ||= {}; return w[k] = [0, 1, 2].map(i => +w[k]?.[i] || 0); };
+  const done = (label, before) => { cleanGrade(c); if (snapState() !== before) pushUndo(label, before); renderInspector(); renderStill(); };
+  for (const cvs of $$('.wheel', root)) {
+    const k = cvs.dataset.wheel;
+    drawWheel(cvs, c.grade?.wheel?.[k]);
+    cvs.onpointerdown = e => {
+      if (e.button) return;
+      const before = snapState(), w0 = wh(k).slice(), x0 = e.clientX, y0 = e.clientY, R = cvs.clientWidth / 2 * .95;
+      const twice = e.timeStamp - curveTap.t < 400 && Math.hypot(x0 - curveTap.x, y0 - curveTap.y) < 6; curveTap = { t: e.timeStamp, x: x0, y: y0 };
+      if (twice) { const w = wh(k); w[0] = w[1] = 0; done('カラーホイール', before); return; }
+      try { cvs.setPointerCapture(e.pointerId); } catch { }
+      cvs.onpointermove = ev => { const w = wh(k), f = ev.shiftKey ? 1 : .4; let a = w0[0] + (ev.clientX - x0) / R * f, b = w0[1] - (ev.clientY - y0) / R * f; const l = Math.hypot(a, b); if (l > 1) { a /= l; b /= l; } w[0] = +a.toFixed(4); w[1] = +b.toFixed(4); drawWheel(cvs, w); if (!P.playing) renderStill(); }; // 細かく合わせられるように、点はマウスの 4 割だけ動く（Shift でそのまま）
+      cvs.onpointerup = cvs.onpointercancel = () => { cvs.onpointermove = cvs.onpointerup = cvs.onpointercancel = null; if (snapState() !== before) done('カラーホイール', before); };
+    };
+    cvs.onkeydown = e => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key], b = snapState(); if (!d && e.key !== 'Delete') return; e.preventDefault(); e.stopPropagation(); const w = wh(k); if (d) { w[0] = clamp(w[0] + d[0] * .02, -1, 1); w[1] = clamp(w[1] + d[1] * .02, -1, 1); } else w[0] = w[1] = 0; done('カラーホイール', b); $(`.wheel[data-wheel="${k}"]`)?.focus(); };
+  }
+  for (const s of $$('[data-wheelv]', root)) {
+    let before = null; const k = s.dataset.wheelv;
+    s.oninput = () => { before ??= snapState(); wh(k)[2] = +s.value / 100; if (!P.playing) renderStill(); };
+    s.onchange = () => { if (before != null) done('カラーホイールの明るさ', before); before = null; };
+    s.ondblclick = () => { const b = snapState(); wh(k)[2] = 0; done('カラーホイールの明るさ', b); };
+  }
+  const wo = $('[data-wheeloff]', root); if (wo) wo.onclick = () => edit('カラーホイールを戻す', () => { delete c.grade.wheel; cleanGrade(c); });
+  // カーブ
+  for (const b of $$('[data-curvech]', root)) b.onclick = () => { curveCh = b.dataset.curvech; curveSel = -1; renderInspector(); };
+  for (const b of $$('[data-curveoff]', root)) b.onclick = () => edit('トーンカーブを戻す', () => { if (b.dataset.curveoff === 'all') delete c.grade.curve; else delete c.grade.curve[curveCh]; curveSel = -1; cleanGrade(c); });
+  const cvs = $('#curveCv'), put = P => { ((c.grade ||= {}).curve ||= {})[curveCh] = P.map(p => p.map(v => +v.toFixed(4))); };
+  drawCurve(c);
+  const at = e => { const r = cvs.getBoundingClientRect(), G = curveGeo(r.width, r.height); return { G, x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const drop = i => { const P = curvePts(c.grade?.curve?.[curveCh]); if (i <= 0 || i >= P.length - 1) return; const b = snapState(); put(P.filter((_, k) => k !== i)); curveSel = -1; done('トーンカーブの点を削除', b); };
+  cvs.onpointerdown = e => {
+    if (e.button) return;
+    const { G, x, y } = at(e), before = snapState();
+    let P = curvePts(c.grade?.curve?.[curveCh]).map(p => [...p]), i = P.findIndex(p => Math.hypot(G.X(p[0]) - x, G.Y(p[1]) - y) < 10);
+    const twice = e.timeStamp - curveTap.t < 400 && Math.hypot(e.clientX - curveTap.x, e.clientY - curveTap.y) < 6; curveTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    if (twice && i >= 0) { curveTap.t = 0; drop(i); return; }
+    if (i < 0) { const u = clamp(G.U(x), .004, .996), v = curveFn(P)(u), on = Math.abs(G.Y(v) - y) < 12; P.push([u, on ? v : G.V(y)]); P.sort((a, b) => a[0] - b[0]); i = P.findIndex(p => p[0] === u); put(P); }
+    curveSel = i; drawCurve(c); if (!P.playing) renderStill(); cvs.focus();
+    try { cvs.setPointerCapture(e.pointerId); } catch { }
+    cvs.onpointermove = ev => { const m = at(ev), Q = P.map(p => [...p]); Q[i][0] = clamp(m.G.U(m.x), i ? P[i - 1][0] + .004 : 0, i < P.length - 1 ? P[i + 1][0] - .004 : 1); Q[i][1] = m.G.V(m.y); put(Q); drawCurve(c); renderStill(); };
+    cvs.onpointerup = cvs.onpointercancel = () => { cvs.onpointermove = cvs.onpointerup = cvs.onpointercancel = null; if (snapState() !== before) done('トーンカーブ', before); };
+  };
+  cvs.onkeydown = e => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); drop(curveSel); } };
+}
+
+/* ---------- クロマキーの画面 ---------- */
+let keyPick = ''; // 抜く色をプレビューから選んでいるクリップ。その間は、抜かずに見せる
+function keySec(c) {
+  const k = c.key ? { ...KEY0, ...c.key } : null;
+  return sec('key', 'クロマキー', 'Chroma key', k ? `
+      <div class="field"><span>抜く色</span><div style="display:flex;align-items:center;gap:10px;padding-top:6px;flex-wrap:wrap"><input type="color" class="swatch" data-k="key.color" data-t="str" value="${esc(k.color)}"><span class="mono" style="font-size:12px">${esc(k.color)}</span><button type="button" class="chip" data-keypick aria-pressed="${keyPick === c.id}">プレビューから選ぶ</button><button type="button" class="chip" data-keyauto>自動で選ぶ</button></div></div>
+      <div class="g2">${fNum('key.tol', '範囲', k.tol, 0, 100)}${fNum('key.soft', 'なめらかさ', k.soft, 0, 100)}</div>
+      <div class="g2">${fNum('key.shade', '影も抜く', k.shade, 0, 100)}${fNum('key.choke', '縁を削る', k.choke, 0, 100)}</div>
+      ${fNum('key.spill', '色かぶりを取る', k.spill, 0, 100)}
+      <div class="chips"><button type="button" class="chip" data-keyview aria-pressed="${keyView === c.id}">抜け具合を白黒で見る</button>${fToggle('key.off', '一時的に切る', c.key.off)}</div>
+      <div class="row" style="margin-top:12px"><button class="btn del" type="button" data-keyoff>クロマキーを外す</button></div>
+      <p class="hint">白黒の表示では、白い所が残り、黒い所が抜けます（書き出しには出ません）。背景が残るときは「範囲」、背景の影が残るときは「影も抜く」、人のまわりに色の線が残るときは「縁を削る」を上げます。</p>` : `
+      <div class="row"><button class="btn" type="button" data-keyon>背景の色を抜く</button></div>
+      <p class="hint">グリーンバックやブルーバックで撮った映像の背景を透明にします。下のトラックに置いた映像が、背景に見えるようになります。</p>`);
+}
+// 絵の端に多い、はっきりした色を探す
+async function guessKey(c) {
+  const src = await frameAt(mediaById(c.mediaId), srcTime(c, clamp(S.t, c.start, clipEnd(c) - 1e-3))), w = 64, h = 36;
+  if (!src) return KEY0.color;
+  const k = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }); k.drawImage(src, 0, 0, w, h);
+  const d = k.getImageData(0, 0, w, h).data, bins = new Map();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (y > 5 && x > 7 && x < w - 8) continue; // 上と左右の端だけを見る
+    const i = (y * w + x) * 4, c3 = [d[i] / 255, d[i + 1] / 255, d[i + 2] / 255], q = rgbCC(c3), s = Math.hypot(...q);
+    if (d[i + 3] < 200 || s < .07) continue;
+    const id = Math.round(Math.atan2(q[1], q[0]) * 5), b = bins.get(id) || bins.set(id, { n: 0, r: 0, g: 0, b: 0 }).get(id);
+    b.n++; b.r += d[i]; b.g += d[i + 1]; b.b += d[i + 2];
+  }
+  const best = [...bins.values()].sort((a, b) => b.n - a.n)[0];
+  return best && best.n > 20 ? '#' + ['r', 'g', 'b'].map(x => Math.round(best[x] / best.n).toString(16).padStart(2, '0')).join('') : KEY0.color;
+}
+function bindKey(c) {
+  const root = $('#insp'), on = (s, fn) => { const b = $(s, root); if (b) b.onclick = fn; };
+  on('[data-keyon]', async () => { const color = await guessKey(c); edit('クロマキー', () => { c.key = { ...KEY0, color }; }); });
+  on('[data-keyoff]', () => { keyView = keyPick = ''; edit('クロマキーを外す', () => { delete c.key; }); });
+  on('[data-keyauto]', async () => { const color = await guessKey(c); edit('抜く色', () => { c.key.color = color; }); toast(`端に多い色（${color}）を選びました`); });
+  on('[data-keyview]', () => { keyView = keyView === c.id ? '' : c.id; renderInspector(); renderStill(); });
+  on('[data-keypick]', () => { keyPick = keyPick === c.id ? '' : c.id; cv.classList.toggle('pick', !!keyPick); renderInspector(); renderStill(); if (keyPick) toast('プレビューで、抜きたい背景の色を押してください'); });
+}
+// 押した所のまわりの色を読む
+function pickKeyAt(e) {
+  const c = clipById(keyPick), r = cv.getBoundingClientRect(), x = Math.round((e.clientX - r.left) / r.width * comp.width), y = Math.round((e.clientY - r.top) / r.height * comp.height), n = Math.max(1, Math.round(comp.width / 200));
+  keyPick = ''; cv.classList.remove('pick');
+  if (!c?.key) return;
+  const d = cctx.getImageData(x - n, y - n, n * 2 + 1, n * 2 + 1).data, s = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) s[k] += d[i + k];
+  edit('抜く色', () => { c.key.color = '#' + s.map(v => Math.round(v / (d.length / 4)).toString(16).padStart(2, '0')).join(''); });
+}
+
 /* ---------- マスク（インスペクターと、プレビュー上の形） ---------- */
 const MASK_FORMS = [['rect', '四角'], ['ellipse', '楕円'], ['path', '自由な形']];
 let maskSel = null; // 直しているマスク { id: クリップ, i: 番号 }
@@ -5197,7 +5389,7 @@ pvMask.addEventListener('pointerup', endMaskDrag);
 pvMask.addEventListener('pointercancel', endMaskDrag);
 
 function bindMotionExtras(c) {
-  bindMask(c);
+  bindMask(c); bindGrade(c); bindKey(c);
   for (const b of $$('[data-align]', $('#insp'))) b.onclick = () => alignSel(b.dataset.align);
   for (const b of $$('[data-fxp]', $('#insp'))) b.onclick = () => applyFxPreset([c], b.dataset.fxp);
   for (const b of $$('[data-kb]', $('#insp'))) b.onclick = () => applyKenBurns([c], b.dataset.kb);
@@ -5212,7 +5404,8 @@ function renderFxBin() {
   $('#binFx').innerHTML = `
     <h4 class="glabel-h">フィルター<small>Filters</small></h4>
     <div class="gtiles">${Object.entries(FX_PRESETS).map(([k, p]) => tile('fx:' + k, p.label, sw(filterCss({ ...FX0, ...p.f }).replace('none', '') + (p.f.temperature > 0 ? ' sepia(30%)' : p.f.temperature < 0 ? ' hue-rotate(20deg) saturate(120%)' : '')))).join('')}</div>
-    <h4 class="glabel-h">写真の色<small>Look</small></h4>
+    <h4 class="glabel-h">写真の色<small>Look / LUT</small></h4>
+    <div class="gacts"><button class="btn" type="button" data-act="importCube">.cube を読み込む…</button></div>
     ${S.project.luts?.length ? `<div class="gtiles">${S.project.luts.map(l => { const v = lutRt.get(l.file); return tile('lut:' + esc(l.id), esc(l.name), v ? `<img src="${lutThumb(v)}" alt="" draggable="false" style="width:100%;height:100%;object-fit:cover">` : '見つかりません'); }).join('')}</div>` : ''}
     ${Link && !S.project.luts?.length ? '<p class="hint" style="padding:0 14px 10px">Imagedit で写真を好みの色にして、「書き出す」の「moviedit に送る…」で「写真の色」を選ぶと、同じ色をクリップにかけられます。</p>' : ''}
     <h4 class="glabel-h">ズーム・パン<small>Zoom & Pan</small></h4>
@@ -6227,6 +6420,8 @@ const ATTRS = [
   ['sub', '字幕の書式', c => c.kind === 'subtitle' && c.text, [], null],
   // ここから下は、コピー元で使っているときだけ選べる。最後の関数は、写す先に使えるか
   ['masks', 'マスク', c => c.masks?.length > 0, ['masks'], /^masks\./, maskable],
+  ['grade', 'カラーホイール・トーンカーブ・シャープ', c => !!c.grade, ['grade'], null, c => !isAudioClip(c) && (isMedia(c) || c.kind === 'adjust')],
+  ['key', 'クロマキー', c => !!c.key, ['key'], null, c => !isAudioClip(c) && isMedia(c)],
 ];
 const ATTR = k => ATTRS.find(a => a[0] === k), attrFits = (a, d) => !!(a[5] || a[2])(d);
 function pasteAttrsTo(src, dst, keys) {
@@ -7523,7 +7718,7 @@ lanesEl.addEventListener('contextmenu', e => {
    Inspector
    ========================================================= */
 const RES = [[1920, 1080, '1920×1080（フル HD）'], [1280, 720, '1280×720（HD）'], [3840, 2160, '3840×2160（4K）'], [1080, 1920, '1080×1920（縦）'], [1080, 1080, '1080×1080（正方形）']];
-const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor', 'mask']);
+const openSecs = new Set(['trans', 'basic', 'clip', 'audio', 'media', 'project', 'gtext', 'gdeco', 'gpos', 'ganim', 'gshape', 'gcolor', 'substyle', 'gpreset', 'motion', 'opacity', 'speed', 'ramp', 'crop', 'filters', 'kb', 'censor', 'mask', 'wheels', 'curve', 'key']);
 
 function sec(id, title, en, body) {
   const open = openSecs.has(id);
@@ -7786,7 +7981,7 @@ const A = {
   freeze: freezeFrame,
   toggleSafe: () => { S.project.view.safeArea = !S.project.view.safeArea; drawGuides(); toast(S.project.view.safeArea ? 'セーフエリア：表示' : 'セーフエリア：非表示'); },
   toggleGrid: () => { S.project.view.grid = !S.project.view.grid; drawGuides(); },
-  importSubs: () => $('#subIn').click(),
+  importSubs: () => $('#subIn').click(), importCube: () => $('#cubeIn').click(),
   exportSubs: () => showSubExport(),
   addSubtitle: () => addGen('subtitle', {}),
   addSubTrack: () => edit('字幕トラックを追加', () => addTrack('subtitle')),
@@ -7857,6 +8052,7 @@ const A = {
 function afterInOut() { drawRuler(); if (!S.sel.size && !S.selMedia) renderInspector(); }
 function setQuality(v) { S.quality = v; $('#qualitySel').value = String(v); layoutPreview(); if (SM.on) layoutSource(); }
 $('#qualitySel').onchange = e => setQuality(+e.target.value);
+$('#cubeIn').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) await importCube(f); };
 $('#subIn').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) await importSubtitles(f); };
 const mv = $('#masterVol');
 mv.oninput = () => { S.project.mix.master = +mv.value; mv.parentElement.title = `マスター音量 ${fmtDb(S.project.mix.master)}（ダブルクリックで 0 dB）`; updateBuses(); };
@@ -7865,7 +8061,7 @@ mv.ondblclick = () => { mv.value = 0; mv.oninput(); };
 // [ラベル, はじめのキー, アクション名, チェック状態の関数, 押せるかの関数]。画面に出すキーは、変えたあとのもの（keyOf）
 const hasSel = () => S.sel.size > 0;
 const MENUS = [
-  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['素材ビンに新しいフォルダー…', '', 'newFolder'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
+  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['素材ビンに新しいフォルダー…', '', 'newFolder'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['色のファイルを読み込む（.cube）…', '', 'importCube'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
   ['編集', [['元に戻す', 'Ctrl+Z', 'undo', null, () => H.undo.length > 0], ['やり直し', 'Ctrl+Shift+Z', 'redo', null, () => H.redo.length > 0], ['操作履歴の一覧', '', 'toggleHistory', () => !$('#hist').hidden], '-',
     ['切り取り', 'Ctrl+X', 'cut', null, hasSel], ['コピー', 'Ctrl+C', 'copy', null, hasSel], ['貼り付け', 'Ctrl+V', 'paste', null, () => !!CB], ['挿入して貼り付け', 'Ctrl+Shift+V', 'pasteInsert', null, () => !!CB], ['効果だけを貼り付け…', 'Ctrl+Alt+V', 'pasteAttrs', null, () => !!CB && hasSel()],
     ['消去', 'Delete', 'delete', null, () => hasSel() || !!S.gap], ['リップル削除', 'Shift+Delete', 'rippleDelete', null, () => hasSel() || !!S.gap], '-',
@@ -8444,6 +8640,9 @@ function cleanProject(p) {
       if (c.text && c.kind === 'text') fix(c, 'text', { ...baseTextStyle(), content: '' }); else if (c.text && !str(c.text.content) && c.text.content !== '') c.text.content = '';
       if (c.text?.over !== undefined && !isObj(c.text.over)) delete c.text.over;
       fix(c, 'shape', { type: 'rect', w: 100, h: 100, fill: '#ffffff', stroke: '#ffffff' }); fix(c, 'censor', { mode: 'mosaic', form: 'rect', strength: 24, x: st.width / 2, y: st.height / 2, w: st.width / 4, h: st.height / 4 });
+      for (const k of ['key', 'grade', 'fx', 'stab']) if (c[k] !== undefined && !isObj(c[k])) delete c[k];
+      for (const k of ['curve', 'wheel']) if (c.grade?.[k] !== undefined && !isObj(c.grade[k])) delete c.grade[k];
+      if (c.key && !str(c.key.color)) c.key.color = KEY0.color;
       if (c.masks !== undefined) { only(c, 'masks', m => MASK_FORMS.some(f => f[0] === m.form) && ['x', 'y', 'w', 'h'].every(k => isNum(m[k])) && (m.form !== 'path' || maskPts(m).length > 2)); if (!c.masks.length) delete c.masks; }
       if (c.keyframes !== undefined && !isObj(c.keyframes)) delete c.keyframes;
       for (const k of Object.keys(c.keyframes || {})) { const l = c.keyframes[k], r = Array.isArray(l) ? l.filter(x => isObj(x) && isNum(x.s) && isNum(x.v)) : []; if (!r.length && l?.length !== 0) delete c.keyframes[k]; else if (r.length !== l.length) c.keyframes[k] = r; }

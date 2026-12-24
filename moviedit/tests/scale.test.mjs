@@ -12,6 +12,9 @@ export const LOOKS = {
   小さくした複合クリップの中の影: () => { g.disabled = false; g.text.shadow = { color: '#ff0000', opacity: 100, blur: 24, dist: 26 }; S.sel = new Set([v.id, g.id]); makeCompound('n'); const c = S.project.clips.find(isSeqClip); ensureMotion(c); c.transform.scale = 48; },
   モザイク: () => { addGen('censor', { mode: 'blur' }, null, 0); Object.assign(selClips()[0].censor, { strength: 20, feather: 30 }); },
   マスク: () => { v.masks = [{ id: 'a', form: 'ellipse', x: -60, y: 20, w: 300, h: 200, r: 30, feather: 60, expand: 10, opacity: 80 }, { id: 'b', form: 'path', x: 150, y: 0, w: 160, h: 200, r: 0, feather: 20, expand: 12, opacity: 100, smooth: true, pts: [[0, -.5], [.5, .5], [-.5, .5]] }]; v.transform.scale = 130; },
+  カーブとホイール: () => { v.grade = { curve: { m: [[0, 0], [.4, .6], [1, 1]] }, wheel: { gamma: [.3, -.2, 0] } }; },
+  シャープ: () => { v.grade = { sharp: 60, sharpR: 8 }; },
+  クロマキー: () => { v.key = { color: '#203050', tol: 25, soft: 15, shade: 40, spill: 50, choke: 40 }; S.project.settings.background = '#ffffff'; },
   描画モード: () => { addGen('shape', { shape: 'ellipse' }, null, 0); const s = selClips()[0]; s.anim.in.type = 'none'; s.blend = 'multiply'; s.shape.fill = '#80c0ff'; },
   トランジション: () => { putTransition(v.trackId, null, v, 'blur', 4); seekTo(1); },
 };
@@ -23,7 +26,7 @@ export const setup = async () => {
   T.big = async (w, h, t = S.t) => { const c = new OffscreenCanvas(w, h), rd = new Map(); await renderExportFrame(c.getContext('2d'), w, h, t, 'contain', rd); for (const r of rd.values()) r.close(); return c; };
   T.scene = async fn => {
     await T.fresh(); const c = new OffscreenCanvas(640, 360), x = c.getContext('2d'); x.fillStyle = '#203050'; x.fillRect(0, 0, 640, 360);
-    for (let i = 0; i < 8; i++) { x.fillStyle = `hsl(${i * 45} 80% 55%)`; x.fillRect(i * 80 + 10, 40 + i * 12, 50, 150); } x.fillStyle = '#fff'; x.fillRect(120, 250, 400, 20);
+    for (let i = 0; i < 8; i++) { x.fillStyle = `hsl(${i * 45} 80% 55%)`; x.fillRect(i * 80 + 8, 40 + i * 12, 48, 152); } x.fillStyle = "#fff"; x.fillRect(120, 248, 400, 20); // 1/4 に縮めても、境目が画素の途中に来ない位置にする
     const m = await T.add(new File([await c.convertToBlob()], 'pat.png', { type: 'image/png' })); addClip(m, 0); window.v = ensureMotion(selClips()[0]); addGen('text', { preset: 'title', content: 'ABC' }, null, 0); window.g = selClips()[0]; g.anim.in.type = g.anim.out.type = 'none'; g.disabled = true; seekTo(1);
     await (0, eval)('window.__e')(`(${fn})()`); afterEdit();
   };
