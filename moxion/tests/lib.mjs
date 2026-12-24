@@ -39,6 +39,7 @@ export async function serve() {
       if (!f.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
       let d = base ? git(base, p.slice(1)) : fs.readFileSync(f);
       if (p === '/moxion/index.html') d = hook(d.toString('utf8'));
+      if (p === '/atelia/index.html') d = d.toString('utf8').replace(/\r\n/g, '\n').replace('\ninit();\nwindow.atelia=', '\nwindow.__e=s=>eval(s);\ninit();\nwindow.atelia=');
       send(d, TYPES[path.extname(f)] || 'application/octet-stream');
     } catch { res.writeHead(404); res.end('not found'); }
   });
@@ -106,7 +107,7 @@ async function openPage(B, pathname, { width = 1440, height = 900, mobile = fals
     async goto(u) {
       await send('Page.navigate', { url: B.url + u });
       await wait(100);
-      for (let i = 0; i < 300; i++) { try { if (await p.ev(() => document.readyState === 'complete' && (!!window.__e || !location.pathname.includes('/moxion/')))) return; } catch { } await wait(100); }
+      for (let i = 0; i < 300; i++) { try { if (await p.ev(() => document.readyState === 'complete' && (!!window.__e || !/\/(moxion|atelia)\//.test(location.pathname)))) return; } catch { } await wait(100); }
       throw new Error('開けません ' + u + ' ' + errors.join('\n'));
     },
     async mouse(type, x, y, o = {}) { at = [x, y]; await send('Input.dispatchMouseEvent', { type, x, y, modifiers: o.mods ?? mods, button: o.button || (type === 'mouseMoved' && !o.down ? 'none' : 'left'), buttons: o.down || type === 'mousePressed' ? (o.button === 'right' ? 2 : 1) : 0, clickCount: o.count || (type === 'mouseMoved' ? 0 : 1), deltaX: o.dx || 0, deltaY: o.dy || 0 }); },
