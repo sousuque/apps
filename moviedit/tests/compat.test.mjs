@@ -54,6 +54,17 @@ export const build3 = async () => {
   return CUR;
 };
 const TS3 = [.2, .7, 1.6, 2, 2.4, 3.7, 4.1, 4.4, 5.7, 6.3, 7.2, 7.7, 8.8, 9.3];
+// 複合クリップの中が透明で、モザイク・ぼかしの下に絵が透ける作品。印（censorSolid）のない作品は、今までの見た目のまま
+export const build4 = async () => {
+  await T.fresh(); S.project.name = '互換 4';
+  const im = await T.add(await T.image('#3060c0', 'im', 320, 180)), al = await T.add(await T.video({ name: 'alpha', hue: 300, sec: 5, alpha: true, sound: false }));
+  addClip(al, 0); addGen('text', { preset: 'title', content: '題名の文字' }, null, 0); const tid = addTrack('video').id, all = [];
+  for (const [i, [mode, form, feather]] of [['mosaic', 'rect', 0], ['blur', 'ellipse', 0], ['mosaic', 'ellipse', 20], ['blur', 'rect', 20]].entries()) { const c = addGen('censor', { mode }, tid, i * 1.25); c.out = c.in + 1.25; Object.assign(c.censor, { form, feather, w: 300, h: 160 }); all.push(c); }
+  putTransition(tid, all[1], all[2], 'crossfade', .6, false); S.sel = new Set(S.project.clips.map(c => c.id)); makeCompound('中');
+  addGen('text', { preset: 'telop', content: 'しるし' }, null, 0); addClip(im, 6, 'v1'); addClip(await T.add(T.wav(T.tone(9, 330, .3), 'tone')), 0); afterEdit(); await flushSave();
+  return CUR;
+};
+const TS4 = [.2, .9, 1.5, 2.3, 2.6, 3, 3.6, 4.4, 4.9, 6.5];
 const TS = [0, .4, 1.5, 2.6, 3.7, 4.1, 4.9, 5.7, 6.2, 7.3, 8.5, 9.6];
 // 速さ：同じ絵を続けて描く時間・書き出し・タイムラインの描画
 const speedOf = async TS => {
@@ -100,4 +111,6 @@ export default {
   以前の作品が同じ見た目と音で開く: (R, open) => same(R, open, '__base', build, [null], true),
   第1回の機能を使った作品が同じ見た目と音で開く: (R, open) => same(R, open, '__base2', build2, [0, 1, 2], false),
   モザイクにトランジションを付けた作品が同じ見た目で開く: (R, open) => same(R, open, '__base2', build3, [null], false, TS3),
+  中が透ける複合クリップが同じ見た目で開く: (R, open) => same(R, open, '__base2', build4, [null], false, TS4),
+  censorHoldだけの作品が同じ見た目で開く: (R, open) => same(R, open, '__base3', build4, [null], false, TS4),
 };

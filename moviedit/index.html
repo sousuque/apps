@@ -4849,6 +4849,24 @@ function censorRect(c, t) {
   return { x: kfVal(c, 'censor.x', t, c.censor.x), y: kfVal(c, 'censor.y', t, c.censor.y), w: Math.max(2, kfVal(c, 'censor.w', t, c.censor.w)), h: Math.max(2, kfVal(c, 'censor.h', t, c.censor.h)) };
 }
 const cmask = document.createElement('canvas'), cmx = cmask.getContext('2d'), cfx = document.createElement('canvas'), cfxx = cfx.getContext('2d');
+/* project.censorSolid のある作品（2026-12-25 のあとの版で新しく作ったもの）だけで使う、元の絵を残さない描き方。以前の作品は、見た目を変えないために、今までどおりに描く
+   1. 複合クリップの中は透明な地に描くので、モザイク・ぼかしの絵も透けることがあり、重ねるだけでは元の絵が残る。元の絵を範囲の分だけ消してから足す（いちばん外は不透明なので、重ねるだけでよい）
+   2. ぼかしは、絵の端の外を透明として混ぜるので、画面の端で薄くなる。端の 1 画素を外へ伸ばしてからぼかす */
+const censorSwaps = () => nestDepth > 0 && !!PROJ.censorSolid;
+// ぼかす範囲（X0〜X1、Y0〜Y1）の元の絵を、まわりも含めて ctmp に用意し、置く位置を返す。s は、ぼかしの大きさ（画素）
+function blurSource(cvs, X0, Y0, X1, Y1, s) {
+  if (!PROJ.censorSolid) {
+    const pad = Math.ceil(s * 2), bx = clamp(X0 - pad, 0, cvs.width), by = clamp(Y0 - pad, 0, cvs.height), bw = clamp(X1 + pad, 0, cvs.width) - bx, bh = clamp(Y1 + pad, 0, cvs.height) - by;
+    ctmp.width = bw; ctmp.height = bh;
+    ctmpx.drawImage(cvs, bx, by, bw, bh, 0, 0, bw, bh);
+    return [bx, by];
+  }
+  const pad = Math.ceil(Math.max(1, s) * 3), bx = X0 - pad, by = Y0 - pad;
+  ctmp.width = X1 - X0 + pad * 2; ctmp.height = Y1 - Y0 + pad * 2;
+  const cut = (b, len, max) => { const a = Math.max(0, b), z = Math.min(max, b + len), l = [[a, z - a, a - b, z - a]]; if (b < 0) l.push([0, 1, 0, -b]); if (b + len > max) l.push([max - 1, 1, max - b, b + len - max]); return l; }; // [元の位置, 長さ, 置く位置, 長さ]
+  for (const [sx, sw, dx, dw] of cut(bx, ctmp.width, cvs.width)) for (const [sy, sh, dy, dh] of cut(by, ctmp.height, cvs.height)) ctmpx.drawImage(cvs, sx, sy, sw, sh, dx, dy, dw, dh);
+  return [bx, by];
+}
 function drawCensor(x, c, t) {
   if (c.censor.feather > 0) return drawCensorSoft(x, c, t);
   const r = censorRect(c, t), cz = c.censor;
@@ -4864,12 +4882,11 @@ function drawCensor(x, c, t) {
   x.beginPath();
   if (cz.form === 'ellipse') x.ellipse(dx + dw / 2, dy + dh / 2, dw / 2, dh / 2, 0, 0, Math.PI * 2); else x.rect(dx, dy, dw, dh);
   x.clip();
+  const wipe = () => { if (!censorSwaps()) return; x.globalCompositeOperation = 'destination-out'; x.fillStyle = '#000'; x.fillRect(X0, Y0, X1 - X0, Y1 - Y0); x.globalCompositeOperation = 'lighter'; };
   if (cz.mode === 'fill') { x.fillStyle = cz.color || '#000000'; x.fillRect(X0, Y0, X1 - X0, Y1 - Y0); }
   else if (cz.mode === 'blur') {
-    const pad = Math.ceil(cz.strength * k * 2);
-    const bx = clamp(X0 - pad, 0, cvs.width), by = clamp(Y0 - pad, 0, cvs.height), bw = clamp(X1 + pad, 0, cvs.width) - bx, bh = clamp(Y1 + pad, 0, cvs.height) - by;
-    ctmp.width = bw; ctmp.height = bh;
-    ctmpx.drawImage(cvs, bx, by, bw, bh, 0, 0, bw, bh);
+    const [bx, by] = blurSource(cvs, X0, Y0, X1, Y1, cz.strength * k);
+    wipe();
     x.filter = `blur(${Math.max(1, cz.strength * k)}px)`;
     x.drawImage(ctmp, bx, by);
   } else {
@@ -4878,6 +4895,7 @@ function drawCensor(x, c, t) {
     ctmp.width = tw; ctmp.height = th;
     ctmpx.imageSmoothingEnabled = true;
     ctmpx.drawImage(cvs, X0, Y0, X1 - X0, Y1 - Y0, 0, 0, tw, th);
+    wipe();
     x.imageSmoothingEnabled = false;
     x.drawImage(ctmp, 0, 0, tw, th, X0, Y0, X1 - X0, Y1 - Y0);
   }
@@ -4898,9 +4916,7 @@ function drawCensorSoft(x, c, t) {
   if (cz.mode === 'fill') { cfxx.fillStyle = cz.color || '#000000'; cfxx.fillRect(0, 0, w, h); }
   else if (cz.mode === 'blur') {
     // 端の外の絵も使ってぼかす
-    const pad = Math.ceil(cz.strength * k * 2), bx = clamp(X0 - pad, 0, cvs.width), by = clamp(Y0 - pad, 0, cvs.height), bw = clamp(X1 + pad, 0, cvs.width) - bx, bh = clamp(Y1 + pad, 0, cvs.height) - by;
-    ctmp.width = bw; ctmp.height = bh;
-    ctmpx.drawImage(cvs, bx, by, bw, bh, 0, 0, bw, bh);
+    const [bx, by] = blurSource(cvs, X0, Y0, X1, Y1, cz.strength * k);
     cfxx.filter = `blur(${Math.max(1, cz.strength * k)}px)`;
     cfxx.drawImage(ctmp, bx - X0, by - Y0);
     cfxx.filter = 'none';
@@ -4927,6 +4943,7 @@ function drawCensorSoft(x, c, t) {
   cfxx.globalCompositeOperation = 'source-over';
   x.save();
   x.setTransform(1, 0, 0, 1, 0, 0);
+  if (censorSwaps()) { x.globalCompositeOperation = 'destination-out'; x.drawImage(cmask, X0, Y0); x.globalCompositeOperation = 'lighter'; }
   x.drawImage(cfx, X0, Y0);
   x.restore();
   return box;
@@ -10125,7 +10142,7 @@ async function newProject() {
   if (CUR) await flushSave();
   resetEditor();
   for (const k of Object.keys(S.project)) delete S.project[k];
-  Object.assign(S.project, defaultProject(), { censorHold: true }); // 新しい作品だけの印。defaultProject に入れると、開いた以前の作品にも付いてしまう
+  Object.assign(S.project, defaultProject(), { censorHold: true, censorSolid: true }); // 新しい作品だけの印。defaultProject に入れると、開いた以前の作品にも付いてしまう
   S.settingsTouched = false;
   CUR = uid(); curCreated = Date.now(); lastSavedJson = ''; loadingProject = false;
   Keep?.enter(CUR, { fresh: true });
@@ -10139,7 +10156,7 @@ async function newProject() {
 const words = s => new Set(s.split(' '));
 const CK = {
   num: words('version start in out speed x y scale rotation opacity anchorX anchorY top right bottom left blur darken brightness contrast saturate hue temperature vignette vignetteSize grayscale sepia invert lutAmount volume fadeIn fadeOut pan gain size lineHeight letterSpacing width height dist pad radius w h fillOpacity strokeWidth strength feather duration time fps master a b was dur s v db marginBottom inPoint outPoint bpm r expand opacity seed amount rot split lines angle tol soft shade spill choke sharp sharpR smooth limit nr f q'),
-  bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy invert off censorHold'),
+  bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy invert off censorHold censorSolid'),
   id: words('id trackId mediaId linkId groupId fromClipId toClipId folder parent seq lut file beat clip line key score from media'),
   text: words('name content docName font'), color: words('color background fill stroke'), skip: words('opts doc sub data pack mime'),
   okId: /^[\w.:-]{1,100}$/, okText: /^[^<>"'&`\x00-\x1f]*$/, hex: /^#[0-9a-f]{3,8}$/i,

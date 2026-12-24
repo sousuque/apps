@@ -7,8 +7,8 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// 見た目と音を比べる相手。/__base/ が第 1 回の機能を足す前の版、/__base2/ が第 2 回の前の版（どちらも 2026-12-24）
-export const BASES = { __base: '1e73fd3', __base2: 'b538457' };
+// 見た目と音を比べる相手。/__base/ が第 1 回の機能を足す前の版、/__base2/ が第 2 回の前の版（どちらも 2026-12-24）、/__base3/ が censorHold だけの版（2026-12-25）
+export const BASES = { __base: '1e73fd3', __base2: 'b538457', __base3: 'b24faa0' };
 export const TMP = path.join(os.tmpdir(), 'moviedit-test'), MB = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs';
 export const OUT = path.join(TMP, 'out');
 fs.mkdirSync(OUT, { recursive: true });
@@ -32,7 +32,7 @@ export async function serve() {
     try {
       if (p === '/__lib.mjs') return send(lib, TYPES['.js']);
       if (p === '/blank') return send('<!DOCTYPE html><title>blank</title>', TYPES['.html']);
-      const base = p.match(/^\/(__base2?)\//)?.[1];
+      const base = p.match(/^\/(__base\d?)\//)?.[1];
       if (base) p = p.slice(base.length + 1);
       if (p.endsWith('/')) p += 'index.html';
       const f = path.join(ROOT, p);

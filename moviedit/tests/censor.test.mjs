@@ -131,4 +131,47 @@ export default {
     R.is('ファイルから開いても、新しい作品は隠れる', old.file[0] === true && old.file[1] > 250, old.file); R.is('以前の作品には印が付かず、今までの見た目のまま', !old.old[0] && old.old[1] < 200 && !old.saved && !old.again && old.next === true, old);
     await p.click(`[data-dup="${old.id}"]`); await p.until(() => T.toast().includes('複製しました')); R.eq('複製しても、印は付かない', await p.ev(async () => (await dbAll()).filter(r => r.name.endsWith('のコピー')).map(r => 'censorHold' in JSON.parse(r.data))), [false]);
   },
+  async 複合クリップの中が透明でも隠す(R, open) {
+    for (const url of ['/moviedit/', '/moviedit/?lack=filter,spacing']) {
+      const p = await ready(open, url), w = url.includes('lack') ? '（フィルターを補う版）' : '';
+      // 複合クリップの中は、背景の抜けた白いしまだけ。外には、緑の絵を敷く。白と黒で測ると透けが分からないので、緑の上に残るしまの強さを見る
+      const r = await p.ev(async () => {
+        const o = { leak: {}, out: {}, hole: {}, trans: {} };
+        const strip = async () => { const c = new OffscreenCanvas(640, 360), x = c.getContext('2d'); x.fillStyle = '#fff'; for (let i = 0; i < 640; i += 8) x.fillRect(i, 0, 4, 360); return new File([await c.convertToBlob()], 's.png', { type: 'image/png' }); };
+        const px = async t => (await T.still(t)).getContext('2d').getImageData(0, 0, 640, 360).data;
+        const alt = (d, x0, x1, y0, y1) => { let m = 0; for (let y = y0; y < y1; y += 4) for (let x = x0; x < x1 - 8; x++) for (const k of [0, 2]) { const i = (y * 640 + x) * 4 + k, a = d[i] - d[i + 16], b = d[i + 16] - d[i + 32]; if (a * b < 0) m = Math.max(m, Math.min(Math.abs(a), Math.abs(b))); } return m; };
+        const make = async () => { await T.fresh(); const s = await T.add(await strip()), g = await T.add(await T.image('#20a040', 'g')); addClip(s, 0); clipsOn('v1')[0].out = 6; const z = addGen('censor', { mode: 'mosaic' }, null, 0); z.out = 3; z.start = 0; Object.assign(z.censor, { strength: 40, x: 320, y: 180, w: 240, h: 160, color: '#c02040' });
+          const y = addGen('censor', { mode: 'blur' }, z.trackId, 3); y.out = y.in + 3; Object.assign(y.censor, { strength: 40, x: 320, y: 180, w: 240, h: 160 }); afterEdit(); S.sel = new Set(S.project.clips.map(c => c.id)); makeCompound('中'); const id = S.project.clips[0].mediaId;
+          { const n = S.project.clips[0], t = addTrack('video'); const l = vtracks(); if (l.indexOf(track(n.trackId)) === 0) n.trackId = t.id; const low = vtracks()[0]; addClip(g, 0, low.id); S.project.clips.find(c => c.mediaId === g).out = 6; afterEdit(); } return id; };
+        const set = (id, fn) => { const e = seqById(id), d = JSON.parse(JSON.stringify(e.data)); fn(d.clips.filter(c => c.kind === 'censor').sort((a, b) => a.start - b.start), d); e.data = d; };
+        const id = await make();
+        for (const mode of ['mosaic', 'blur', 'fill']) for (const form of ['rect', 'ellipse']) for (const feather of [0, 24]) { set(id, cs => cs.forEach(c => Object.assign(c.censor, { mode, form, feather }))); const d = await px(1), k = [mode, form, feather].join(); o.leak[k] = form === 'rect' ? alt(d, 206, 434, 106, 254) : alt(d, 250, 390, 140, 220); o.out[k] = alt(d, 20, 160, 20, 340); const i = (180 * 640 + 320) * 4; o.hole[k] = [d[i], d[i + 1], d[i + 2]]; }
+        // 切り替わる間・二重の複合クリップ・縮小・書き出し
+        set(id, (cs, d) => { cs.forEach((c, i) => Object.assign(c.censor, { mode: ['mosaic', 'blur'][i], form: 'rect', feather: 0 })); d.transitions = [{ id: 't1', trackId: cs[0].trackId, fromClipId: cs[0].id, toClipId: cs[1].id, type: 'crossfade', duration: 1, ease: 'linear' }, { id: 't2', trackId: cs[0].trackId, fromClipId: null, toClipId: cs[0].id, type: 'wipeLeft', duration: 1, ease: 'linear' }]; });
+        for (const t of [0, .3, .8, 2.6, 2.9, 3, 3.2, 3.45, 5]) o.trans[t] = alt(await px(t), 206, 434, 106, 254);
+        const f = await T.export({ mbps: 20 }), cs = await T.frames(f, [.31, 1, 3.21, 5]); o.file = cs.map(c => alt(c.getContext('2d').getImageData(0, 0, 640, 360).data, 206, 434, 106, 254));
+        S.sel = new Set(S.project.clips.filter(isSeqClip).map(c => c.id)); makeCompound('外'); o.twice = alt(await px(1), 206, 434, 106, 254);
+        return o;
+      });
+      R.is('中のしまが残らない' + w, Object.values(r.leak).every(v => v <= 12), r.leak); R.is('外のしまはそのまま' + w, Object.values(r.out).every(v => v > 100), r.out);
+      R.is('透けた分は、外の絵が見える' + w, ['mosaic', 'blur'].every(m => { const h = r.hole[m + ',rect,0']; return h[0] > 110 && h[0] < 180 && h[1] > 180 && h[1] < 235; }), r.hole);
+      R.is('切り替わる間も残らない' + w, Object.values(r.trans).every(v => v <= 12), r.trans); R.is('書き出した動画・二重の複合クリップでも残らない' + w, r.file.every(v => v <= 24) && r.twice <= 12, [r.file, r.twice]);
+      await p.ev(() => T.still(1)); await p.shot('censor-nest' + (w ? '-lack' : ''));
+      // 不透明な絵の上：複合クリップにしても同じ絵。画面の端にかけても、元のしま（横じま）が残らず、暗くもならない
+      const edge = await p.ev(async () => {
+        const o = {}, c = new OffscreenCanvas(640, 360), g = c.getContext('2d'); for (let i = 0; i < 360; i += 4) { g.fillStyle = i % 8 ? '#fff' : '#000'; g.fillRect(0, i, 640, 4); } const file = new File([await c.convertToBlob()], 'h.png', { type: 'image/png' });
+        const px = async () => (await T.still(1)).getContext('2d').getImageData(0, 0, 640, 360).data;
+        for (const mode of ['mosaic', 'blur']) for (const feather of [0, 24]) for (const [x, y] of [[320, 180], [60, 180], [580, 60], [320, 300]]) {
+          await T.fresh(); addClip(await T.add(file), 0); const z = addGen('censor', { mode }, null, 0); Object.assign(z.censor, { strength: 40, x, y, w: 240, h: 160, feather }); afterEdit(); const a = await px(); S.sel = new Set(S.project.clips.map(c => c.id)); makeCompound('中'); const b = await px();
+          const X0 = Math.max(0, x - 117), X1 = Math.min(640, x + 117), Y0 = Math.max(0, y - 77), Y1 = Math.min(360, y + 77); let same = 0, leak = 0; for (let i = 0; i < a.length; i++) same = Math.max(same, Math.abs(a[i] - b[i]));
+          for (const d of [a, b]) for (let v = Y0; v < Y1 - 8; v++) for (let u = X0; u < X1; u += 3) { const f = k => d[(k * 640 + u) * 4 + 1], p = f(v) - f(v + 4), q = f(v + 4) - f(v + 8); if (p * q < 0) leak = Math.max(leak, Math.min(Math.abs(p), Math.abs(q))); }
+          o[[mode, feather, x, y].join()] = [same, leak];
+        } return o; });
+      R.is('不透明な絵の上では、複合クリップにしても同じ絵' + w, Object.values(edge).every(v => v[0] <= 2), edge); R.is('画面の端にかけても、しまが残らない' + w, Object.values(edge).every(v => v[1] <= 12), edge);
+      const flat = await p.ev(async () => { const o = {}; for (const nest of [false, true]) for (const feather of [0, 24]) for (const [x, y] of [[60, 180], [580, 60], [320, 300], [40, 330]]) { await T.fresh(); addClip(await T.add(await T.image('#c8a050', 'f', 640, 360)), 0); const z = addGen('censor', { mode: 'blur' }, null, 0); Object.assign(z.censor, { strength: 40, x, y, w: 240, h: 160, feather }); afterEdit(); if (nest) { S.sel = new Set(S.project.clips.map(c => c.id)); makeCompound('中'); } const d = (await T.still(1)).getContext('2d').getImageData(0, 0, 640, 360).data; let m = 0; for (let i = 0; i < d.length; i += 4) m = Math.max(m, Math.abs(d[i] - 200), Math.abs(d[i + 1] - 160), Math.abs(d[i + 2] - 80)); o[[nest, feather, x, y].join()] = m; } return o; });
+      R.is('1 色の絵は、画面の端でぼかしても 1 色のまま（暗く抜けない）' + w, Object.values(flat).every(v => v <= 2), flat);
+    }
+    const p = await ready(open), o = await p.ev(async () => { await T.fresh(); const d = JSON.parse(projectJson()), o = { made: d.censorSolid }; delete d.censorSolid; await openProjectFile(new File([JSON.stringify({ app: 'moviedit', format: 1, project: d })], 'a.moviedit.json')); o.old = 'censorSolid' in PROJ; o.hold = PROJ.censorHold; return o; });
+    R.eq('印は新しい作品だけに付き、前の印だけの作品には付かない', o, { made: true, old: false, hold: true });
+  },
 };
