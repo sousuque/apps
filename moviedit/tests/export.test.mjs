@@ -17,6 +17,11 @@ export default {
     await p.ev(() => { Object.assign(EX, { kind: 'video' }); });
   },
 
+  async 遅れて届く調べの結果(R, open) { // 形式を調べ終わる前に種類を切り替えても、前の結果で書き換えない
+    const p = await ready(open); await p.ev(setup); const r = await p.ev(async () => {
+      const keep = MB, slow = { ...MB }; Object.setPrototypeOf(slow, Object.getPrototypeOf(MB)); slow.canEncodeVideo = async (...a) => { await __wait(400); return false; }; MB = slow; EX.kind = 'video'; showExport(); await __wait(50); $('[data-exkind="gif"]').click(); await __wait(900); const o = [$('#exFmt').textContent, $('#exGo').disabled]; MB = keep; dlg.close(); EX.kind = 'video'; return o;
+    }); R.is('GIF の欄は、そのまま', r[0].startsWith('GIF') && r[1] === false, r);
+  },
   async 画像(R, open) {
     const p = await ready(open); await p.ev(setup); await p.ev(() => { seekTo(1); showExport(); }); await p.click('[data-exkind="image"]'); R.near('再生ヘッドのコマから始まる', await p.ev(() => EX.img.t), 1, .001);
     await p.ev(() => { const s = $('#exImgS'); s.value = 'yt'; s.onchange(); }); await p.ev(() => __wait(400)); await p.shot('thumb'); await p.click('#exGo'); await p.until(() => __made.length);

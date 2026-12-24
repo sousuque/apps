@@ -6422,19 +6422,18 @@ function renderExportDialog() {
   $('#exName', dlg).oninput = e => { EX.name = e.target.value; };
   $('#exGo', dlg).onclick = () => startExport();
   if (isVideo) {
-    const key = `${EX.codec}:${st.w}x${st.h}@${st.bitrate}`;
+    const key = `${EX.codec}:${st.w}x${st.h}@${st.bitrate}`, s = $('#exCodec', dlg), el = $('#exFmt', dlg); // 調べている間に画面が描き直されたら、結果は使わない
     // 使えないコーデックは、理由を出して選べないようにする
     Promise.all(['hevc', 'av1'].map(async k => [k, !!await detectFormat(st.w, st.h, st.bitrate, k)])).then(l => {
-      const s = $('#exCodec', dlg), no = l.filter(x => !x[1]).map(x => x[0]), h = $('#exCodecNo', dlg);
-      if (!s) return;
+      const no = l.filter(x => !x[1]).map(x => x[0]), h = $('#exCodecNo', dlg);
+      if (!s?.isConnected) return;
       for (const o of s.options) if (no.includes(o.value)) { o.disabled = true; if (!o.text.includes('使えません')) o.text = `${CODECS[o.value][0]}（この環境では使えません）`; }
       h.hidden = !no.length; h.textContent = no.length ? `${no.map(k => CODECS[k][0]).join('と')} は、このブラウザと機器では ${st.w}×${st.h} を書き出せません。H.265 は、対応した GPU と OS が要ります（大きさを変えると使えることもあります）。` : '';
       if (no.includes(EX.codec)) { EX.codec = 'avc'; re(); }
     });
     detectFormat(st.w, st.h, st.bitrate, EX.codec).then(fi => {
+      if (!el?.isConnected) return;
       formatInfo = fi; formatInfo && (formatInfo.key = key);
-      const el = $('#exFmt', dlg);
-      if (!el) return;
       if (!fi) { el.innerHTML = '<span style="color:var(--warn)">この環境では動画を書き出せません（この解像度・画質に対応したエンコーダーがありません）</span>'; $('#exGo', dlg).disabled = true; }
       else el.innerHTML = fi.label + (fi.fallback ? `<br><span class="hint">このブラウザは H.264 と AAC の組み合わせを書き出せないため、${fi.container === 'mov' ? 'MOV' : 'WebM'} で書き出します</span>` : '') + (fi.container === 'webm' && /track|both/.test(EX.subs) && subTr.length ? '<br><span class="hint" style="color:var(--warn)">WebM には、切り替えられる字幕を入れられません。焼き込むか、「字幕を書き出し（SRT / VTT）」をお使いください</span>' : '');
     });
