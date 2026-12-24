@@ -1778,6 +1778,12 @@ function toggleLink() {
   const lid = uid();
   edit('リンク', () => { for (const c of list) c.linkId = lid; });
 }
+// 使う素材の時刻が d 秒ずれたとき、キーフレームと速度ランプの点も、画面の同じ位置に残るように動かす
+function shiftSrc(c, d) {
+  if (!d) return;
+  for (const ks of [...Object.values(c.keyframes || {}), c.duck?.kf || []]) for (const k of ks) k.s += d;
+  if (hasRamp(c)) c.ramp = c.ramp.map(p => ({ ...p, s: p.s + d }));
+}
 function replaceClip(c, mediaId) {
   if (!isMedia(c)) { toast('テキスト・字幕・図形は素材と差し替えできません'); return; }
   const m = mediaById(mediaId), rt = mediaRt.get(mediaId);
@@ -1794,7 +1800,7 @@ function replaceClip(c, mediaId) {
       const max = isAudioClip(x) ? (mediaRt.get(mm.id)?.abuf?.duration || mm.duration) : (mm.type === 'image' ? Infinity : mm.duration);
       if (max < span) { x.in = 0; x.out = max; }
       else { x.in = clamp(x.in, 0, max - span); x.out = x.in + span; }
-      if (hasRamp(x) && x.in !== in0) x.ramp = x.ramp.map(p => ({ ...p, s: p.s + x.in - in0 })); // 速さの変わり方は、画面の同じ位置に残す
+      shiftSrc(x, x.in - in0);
       dropVideo(x.id);
     };
     fit(c, m);
@@ -2634,10 +2640,18 @@ async function gather(plan, get, stop) {
   }
   return imgs;
 }
+/* ぼかしや影の大きさは、描く画素の数で決まる（拡大・縮小の影響を受けない）。プレビュー画質や書き出しの大きさが変わっても同じ強さに見えるように、
+   「いま描いている画素 ÷ プロジェクトと同じ大きさ・画質フルで描くときの画素」を掛ける。いちばん外で描き始めるときに決め、複合クリップの中でも同じ値を使う */
+let pxK = 0;
+const inPx = v => v * (pxK || 1);
+function withPx(k, fn) { if (pxK) return fn(); pxK = k; try { return fn(); } finally { pxK = 0; } }
 // 集めたコマで描く。当たり判定の枠を返す
 function paintPlan(x, plan, imgs) {
-  const own = new Map(plan.items.map(i => [i.c.id, i.sub ? paintNest(i, imgs, nestScale(x, i)) : imgs.get(i.key) || null])); // 複合クリップは、外を描き始める前に描いておく（下書き用のキャンバスを共有しているため）
-  return drawLayers(x, plan.t, plan.L, c => own.get(c.id) || null);
+  const g = x.getTransform();
+  return withPx(Math.hypot(g.a, g.b), () => {
+    const own = new Map(plan.items.map(i => [i.c.id, i.sub ? paintNest(i, imgs, nestScale(x, i)) : imgs.get(i.key) || null])); // 複合クリップは、外を描き始める前に描いておく（下書き用のキャンバスを共有しているため）
+    return drawLayers(x, plan.t, plan.L, c => own.get(c.id) || null);
+  });
 }
 const nestCv = new Map(); // key → 複合クリップの絵（透明な地に描く）
 let nestDepth = 0;
@@ -2652,7 +2666,7 @@ function paintNest(i, imgs, k) {
   g.clearRect(0, 0, w, h);
   g.setTransform(w / i.m.width, 0, 0, h / i.m.height, 0, 0);
   nestDepth++;
-  try { inSeq(i.m.id, () => paintPlan(g, i.sub, imgs)); } finally { nestDepth--; }
+  try { withPx(k, () => inSeq(i.m.id, () => paintPlan(g, i.sub, imgs))); } finally { nestDepth--; }
   if (!nestDepth) for (const key of nestCv.keys()) { if (nestCv.size <= 12) break; nestCv.delete(key); } // 古いものから捨てる
   return cvs;
 }
@@ -3457,7 +3471,7 @@ function paintText(x, st, L, cx, cy) {
     for (const r of line.runs) {
       x.font = L.font(r.b, r.i);
       x.save();
-      if (useSh) { x.shadowColor = hexA(sh.color || '#000000', sh.opacity / 100); x.shadowBlur = sh.blur || 0; x.shadowOffsetX = x.shadowOffsetY = (sh.dist || 0) * Math.SQRT1_2; }
+      if (useSh) { x.shadowColor = hexA(sh.color || '#000000', sh.opacity / 100); x.shadowBlur = inPx(sh.blur || 0); x.shadowOffsetX = x.shadowOffsetY = inPx((sh.dist || 0) * Math.SQRT1_2); }
       if (st.stroke?.width > 0) {
         x.lineJoin = 'round'; x.miterLimit = 2; x.lineWidth = st.stroke.width * 2; x.strokeStyle = st.stroke.color;
         x.strokeText(r.t, rx, y);
@@ -3954,8 +3968,10 @@ function bindGen(c, list = [c]) {
 let pvBoxes = [];
 const pvSel = $('#pvSel');
 function pvScale() { const r = cv.getBoundingClientRect(); return { r, k: r.width / S.project.settings.width }; }
+// プレビューで枠とつまみを出すクリップ。1 つだけ選んでいるか、リンクした映像と音声の 1 組を選んでいるとき（組なら映像のほう）
+const pvClip = () => { const l = inspClips(); return l.length === 1 ? l[0] : null; };
 function updateSelOverlay() {
-  const one = S.sel.size === 1 ? clipById([...S.sel][0]) : null;
+  const one = pvClip();
   const b = one && pvBoxes.find(x => x.id === one.id);
   if (!b) { pvSel.style.display = 'none'; return; }
   const { r, k } = pvScale(), sr = $('#pvStage').getBoundingClientRect();
@@ -3971,7 +3987,7 @@ const pvPoint = e => { const { r, k } = pvScale(); return { px: (e.clientX - r.l
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0 || P.playing) return;
   const { px, py, k } = pvPoint(e);
-  const selId = S.sel.size === 1 ? [...S.sel][0] : null;
+  const selId = pvClip()?.id;
   const sb = selId && pvBoxes.find(b => b.id === selId);
   let c = null, mode = 'move', box = null;
   if (sb && cornerAt(sb, px, py, k)) { c = clipById(selId); mode = 'resize'; box = sb; }
@@ -3980,7 +3996,7 @@ cv.addEventListener('pointerdown', e => {
     c = box && clipById(box.id);
   }
   if (!c) return;
-  if (!S.sel.has(c.id) || S.sel.size !== 1) selectClip(c, { altKey: true, shiftKey: false });
+  if (c.id !== selId) selectClip(c, { altKey: true, shiftKey: false });
   if (c.kind === 'subtitle' || isLocked(c.trackId)) return;
   ensureMotion(c);
   try { cv.setPointerCapture(e.pointerId); } catch { }
@@ -3997,7 +4013,7 @@ cv.addEventListener('pointermove', e => {
   const { px, py, k } = pvPoint(e);
   if (!pvDrag) {
     // 選択中の四隅にマウスがあれば、大きさを変えるカーソルに
-    const selId = S.sel.size === 1 ? [...S.sel][0] : null, sb = selId && pvBoxes.find(b => b.id === selId);
+    const selId = pvClip()?.id, sb = selId && pvBoxes.find(b => b.id === selId);
     cv.style.cursor = sb && cornerAt(sb, px, py, k) ? 'nwse-resize' : pvBoxes.some(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h && clipById(b.id)?.kind !== 'subtitle') ? 'move' : '';
     return;
   }
@@ -4230,7 +4246,7 @@ function filterCss(f) {
   if (f.grayscale) parts.push(`grayscale(${f.grayscale}%)`);
   if (f.sepia) parts.push(`sepia(${f.sepia}%)`);
   if (f.invert) parts.push(`invert(${f.invert}%)`);
-  if (f.blur) parts.push(`blur(${f.blur * hk()}px)`);
+  if (f.blur) parts.push(`blur(${inPx(f.blur * hk())}px)`);
   return parts.join(' ') || 'none';
 }
 function drawMedia(x, c, t, src) {
@@ -4256,7 +4272,7 @@ function drawMedia(x, c, t, src) {
     const bf = c.blurFill || { blur: 40, darken: 30 }, kb = Math.max(W / sw0, H / sh0);
     x.save();
     x.globalAlpha *= T.opacity / 100;
-    x.filter = `blur(${bf.blur * hk()}px) brightness(${100 - bf.darken}%)`;
+    x.filter = `blur(${inPx(bf.blur * hk())}px) brightness(${100 - bf.darken}%)`;
     x.drawImage(src, (W - sw0 * kb) / 2 - 20, (H - sh0 * kb) / 2 - 20, sw0 * kb + 40, sh0 * kb + 40);
     x.restore();
   }
@@ -5144,12 +5160,68 @@ function exportSettings() {
   return { w, h, f, bitrate, a, b, hasIO, aspectDiff, sizeMB, preset: pr };
 }
 
+/* H.264 は縦と横を 16 の倍数に切り上げて符号化する。余りの所に色が入らないと、となりの行と列が緑ににじむので、
+   16 の倍数の大きさで描いて端の画素を余りまで伸ばし、「見せる大きさ」を動画の情報（SPS）に書く */
+const by16 = v => Math.ceil(v / 16) * 16;
+function cropSps(nal, w, h) { // nal は SPS（種類の 1 バイトを含む）。w・h は見せる大きさ
+  const d = []; // 途中に挟まれた 0x03 を外す
+  for (let i = 1, z = 0; i < nal.length; i++) { if (z >= 2 && nal[i] === 3) { z = 0; continue; } z = nal[i] ? 0 : z + 1; d.push(nal[i]); }
+  let p = 0;
+  const out = [], bit = () => d[p >> 3] >> (7 - (p++ & 7)) & 1, copy = n => { let v = 0; while (n--) { const b = bit(); out.push(b); v = v * 2 + b; } return v; };
+  const ue = put => { let z = 0, v = 0; while (!bit()) if (++z > 31) throw new Error('SPS'); for (let i = 0; i < z; i++) v = v * 2 + bit(); v += 2 ** z - 1; if (put) wue(v); return v; };
+  const wue = v => { const s = (v + 1).toString(2); for (let i = 1; i < s.length; i++) out.push(0); for (const c of s) out.push(+c); };
+  const profile = copy(8); copy(16); ue(true);
+  let chroma = 1;
+  if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(profile)) {
+    chroma = ue(true); if (chroma === 3) copy(1);
+    ue(true); ue(true); copy(1);
+    if (copy(1)) for (let i = 0; i < (chroma === 3 ? 12 : 8); i++) if (copy(1)) { let last = 8, next = 8; for (let j = 0; j < (i < 6 ? 16 : 64); j++) { if (next) { const k = ue(true); next = (last + (k & 1 ? (k + 1) / 2 : -k / 2) + 256) % 256; } last = next || last; } }
+  }
+  ue(true);
+  const poc = ue(true);
+  if (poc === 0) ue(true); else if (poc === 1) { copy(1); ue(true); ue(true); for (let n = ue(true); n > 0; n--) ue(true); }
+  ue(true); copy(1);
+  const mw = (ue(true) + 1) * 16, units = ue(true) + 1, whole = copy(1), mh = units * 16 * (2 - whole);
+  if (!whole) copy(1);
+  copy(1);
+  if (bit()) for (let i = 0; i < 4; i++) ue(false); // 前の切り取り
+  const cx = chroma === 1 || chroma === 2 ? 2 : 1, cy = (chroma === 1 ? 2 : 1) * (2 - whole), r = (mw - w) / cx, b = (mh - h) / cy;
+  if (r < 0 || b < 0) throw new Error('SPS');
+  if (r || b) { out.push(1); for (const v of [0, r, 0, b]) wue(Math.floor(v)); } else out.push(0);
+  let end = d.length * 8 - 1; while (!(d[end >> 3] >> (7 - (end & 7)) & 1)) end--; // 終わりの印まで写す
+  while (p <= end) out.push(bit());
+  while (out.length & 7) out.push(0);
+  const res = [nal[0]];
+  for (let i = 0, z = 0; i < out.length; i += 8) { let v = 0; for (let k = 0; k < 8; k++) v = v * 2 + out[i + k]; if (z >= 2 && v <= 3) { res.push(3); z = 0; } z = v ? 0 : z + 1; res.push(v); }
+  return Uint8Array.from(res);
+}
+function cropAvcC(desc, w, h) {
+  const s = new Uint8Array(desc.buffer ?? desc, desc.byteOffset ?? 0, desc.byteLength), out = [...s.subarray(0, 6)];
+  let p = 6;
+  for (let n = s[5] & 31; n > 0; n--) { const len = s[p] << 8 | s[p + 1], a = cropSps(s.subarray(p + 2, p + 2 + len), w, h); out.push(a.length >> 8, a.length & 255, ...a); p += 2 + len; }
+  return Uint8Array.from([...out, ...s.subarray(p)]);
+}
+// 動画にする絵。at() で描き終えた絵を渡す
+function frameSource(w, h, codec, cfg) {
+  const pad = codec === 'avc', cw = pad ? by16(w) : w, ch = pad ? by16(h) : h, canvas = new OffscreenCanvas(cw, ch), x = canvas.getContext('2d'); // 透明を使わない指定（alpha: false）にすると、文字の縁に色が付き、画面と違う絵になる
+  const src = new MB.CanvasSource(canvas, { codec, latencyMode: 'quality', ...cfg, ...(cw > w || ch > h ? { onEncodedPacket: (_, meta) => { const d = meta?.decoderConfig; if (d?.description) Object.assign(d, { description: cropAvcC(d.description, w, h), codedWidth: w, codedHeight: h, displayAspectWidth: w, displayAspectHeight: h }); } } : {}) });
+  return { canvas, x, src, async add(t, d) {
+    if (cw > w || ch > h) {
+      x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.filter = 'none'; x.imageSmoothingEnabled = false;
+      if (cw > w) x.drawImage(canvas, w - 1, 0, 1, h, w, 0, cw - w, h);
+      if (ch > h) x.drawImage(canvas, 0, h - 1, cw, 1, 0, h, cw, ch - h);
+      x.restore();
+    }
+    await src.add(t, d);
+  } };
+}
+
 // 使える形式を調べる（MP4 が無理なら WebM）
 let formatInfo = null;
 async function detectFormat(w, h, bitrate) {
   await mbReady;
   if (!MB) return null;
-  const v = await MB.canEncodeVideo('avc', { width: w, height: h, bitrate });
+  const v = await MB.canEncodeVideo('avc', { width: by16(w), height: by16(h), bitrate });
   const a = await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: AUDIO_SR, bitrate: AUDIO_KBPS * 1000 });
   if (v && a) return { container: 'mp4', vcodec: 'avc', acodec: 'aac', label: 'MP4（H.264 + AAC）', ext: 'mp4', mime: 'video/mp4' };
   const v2 = await MB.canEncodeVideo('vp9', { width: w, height: h, bitrate });
@@ -5370,9 +5442,8 @@ async function runVideoExport(st, fi, name, writable, opt = {}) {
     const target = writable ? new MB.StreamTarget(writable, { chunked: true }) : new MB.BufferTarget();
     const format = fi.container === 'mp4' ? new MB.Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' }) : new MB.WebMOutputFormat();
     output = new MB.Output({ format, target });
-    const canvas = new OffscreenCanvas(w, h), x = canvas.getContext('2d', { alpha: false });
-    const vsrc = new MB.CanvasSource(canvas, { codec: fi.vcodec, bitrate, keyFrameInterval: 2, latencyMode: 'quality' });
-    output.addVideoTrack(vsrc, { frameRate: f });
+    const pic = frameSource(w, h, fi.vcodec, { bitrate, keyFrameInterval: 2 }), x = pic.x;
+    output.addVideoTrack(pic.src, { frameRate: f });
     const hasAudio = !opt.mute && S.project.clips.some(c => isAudioClip(c) && !c.disabled && !opt.skip?.has(c.mediaId) && mediaRt.get(c.mediaId)?.abuf && clipEnd(c) > a && c.start < b);
     let asrc = null;
     if (hasAudio) { asrc = new MB.AudioBufferSource({ codec: fi.acodec, bitrate: AUDIO_KBPS * 1000 }); output.addAudioTrack(asrc); }
@@ -5390,7 +5461,7 @@ async function runVideoExport(st, fi, name, writable, opt = {}) {
       if (EXJ.cancel) throw new Error('canceled');
       const t = a + i / f;
       await renderExportFrame(x, w, h, t, opt.sink ? 'contain' : EX.fit, readers);
-      await vsrc.add(i / f, 1 / f);
+      await pic.add(i / f, 1 / f);
       await pushAudio(Math.min(b, t + 2)); // 音声は映像より少し先まで用意
       updateProgress(i + 1, n, t0);
     }
@@ -5552,10 +5623,9 @@ async function reverseClips() {
   const list = editable([...new Set(selClips().flatMap(c => [c, ...partners(c)]))]).filter(c => isMedia(c) && mediaById(c.mediaId)?.type !== 'image');
   if (!list.length) { toast('動画か音声のクリップを選んでください'); return; }
   const shift = (x, m, a, b) => { // 素材の時刻が変わるので、キーフレームも同じ画面上の位置になるように動かす
-    const d = a - x.in, was = mediaById(x.mediaId)?.name;
+    const was = mediaById(x.mediaId)?.name;
+    shiftSrc(x, a - x.in);
     x.mediaId = m.id; x.in = a; x.out = b;
-    for (const k in x.keyframes || {}) for (const p of x.keyframes[k]) p.s += d;
-    if (hasRamp(x)) x.ramp = x.ramp.map(p => ({ ...p, s: p.s + d }));
     if (!x.name || x.name === was) x.name = m.seq ? '' : m.name;
     dropVideo(x.id);
   };
@@ -5612,9 +5682,9 @@ async function makeReversed(m, a, b) {
   if (!fi) { await mbReady; if (MB && await MB.canEncodeVideo('vp9', { width: w, height: h, bitrate })) fi = { container: 'webm', vcodec: 'vp9', acodec: 'opus', ext: 'webm', mime: 'video/webm' }; }
   if (!fi) throw new Error('この環境では動画を作れません');
   const out = new MB.Output({ format: fi.container === 'mp4' ? new MB.Mp4OutputFormat({ fastStart: 'in-memory' }) : new MB.WebMOutputFormat(), target: new MB.BufferTarget() });
-  const cvs = new OffscreenCanvas(w, h), x = cvs.getContext('2d'), vs = new MB.CanvasSource(cvs, { codec: fi.vcodec, bitrate, keyFrameInterval: 1, latencyMode: 'quality', ...(rt.alpha ? { alpha: 'keep' } : {}) });
+  const pic = frameSource(w, h, fi.vcodec, { bitrate, keyFrameInterval: 1, ...(rt.alpha ? { alpha: 'keep' } : {}) }), x = pic.x;
   try {
-    out.addVideoTrack(vs, { frameRate: f });
+    out.addVideoTrack(pic.src, { frameRate: f });
     const au = m.hasAudio ? await revAudio() : null, as = au && new MB.AudioBufferSource({ codec: fi.acodec, bitrate: AUDIO_KBPS * 1000 });
     if (as) out.addAudioTrack(as);
     await out.start();
@@ -5630,7 +5700,7 @@ async function makeReversed(m, a, b) {
         if (EXJ.cancel) throw new Error('canceled');
         x.clearRect(0, 0, w, h);
         if (got[k]) x.drawImage(got[k], 0, 0, w, h);
-        await vs.add(i / f, 1 / f);
+        await pic.add(i / f, 1 / f);
         await sound(i / f + 2);
         updateProgress(i + 1, n, t0);
       }
@@ -7978,7 +8048,7 @@ function cleanProject(p) {
   if (p.luts !== undefined) { only(p, 'luts', l => str(l.id) && str(l.file)); for (const l of p.luts) { if (typeof l.name !== 'string') l.name = '写真の色'; if (l.link !== undefined && !isObj(l.link)) l.link = null; } }
   if (p.view !== undefined && !isObj(p.view)) delete p.view;
   if (typeof p.name !== 'string') p.name = '無題のプロジェクト';
-  if (Array.isArray(p.seqs)) for (const e of p.seqs) if (isObj(e)) { if (e.name !== undefined && typeof e.name !== 'string') delete e.name; if (e.mark !== undefined && !isObj(e.mark)) delete e.mark; if (e.data !== undefined && !isObj(e.data)) delete e.data; if (e.data) line(e.data); }
+  if (Array.isArray(p.seqs)) for (const e of p.seqs) if (isObj(e)) { if (e.name !== undefined && typeof e.name !== 'string') delete e.name; if (e.mark !== undefined && !isObj(e.mark)) delete e.mark; if (e.data !== undefined && !(isObj(e.data) && SEQ_EDIT.every(k => Array.isArray(e.data[k])))) delete e.data; if (e.data) line(e.data); } // 中身のないものは、読み込むときに外す
   line(p);
   return p;
 }
@@ -8309,7 +8379,7 @@ function swapMedia(old, m, rt, app) {
     for (const c of own) if (c.name === name) c.name = old.name;
     for (const c of own.filter(c => over.includes(c))) {
       const span = c.out - c.in;
-      if (c.in > old.duration - FR()) c.in = Math.max(0, old.duration - span);
+      if (c.in > old.duration - FR()) { const a = Math.max(0, old.duration - span); shiftSrc(c, a - c.in); c.in = a; }
       c.out = old.duration;
     }
     for (const c of up) {

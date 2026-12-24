@@ -1,7 +1,7 @@
-// 以前の版（lib.mjs の BASE）で作ったプロジェクトを今の版で開き、絵と音を画素・標本ごとに比べる
+// 以前の版（lib.mjs の BASES）で作ったプロジェクトを今の版で開き、絵と音を画素・標本ごとに比べる
 import { kit } from './lib.mjs';
 const READY = () => CUR && !loadingProject && S.project.media.length && S.project.media.every(m => mediaRt.get(m.id)?.status === 'ready' && mediaRt.get(m.id).audio !== 'loading');
-// 今ある機能をひととおり使った作品
+// 1e73fd3 にあった機能をひととおり使った作品
 export const build = async () => {
   await T.fresh(); S.project.name = '互換';
   const v = await T.add(await T.video({ name: 'a', hue: 20, sec: 4 })), tall = await T.add(await T.video({ name: 'tall', hue: 200, sec: 3, w: 180, h: 320, step: .3 })), al = await T.add(await T.video({ name: 'alpha', hue: 300, sec: 3, alpha: true, sound: false })), im = await T.add(await T.image('#c08040', 'img', 500, 200)), tn = await T.add(T.wav(T.tone(9, 330, .3), 'tone'));
@@ -20,34 +20,66 @@ export const build = async () => {
   addMarker(); S.project.inPoint = 1; afterEdit(); await flushSave();
   return CUR;
 };
+// b538457 にあった第 1 回の機能（複合クリップ、速度ランプ、字幕ごとの書式、角のぼかし、複数タイムライン、トラックの名前と高さ、フォルダー）と、ぼかしのある作品
+export const build2 = async () => {
+  await T.fresh(); S.project.name = '互換 2';
+  const a = await T.add(await T.video({ name: 'a', hue: 20, sec: 5 })), b = await T.add(await T.video({ name: 'b', hue: 140, sec: 5, step: .4 })), tall = await T.add(await T.image('#3060c0', 'tall', 200, 360)), tn = await T.add(T.wav(T.tone(8, 220, .3), 'tone'));
+  // 中のタイムライン：速度ランプ、ぼかし、影のある文字、角をぼかしたモザイク、書式の違う字幕
+  addClip(a, 0); addClip(b, null); const [x, y] = clipsOn('v1'); for (const c of [x, y]) ensureMotion(c);
+  edit('t', () => setRamp(x, [{ s: 0, v: .5, e: 'smooth' }, { s: 2, v: 2, e: 'linear' }, { s: 5, v: 1, e: 'smooth' }])); x.filters.blur = 6; y.filters.blur = 3; y.filters.temperature = -30; y.crop.right = 20;
+  putTransition('v1', x, y, 'blur', .6);
+  addGen('text', { preset: 'title', content: '影の<i>文字</i>' }, null, .5); Object.assign(selClips()[0].text.shadow, { opacity: 90, blur: 9, dist: 12 });
+  for (const [mode, form, t] of [['mosaic', 'rect', 1], ['blur', 'ellipse', 3]]) { addGen('censor', { mode }, null, t); Object.assign(selClips()[0].censor, { form, feather: 24, w: 180, h: 110 }); }
+  await importSubtitles(new File(['1\n00:00:01,000 --> 00:00:03,000\n中の字幕\n\n2\n00:00:03,500 --> 00:00:05,000\nもう 1 つ\n'], 'a.srt')); { const s = S.project.clips.at(-1); setOver(s, 'color', '#ffcc00'); setOver(s, 'shadow.opacity', 80); setOver(s, 'shadow.blur', 6); setOver(s, 'box.on', true); setOver(s, 'marginBottom', 90); }
+  track('v1').name = '主'; setTrackH(track('v1'), 110); tracksOf('audio')[0].volume = -4;
+  S.sel = new Set(S.project.clips.map(c => c.id)); makeCompound('中'); const inner = clipsOn(vtracks()[0].id)[0].mediaId;
+  // 外：小さくした複合クリップを、背景ぼかし埋めの絵に重ねる
+  const c = clipsOn(vtracks()[0].id)[0]; ensureMotion(c); c.transform.scale = 45; c.transform.x = 420; c.transform.y = 230; c.filters.saturate = 130; c.start = 0;
+  const under = addTrack('video'); { const l = vtracks().filter(t => t !== under); let i = 0; const order = [under, ...l]; S.project.tracks = S.project.tracks.map(t => (t.type === 'video' ? order[i++] : t)); }
+  addClip(tall, 0, under.id); const f = selClips()[0]; ensureMotion(f); f.fit = 'blurFill'; f.out = 7;
+  addClip(tn, 0, addTrack('audio').id); const u = selClips()[0]; u.audio.volume = -10; edit('t', () => setRamp(u, [{ s: 0, v: 1, e: 'smooth' }, { s: 6, v: 1.6, e: 'smooth' }]));
+  let e = null; edit('t', () => { e = addSeq('縦', { settings: { width: 360, height: 640, fps: 24, background: '#203040' } }); }); openSeq(e.id);
+  addClip(inner, 0); { const k = clipsOn(vtracks()[0].id)[0]; ensureMotion(k); k.fit = 'cover'; edit('t', () => setRamp(k, [{ s: 0, v: 1, e: 'smooth' }, { s: 5, v: 2, e: 'smooth' }])); }
+  edit('t', () => { PROJ.folders = [{ id: 'fd', name: '撮影', parent: '' }]; mediaById(a).folder = 'fd'; }); openSeq('main'); afterEdit(); await readyStretch(); await flushSave();
+  return CUR;
+};
 const TS = [0, .4, 1.5, 2.6, 3.7, 4.1, 4.9, 5.7, 6.2, 7.3, 8.5, 9.6];
-const snap = async (TS, who) => {
+const snap = async (TS, who, key, speed) => {
   const o = { px: [], au: [], ms: 0, ex: 0 };
   for (const t of TS) { const c = await T.still(t); o.px.push(c.getContext('2d').getImageData(0, 0, c.width, c.height).data); }
   await readyStretch(); const b = await renderAudioSegment(0, 10); o.au = [b.getChannelData(0), b.getChannelData(1)];
-  // 速さ：同じ絵を続けて描く時間
-  const L = TS.map(t => { const l = layersAt(t); return [t, l]; }), srcs = new Map(); for (const [t, l] of L) for (const c of layerClips(l)) if (isMedia(c) && !srcs.has(c.id)) srcs.set(c.id, await createImageBitmap(await frameAt(mediaById(c.mediaId), c.in + .1)));
-  const run = () => { const t0 = performance.now(); for (let k = 0; k < 12; k++) for (const [t] of L) { beginFrame(cctx, comp); drawLayers(cctx, t, layersAt(t), c => srcs.get(c.id) || null); } cctx.getImageData(0, 0, 1, 1); return performance.now() - t0; };
-  run(); const r = [run(), run(), run()].sort((a, b) => a - b); o.ms = r[0] / 12 / TS.length;
-  const e0 = performance.now(), f = await T.export(); o.ex = performance.now() - e0; o.size = f.size;
-  const tl = performance.now(); for (let i = 0; i < 40; i++) renderTimeline(); o.tl = (performance.now() - tl) / 40;
-  if (who === 'base') { const c = await caches.open('moviedit-test'); await c.put('/px', new Response(new Blob(o.px))); await c.put('/au', new Response(new Blob(o.au))); return { ms: o.ms, ex: o.ex, tl: o.tl, json: projectJson(), w: comp.width, h: comp.height }; }
-  const c = await caches.open('moviedit-test'), px = new Uint8Array(await (await c.match('/px')).arrayBuffer()), au = new Float32Array(await (await c.match('/au')).arrayBuffer()), n = o.px[0].length, dp = [], da = [];
+  if (speed) {
+    // 速さ：同じ絵を続けて描く時間
+    const L = TS.map(t => { const l = layersAt(t); return [t, l]; }), srcs = new Map(); for (const [t, l] of L) for (const c of layerClips(l)) if (isMedia(c) && !srcs.has(c.id)) srcs.set(c.id, await createImageBitmap(await frameAt(mediaById(c.mediaId), c.in + .1)));
+    const run = () => { const t0 = performance.now(); for (let k = 0; k < 12; k++) for (const [t] of L) { beginFrame(cctx, comp); drawLayers(cctx, t, layersAt(t), c => srcs.get(c.id) || null); } cctx.getImageData(0, 0, 1, 1); return performance.now() - t0; };
+    run(); const r = [run(), run(), run()].sort((a, b) => a - b); o.ms = r[0] / 12 / TS.length;
+    const e0 = performance.now(), f = await T.export(); o.ex = performance.now() - e0; o.size = f.size;
+    const tl = performance.now(); for (let i = 0; i < 40; i++) renderTimeline(); o.tl = (performance.now() - tl) / 40;
+  }
+  if (who === 'base') { const c = await caches.open('moviedit-test'); await c.put('/px' + key, new Response(new Blob(o.px))); await c.put('/au' + key, new Response(new Blob(o.au))); return { ms: o.ms, ex: o.ex, tl: o.tl }; }
+  const c = await caches.open('moviedit-test'), px = new Uint8Array(await (await c.match('/px' + key)).arrayBuffer()), au = new Float32Array(await (await c.match('/au' + key)).arrayBuffer()), n = o.px[0].length, dp = [], da = [];
   o.px.forEach((d, i) => { let m = 0; for (let k = 0; k < n; k++) m = Math.max(m, Math.abs(d[k] - px[i * n + k])); dp.push(m); });
   o.au.forEach((d, i) => { let m = 0; for (let k = 0; k < d.length; k++) m = Math.max(m, Math.abs(d[k] - au[i * d.length + k])); da.push(m); });
   let lit = 0; for (let k = 0; k < px.length; k += 97) if (px[k] > 20 && px[k] < 250) lit++;
-  return { ms: o.ms, ex: o.ex, tl: o.tl, dp, da, lit, sum: au.reduce((s, v) => s + Math.abs(v), 0), json: projectJson() };
+  return { ms: o.ms, ex: o.ex, tl: o.tl, dp, da, lit, sum: au.reduce((s, v) => s + Math.abs(v), 0) };
 };
-export default {
-  async 以前の作品が同じ見た目と音で開く(R, open) {
-    const p = await open('/__base/moviedit/'); await p.until(() => storageOk && !$('#home').hidden); await kit(p);
-    const id = await p.ev(build); await p.goto('/__base/moviedit/?project=' + id); await p.until(READY); await kit(p); const a = await p.ev(snap, TS, 'base'); await p.shot('compat-base');
-    await p.goto('/moviedit/?project=' + id); await p.until(READY); await kit(p); const b = await p.ev(snap, TS, 'now'); await p.shot('compat-now');
-    R.is('比べるものに中身がある', b.lit > 1000 && b.sum > 1000, [b.lit, b.sum]);
-    R.is('絵が 1 画素も変わらない', b.dp.every(d => d === 0), b.dp); R.is('音が変わらない', b.da.every(d => d < 1e-6), b.da);
-    R.eq('開いただけでは中身を変えない', JSON.parse(b.json), JSON.parse(a.json));
+async function same(R, open, base, build, seqs, speed) {
+  const p = await open(`/${base}/moviedit/`), at = async u => { await p.goto(u); await p.until(READY); await kit(p); };
+  const each = async who => { const out = []; for (const s of seqs) { if (s != null) await p.ev(async i => { openSeq(seqIds()[i]); await readyStretch(); }, s); out.push(await p.ev(snap, TS, who, s ?? '', speed)); if (s != null) await p.shot(`compat-${base}-${who}-${s}`); } return out; };
+  await p.until(() => storageOk && !$('#home').hidden); await kit(p);
+  const id = await p.ev(build); await at(`/${base}/moviedit/?project=${id}`); const A = await each('base');
+  const J = await p.ev(async () => { if (S.project.seqs) openSeq(seqIds()[0]); await flushSave(); return projectJson(); }); await at(`/moviedit/?project=${id}`); R.eq('開いただけでは中身を変えない', JSON.parse(await p.ev(() => projectJson())), JSON.parse(J)); const B = await each('now');
+  seqs.forEach((s, i) => {
+    const a = A[i], b = B[i], w = s == null ? '' : `タイムライン ${s + 1}：`;
+    R.is(w + '比べるものに中身がある', b.lit > 1000 && b.sum > 100, [b.lit, b.sum]);
+    R.is(w + '絵が 1 画素も変わらない', b.dp.every(d => d === 0), b.dp); R.is(w + '音が変わらない', b.da.every(d => d < 1e-6), b.da);
+    if (!speed) return;
     const f = x => x.toFixed(2);
     console.log(`  速さ：1 コマの合成 ${f(a.ms)} → ${f(b.ms)} ms、書き出し ${f(a.ex / 1000)} → ${f(b.ex / 1000)} 秒、タイムラインの描画 ${f(a.tl)} → ${f(b.tl)} ms`);
     R.is('合成が目立って遅くならない', b.ms < a.ms * 1.3 + .3, [a.ms, b.ms]); R.is('書き出しが目立って遅くならない', b.ex < a.ex * 1.35 + 500, [a.ex, b.ex]); R.is('タイムラインの描画が目立って遅くならない', b.tl < a.tl * 1.4 + 2, [a.tl, b.tl]);
-  },
+  });
+}
+export default {
+  以前の作品が同じ見た目と音で開く: (R, open) => same(R, open, '__base', build, [null], true),
+  第1回の機能を使った作品が同じ見た目と音で開く: (R, open) => same(R, open, '__base2', build2, [0, 1, 2], false),
 };

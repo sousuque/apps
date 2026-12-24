@@ -2,6 +2,41 @@
 import { kit, ready, spot } from './lib.mjs';
 
 export default {
+  async 差し替えとキーフレーム(R, open) {
+    const p = await ready(open);
+    // 素材の 2〜4 秒を使うクリップに、頭から 0.5 秒と 1.5 秒の所へキーフレームを打つ
+    await p.ev(async () => {
+      await T.fresh(); window.MA = await T.add(await T.video({ name: 'a', sec: 5 })); window.MB1 = await T.add(await T.video({ name: 'b', sec: 3, hue: 120 })); window.MC = await T.add(await T.video({ name: 'c', sec: 1, hue: 240 })); window.MD = await T.add(await T.video({ name: 'd', sec: 8 }));
+      T.reset = () => { edit('t', () => { S.project.clips = []; }); addClip(MA, 0); edit('t', () => { for (const c of S.project.clips) { c.in = 2; c.out = 4; c.start = 1; } const v = ensureMotion(clipsOn('v1')[0]), a = clipsOn('a1')[0]; v.keyframes['transform.x'] = [{ s: 2.5, v: 100, ease: 'linear' }, { s: 3.5, v: 500, ease: 'hold' }]; a.keyframes = { 'audio.volume': [{ s: 2.5, v: -20, ease: 'linear' }, { s: 3.5, v: 0, ease: 'linear' }] }; a.duck = { volume: 0, kf: [{ s: 3, v: -3, ease: 'linear' }], db: 12 }; }); };
+      T.at4 = () => { const v = clipsOn('v1')[0], a = clipsOn('a1')[0], r = c => (c.keyframes['transform.x'] || c.keyframes['audio.volume']).map(k => +(localOf(c, k.s) - c.start).toFixed(4)); return { in: v.in, out: v.out, v: r(v), a: a ? r(a) : null, d: a?.duck ? +(a.duck.kf[0].s - a.in).toFixed(4) : null, x: +kfVal(v, 'transform.x', v.start + 1, 0).toFixed(2) }; }; T.reset();
+    });
+    R.eq('差し替える前', await p.ev(() => T.at4()), { in: 2, out: 4, v: [.5, 1.5], a: [.5, 1.5], d: 1, x: 300 });
+    const swap = id => p.ev(k => { T.reset(); replaceClip(clipsOn('v1')[0], window[{ A: 'MA', B: 'MB1', C: 'MC', D: 'MD' }[k]]); return T.at4(); }, id);
+    R.eq('短い素材でイン点が動いても、キーフレームは同じ位置', await swap('B'), { in: 1, out: 3, v: [.5, 1.5], a: [.5, 1.5], d: 1, x: 300 });
+    R.eq('もっと短くて縮むときも、頭からの位置は同じ', await swap('C'), { in: 0, out: 1, v: [.5, 1.5], a: [.5, 1.5], d: 1, x: 300 });
+    R.eq('イン点が動かなければ、そのまま', await swap('D'), { in: 2, out: 4, v: [.5, 1.5], a: [.5, 1.5], d: 1, x: 300 });
+    R.eq('取り消すと元に戻る', await p.ev(() => { T.reset(); const s = JSON.stringify(S.project.clips); replaceClip(clipsOn('v1')[0], MB1); undo(); return JSON.stringify(S.project.clips) === s; }), true);
+  },
+
+  async 組を選んだときのプレビューの枠(R, open) {
+    const p = await ready(open);
+    await p.ev(async () => { await T.fresh(); addClip(await T.add(await T.video({ name: 'a' })), 0); addGen('text', { preset: 'simple', content: 'A' }, null, 0); S.sel = new Set(); renderSelection(); zoomFit(); await T.still(1); });
+    const box = () => p.ev(() => { const s = pvSel, r = s.getBoundingClientRect(), c = cv.getBoundingClientRect(); return s.style.display === 'none' ? null : [r.left - c.left, r.top - c.top, r.width / c.width, r.height / c.height].map(v => Math.round(v * 100) / 100); });
+    R.eq('何も選ばなければ出ない', await box(), null);
+    await p.click(...await spot(p, 'v1', 2)); R.eq('リンクした映像と音声の組が選ばれる', await p.ev(() => S.sel.size), 2);
+    await p.ev(() => T.still()); R.eq('映像の枠が出る', await box(), [0, 0, 1, 1]);
+    await p.shot('pair-frame');
+    // 右下の角をつまんで縮める
+    const c = await p.box('#pv'); await p.move(c.x + c.w - 2, c.y + c.h - 2); R.eq('角の上で、大きさを変えるカーソルになる', await p.ev(() => cv.style.cursor), 'nwse-resize');
+    await p.drag([c.x + c.w - 2, c.y + c.h - 2], [c.x + c.w * .75, c.y + c.h * .75]); await p.ev(() => T.still());
+    R.near('角のドラッグで、映像の大きさが変わる', await p.ev(() => clipsOn('v1')[0].transform.scale), 50, 2); R.eq('組の選択はそのまま', await p.ev(() => S.sel.size), 2); R.near('枠も合う', (await box()).slice(2), [.5, .5], .03);
+    await p.drag([c.x + c.w * .4, c.y + c.h * .4], [c.x + c.w * .5, c.y + c.h * .4]); R.near('中をドラッグすると動く', await p.ev(() => clipsOn('v1')[0].transform.x), 320 + 64, 6); R.eq('音声は変わらない', await p.ev(() => clipsOn('a1')[0].transform ?? null), null);
+    await p.key('Ctrl+Z'); await p.key('Ctrl+Z'); R.eq('取り消せる', await p.ev(() => clipsOn('v1')[0].transform.scale), 100);
+    // 音声だけ、映像 2 つでは出ない
+    await p.ev(() => { S.sel = new Set([clipsOn('a1')[0].id]); renderSelection(); }); R.eq('音声だけなら出ない', await box(), null);
+    await p.ev(() => { S.sel = new Set([clipsOn('v1')[0].id, S.project.clips.at(-1).id]); renderSelection(); }); R.eq('映像を 2 つ選ぶと出ない', await box(), null);
+  },
+
   async 編集(R, open) {
     const p = await ready(open);
     const [a, b] = await p.ev(async () => { await T.fresh(); const a = await T.add(await T.video({ name: 'a', hue: 0 })), b = await T.add(await T.video({ name: 'b', hue: 120 })); addClip(a, null); addClip(b, null); zoomFit(); return [a, b]; });

@@ -7,7 +7,8 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-export const BASE = '1e73fd3'; // 見た目と音を比べる相手（2026-12-24、第 1 回の機能を足す前の版）
+// 見た目と音を比べる相手。/__base/ が第 1 回の機能を足す前の版、/__base2/ が第 2 回の前の版（どちらも 2026-12-24）
+export const BASES = { __base: '1e73fd3', __base2: 'b538457' };
 const TMP = path.join(os.tmpdir(), 'moviedit-test'), MB = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs';
 export const OUT = path.join(TMP, 'out');
 fs.mkdirSync(OUT, { recursive: true });
@@ -19,7 +20,7 @@ async function library() {
   if (!fs.existsSync(f)) fs.writeFileSync(f, Buffer.from(await (await fetch(MB)).arrayBuffer()));
   return fs.readFileSync(f);
 }
-const git = p => execFileSync('git', ['show', `${BASE}:${p}`], { cwd: ROOT, maxBuffer: 1 << 28 });
+const git = (b, p) => execFileSync('git', ['show', `${BASES[b]}:${p}`], { cwd: ROOT, maxBuffer: 1 << 28 });
 // モジュールの中の変数に触れるように、配るときだけ window.__e を足す
 const hook = html => html.replace(MB, '/__lib.mjs').replace('window.moviedit = {', 'window.__e = s => eval(s);\nwindow.moviedit = {');
 
@@ -31,12 +32,12 @@ async function serve() {
     try {
       if (p === '/__lib.mjs') return send(lib, TYPES['.js']);
       if (p === '/blank') return send('<!DOCTYPE html><title>blank</title>', TYPES['.html']);
-      const base = p.startsWith('/__base/');
-      if (base) p = p.slice(7);
+      const base = p.match(/^\/(__base2?)\//)?.[1];
+      if (base) p = p.slice(base.length + 1);
       if (p.endsWith('/')) p += 'index.html';
       const f = path.join(ROOT, p);
       if (!f.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
-      let d = base ? git(p.slice(1)) : fs.readFileSync(f);
+      let d = base ? git(base, p.slice(1)) : fs.readFileSync(f);
       if (p === '/moviedit/index.html') d = hook(d.toString('utf8'));
       send(d, TYPES[path.extname(f)] || 'application/octet-stream');
     } catch { res.writeHead(404); res.end('not found'); }
