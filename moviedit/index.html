@@ -3926,9 +3926,9 @@ function showSubExport(tid = null) {
   let cur = tid && subs.find(t => t.id === tid) ? tid : subs[0].id;
   const render = () => {
     showDialog(`<h3>字幕を書き出し</h3>
-      <div class="field"><span>字幕トラック</span><div class="chips" style="padding-top:6px">${subs.map(t => `<button type="button" class="chip" data-st="${t.id}" aria-pressed="${t.id === cur}">${esc(trackName(t))}（${clipsOn(t.id).length} 件）</button>`).join('')}</div></div>
+      <div class="field"><span>字幕トラック</span><div class="chips" style="padding-top:6px">${subs.map(t => `<button type="button" class="chip" data-st="${esc(t.id)}" aria-pressed="${t.id === cur}">${esc(trackName(t))}（${clipsOn(t.id).length} 件）</button>`).join('')}</div></div>
       <div class="field"><span>形式</span><div class="chips" style="padding-top:6px"><button type="button" class="chip" data-sf="srt" aria-pressed="${subFmt === 'srt'}">SRT</button><button type="button" class="chip" data-sf="vtt" aria-pressed="${subFmt === 'vtt'}">WebVTT</button></div></div>
-      <p class="hint">文字コードは UTF-8 です。字幕は書き出す動画にも文字として描かれます。</p>
+      <p class="hint">文字コードは UTF-8 です。動画に焼き込むか、切り替えられる字幕として入れるかは、「書き出し」で選べます。</p>
       <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="button" id="subGo">書き出す</button></div>`);
     $$('[data-st]', dlg).forEach(b => b.onclick = () => { cur = b.dataset.st; render(); });
     $$('[data-sf]', dlg).forEach(b => b.onclick = () => { subFmt = b.dataset.sf; render(); });
@@ -5749,7 +5749,7 @@ const r0Safe = r => r.r0 - EPS;
 function layersAt(t) {
   const out = [];
   for (const tr of [...vtracks(), ...tracksOf('subtitle')]) {
-    if (tr.hidden) continue;
+    if (tr.hidden || (tr.type === 'subtitle' && EXJ?.noSubs && S.project === PROJ)) continue; // 字幕を焼き込まない書き出し（複合クリップの中の字幕は、絵の一部として残る）
     const x = tr.type === 'video' ? transAt(t, tr.id) : null;
     if (x) { out.push(x); continue; }
     const c = clipAt(t, tr.id);
@@ -6015,19 +6015,21 @@ const EXPORT_PRESETS = [
 ];
 const QUALITY_MBPS = { low: 2, std: 6, high: 12 }; // 1080p・30fps のときの目安（解像度と fps に合わせて増減）
 const AUDIO_SR = 48000, AUDIO_KBPS = 192;
-const EX = { preset: 'custom', res: 'project', fps: 'project', quality: 'high', mbps: 12, range: 'all', fit: 'contain', kind: 'video' };
+const EX = { preset: 'custom', res: 'project', fps: 'project', quality: 'high', mbps: 12, range: 'all', fit: 'contain', kind: 'video', codec: 'avc', subs: 'burn', subIds: null, gif: { w: 480, f: 12, loop: true, dither: true }, img: { type: 'jpeg', q: 90, size: 'project', t: 0 } }; // subs は字幕の入れ方（burn 焼き込む・track 切り替えられる字幕・both 両方・none 入れない）
+const CODECS = { avc: ['H.264', 'どの機器でも再生できる', 1], hevc: ['H.265（HEVC）', '同じ画質で小さい', .65], av1: ['AV1', '同じ画質でさらに小さいが、書き出しは遅い', .55] };
 let EXJ = null; // 実行中の書き出し { cancel }
 
 function exportSettings() {
   const { width: W, height: H, fps: F } = S.project.settings;
-  const pr = EXPORT_PRESETS.find(p => p.id === EX.preset);
+  const gif = EX.kind === 'gif', pr = gif ? null : EXPORT_PRESETS.find(p => p.id === EX.preset);
   let w, h, f, bitrate;
-  if (pr) { w = pr.w; h = pr.h; f = pr.fps || F; bitrate = pr.mbps * 1e6; }
+  if (gif) { const k = Math.min(1, EX.gif.w / W); w = Math.max(2, Math.round(W * k)); h = Math.max(2, Math.round(H * k)); f = EX.gif.f; bitrate = 0; }
+  else if (pr) { w = pr.w; h = pr.h; f = pr.fps || F; bitrate = pr.mbps * 1e6; }
   else {
     f = EX.fps === 'project' ? F : +EX.fps;
     if (EX.res === 'project') { w = W; h = H; }
     else { const short = +EX.res, k = short / Math.min(W, H); w = Math.round(W * k / 2) * 2; h = Math.round(H * k / 2) * 2; }
-    bitrate = EX.quality === 'custom' ? EX.mbps * 1e6 : QUALITY_MBPS[EX.quality] * 1e6 * (w * h * f) / (1920 * 1080 * 30);
+    bitrate = EX.quality === 'custom' ? EX.mbps * 1e6 : QUALITY_MBPS[EX.quality] * 1e6 * (w * h * f) / (1920 * 1080 * 30) * CODECS[EX.codec][2];
     bitrate = Math.max(5e5, Math.round(bitrate));
   }
   const { inPoint: ia, outPoint: ib } = S.project;
@@ -6038,17 +6040,31 @@ function exportSettings() {
   return { w, h, f, bitrate, a, b, hasIO, aspectDiff, sizeMB, preset: pr };
 }
 
-/* H.264 は縦と横を 16 の倍数に切り上げて符号化する。余りの所に色が入らないと、となりの行と列が緑ににじむので、
+/* H.264 と H.265 は、縦と横を 16 の倍数に切り上げて符号化する。余りの所に色が入らないと、となりの行と列が緑ににじむので、
    16 の倍数の大きさで描いて端の画素を余りまで伸ばし、「見せる大きさ」を動画の情報（SPS）に書く */
 const by16 = v => Math.ceil(v / 16) * 16;
-function cropSps(nal, w, h) { // nal は SPS（種類の 1 バイトを含む）。w・h は見せる大きさ
+// SPS を先頭から写しながら書き換える道具。head は、種類を表す先頭のバイト数
+function spsBits(nal, head) {
   const d = []; // 途中に挟まれた 0x03 を外す
-  for (let i = 1, z = 0; i < nal.length; i++) { if (z >= 2 && nal[i] === 3) { z = 0; continue; } z = nal[i] ? 0 : z + 1; d.push(nal[i]); }
+  for (let i = head, z = 0; i < nal.length; i++) { if (z >= 2 && nal[i] === 3) { z = 0; continue; } z = nal[i] ? 0 : z + 1; d.push(nal[i]); }
   let p = 0;
   const out = [], bit = () => d[p >> 3] >> (7 - (p++ & 7)) & 1, copy = n => { let v = 0; while (n--) { const b = bit(); out.push(b); v = v * 2 + b; } return v; };
   const ue = put => { let z = 0, v = 0; while (!bit()) if (++z > 31) throw new Error('SPS'); for (let i = 0; i < z; i++) v = v * 2 + bit(); v += 2 ** z - 1; if (put) wue(v); return v; };
   const wue = v => { const s = (v + 1).toString(2); for (let i = 1; i < s.length; i++) out.push(0); for (const c of s) out.push(+c); };
-  const profile = copy(8); copy(16); ue(true);
+  // 見せる範囲を書く。r・b は、右と下の余り（決まった単位の数）
+  const crop = (r, b) => { if (bit()) for (let i = 0; i < 4; i++) ue(false); if (r < 0 || b < 0) throw new Error('SPS'); if (r || b) { out.push(1); for (const v of [0, r, 0, b]) wue(Math.floor(v)); } else out.push(0); };
+  const done = () => { // 残りを、終わりの印まで写す
+    let end = d.length * 8 - 1; while (!(d[end >> 3] >> (7 - (end & 7)) & 1)) end--;
+    while (p <= end) out.push(bit());
+    while (out.length & 7) out.push(0);
+    const res = [...nal.subarray(0, head)];
+    for (let i = 0, z = 0; i < out.length; i += 8) { let v = 0; for (let k = 0; k < 8; k++) v = v * 2 + out[i + k]; if (z >= 2 && v <= 3) { res.push(3); z = 0; } z = v ? 0 : z + 1; res.push(v); }
+    return Uint8Array.from(res);
+  };
+  return { copy, ue, crop, done };
+}
+function cropSps(nal, w, h) { // H.264。w・h は見せる大きさ
+  const { copy, ue, crop, done } = spsBits(nal, 1), profile = copy(8); copy(16); ue(true);
   let chroma = 1;
   if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(profile)) {
     chroma = ue(true); if (chroma === 3) copy(1);
@@ -6062,16 +6078,25 @@ function cropSps(nal, w, h) { // nal は SPS（種類の 1 バイトを含む）
   const mw = (ue(true) + 1) * 16, units = ue(true) + 1, whole = copy(1), mh = units * 16 * (2 - whole);
   if (!whole) copy(1);
   copy(1);
-  if (bit()) for (let i = 0; i < 4; i++) ue(false); // 前の切り取り
-  const cx = chroma === 1 || chroma === 2 ? 2 : 1, cy = (chroma === 1 ? 2 : 1) * (2 - whole), r = (mw - w) / cx, b = (mh - h) / cy;
-  if (r < 0 || b < 0) throw new Error('SPS');
-  if (r || b) { out.push(1); for (const v of [0, r, 0, b]) wue(Math.floor(v)); } else out.push(0);
-  let end = d.length * 8 - 1; while (!(d[end >> 3] >> (7 - (end & 7)) & 1)) end--; // 終わりの印まで写す
-  while (p <= end) out.push(bit());
-  while (out.length & 7) out.push(0);
-  const res = [nal[0]];
-  for (let i = 0, z = 0; i < out.length; i += 8) { let v = 0; for (let k = 0; k < 8; k++) v = v * 2 + out[i + k]; if (z >= 2 && v <= 3) { res.push(3); z = 0; } z = v ? 0 : z + 1; res.push(v); }
-  return Uint8Array.from(res);
+  crop((mw - w) / (chroma === 1 || chroma === 2 ? 2 : 1), (mh - h) / ((chroma === 1 ? 2 : 1) * (2 - whole)));
+  return done();
+}
+function cropSpsHevc(nal, w, h) { // H.265
+  const { copy, ue, crop, done } = spsBits(nal, 2);
+  copy(4); const sub = copy(3); copy(1); copy(88); copy(8);
+  const has = Array.from({ length: sub }, () => [copy(1), copy(1)]);
+  if (sub) for (let i = sub; i < 8; i++) copy(2);
+  for (const [a, b] of has) { if (a) copy(88); if (b) copy(8); }
+  ue(true); const chroma = ue(true); if (chroma === 3) copy(1);
+  const mw = ue(true), mh = ue(true);
+  crop((mw - w) / (chroma === 1 || chroma === 2 ? 2 : 1), (mh - h) / (chroma === 1 ? 2 : 1));
+  return done();
+}
+function cropHvcC(desc, w, h) {
+  const s = new Uint8Array(desc.buffer ?? desc, desc.byteOffset ?? 0, desc.byteLength), out = [...s.subarray(0, 23)];
+  let p = 23;
+  for (let n = s[22]; n > 0; n--) { const type = s[p] & 63, m = s[p + 1] << 8 | s[p + 2]; out.push(s[p], s[p + 1], s[p + 2]); p += 3; for (let i = 0; i < m; i++) { const len = s[p] << 8 | s[p + 1], u = s.subarray(p + 2, p + 2 + len), a = type === 33 ? cropSpsHevc(u, w, h) : u; out.push(a.length >> 8, a.length & 255, ...a); p += 2 + len; } }
+  return Uint8Array.from([...out, ...s.subarray(p)]);
 }
 function cropAvcC(desc, w, h) {
   const s = new Uint8Array(desc.buffer ?? desc, desc.byteOffset ?? 0, desc.byteLength), out = [...s.subarray(0, 6)];
@@ -6080,9 +6105,9 @@ function cropAvcC(desc, w, h) {
   return Uint8Array.from([...out, ...s.subarray(p)]);
 }
 // 動画にする絵。at() で描き終えた絵を渡す
-function frameSource(w, h, codec, cfg) {
-  const pad = codec === 'avc', cw = pad ? by16(w) : w, ch = pad ? by16(h) : h, canvas = new OffscreenCanvas(cw, ch), x = canvas.getContext('2d'); // 透明を使わない指定（alpha: false）にすると、文字の縁に色が付き、画面と違う絵になる
-  const src = new MB.CanvasSource(canvas, { codec, latencyMode: 'quality', ...cfg, ...(cw > w || ch > h ? { onEncodedPacket: (_, meta) => { const d = meta?.decoderConfig; if (d?.description) Object.assign(d, { description: cropAvcC(d.description, w, h), codedWidth: w, codedHeight: h, displayAspectWidth: w, displayAspectHeight: h }); } } : {}) });
+function frameSource(w, h, codec, { pad: ok = true, ...cfg }) { // pad が false なら、余りを広げない（機器が、広げた大きさを扱えないとき）
+  const pad = ok && (codec === 'avc' || codec === 'hevc'), cw = pad ? by16(w) : w, ch = pad ? by16(h) : h, canvas = new OffscreenCanvas(cw, ch), x = canvas.getContext('2d'); // 透明を使わない指定（alpha: false）にすると、文字の縁に色が付き、画面と違う絵になる
+  const src = new MB.CanvasSource(canvas, { codec, latencyMode: 'quality', ...cfg, ...(cw > w || ch > h ? { onEncodedPacket: (_, meta) => { const d = meta?.decoderConfig; if (d?.description) Object.assign(d, { description: (codec === 'avc' ? cropAvcC : cropHvcC)(d.description, w, h), codedWidth: w, codedHeight: h, displayAspectWidth: w, displayAspectHeight: h }); } } : {}) });
   return { canvas, x, src, async add(t, d) {
     if (cw > w || ch > h) {
       x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.filter = 'none'; x.imageSmoothingEnabled = false;
@@ -6096,9 +6121,15 @@ function frameSource(w, h, codec, cfg) {
 
 // 使える形式を調べる（MP4 が無理なら WebM）
 let formatInfo = null;
-async function detectFormat(w, h, bitrate) {
+async function detectFormat(w, h, bitrate, codec = 'avc') {
   await mbReady;
   if (!MB) return null;
+  if (codec !== 'avc') { // H.265 と AV1 は、使えるかがブラウザと機器しだい
+    if (!await MB.canEncodeVideo(codec, { width: w, height: h, bitrate })) return null;
+    const aac = await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: AUDIO_SR, bitrate: AUDIO_KBPS * 1000 });
+    if (!aac && !await MB.canEncodeAudio('opus', { numberOfChannels: 2, sampleRate: AUDIO_SR })) return null;
+    return { container: 'mp4', vcodec: codec, acodec: aac ? 'aac' : 'opus', label: `MP4（${CODECS[codec][0]} + ${aac ? 'AAC' : 'Opus'}）`, ext: 'mp4', mime: 'video/mp4', pad: codec !== 'hevc' || await MB.canEncodeVideo(codec, { width: by16(w), height: by16(h), bitrate }) };
+  }
   const v = await MB.canEncodeVideo('avc', { width: by16(w), height: by16(h), bitrate });
   const a = await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: AUDIO_SR, bitrate: AUDIO_KBPS * 1000 });
   if (v && a) return { container: 'mp4', vcodec: 'avc', acodec: 'aac', label: 'MP4（H.264 + AAC）', ext: 'mp4', mime: 'video/mp4' };
@@ -6112,22 +6143,34 @@ function showExport() {
   if (EXJ) return;
   if (seqEnd() <= 0) { toast('タイムラインにクリップがありません'); return; }
   if (P.playing) pause();
+  EX.img.t = clamp(q(S.t), 0, Math.max(0, seqEnd() - 1 / fps()));
   const many = seqIds().length > 1, nameFor = S.project.name + '|' + (many ? curSeq() + seqName(curSeq()) : '');
   if (EX.name == null || EX.nameFor !== nameFor) { EX.name = (S.project.name || 'moviedit') + (many ? ` ${seqName(curSeq())}` : ''); EX.nameFor = nameFor; }
   renderExportDialog();
 }
 function renderExportDialog() {
-  const st = exportSettings(), pr = st.preset, isWav = EX.kind === 'wav';
+  const st = exportSettings(), pr = st.preset, isWav = EX.kind === 'wav', isGif = EX.kind === 'gif', isImg = EX.kind === 'image', isVideo = EX.kind === 'video';
+  const subTr = tracksOf('subtitle').filter(t => S.project.clips.some(c => c.trackId === t.id)), subOn = subTr.filter(t => !EX.subIds || EX.subIds.has(t.id));
+  const chips = (k, list, cur) => `<div class="chips" style="padding-top:6px">${list.map(([v, l]) => `<button type="button" class="chip" data-${k}="${v}" aria-pressed="${String(v) === String(cur)}">${l}</button>`).join('')}</div>`;
   const opt = (v, cur, label) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${label}</option>`;
-  const dur = Math.max(0, st.b - st.a);
+  const dur = Math.max(0, st.b - st.a), [iw, ih] = imgSize(), aspectDiff = isImg ? Math.abs(iw / ih - S.project.settings.width / S.project.settings.height) > .01 : isVideo && st.aspectDiff;
   const warn = [];
-  if (!isWav && pr?.maxSec && dur > pr.maxSec) warn.push(`${pr.name} は長さが ${Math.floor(pr.maxSec / 60)} 分 ${pr.maxSec % 60} 秒までです（今は ${fmtDur(dur)}）。`);
-  if (!isWav && pr?.maxMB && st.sizeMB > pr.maxMB) warn.push(`${pr.name} はファイルサイズが ${pr.maxMB} MB までです（見込み ${Math.round(st.sizeMB)} MB）。`);
+  if (isGif && dur * st.f * st.w * st.h > 1.2e8) warn.push('長いか大きいので、GIF のファイルがとても大きくなります。範囲を短くするか、幅とコマ数を減らしてください。');
+  if (isVideo && pr?.maxSec && dur > pr.maxSec) warn.push(`${pr.name} は長さが ${Math.floor(pr.maxSec / 60)} 分 ${pr.maxSec % 60} 秒までです（今は ${fmtDur(dur)}）。`);
+  if (isVideo && pr?.maxMB && st.sizeMB > pr.maxMB) warn.push(`${pr.name} はファイルサイズが ${pr.maxMB} MB までです（見込み ${Math.round(st.sizeMB)} MB）。`);
   const html = `<h3>書き出し</h3>${seqIds().length > 1 ? `<p class="hint">開いているタイムライン「${esc(seqName(curSeq()))}」を書き出します。</p>` : ''}
     <div class="field"><span>書き出すもの</span><div class="chips" style="padding-top:6px">
-      <button type="button" class="chip" data-exkind="video" aria-pressed="${!isWav}">動画</button>
-      <button type="button" class="chip" data-exkind="wav" aria-pressed="${isWav}">音声のみ（WAV）</button></div></div>
-    ${isWav ? '' : `
+      ${[['video', '動画'], ['gif', 'GIF'], ['image', '画像（サムネイル）'], ['wav', '音声のみ（WAV）']].map(([v, l]) => `<button type="button" class="chip" data-exkind="${v}" aria-pressed="${EX.kind === v}">${l}</button>`).join('')}</div></div>
+    ${isImg ? `<canvas id="exThumb" style="display:block;width:100%;max-height:260px;object-fit:contain;background:var(--ph)"></canvas>
+      <label class="field" style="margin-top:12px"><span>コマの時刻 <b class="mono" id="exImgT">${tc(EX.img.t)}</b></span><input type="range" class="sl" id="exImgR" min="0" max="${Math.max(0, Math.round(seqEnd() * fps()) - 1)}" step="1" value="${Math.round(EX.img.t * fps())}"></label>
+      <label class="field"><span>大きさ</span><select class="in" id="exImgS">${IMG_SIZES.map(([v, l]) => opt(v, EX.img.size, l)).join('')}</select></label>
+      <div class="field"><span>形式</span>${chips('eximg', Object.entries(IMG_TYPES).map(([k, v]) => [k, v[0]]), EX.img.type)}</div>
+      ${EX.img.type === 'png' ? '' : `<label class="field"><span>画質 <b class="mono" id="exImgQv">${EX.img.q}</b></span><input type="range" class="sl" id="exImgQ" min="30" max="100" step="1" value="${EX.img.q}"></label>`}` : isGif ? `
+      <div class="field"><span>幅（高さは比に合わせる）</span>${chips('exgw', GIF_W.map(v => [v, v + ' px']), EX.gif.w)}</div>
+      <div class="field"><span>1 秒のコマ数</span>${chips('exgf', GIF_F.map(v => [v, v]), EX.gif.f)}</div>
+      <div class="field"><span>そのほか</span><div class="chips" style="padding-top:6px"><button type="button" class="chip" data-exgl aria-pressed="${EX.gif.loop}">くり返す</button><button type="button" class="chip" data-exgd aria-pressed="${EX.gif.dither}">色の段差をなめらかにする</button></div></div>` : isWav ? '' : `
+    <label class="field"><span>コーデック</span><select class="in" id="exCodec">${Object.entries(CODECS).map(([k, v]) => opt(k, EX.codec, `${v[0]}（${v[1]}）`)).join('')}</select></label>
+    <p class="hint" id="exCodecNo" hidden style="margin:-10px 0 14px"></p>
     <label class="field"><span>プリセット</span><select class="in" id="exPreset">${opt('custom', EX.preset, 'カスタム')}${EXPORT_PRESETS.map(p => opt(p.id, EX.preset, `${p.name}（${p.w}×${p.h}${p.fps ? '・' + p.fps + 'fps' : ''}）`)).join('')}</select></label>
     <div class="row2">
       <label class="field" style="margin:0"><span>解像度</span><select class="in" id="exRes"${pr ? ' disabled' : ''}>${pr ? `<option>${pr.w}×${pr.h}</option>` : [['project', `プロジェクト設定（${+S.project.settings.width}×${+S.project.settings.height}）`], [2160, '2160p'], [1080, '1080p'], [720, '720p'], [480, '480p']].map(([v, l]) => opt(v, EX.res, l)).join('')}</select></label><span></span>
@@ -6137,17 +6180,19 @@ function renderExportDialog() {
       <label class="field" style="margin:0"><span>画質</span><select class="in" id="exQ"${pr ? ' disabled' : ''}>${pr ? `<option>${pr.mbps} Mbps</option>` : [['low', '低'], ['std', '標準'], ['high', '高'], ['custom', 'カスタム（ビットレート指定）']].map(([v, l]) => opt(v, EX.quality, l)).join('')}</select></label><span></span>
       ${!pr && EX.quality === 'custom' ? `<label class="field" style="margin:0"><span>ビットレート（Mbps）</span><input class="in mono" id="exMbps" type="number" min="0.5" max="200" step="0.5" value="${EX.mbps}"></label>` : `<div class="field" style="margin:0"><span>映像ビットレート</span><span class="mono" style="padding:6px 0;font-size:14px">${(st.bitrate / 1e6).toFixed(1)} Mbps</span></div>`}
     </div>
-    ${st.aspectDiff ? `<div class="field" style="margin-top:16px"><span>縦横比がプロジェクトと違います（プロジェクト ${+S.project.settings.width}×${+S.project.settings.height}）</span><div class="chips" style="padding-top:6px">
+    ${aspectDiff ? `<div class="field" style="margin-top:16px"><span>縦横比がプロジェクトと違います（プロジェクト ${+S.project.settings.width}×${+S.project.settings.height}）</span><div class="chips" style="padding-top:6px">
       <button type="button" class="chip" data-exfit="contain" aria-pressed="${EX.fit === 'contain'}">黒帯で収める</button>
       <button type="button" class="chip" data-exfit="cover" aria-pressed="${EX.fit === 'cover'}">画面を埋める（端を切る）</button></div></div>` : ''}`}
-    <div class="field" style="margin-top:16px"><span>範囲</span><div class="chips" style="padding-top:6px">
+    ${(isVideo || isGif) && subTr.length ? `<div class="field" style="margin-top:16px"><span>字幕</span>${chips('exsub', isGif ? [['burn', '焼き込む'], ['none', '入れない']] : [['burn', '焼き込む'], ['track', '切り替えられる字幕にする'], ['both', '両方'], ['none', '入れない']], isGif && EX.subs !== 'none' ? 'burn' : EX.subs)}</div>
+      ${isVideo && /track|both/.test(EX.subs) ? `${subTr.length > 1 ? `<div class="field"><span>入れる字幕トラック</span><div class="chips" style="padding-top:6px">${subTr.map(t => `<button type="button" class="chip" data-exst="${esc(t.id)}" aria-pressed="${subOn.includes(t)}">${esc(trackName(t))}</button>`).join('')}</div></div>` : ''}<p class="hint" style="margin:-8px 0 14px">VLC・QuickTime・iPhone などで、再生中に入り切りできます。書式は太字と斜体だけが残り、色や位置は再生するアプリが決めます。YouTube などに上げるときは、「字幕を書き出し（SRT / VTT）」のファイルをお使いください。</p>` : ''}` : ''}
+    ${isImg ? '' : `<div class="field" style="margin-top:16px"><span>範囲</span><div class="chips" style="padding-top:6px">
       <button type="button" class="chip" data-exrange="all" aria-pressed="${EX.range !== 'inout' || !st.hasIO}">全体</button>
-      <button type="button" class="chip" data-exrange="inout" aria-pressed="${EX.range === 'inout' && st.hasIO}"${st.hasIO ? '' : ' disabled title="イン点・アウト点がありません"'}>イン〜アウト点</button></div></div>
+      <button type="button" class="chip" data-exrange="inout" aria-pressed="${EX.range === 'inout' && st.hasIO}"${st.hasIO ? '' : ' disabled title="イン点・アウト点がありません"'}>イン〜アウト点</button></div></div>`}
     <label class="field"><span>ファイル名</span><input class="in" id="exName" value="${esc(EX.name)}" spellcheck="false"></label>
     <dl class="kv" style="margin-bottom:6px">
-      <dt>形式</dt><dd id="exFmt">${isWav ? 'WAV（48 kHz・16 bit・ステレオ）' : '確認中…'}</dd>
-      <dt>長さ</dt><dd class="mono">${tc(dur)}</dd>
-      ${isWav ? '' : `<dt>出力</dt><dd class="mono">${st.w}×${st.h}・${st.f} fps</dd><dt>サイズの目安</dt><dd class="mono">約 ${st.sizeMB < 10 ? st.sizeMB.toFixed(1) : Math.round(st.sizeMB)} MB</dd>`}
+      <dt>形式</dt><dd id="exFmt">${isWav ? 'WAV（48 kHz・16 bit・ステレオ）' : isGif ? `GIF（${st.w}×${st.h}・音なし）` : isImg ? `${IMG_TYPES[EX.img.type][0]}（${imgSize().join('×')}）` : '確認中…'}</dd>
+      ${isImg ? '' : `<dt>長さ</dt><dd class="mono">${tc(dur)}</dd>`}
+      ${!isVideo ? '' : `<dt>出力</dt><dd class="mono">${st.w}×${st.h}・${st.f} fps</dd><dt>サイズの目安</dt><dd class="mono">約 ${st.sizeMB < 10 ? st.sizeMB.toFixed(1) : Math.round(st.sizeMB)} MB</dd>`}
     </dl>
     ${warn.map(w => `<p class="hint" style="color:var(--warn)">${w}</p>`).join('')}
     <p class="hint">${'showSaveFilePicker' in window ? '「書き出す」を押すと保存先を選べます。書き出しながらファイルに直接保存します。' : '書き出しが終わると、ファイルがダウンロードされます。'}</p>
@@ -6155,20 +6200,39 @@ function renderExportDialog() {
   if (dlg.open && dlg.dataset.kind === 'export') { const top = dlg.scrollTop; dlg.innerHTML = html; dlg.scrollTop = top; }
   else { showDialog(html); dlg.dataset.kind = 'export'; }
   const re = () => renderExportDialog();
-  $$('[data-exkind]', dlg).forEach(b => b.onclick = () => { EX.kind = b.dataset.exkind; re(); });
+  $$('[data-exkind]', dlg).forEach(b => b.onclick = () => { EX.kind = b.dataset.exkind; if (EX.kind !== 'video') EX.fit = 'contain'; re(); });
+  const tap = (k, fn) => $$(`[data-${k}]`, dlg).forEach(b => b.onclick = () => { fn(b.getAttribute('data-' + k)); re(); });
+  tap('exgw', v => { EX.gif.w = +v; }); tap('exgf', v => { EX.gif.f = +v; }); tap('exgl', () => { EX.gif.loop = !EX.gif.loop; }); tap('exgd', () => { EX.gif.dither = !EX.gif.dither; });
+  tap('eximg', v => { EX.img.type = v; }); tap('exsub', v => { EX.subs = v; }); tap('exst', v => { const s = new Set(subOn.map(t => t.id)); s.has(v) ? s.delete(v) : s.add(v); if (s.size) EX.subIds = s; });
+  if (isImg) {
+    const draw = async () => { const t = EX.img.t, k = Math.min(1, 640 / Math.max(iw, ih)), c = $('#exThumb', dlg); try { const r = await makeThumb(t, Math.max(2, Math.round(iw * k)), Math.max(2, Math.round(ih * k)), { type: 'png', q: 90 }); if (!c.isConnected || EX.img.t !== t) return; c.width = r.c.width; c.height = r.c.height; c.getContext('2d').drawImage(r.c, 0, 0); } catch (e) { console.warn(e); } };
+    let timer = 0;
+    $('#exImgR', dlg).oninput = e => { EX.img.t = +e.target.value / fps(); $('#exImgT', dlg).textContent = tc(EX.img.t); clearTimeout(timer); timer = setTimeout(draw, 60); };
+    if ($('#exImgQ', dlg)) $('#exImgQ', dlg).oninput = e => { EX.img.q = +e.target.value; $('#exImgQv', dlg).textContent = e.target.value; };
+    draw();
+  }
   $$('[data-exfit]', dlg).forEach(b => b.onclick = () => { EX.fit = b.dataset.exfit; re(); });
   $$('[data-exrange]', dlg).forEach(b => b.onclick = () => { EX.range = b.dataset.exrange; re(); });
   const on = (id, fn) => { const el = $('#' + id, dlg); if (el) el.onchange = () => { fn(el.value); re(); }; };
   on('exPreset', v => { EX.preset = v; EX.fit = 'contain'; });
+  on('exCodec', v => { EX.codec = CODECS[v] ? v : 'avc'; }); on('exImgS', v => { EX.img.size = v; EX.fit = 'contain'; });
   on('exRes', v => EX.res = v);
   on('exFps', v => EX.fps = v);
   on('exQ', v => EX.quality = v);
   on('exMbps', v => EX.mbps = clamp(+v || 12, 0.5, 200));
   $('#exName', dlg).oninput = e => { EX.name = e.target.value; };
   $('#exGo', dlg).onclick = () => startExport();
-  if (!isWav) {
-    const key = `${st.w}x${st.h}@${st.bitrate}`;
-    detectFormat(st.w, st.h, st.bitrate).then(fi => {
+  if (isVideo) {
+    const key = `${EX.codec}:${st.w}x${st.h}@${st.bitrate}`;
+    // 使えないコーデックは、理由を出して選べないようにする
+    Promise.all(['hevc', 'av1'].map(async k => [k, !!await detectFormat(st.w, st.h, st.bitrate, k)])).then(l => {
+      const s = $('#exCodec', dlg), no = l.filter(x => !x[1]).map(x => x[0]), h = $('#exCodecNo', dlg);
+      if (!s) return;
+      for (const o of s.options) if (no.includes(o.value)) { o.disabled = true; if (!o.text.includes('使えません')) o.text = `${CODECS[o.value][0]}（この環境では使えません）`; }
+      h.hidden = !no.length; h.textContent = no.length ? `${no.map(k => CODECS[k][0]).join('と')} は、このブラウザと機器では ${st.w}×${st.h} を書き出せません。H.265 は、対応した GPU と OS が要ります（大きさを変えると使えることもあります）。` : '';
+      if (no.includes(EX.codec)) { EX.codec = 'avc'; re(); }
+    });
+    detectFormat(st.w, st.h, st.bitrate, EX.codec).then(fi => {
       formatInfo = fi; formatInfo && (formatInfo.key = key);
       const el = $('#exFmt', dlg);
       if (!el) return;
@@ -6204,9 +6268,11 @@ async function startExport() {
   const st = exportSettings();
   const name = safeName(EX.name);
   if (EX.kind === 'wav') return runWavExport(st, name);
+  if (EX.kind === 'gif') return runGifExport(st, name);
+  if (EX.kind === 'image') return runImageExport(name);
   await ensureFonts(); // 文字のフォントを読み込んでから書き出す
-  const fi = formatInfo && formatInfo.key === `${st.w}x${st.h}@${st.bitrate}` ? formatInfo : await detectFormat(st.w, st.h, st.bitrate);
-  if (!fi) { toast('この環境では動画を書き出せません', true); return; }
+  const fi = formatInfo && formatInfo.key === `${EX.codec}:${st.w}x${st.h}@${st.bitrate}` ? formatInfo : await detectFormat(st.w, st.h, st.bitrate, EX.codec);
+  if (!fi) { toast(EX.codec === 'avc' ? 'この環境では動画を書き出せません' : `この環境では ${CODECS[EX.codec][0]} を書き出せません`, true); return; }
   let writable = null;
   try { writable = await pickSaveFile(name, fi.ext, fi.mime, '動画'); } catch { return; }
   await runVideoExport(st, fi, name, writable);
@@ -6313,23 +6379,26 @@ async function renderExportFrame(x, w, h, t, fit, readers) {
 
 // opt.sink があれば、できた動画を保存せずに渡す。opt.skip は音を入れない素材、opt.mute は音なし
 async function runVideoExport(st, fi, name, writable, opt = {}) {
-  const { w, h, f, bitrate, a, b } = st, what = opt.what || '書き出し';
-  EXJ = { cancel: false, skip: opt.skip };
+  const { w, h, f, bitrate, a, b } = st, what = opt.what || '書き出し', soft = !opt.sink && /track|both/.test(EX.subs);
+  EXJ = { cancel: false, skip: opt.skip, noSubs: !opt.sink && /track|none/.test(EX.subs) };
+  const subs = soft ? tracksOf('subtitle').filter(t => !EX.subIds || EX.subIds.has(t.id)).map(t => ({ name: trackName(t), cues: cuesOf(t.id, a, b) })).filter(t => t.cues.length) : [], tail = subs.length && fi.container === 'mp4' && writable ? tailKeeper(writable) : null;
   showProgress(opt.what ? `${what}中` : '書き出し中');
   const t0 = performance.now();
   await readyStretch();
   const readers = new Map();
   let output = null;
   try {
-    const target = writable ? new MB.StreamTarget(writable, { chunked: true }) : new MB.BufferTarget();
+    const target = writable ? new MB.StreamTarget(tail ? tail.stream : writable, { chunked: true }) : new MB.BufferTarget();
     const format = fi.container === 'mp4' ? new MB.Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' }) : new MB.WebMOutputFormat();
     output = new MB.Output({ format, target });
-    const pic = frameSource(w, h, fi.vcodec, { bitrate, keyFrameInterval: 2 }), x = pic.x;
+    const pic = frameSource(w, h, fi.vcodec, { bitrate, keyFrameInterval: 2, pad: fi.pad }), x = pic.x;
     output.addVideoTrack(pic.src, { frameRate: f });
     const hasAudio = !opt.mute && S.project.clips.some(c => isAudioClip(c) && !c.disabled && !opt.skip?.has(c.mediaId) && mediaRt.get(c.mediaId)?.abuf && clipEnd(c) > a && c.start < b);
     let asrc = null;
     if (hasAudio) { asrc = new MB.AudioBufferSource({ codec: fi.acodec, bitrate: AUDIO_KBPS * 1000 }); output.addAudioTrack(asrc); }
+    const vtt = subs.length && fi.container === 'webm' ? subs.map(s => { const src = new MB.TextSubtitleSource('webvtt'); output.addSubtitleTrack(src, { name: s.name, languageCode: langOf(s.cues.map(c => c.text).join('')) }); return [src, s]; }) : [];
     await output.start();
+    for (const [src, s] of vtt) { await src.add('WEBVTT\n\n' + s.cues.map(c => `${fmtSubTime(c.s, true)} --> ${fmtSubTime(c.e, true)}\n${c.text}\n`).join('\n')); src.close(); }
     const n = Math.max(1, Math.round((b - a) * f));
     let audioAt = a;
     const pushAudio = async upTo => {
@@ -6350,8 +6419,10 @@ async function runVideoExport(st, fi, name, writable, opt = {}) {
     await pushAudio(b);
     await output.finalize();
     if (opt.sink) { EXJ = null; dlg.dataset.kind = ''; dlg.close(); opt.sink(new File([output.target.buffer], `${name}.${fi.ext}`, { type: fi.mime })); return; }
-    if (writable) { try { await writable.close(); } catch { } }
-    else downloadBlob(new Blob([output.target.buffer], { type: fi.mime }), `${name}.${fi.ext}`);
+    // 字幕を足せなくても、動画は残す
+    const so = { w, h, dur: n / f }, noSub = e => { console.warn(e); toast('字幕を動画に入れられませんでした（動画は保存しました）。「字幕を書き出し」で、別のファイルにできます', true); };
+    if (writable) { if (tail) { try { await tail.addSubs(subs, so); } catch (e) { noSub(e); } await writable.close(); } else try { await writable.close(); } catch { } }
+    else { let file = new Blob([output.target.buffer], { type: fi.mime }); if (subs.length && fi.container === 'mp4') try { file = subsIntoFile(output.target.buffer, subs, so); } catch (e) { noSub(e); } downloadBlob(file, `${name}.${fi.ext}`); }
     const sec = (performance.now() - t0) / 1000;
     finishExportUi(`書き出しが終わりました（${fmtDur(b - a)} の動画を ${sec < 60 ? sec.toFixed(1) + ' 秒' : fmtDur(sec)} で作成）`);
   } catch (e) {
@@ -6363,6 +6434,185 @@ async function runVideoExport(st, fi, name, writable, opt = {}) {
     for (const r of readers.values()) r.close();
     EXJ = null;
   }
+}
+
+/* ---------- GIF ----------
+   コマごとに、前のコマから変わった所だけを、その所に合わせた 255 色で書く（変わらない所は透明）。自前の計算で、Worker で動かす */
+// 裏で動かすので、この関数の中から外の変数を使わない
+function gifWorker() {
+  let W = 0, H = 0, shown = null, first = true, opt = {};
+  const u16 = v => [v & 255, v >> 8 & 255];
+  // 中央値分割法。色を 1 色 5 ビットに丸めて数え、いちばん広がりの大きいまとまりを、数の真ん中で分ける
+  const palette = (px, use, max) => {
+    const hist = new Uint32Array(32768), sum = [0, 1, 2].map(() => new Float64Array(32768)); let n = 0;
+    for (let i = 0; i < use.length; i++) if (use[i]) { const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2], k = r >> 3 << 10 | g >> 3 << 5 | b >> 3; hist[k]++; sum[0][k] += r; sum[1][k] += g; sum[2][k] += b; n++; }
+    const cols = []; for (let k = 0; k < 32768; k++) if (hist[k]) cols.push([sum[0][k] / hist[k], sum[1][k] / hist[k], sum[2][k] / hist[k], hist[k]]);
+    if (!cols.length) return [[0, 0, 0]];
+    const box = l => { const lo = [255, 255, 255], hi = [0, 0, 0]; let c = 0; for (const p of l) { c += p[3]; for (let i = 0; i < 3; i++) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } } const w = [1.1, 1.4, .8], s = lo.map((v, i) => (hi[i] - v) * w[i]), ax = s.indexOf(Math.max(...s)); return { l, c, ax, v: s[ax] * Math.pow(c, .35) }; };
+    const list = [box(cols)];
+    while (list.length < max) {
+      let k = -1, best = 0; list.forEach((b, i) => { if (b.l.length > 1 && b.v > best) { best = b.v; k = i; } });
+      if (k < 0) break;
+      const b = list[k]; b.l.sort((p, q) => p[b.ax] - q[b.ax]);
+      let half = 0, i = 0; while (i < b.l.length - 1 && half + b.l[i][3] <= b.c / 2) half += b.l[i++][3];
+      i = Math.max(1, Math.min(b.l.length - 1, i));
+      list.splice(k, 1, box(b.l.slice(0, i)), box(b.l.slice(i)));
+    }
+    return list.map(b => { const o = [0, 0, 0]; for (const p of b.l) for (let i = 0; i < 3; i++) o[i] += p[i] * p[3]; return o.map(v => Math.round(v / b.c)); });
+  };
+  const lzw = (idx, bits) => { // GIF の圧縮（可変長の LZW）
+    const clear = 1 << bits, out = [bits]; let size = bits + 1, next = clear + 2, dict = new Map(), acc = 0, n = 0, block = [];
+    const put = v => { acc |= v << n; n += size; while (n >= 8) { block.push(acc & 255); acc >>>= 8; n -= 8; if (block.length === 255) { out.push(255); for (const b of block) out.push(b); block = []; } } };
+    put(clear); let cur = idx[0];
+    for (let i = 1; i < idx.length; i++) { const k = cur << 8 | idx[i], c = dict.get(k); if (c !== undefined) { cur = c; continue; } put(cur); if (next < 4096) { dict.set(k, next++); if (next - 1 === 1 << size && size < 12) size++; } else { put(clear); dict = new Map(); size = bits + 1; next = clear + 2; } cur = idx[i]; }
+    put(cur); put(clear + 1); if (n) block.push(acc & 255); if (block.length) { out.push(block.length); for (const b of block) out.push(b); } out.push(0);
+    return out;
+  };
+  onmessage = ({ data: q }) => {
+    if (q.t === 'start') { ({ w: W, h: H } = q); opt = q; shown = null; first = true; postMessage({ bytes: Uint8Array.from([...new TextEncoder().encode('GIF89a'), ...u16(W), ...u16(H), 0x70, 0, 0, ...(q.loop ? [0x21, 0xff, 11, ...new TextEncoder().encode('NETSCAPE2.0'), 3, 1, 0, 0, 0] : [])]) }); return; }
+    const px = new Uint8ClampedArray(q.px), n = W * H, use = new Uint8Array(n); let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let i = 0; i < n; i++) { const k = i * 4; if (!first && Math.abs(px[k] - shown[k]) + Math.abs(px[k + 1] - shown[k + 1]) + Math.abs(px[k + 2] - shown[k + 2]) <= opt.keep) continue; use[i] = 1; const x = i % W, y = (i - x) / W; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) { x0 = y0 = x1 = y1 = 0; }
+    const pal = palette(px, use, 255), P = pal.length, w = x1 - x0 + 1, h = y1 - y0 + 1, near = new Int16Array(32768).fill(-1), idx = new Uint8Array(w * h), err = opt.dither ? new Float32Array((w + 2) * 3 * 2) : null;
+    let bits = 2; while (1 << bits < P + 1) bits++;
+    const clearIx = (1 << bits) - 1; // 最後の番号を透明に使う
+    const pick = (r, g, b) => { const k = r >> 3 << 10 | g >> 3 << 5 | b >> 3; if (near[k] < 0) { let m = Infinity, at = 0; const R = (r & 248) + 4, G = (g & 248) + 4, B = (b & 248) + 4; for (let i = 0; i < P; i++) { const a = pal[i][0] - R, c = pal[i][1] - G, d = pal[i][2] - B, e = a * a * 3 + c * c * 4 + d * d * 2; if (e < m) { m = e; at = i; } } near[k] = at; } return near[k]; };
+    if (!shown) shown = new Uint8ClampedArray(px.length);
+    for (let y = 0; y < h; y++) {
+      const row = err ? (y & 1) * (w + 2) * 3 : 0, nx = err ? (1 - (y & 1)) * (w + 2) * 3 : 0; if (err) err.fill(0, nx, nx + (w + 2) * 3);
+      for (let x = 0; x < w; x++) {
+        const i = (y + y0) * W + x + x0, k = i * 4; if (!use[i]) { idx[y * w + x] = clearIx; continue; }
+        let r = px[k], g = px[k + 1], b = px[k + 2]; const e = row + (x + 1) * 3; // 色の誤差を、まわりの画素に分ける（Floyd–Steinberg 法）
+        if (err) { r = Math.max(0, Math.min(255, r + err[e])); g = Math.max(0, Math.min(255, g + err[e + 1])); b = Math.max(0, Math.min(255, b + err[e + 2])); }
+        const c = pick(r, g, b), p = pal[c]; idx[y * w + x] = c;
+        if (err) for (let j = 0; j < 3; j++) { const d = ([r, g, b][j] - p[j]) * .8 / 16; err[e + 3 + j] += d * 7; err[nx + x * 3 + j] += d * 3; err[nx + (x + 1) * 3 + j] += d * 5; err[nx + (x + 2) * 3 + j] += d; }
+        shown[k] = px[k]; shown[k + 1] = px[k + 1]; shown[k + 2] = px[k + 2]; // 見えているもとの色で比べる（にじませた色で比べると、止まった所がちらつく）
+      }
+    }
+    const table = new Uint8Array(3 << bits); pal.forEach((p, i) => table.set(p, i * 3));
+    const head = [0x21, 0xf9, 4, 1 << 2 | 1, ...u16(q.cs), clearIx, 0, 0x2c, ...u16(x0), ...u16(y0), ...u16(w), ...u16(h), 0x80 | bits - 1], body = lzw(idx, bits), out = new Uint8Array(head.length + table.length + body.length);
+    out.set(head); out.set(table, head.length); out.set(body, head.length + table.length);
+    first = false;
+    postMessage({ bytes: out }, [out.buffer]);
+  };
+}
+const GIF_W = [320, 480, 640, 800], GIF_F = [8, 10, 12, 15, 20, 25];
+async function runGifExport(st, name) {
+  let writable = null;
+  try { writable = await pickSaveFile(name, 'gif', 'image/gif', 'GIF'); } catch { return; }
+  EXJ = { cancel: false, noSubs: EX.subs === 'none' }; showProgress('GIF を書き出し中');
+  const { w, h, f, a, b } = st, t0 = performance.now(), W = new Worker(URL.createObjectURL(new Blob(['(' + gifWorker + ')()'], { type: 'text/javascript' }))), readers = new Map(), parts = [];
+  let wait = null, size = 0; W.onmessage = ({ data }) => wait[0](data.bytes); W.onerror = e => wait?.[1](new Error(e.message || 'GIF を作れませんでした'));
+  const ask = (m, tr) => new Promise((res, rej) => { wait = [res, rej]; W.postMessage(m, tr || []); }), put = async u => { size += u.length; if (writable) await writable.write(u); else parts.push(u); };
+  try {
+    await readySeqs(); await ensureFonts();
+    const c = new OffscreenCanvas(w, h), x = c.getContext('2d', { willReadFrequently: true }), n = Math.max(1, Math.round((b - a) * f));
+    await put(await ask({ t: 'start', w, h, loop: EX.gif.loop, dither: EX.gif.dither, keep: 9 }));
+    for (let i = 0; i < n; i++) {
+      if (EXJ.cancel) throw new Error('canceled');
+      await renderExportFrame(x, w, h, a + i / f, EX.fit, readers);
+      const px = x.getImageData(0, 0, w, h).data.buffer;
+      await put(await ask({ t: 'frame', px, cs: Math.max(2, Math.round((i + 1) * 100 / f) - Math.round(i * 100 / f)) }, [px])); // 時間は 1/100 秒単位なので、端数がたまらないように割り振る
+      updateProgress(i + 1, n, t0);
+    }
+    await put(Uint8Array.of(0x3b));
+    if (writable) await writable.close(); else downloadBlob(new Blob(parts, { type: 'image/gif' }), name + '.gif');
+    finishExportUi('GIF の書き出しが終わりました（' + fmtSize(size) + '）');
+  } catch (e) {
+    if (writable) try { await writable.abort?.(); } catch { }
+    if (EXJ?.cancel || e.message === 'canceled') finishExportUi('書き出しをキャンセルしました'); else { console.error(e); finishExportUi('書き出しに失敗しました：' + (e.message || e), true); }
+  } finally { W.terminate(); for (const r of readers.values()) r.close(); EXJ = null; }
+}
+
+/* ---------- サムネイル画像 ---------- */
+const IMG_TYPES = { jpeg: ['JPEG', 'image/jpeg', 'jpg'], png: ['PNG', 'image/png', 'png'], webp: ['WebP', 'image/webp', 'webp'] };
+const IMG_SIZES = [['project', 'プロジェクトと同じ'], ['yt', 'YouTube のサムネイル（1280×720・2 MB まで）'], ['1920x1080', '1920×1080'], ['1080x1920', '1080×1920（縦）'], ['1080x1080', '1080×1080（正方形）']];
+const imgSize = () => { const { width: W, height: H } = S.project.settings, s = EX.img.size; return s === 'project' ? [W, H] : s === 'yt' ? [1280, 720] : s.split('x').map(Number); };
+// 時刻 t の絵を、w×h の画像にする。max があれば、その大きさに収まるまで画質を下げる
+async function makeThumb(t, w, h, { type, q }, max = 0) {
+  await ensureFonts(); await readySeqs();
+  const c = new OffscreenCanvas(w, h), readers = new Map();
+  try { await renderExportFrame(c.getContext('2d'), w, h, t, EX.fit, readers); } finally { for (const r of readers.values()) r.close(); }
+  const mime = IMG_TYPES[type][1];
+  let blob = await c.convertToBlob({ type: mime, quality: q / 100 });
+  if (blob.type !== mime) throw new Error('このブラウザでは ' + IMG_TYPES[type][0] + ' を作れません');
+  for (let k = q; max && blob.size > max && type !== 'png' && k > 20; ) { k -= 8; blob = await c.convertToBlob({ type: mime, quality: k / 100 }); }
+  return { blob, c };
+}
+async function runImageExport(name) {
+  const [w, h] = imgSize(), yt = EX.img.size === 'yt', max = yt ? 2e6 : 0, [, , ext] = IMG_TYPES[EX.img.type];
+  try {
+    const { blob } = await makeThumb(EX.img.t, w, h, EX.img, max);
+    dlg.close();
+    downloadBlob(blob, name + '.' + ext);
+    toast(max && blob.size > max ? '画像を保存しました（' + fmtSize(blob.size) + '。2 MB を超えているので、YouTube では JPEG をお使いください）' : '画像を保存しました（' + w + '×' + h + '・' + fmtSize(blob.size) + '）', !!max && blob.size > max);
+  } catch (e) { console.error(e); toast('画像を作れませんでした：' + (e.message || e), true); }
+}
+
+/* ---------- MP4 の字幕トラック ----------
+   できあがった MP4 の目次（moov）に、字幕（tx3g。QuickTime・VLC・iPhone などで切り替えられる形）のトラックを足す。
+   映像と音の部分には触らない */
+const mpU = (n, v) => { const o = []; for (let i = n - 1; i >= 0; i--) o.push(Math.floor(v / 256 ** i) % 256); return o; };
+const mpBox = (type, ...body) => { const parts = body.map(p => (p instanceof Uint8Array ? p : Uint8Array.from(p))), len = 8 + parts.reduce((s, p) => s + p.length, 0), out = new Uint8Array(len); out.set(mpU(4, len)); out.set([...type].map(c => c.charCodeAt(0)), 4); let o = 8; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+function* mpBoxes(u, from = 0, to = u.length) { const v = new DataView(u.buffer, u.byteOffset, u.byteLength); for (let p = from; p + 8 <= to;) { let n = v.getUint32(p), h = 8; if (n === 1) { n = Number(v.getBigUint64(p + 8)); h = 16; } else if (n === 0) n = to - p; if (n < h) return; yield { type: String.fromCharCode(...u.subarray(p + 4, p + 8)), at: p, head: h, end: Math.min(to, p + n), size: n }; p += n; } }
+const langOf = s => (/[\u3040-\u30ff]/.test(s) ? 'jpn' : /[\uac00-\ud7af]/.test(s) ? 'kor' : /[\u4e00-\u9fff]/.test(s) ? 'jpn' : /[a-z]/i.test(s) ? 'eng' : 'und');
+// 字幕トラックの中身 [{ s, e, text }]（書き出す範囲の頭を 0 とする秒）
+const cuesOf = (tid, a, b) => clipsOn(tid).filter(c => !c.disabled && c.start < b - 1e-3 && clipEnd(c) > a + 1e-3 && stripTags(c.text.content).trim()).map(c => ({ s: Math.max(0, c.start - a), e: Math.min(b, clipEnd(c)) - a, text: c.text.content }));
+// 1 つの字幕：文字数・文字・太字と斜体の範囲
+function tx3gSample(text, size) {
+  const enc = new TextEncoder(), styles = []; let plain = '';
+  parseRuns(text).forEach((line, i) => { if (i) plain += '\n'; for (const r of line) { const a = [...plain].length; plain += r.t; if (r.b || r.i) styles.push([a, [...plain].length, (r.b ? 1 : 0) | (r.i ? 2 : 0)]); } });
+  const u = enc.encode(plain), st = styles.length ? mpBox('styl', mpU(2, styles.length), styles.flatMap(([a, b, f]) => [...mpU(2, a), ...mpU(2, b), 0, 1, f, size, 255, 255, 255, 255])) : new Uint8Array(0), out = new Uint8Array(2 + u.length + st.length);
+  out.set(mpU(2, u.length)); out.set(u, 2); out.set(st, 2 + u.length); return out;
+}
+// tracks = [{ name, cues }] から、目次に足すトラックと、字幕の中身を作る。at は、中身を置くファイルの中の位置
+function tx3gTracks(tracks, { firstId, scale, w, h, dur, at }) {
+  const datas = [], traks = []; let pos = at;
+  tracks.forEach(({ name, cues }, k) => {
+    const size = Math.max(10, Math.min(255, Math.round(h * .05))), samples = [], L = []; let t = 0;
+    for (const c of cues) { const s = Math.round(c.s * 1000), e = Math.round(c.e * 1000); if (e <= t) continue; const s0 = Math.max(s, t); if (s0 > t) L.push([s0 - t, Uint8Array.of(0, 0)]); L.push([e - s0, tx3gSample(c.text, size)]); t = e; } // 字幕のない間は、空のものを置く
+    const end = Math.round(dur * 1000); if (t < end) L.push([end - t, Uint8Array.of(0, 0)]);
+    for (const [, d] of L) samples.push(d);
+    const bytes = samples.reduce((s, d) => s + d.length, 0), start = pos; for (const d of samples) datas.push(d); pos += bytes;
+    const lang = langOf(cues.map(c => c.text).join('')), lc = [...lang].reduce((v, c) => v << 5 | c.charCodeAt(0) - 96, 0), boxH = Math.round(h * .15), mdur = L.reduce((s, x) => s + x[0], 0), full = (v = 0, f = 0) => [v, ...mpU(3, f)];
+    const stts = []; for (const [d] of L) { const q = stts.at(-1); if (q && q[1] === d) q[0]++; else stts.push([1, d]); }
+    const entry = mpBox('tx3g', mpU(6, 0), mpU(2, 1), mpU(4, 0), [1, 255], [0, 0, 0, 0], mpU(2, 0), mpU(2, 0), mpU(2, boxH), mpU(2, w), mpU(2, 0), mpU(2, 0), mpU(2, 1), [0, size], [255, 255, 255, 255], mpBox('ftab', mpU(2, 1), mpU(2, 1), [10], [...'Sans-Serif'].map(c => c.charCodeAt(0))));
+    const stbl = mpBox('stbl', mpBox('stsd', full(), mpU(4, 1), entry), mpBox('stts', full(), mpU(4, stts.length), stts.flatMap(([n, d]) => [...mpU(4, n), ...mpU(4, d)])), mpBox('stsc', full(), mpU(4, 1), mpU(4, 1), mpU(4, L.length), mpU(4, 1)), mpBox('stsz', full(), mpU(4, 0), mpU(4, L.length), samples.flatMap(d => mpU(4, d.length))), mpBox('co64', full(), mpU(4, 1), mpU(8, start)));
+    const minf = mpBox('minf', mpBox('nmhd', full()), mpBox('dinf', mpBox('dref', full(), mpU(4, 1), mpBox('url ', full(0, 1)))), stbl), title = [...new TextEncoder().encode(name), 0];
+    const mdia = mpBox('mdia', mpBox('mdhd', full(), mpU(4, 0), mpU(4, 0), mpU(4, 1000), mpU(4, mdur), mpU(2, lc), mpU(2, 0)), mpBox('hdlr', full(), mpU(4, 0), [...'sbtl'].map(c => c.charCodeAt(0)), mpU(12, 0), title), minf);
+    const fix = v => mpU(4, v < 0 ? v + 2 ** 32 : v), mat = [65536, 0, 0, 0, 65536, 0, 0, (h - boxH) * 65536, 0x40000000].flatMap(fix);
+    traks.push(mpBox('trak', mpBox('tkhd', full(0, k ? 2 : 3), mpU(4, 0), mpU(4, 0), mpU(4, firstId + k), mpU(4, 0), mpU(4, Math.round(mdur / 1000 * scale)), mpU(8, 0), mpU(2, 0), mpU(2, 3), mpU(2, 0), mpU(2, 0), mat, fix(w * 65536), fix(boxH * 65536)), mdia, ...(name ? [mpBox('udta', mpBox('name', title.slice(0, -1)))] : [])));
+  });
+  return { traks, datas };
+}
+/* moov（目次の箱）に字幕のトラックを足す。shift は、目次が伸びた分だけ映像と音の位置がずれるときの、ずれ（伸びた大きさから求める関数）
+   subAt(新しい目次の大きさ) は、字幕の中身を置く位置。新しい目次と、字幕の中身を入れた箱を返す */
+function withSubs(moov, tracks, { w, h, dur, moves, subAt }) {
+  const u = moov.slice(), v = new DataView(u.buffer), kids = [...mpBoxes(u, 8)], mv = kids.find(b => b.type === 'mvhd'), v1 = u[mv.at + 8] === 1, scale = v.getUint32(mv.at + (v1 ? 28 : 20)), idAt = mv.end - 4, firstId = v.getUint32(idAt);
+  const build = at => tx3gTracks(tracks, { firstId, scale, w, h, dur, at }), grow = build(0).traks.reduce((s, t) => s + t.length, 0), len = u.length + grow, { traks, datas } = build(subAt(len) + 8);
+  v.setUint32(idAt, firstId + tracks.length);
+  if (moves) { // 映像と音の位置の表をずらす
+    const walk = (a, b) => { for (const x of mpBoxes(u, a, b)) { if (['trak', 'mdia', 'minf', 'stbl'].includes(x.type)) walk(x.at + x.head, x.end); else if (x.type === 'stco') { const n = v.getUint32(x.at + 12); for (let i = 0; i < n; i++) { const p = x.at + 16 + i * 4, q = v.getUint32(p) + grow; if (q > 0xffffffff) throw new Error('大きすぎて字幕を足せません'); v.setUint32(p, q); } } else if (x.type === 'co64') { const n = v.getUint32(x.at + 12); for (let i = 0; i < n; i++) { const p = x.at + 16 + i * 8; v.setBigUint64(p, v.getBigUint64(p) + BigInt(grow)); } } } };
+    walk(8, u.length);
+  }
+  const out = new Uint8Array(len); out.set(u); let o = u.length; for (const t of traks) { out.set(t, o); o += t.length; } out.set(mpU(4, len));
+  return { moov: out, mdat: mpBox('mdat', ...datas) };
+}
+// メモリの中の MP4 に字幕を足した Blob を返す
+function subsIntoFile(buf, tracks, o) {
+  const u = new Uint8Array(buf), top = [...mpBoxes(u)], mo = top.find(b => b.type === 'moov');
+  if (!mo) throw new Error('MP4 の目次が見つかりません');
+  const before = top.some(b => b.type === 'mdat' && b.at > mo.at), r = withSubs(u.subarray(mo.at, mo.end), tracks, { ...o, moves: before, subAt: len => u.length - (mo.end - mo.at) + len });
+  return new Blob([u.subarray(0, mo.at), r.moov, u.subarray(mo.end), r.mdat], { type: 'video/mp4' });
+}
+/* ファイルへ直接書くときは、目次がいちばん後ろに来る。書いたものの終わりの部分を控えておき、できあがったあとに、目次だけを書き直す */
+function tailKeeper(file, keep = 64e6) {
+  const list = []; let end = 0, bytes = 0;
+  const stream = new WritableStream({ async write(c) { const d = c.data.slice(); list.push([c.position, d]); bytes += d.length; end = Math.max(end, c.position + d.length); while (bytes > keep && list.length > 4 && list[1][0] + list[1][1].length < end - keep / 2) bytes -= list.splice(1, 1)[0][1].length; await file.write(c); } }); // はじめの 1 つ（映像の部分の大きさを書く所）は残す
+  const read = (a, b) => { const o = new Uint8Array(b - a), has = new Uint8Array(b - a); for (const [p, d] of list) { const s = Math.max(a, p), e = Math.min(b, p + d.length); if (e > s) { o.set(d.subarray(s - p, e - p), s - a); has.fill(1, s - a, e - a); } } return has.every(Boolean) ? o : null; }; // あとから書き直した所は、新しいほうになる
+  return { stream, async addSubs(tracks, o) {
+    for (let p = 0; ;) { const h = read(p, Math.min(end, p + 16)); if (!h) throw new Error('MP4 の目次を読み直せません'); const v = new DataView(h.buffer), n = v.getUint32(0) === 1 ? Number(v.getBigUint64(8)) : v.getUint32(0), type = String.fromCharCode(...h.subarray(4, 8)); if (type === 'moov') { const m = read(p, p + n); if (!m || p + n !== end) throw new Error('MP4 の目次を読み直せません'); const r = withSubs(m, tracks, { ...o, moves: false, subAt: len => p + len }); await file.write({ type: 'write', position: p, data: r.moov }); await file.write({ type: 'write', position: p + r.moov.length, data: r.mdat }); return; } if (n < 8 || p + n >= end) throw new Error('MP4 の目次が見つかりません'); p += n; }
+  } };
 }
 
 // 音声のみ（WAV 16 bit・48 kHz・ステレオ）

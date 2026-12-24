@@ -103,21 +103,21 @@ export const tour = () => {
   };
 };
 
-export default {
-  async 作品ファイルの値(R, open) {
+// 時間がかかるので、前半と後半に分ける（別々に動かせる）
+const half = part => async (R, open) => {
     const p = await ready(open);
     await p.ev(setup); await p.ev(tour);
     const n = await p.ev(() => __groups.length), bad = [], stuck = [];
     // 離れた所の 8 組ずつ。見つかったら、1 組ずつ調べ直す
     const step = Math.ceil(n / 8), one = async l => { const r = await p.ev(l => __try(l), l), nm = await p.ev(l => l.map(i => __groups[i][0]).join('、'), l); if (r.err) stuck.push(`${nm} ${r.err}`); return r.hit.length ? `${nm}（${r.hit.join('・')}）` : ''; };
-    for (let i = 0; i < step; i++) {
+    for (let i = part; i < step; i += 2) {
       const l = Array.from({ length: 8 }, (_, k) => i + k * step).filter(x => x < n);
       if (await one(l)) for (const x of l) { const h = await one([x]); if (h) bad.push(h); }
       if (bad.length > 60) break;
     }
-    R.is(`${n} 種類の項目のどれも、画面の部品として動かない`, !bad.length, bad); if (bad.length) console.log('  ' + bad.join('\n  '));
+    R.is(`${n} 種類の項目の半分のどれも、画面の部品として動かない`, !bad.length, bad); if (bad.length) console.log('  ' + bad.join('\n  '));
     R.is('壊れた項目があっても、開ける', !stuck.length, stuck); if (stuck.length) console.log('  ' + stuck.join('\n  '));
     R.is('正しい作品は、1 文字も変えずに開く', await p.ev(async () => { await loadProjectData(JSON.parse(__src), 'safeok', 1, true); return projectJson() === __src; }));
     p.errors.length = 0; // 壊した値の計算で出る警告は、ここでは見ない
-  },
 };
+export default { '作品ファイルの値・前半': half(0), '作品ファイルの値・後半': half(1) };
