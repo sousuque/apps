@@ -296,8 +296,8 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .thline{position:absolute;left:0;right:0;height:2px;background:var(--acc);pointer-events:none;z-index:2}
 .tl-th .btns{display:flex;gap:4px}
 .tl-scroll{flex:1;overflow:auto;position:relative}
-.tl-scroll.c-trim{cursor:ew-resize}.tl-scroll.c-ripple{cursor:col-resize}.tl-scroll.c-razor{cursor:crosshair}.tl-scroll.c-slip{cursor:move}
-.tl-scroll.c-trim .clip,.tl-scroll.c-ripple .clip,.tl-scroll.c-razor .clip,.tl-scroll.c-slip .clip{cursor:inherit}
+.tl-scroll.c-trim{cursor:ew-resize}.tl-scroll.c-ripple{cursor:col-resize}.tl-scroll.c-razor{cursor:crosshair}.tl-scroll.c-slip,.tl-scroll.c-slide{cursor:move}.tl-scroll.c-roll{cursor:col-resize}
+.tl-scroll.c-trim .clip,.tl-scroll.c-ripple .clip,.tl-scroll.c-razor .clip,.tl-scroll.c-slip .clip,.tl-scroll.c-roll .clip,.tl-scroll.c-slide .clip{cursor:inherit}
 .tl-inner{position:relative;min-width:100%;min-height:100%}
 .ruler{position:sticky;left:0;top:0;display:block;height:30px;border-bottom:1px solid var(--line);cursor:pointer;z-index:5;background:var(--bg)}
 .lane{position:relative;height:76px;border-bottom:1px solid var(--line)}
@@ -430,6 +430,8 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
   <symbol id="i-zin" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6M11 8v6"/></symbol>
   <symbol id="i-zout" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6"/></symbol>
   <symbol id="i-slip" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10"/><path d="M9 12h6M11 10l-2 2 2 2M13 10l2 2-2 2"/></symbol>
+  <symbol id="i-roll" viewBox="0 0 24 24"><path d="M12 5v14M8.5 9l-3 3 3 3M15.5 9l3 3-3 3"/></symbol>
+  <symbol id="i-slide" viewBox="0 0 24 24"><rect x="8" y="6" width="8" height="12"/><path d="M5 9.5L2.5 12 5 14.5M19 9.5l2.5 2.5-2.5 2.5"/></symbol>
   <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
   <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
@@ -517,7 +519,9 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
       <div class="tools">
         <button class="chip sm" type="button" data-tool="select" aria-pressed="true" title="選択ツール (V)" aria-label="選択ツール"><svg class="i"><use href="#i-select"/></svg></button>
         <button class="chip sm" type="button" data-tool="razor" aria-pressed="false" title="レーザーツール (C)" aria-label="レーザーツール"><svg class="i"><use href="#i-razor"/></svg></button>
+        <button class="chip sm" type="button" data-tool="roll" aria-pressed="false" title="ローリングツール (N)。境目だけを動かす" aria-label="ローリングツール"><svg class="i"><use href="#i-roll"/></svg></button>
         <button class="chip sm" type="button" data-tool="slip" aria-pressed="false" title="スリップツール (Y)" aria-label="スリップツール"><svg class="i"><use href="#i-slip"/></svg></button>
+        <button class="chip sm" type="button" data-tool="slide" aria-pressed="false" title="スライドツール (U)。前後のクリップを伸び縮みさせて動かす" aria-label="スライドツール"><svg class="i"><use href="#i-slide"/></svg></button>
         <button class="chip sm" type="button" id="snapBtn" data-act="toggleSnap" aria-pressed="true" title="スナップ (S)" aria-label="スナップ"><svg class="i"><use href="#i-magnet"/></svg></button>
         <button class="chip sm rec" type="button" id="recBtn" data-act="record" aria-pressed="false" title="ナレーション録音 (Ctrl+Alt+R)" aria-label="ナレーション録音"><svg class="i"><use href="#i-rec"/></svg></button>
         <span style="width:10px"></span>
@@ -629,7 +633,53 @@ const fps = () => S.project.settings.fps;
 const track = id => S.project.tracks.find(t => t.id === id);
 const mediaById = id => S.project.media.find(m => m.id === id);
 const clipById = id => S.project.clips.find(c => c.id === id);
-const clipDur = c => (c.out - c.in) / (c.speed || 1);
+/* 速さと時刻。素材の時刻 s とタイムラインの時刻 t の行き来は、必ずここの関数を通す。
+   ふつうは speed 倍で一定。clip.ramp = [{ s: 素材の時刻, v: 速さ（1 = 100%）, e: 次の点までの変わり方 }] があれば、speed は使わず、点の間で速さを変える。
+   点は素材の時刻に付くので、分割してもトリミングしても、点を直さなくてよい。ramp の配列は書き換えず、いつも新しいものに替える（計算の結果を配列ごとに覚えているため） */
+const RAMP_MIN = 0.1, RAMP_MAX = 10, rampRt = new WeakMap();
+const hasRamp = c => !!c.ramp?.length;
+// 点の間の区間 { s0, s1, t0, T, v0, v1, e }。T はその区間を通るのにかかる時間。最初の点を時刻 0 とする
+function rampOf(c) {
+  let r = rampRt.get(c.ramp);
+  if (r) return r;
+  const ps = c.ramp.map(p => ({ s: +p.s || 0, v: clamp(+p.v || 1, RAMP_MIN, RAMP_MAX), e: p.e })).sort((a, b) => a.s - b.s).filter((p, i, l) => !i || p.s - l[i - 1].s > 1e-6);
+  const seg = [];
+  let t = 0;
+  for (let i = 0; i + 1 < ps.length; i++) { const a = ps[i], b = ps[i + 1], v1 = a.e === 'hold' ? a.v : b.v, T = 2 * (b.s - a.s) / (a.v + v1); seg.push({ s0: a.s, s1: b.s, t0: t, T, v0: a.v, v1, e: a.e }); t += T; }
+  rampRt.set(c.ramp, r = { seg, a: ps[0], b: ps.at(-1), T: t });
+  return r;
+}
+const smooth3 = u => u * u * (3 - 2 * u), smoothI = u => u * u * u * (1 - u / 2); // なめらかな変わり方と、その積分
+// 素材の時刻 s を通る時刻（最初の点から数えた秒）
+function rampT(r, s) {
+  if (s <= r.a.s) return (s - r.a.s) / r.a.v;
+  if (s >= r.b.s) return r.T + (s - r.b.s) / r.b.v;
+  const g = r.seg.find(x => s < x.s1), d = s - g.s0, dv = g.v1 - g.v0;
+  if (Math.abs(dv) < 1e-9) return g.t0 + d / g.v0;
+  if (g.e === 'linear') return g.t0 + 2 * d / (g.v0 + Math.sqrt(g.v0 * g.v0 + dv * (g.v0 + g.v1) * d / (g.s1 - g.s0)));
+  let lo = 0, hi = 1, u = d / (g.s1 - g.s0);
+  for (let i = 0; i < 40; i++) { const f = g.T * (g.v0 * u + dv * smoothI(u)) - d; if (Math.abs(f) < 1e-10) break; if (f > 0) hi = u; else lo = u; const n = u - f / (g.T * (g.v0 + dv * smooth3(u))); u = n > lo && n < hi ? n : (lo + hi) / 2; }
+  return g.t0 + u * g.T;
+}
+function rampS(r, t) {
+  if (t <= 0) return r.a.s + t * r.a.v;
+  if (t >= r.T) return r.b.s + (t - r.T) * r.b.v;
+  const g = r.seg.find(x => t < x.t0 + x.T) || r.seg.at(-1), u = (t - g.t0) / g.T, dv = g.v1 - g.v0;
+  return g.s0 + g.T * (g.v0 * u + dv * (g.e === 'linear' ? u * u / 2 : smoothI(u)));
+}
+function rampV(r, t) {
+  if (t <= 0) return r.a.v;
+  if (t >= r.T) return r.b.v;
+  const g = r.seg.find(x => t < x.t0 + x.T) || r.seg.at(-1), u = (t - g.t0) / g.T;
+  return g.v0 + (g.v1 - g.v0) * (g.e === 'linear' ? u : smooth3(u));
+}
+// 素材の s0 から s1 までにかかる時間、s0 から dt 秒たったところの素材の時刻、t での速さ
+const spanT = (c, s0, s1) => { if (!hasRamp(c)) return (s1 - s0) / (c.speed || 1); const r = rampOf(c); return rampT(r, s1) - rampT(r, s0); };
+const srcAfter = (c, s0, dt) => { if (!hasRamp(c)) return s0 + dt * (c.speed || 1); const r = rampOf(c); return rampS(r, rampT(r, s0) + dt); };
+const rateAt = (c, t) => { if (!hasRamp(c)) return c.speed || 1; const r = rampOf(c); return rampV(r, rampT(r, c.in) + t - c.start); };
+const srcAt = (c, t) => srcAfter(c, c.in, t - c.start);
+const localOf = (c, s) => c.start + spanT(c, c.in, s);
+const clipDur = c => spanT(c, c.in, c.out);
 const clipEnd = c => c.start + clipDur(c);
 const clipsOn = tid => S.project.clips.filter(c => c.trackId === tid).sort((a, b) => a.start - b.start);
 const seqEnd = () => S.project.clips.reduce((m, c) => Math.max(m, clipEnd(c)), 0);
@@ -1346,7 +1396,7 @@ function removeClip(id) {
 function splitAt(c, t, relink = new Map()) {
   t = q(t);
   if (t <= c.start + FR() / 2 || t >= clipEnd(c) - FR() / 2) return null;
-  const cut = c.in + (t - c.start) * (c.speed || 1);
+  const cut = srcAt(c, t);
   const n = cloneClip(c, { start: t, in: cut });
   if (c.linkId) { if (!relink.has(c.linkId)) relink.set(c.linkId, uid()); n.linkId = relink.get(c.linkId); }
   // フェードは外側の端にだけ残す
@@ -1368,17 +1418,17 @@ function splitLinked(c, t, relink = new Map(), done = new Set()) {
 // 上書き: [a, b) にある他のクリップを削る
 function clearRange(tid, a, b, except = new Set()) {
   for (const c of S.project.clips.filter(c => c.trackId === tid && !except.has(c.id))) {
-    const e = clipEnd(c), sp = c.speed || 1;
+    const e = clipEnd(c);
     if (e <= a + EPS || c.start >= b - EPS) continue;
     if (c.start >= a - EPS && e <= b + EPS) removeClip(c.id);
     else if (c.start < a && e > b) {
-      const right = cloneClip(c, { start: b, in: c.in + (b - c.start) * sp, linkId: null });
+      const right = cloneClip(c, { start: b, in: srcAt(c, b), linkId: null });
       if (c.audio) { right.audio.fadeIn = 0; c.audio.fadeOut = 0; } // フェードは外側の端にだけ残す
       for (const tr of S.project.transitions) if (tr.fromClipId === c.id) tr.fromClipId = right.id;
-      c.out = c.in + (a - c.start) * sp;
+      c.out = srcAt(c, a);
       S.project.clips.push(right);
-    } else if (c.start < a) c.out = c.in + (a - c.start) * sp;
-    else { c.in += (b - c.start) * sp; c.start = b; }
+    } else if (c.start < a) c.out = srcAt(c, a);
+    else { c.in = srcAt(c, b); c.start = b; }
   }
 }
 function shiftAfter(tid, at, d, except = new Set()) {
@@ -1526,10 +1576,9 @@ function fitToMarkers() {
       for (const x of group(c)) {
         const m = isMedia(x) && mediaById(x.mediaId);
         const max = !m || m.type === 'image' ? Infinity : isAudioClip(x) ? mediaRt.get(m.id)?.abuf?.duration || m.duration : m.duration;
-        const span = (b - a) * (x.speed || 1);
-        if (x.in + span > max) x.in = Math.max(0, max - span);
+        if (srcAfter(x, x.in, b - a) > max) x.in = Math.max(0, srcAfter(x, max, a - b));
         x.start = a;
-        x.out = Math.min(max, x.in + span);
+        x.out = Math.min(max, srcAfter(x, x.in, b - a));
         if (x === c && clipDur(x) < b - a - FR() / 2) short++;
         all.push(x);
       }
@@ -1554,16 +1603,16 @@ function rippleTrimToPlayhead(side) {
   let newT = t;
   edit(side === 'prev' ? '前の編集点をトリミング' : '次の編集点をトリミング', () => {
     for (const c of targets) {
-      const sp = c.speed || 1, end = clipEnd(c);
+      const end = clipEnd(c), at = srcAt(c, t);
       const followers = S.project.clips.filter(o => o.trackId === c.trackId && o.id !== c.id && o.start >= end - EPS);
       if (side === 'prev') {
         const d = t - c.start;
-        c.in += d * sp;
+        c.in = at;
         for (const o of followers) o.start = q(o.start - d);
         newT = Math.min(newT, c.start);
       } else {
         const d = end - t;
-        c.out = c.in + (t - c.start) * sp;
+        c.out = at;
         for (const o of followers) o.start = q(o.start - d);
       }
     }
@@ -1607,11 +1656,12 @@ function replaceClip(c, mediaId) {
   if (!audioTrack && m.type === 'audio') { toast('音声の素材は映像トラックに差し替えられません'); return; }
   edit('素材の差し替え', () => {
     const fit = (x, mm) => {
-      const sp = x.speed || 1, span = clipDur(x) * sp;
+      const span = x.out - x.in, in0 = x.in;
       x.mediaId = mm.id; x.name = mm.name;
       const max = isAudioClip(x) ? (mediaRt.get(mm.id)?.abuf?.duration || mm.duration) : (mm.type === 'image' ? Infinity : mm.duration);
       if (max < span) { x.in = 0; x.out = max; }
       else { x.in = clamp(x.in, 0, max - span); x.out = x.in + span; }
+      if (hasRamp(x) && x.in !== in0) x.ramp = x.ramp.map(p => ({ ...p, s: p.s + x.in - in0 })); // 速さの変わり方は、画面の同じ位置に残す
       dropVideo(x.id);
     };
     fit(c, m);
@@ -1836,17 +1886,21 @@ function scheduleClips(ac, destFor, tStart, tEnd, whenBase, rate, nodes) {
     const fiL = pre > 0 ? pre * 2 : Math.max(fiUser, headD), foL = post > 0 ? post * 2 : Math.max(foUser, tailD);
     const st = keepsPitch(c) ? stretched(c) : null; // 高さを保って伸び縮みさせた音
     // 素材の範囲（0〜長さ）に収まる区間だけ鳴らす
-    const tMin = c.start + (0 - c.in) / sp, tMax = c.start + (buf.duration - c.in) / sp;
+    const tMin = localOf(c, 0), tMax = localOf(c, buf.duration);
     const segA = Math.max(tStart, sE, tMin), segB = Math.min(tEnd, eE, tMax);
     if (segB - segA <= 1e-3) continue;
     // 素材が足りずに早く切れるときも、切れる位置でちょうど無音になるようにフェードを合わせる
     const sF = Math.max(sE, tMin), eF = Math.min(eE, tMax);
     const when = whenBase + (segA - tStart) / rate;
-    const offset = c.in + (segA - c.start) * sp;
-    const dur = (segB - segA) * sp;
+    const offset = srcAt(c, segA), dur = hasRamp(c) ? srcAt(c, segB) - offset : (segB - segA) * sp;
     const src = ac.createBufferSource();
     src.buffer = st ? st.buf : buf;
     src.playbackRate.value = st ? rate : rate * sp;
+    if (!st && hasRamp(c)) { // 速さの曲線をそのまま再生の速さにする
+      const k = Math.max(2, Math.ceil((segB - segA) * 200)), rc = new Float32Array(k);
+      for (let i = 0; i < k; i++) rc[i] = rate * rateAt(c, segA + (segB - segA) * i / (k - 1));
+      src.playbackRate.setValueCurveAtTime(rc, Math.max(0, when), Math.max(0.001, (segB - segA) / rate));
+    }
     const g = ac.createGain(), pn = ac.createStereoPanner();
     pn.pan.value = (c.audio?.pan || 0) / 100;
     // 音量（キーフレーム・ノーマライズ）× フェード（クロスフェード）を、細かく区切った曲線で鳴らす
@@ -1864,7 +1918,7 @@ function scheduleClips(ac, destFor, tStart, tEnd, whenBase, rate, nodes) {
       pn.pan.setValueCurveAtTime(pc, Math.max(0, when), Math.max(0.001, (segB - segA) / rate));
     }
     src.connect(g); g.connect(pn); pn.connect(destFor(c.trackId));
-    src.start(Math.max(when, ac.currentTime), st ? Math.max(0, (offset - st.s0) / sp) : offset, st ? dur / sp : dur);
+    src.start(Math.max(when, ac.currentTime), st ? Math.max(0, spanT(c, st.s0, offset)) : offset, st ? segB - segA : dur);
     nodes?.push({ src, g, id: c.id });
   }
 }
@@ -1959,10 +2013,10 @@ async function frameAt(m, s) {
   await seekVideo(rt.scrubV, s);
   return rt.scrubV;
 }
-const srcTime = (c, t) => clamp(c.in + (t - c.start) * (c.speed || 1), c.in, Math.max(c.in, c.out - 1e-3));
+const srcTime = (c, t) => clamp(srcAt(c, t), c.in, Math.max(c.in, c.out - 1e-3));
 
 // 停止中の表示: 最新の要求だけを描く
-let stillBusy = false, stillPending = null, slipView = null;
+let stillBusy = false, stillPending = null, pairView = null; // pairView は、スリップ・ロール・スライドの間に並べて見せる 2 つのコマ { a, b: [クリップ, 素材の時刻, 説明] }
 function renderStill(t = S.t) {
   stillPending = t;
   if (stillBusy) return;
@@ -1971,7 +2025,7 @@ function renderStill(t = S.t) {
     while (stillPending != null) {
       const tt = stillPending;
       stillPending = null;
-      try { slipView ? await drawSlip(slipView) : await drawAt(tt); } catch (e) { console.warn(e); }
+      try { pairView ? await drawPair(pairView) : await drawAt(tt); } catch (e) { console.warn(e); }
     }
     stillBusy = false;
   })();
@@ -1991,23 +2045,19 @@ async function drawAt(t) {
   pvBoxes = boxes;
   updateSelOverlay();
 }
-// スリップ中: 左に先頭のコマ、右に末尾のコマを並べる（Premiere Pro と同じ）
-async function drawSlip(c) {
-  const { width: W, height: H } = S.project.settings;
+// スリップ中は先頭と末尾、ロール・スライド中は境目の前と後ろのコマを、左右に並べる（Premiere Pro と同じ）
+async function drawPair({ a, b }) {
+  const { width: W, height: H } = S.project.settings, side = [a, b];
+  const imgs = [];
+  for (const x of side) { const img = x && isMedia(x[0]) && !isAudioClip(x[0]) ? await frameAt(mediaById(x[0].mediaId), x[1]) : null; imgs.push(img && !(img instanceof ImageBitmap) ? await createImageBitmap(img) : img); }
   beginFrame(ctx, cv);
-  if (!isAudioClip(c)) {
-    const m = mediaById(c.mediaId);
-    const a = await frameAt(m, c.in), b = await frameAt(m, Math.max(c.in, c.out - FR()));
-    drawFit(ctx, a, [0, 0, W / 2, H]);
-    drawFit(ctx, b, [W / 2, 0, W / 2, H]);
-  }
+  imgs.forEach((img, i) => drawFit(ctx, img, [i * W / 2, 0, W / 2, H]));
   ctx.fillStyle = 'rgba(0,0,0,.55)';
   ctx.fillRect(0, H - H * 0.08, W, H * 0.08);
   ctx.fillStyle = '#fff';
   ctx.font = `${Math.round(H * 0.035)}px ui-monospace, Consolas, monospace`;
-  ctx.textBaseline = 'middle';
-  ctx.fillText('イン ' + tc(c.in), W * 0.02, H - H * 0.04);
-  ctx.fillText('アウト ' + tc(c.out), W * 0.52, H - H * 0.04);
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  side.forEach((x, i) => { if (x) ctx.fillText(`${x[2]} ${tc(x[1])}`, W * (0.02 + i * 0.5), H - H * 0.04); });
 }
 
 /* ---------- Playback ---------- */
@@ -2108,7 +2158,7 @@ function tick(now) {
   for (const [id, v] of vpool) if (!ids.has(id) && !v.paused) v.pause();
   // 動画は時計に追いつかせる（少しのずれは再生速度で、大きいずれは頭出しで合わせる）
   for (const c of vids) {
-    const v = videoFor(c), want = srcFor(c, t), base = Math.max(0.0625, P.rate * (c.speed || 1));
+    const v = videoFor(c), want = srcFor(c, t), base = clamp(P.rate * rateAt(c, t), 0.0625, 16); // ブラウザが受け付ける範囲
     if (!P.started.has(c.id)) {
       P.started.add(c.id);
       if (Math.abs(v.currentTime - want) > 0.04) v.currentTime = want;
@@ -2120,7 +2170,7 @@ function tick(now) {
     // 動画は消音なので、速度を大きめに変えて素早く追いつかせる
     const d = v.currentTime - want;
     if (Math.abs(d) > 0.5) v.currentTime = want;
-    else if (Math.abs(d) > 0.015) v.playbackRate = Math.max(0.0625, base * clamp(1 - d * 2.5, 0.5, 1.6));
+    else if (Math.abs(d) > 0.015) v.playbackRate = clamp(base * clamp(1 - d * 2.5, 0.5, 1.6), 0.0625, 16);
     else v.playbackRate = base;
   }
   if (P.rate > 0) {
@@ -3116,8 +3166,6 @@ function ensureMotion(c) {
 
 /* ---------- キーフレーム ---------- */
 // キーフレームは素材の時刻（in を基準）で持つ。トリミングしても中身とずれない
-const srcAt = (c, t) => c.in + (t - c.start) * (c.speed || 1);
-const localOf = (c, s) => c.start + (s - c.in) / (c.speed || 1);
 const EASES = [['linear', 'リニア'], ['easeIn', 'イーズイン'], ['easeOut', 'イーズアウト'], ['easeInOut', 'イーズインアウト'], ['hold', 'ホールド（停止）']];
 function easeP(p, e) {
   if (e === 'easeIn') return p * p;
@@ -3140,8 +3188,8 @@ function kfVal(c, prop, t, base) {
   return a.v + (b.v - a.v) * easeP((s - a.s) / (b.s - a.s), a.ease);
 }
 const propGet = (c, prop, t) => kfVal(c, prop, t, getPath(c, prop));
-const kfTol = c => FR() * (c.speed || 1) * 0.5;
-function kfAt(c, prop, t) { const s = srcAt(c, t); return (c.keyframes?.[prop] || []).find(k => Math.abs(k.s - s) <= kfTol(c)) || null; }
+const kfTol = (c, t) => FR() * rateAt(c, t) * 0.5;
+function kfAt(c, prop, t) { const s = srcAt(c, t); return (c.keyframes?.[prop] || []).find(k => Math.abs(k.s - s) <= kfTol(c, t)) || null; }
 // 値を変える。キーフレームがあるプロパティは、今の時刻にキーフレームを打つ（Premiere Pro と同じ）
 function propSet(c, prop, v, t = S.t) {
   if (hasKf(c, prop) && t >= c.start - EPS && t <= clipEnd(c) + EPS) {
@@ -3545,7 +3593,7 @@ function showSpeed() {
           xs.forEach((x, i) => {
             const oldEnd = clipEnd(x), next = xs[i + 1];
             change(x);
-            if (next && clipEnd(x) > next.start) x.out = x.in + (next.start - x.start) * (x.speed || 1);
+            if (next && clipEnd(x) > next.start) x.out = srcAt(x, next.start);
             if (clipEnd(x) > oldEnd) clearRange(tid, oldEnd, clipEnd(x), ids);
           });
         }
@@ -3818,7 +3866,7 @@ function srcFor(c, t) {
   if (t >= c.start - EPS && t < clipEnd(c) - EPS) return srcTime(c, t);
   const m = mediaById(c.mediaId);
   const max = m?.type === 'video' ? Math.max(0, m.duration - 1e-3) : Infinity;
-  return clamp(c.in + (t - c.start) * (c.speed || 1), 0, max);
+  return clamp(srcAt(c, t), 0, max);
 }
 const LC = [0, 1, 2].map(() => document.createElement('canvas'));
 function drawTransition(x, t, L, srcOf) {
@@ -4582,9 +4630,9 @@ function speechRanges(clips, sense) {
   for (const c of clips) {
     const pk = mediaRt.get(c.mediaId)?.peaks, tr = track(c.trackId);
     if (!pk) continue;
-    const g = dbToGain(clipGainDb(c)) * dbToGain(tr.volume || 0), sp = c.speed || 1;
+    const g = dbToGain(clipGainDb(c)) * dbToGain(tr.volume || 0);
     for (let i = Math.max(0, Math.floor(c.start * 50)); i < n && i / 50 < clipEnd(c); i++) {
-      const p = Math.floor((c.in + (i / 50 - c.start) * sp) * PEAK_RATE);
+      const p = Math.floor(srcAt(c, i / 50) * PEAK_RATE), sp = rateAt(c, i / 50);
       let v = 0;
       for (let k = 0; k < 4 * sp; k++) v = Math.max(v, Math.abs(pk[(p + k) * 2] || 0), Math.abs(pk[(p + k) * 2 + 1] || 0));
       lv[i] = Math.max(lv[i], v * g);
@@ -4666,10 +4714,10 @@ const ATTRS = [
   ['sub', '字幕の書式', c => c.kind === 'subtitle' && c.text, [], null],
 ];
 function pasteAttrsTo(src, dst, keys) {
-  const J = v => JSON.parse(JSON.stringify(v)), sp = (dst.speed || 1) / (src.speed || 1);
+  const J = v => JSON.parse(JSON.stringify(v));
   const has = k => keys.has(k) && !!ATTRS.find(a => a[0] === k)[2](src) && !!ATTRS.find(a => a[0] === k)[2](dst);
   // キーフレームは、クリップの頭からの秒が同じになるように移す
-  const kfs = re => { dst.keyframes = dst.keyframes || {}; for (const k in dst.keyframes) if (re.test(k)) delete dst.keyframes[k]; for (const k in src.keyframes || {}) if (re.test(k)) dst.keyframes[k] = src.keyframes[k].map(p => ({ ...J(p), s: dst.in + (p.s - src.in) * sp })); };
+  const kfs = re => { dst.keyframes = dst.keyframes || {}; for (const k in dst.keyframes) if (re.test(k)) delete dst.keyframes[k]; for (const k in src.keyframes || {}) if (re.test(k)) dst.keyframes[k] = src.keyframes[k].map(p => ({ ...J(p), s: srcAfter(dst, dst.in, spanT(src, src.in, p.s)) })); };
   if (isMedia(dst) || dst.transform) ensureMotion(dst);
   if (has('speed') && keys.has('speed')) { const len = dst.out - dst.in; dst.speed = src.speed || 1; dst.out = dst.in + len; if (dst.audio && src.audio) { if (src.audio.pitch) dst.audio.pitch = src.audio.pitch; else delete dst.audio.pitch; } }
   if (has('motion')) { const o = dst.transform.opacity; dst.transform = { ...J(src.transform), opacity: o }; kfs(ATTRS[0][4]); }
@@ -4704,7 +4752,7 @@ function showPasteAttrs() {
     edit('効果だけを貼り付け', () => {
       for (const d of list) { const s = pickSrc(d); if (!s) continue; const t = { ...JSON.parse(JSON.stringify(s)), trackId: d.trackId }; delete t._au; if (isMedia(t)) ensureMotion(t); pasteAttrsTo(t, d, keys); }
       // 速度で長くなったら、後ろのクリップに重ならないところまでにする
-      if (keys.has('speed')) for (const d of list) { const nx = clipsOn(d.trackId).find(o => o.start > d.start + EPS); if (nx && clipEnd(d) > nx.start) d.out = d.in + (nx.start - d.start) * (d.speed || 1); }
+      if (keys.has('speed')) for (const d of list) { const nx = clipsOn(d.trackId).find(o => o.start > d.start + EPS); if (nx && clipEnd(d) > nx.start) d.out = srcAt(d, nx.start); }
     });
     toast('設定を写しました');
   };
@@ -5102,7 +5150,7 @@ function drawStrips() {
     for (let k = k0; k < k1; k++) {
       const lx = k * tw;
       let img = rt.thumbBmp;
-      if (m.type === 'video' && rt.strip.length > 1) img = nearestThumb(rt.strip, c.in + (lx + tw / 2) / S.pps * (c.speed || 1));
+      if (m.type === 'video' && rt.strip.length > 1) img = nearestThumb(rt.strip, srcAt(c, c.start + (lx + tw / 2) / S.pps));
       const s = Math.max(tw / img.width, h / img.height);
       x.save();
       x.beginPath(); x.rect(lx - off, 0, tw, h); x.clip();
@@ -5114,13 +5162,13 @@ function drawStrips() {
 }
 // 波形（クリップの音量とフェードを反映）
 function drawWave(x, c, peaks, off, w, h) {
-  const sp = c.speed || 1, n = peaks.length / 2, mid = h / 2;
+  const n = peaks.length / 2, mid = h / 2;
   const base = dbToGain(clipGainDb(c)), len = clipDur(c);
   const fi = c.audio?.fadeIn || 0, fo = c.audio?.fadeOut || 0;
   x.fillStyle = colors.mute;
   for (let px = 0; px < w; px++) {
     const lt = (off + px) / S.pps;               // クリップ内の時刻
-    const T0 = c.in + lt * sp, T1 = c.in + (lt + 1 / S.pps) * sp;
+    const T0 = srcAt(c, c.start + lt), T1 = srcAt(c, c.start + lt + 1 / S.pps);
     const b0 = Math.floor(T0 * PEAK_RATE), b1 = Math.max(b0 + 1, Math.ceil(T1 * PEAK_RATE));
     let lo = 0, hi = 0;
     for (let b = Math.max(0, b0); b < Math.min(n, b1); b++) { lo = Math.min(lo, peaks[b * 2]); hi = Math.max(hi, peaks[b * 2 + 1]); }
@@ -5298,6 +5346,8 @@ function setTool(t) {
   $$('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
   sc.classList.toggle('c-razor', t === 'razor');
   sc.classList.toggle('c-slip', t === 'slip');
+  sc.classList.toggle('c-roll', t === 'roll');
+  sc.classList.toggle('c-slide', t === 'slide');
 }
 $$('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
 
@@ -5357,7 +5407,7 @@ function trimSet(c, side) {
   return list.map(x => {
     const end = clipEnd(x), others = clipsOn(x.trackId).filter(o => o.id !== x.id);
     return {
-      c: x, orig: { start: x.start, in: x.in, out: x.out, end },
+      c: x, ref: { ...x }, orig: { start: x.start, in: x.in, out: x.out, end },
       prevEnd: Math.max(0, ...others.filter(o => clipEnd(o) <= x.start + EPS).map(clipEnd)),
       nextStart: Math.min(Infinity, ...others.filter(o => o.start >= end - EPS).map(o => o.start)),
       followers: others.filter(o => o.start >= end - EPS).map(o => ({ c: o, start: o.start })),
@@ -5367,8 +5417,8 @@ function trimSet(c, side) {
 
 lanesEl.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
-  const trEl = e.target.closest('.trn');
-  if (trEl) {
+  const trEl = e.target.closest('.trn'), through = trEl && /^(roll|slide|slip)$/.test(S.tool); // 境目を動かすツールでは、上に重なったトランジションの帯ではなく、下のクリップをつかむ
+  if (trEl && !through) {
     // トランジションを選ぶ。帯の端をドラッグすると長さを変える
     const tr = S.project.transitions.find(x => x.id === trEl.dataset.tr);
     S.selTr = tr.id; S.sel.clear(); S.gap = null;
@@ -5381,9 +5431,9 @@ lanesEl.addEventListener('pointerdown', e => {
     }
     return;
   }
-  const el = e.target.closest('.clip');
   const lane = e.target.closest('.lane');
   if (!lane) return;
+  const under = through && clipAtAny(xToTime(e.clientX), lane.dataset.track), el = under ? $(`.clip[data-id="${under.id}"]`, lane) : e.target.closest('.clip');
   if (!el) { startMarquee(e, lane); return; }
   const c = clipById(el.dataset.id);
   if (S.tool === 'razor') {
@@ -5410,13 +5460,21 @@ lanesEl.addEventListener('pointerdown', e => {
   if (S.tool === 'slip') {
     const list = (e.altKey ? [c] : [c, ...partners(c).filter(p => !isLocked(p.trackId) && Math.abs(p.in - c.in) < 1e-3 && Math.abs(p.out - c.out) < 1e-3)]);
     if (!isAudioClip(c) && !isVid(c)) return;
-    drag = { ...base, kind: 'slip', id: c.id, items: list.map(x => ({ c: x, in: x.in, out: x.out })) };
+    drag = { ...base, kind: 'slip', id: c.id, items: list.map(x => ({ c: x, ref: { ...x }, in: x.in, out: x.out })) };
     return;
   }
-  const side = edgeAt(el, e.clientX);
+  if (S.tool === 'slide') {
+    drag = { ...base, kind: 'slide', id: c.id, set: slideSet(c, e.altKey), at: [c.start, clipEnd(c)] };
+    return;
+  }
+  const box = el.getBoundingClientRect(), side = S.tool === 'roll' ? (e.clientX - box.left < box.width / 2 ? 'L' : 'R') : edgeAt(el, e.clientX); // ロールは、近いほうの境目
+  if (S.tool === 'roll') {
+    const set = rollSet(c, side, e.altKey);
+    if (set) { drag = { ...base, kind: 'roll', id: c.id, set, at: [side === 'L' ? c.start : clipEnd(c)] }; return; }
+  }
   if (side) {
     const set = e.altKey ? trimSet(c, side).slice(0, 1) : trimSet(c, side);
-    drag = { ...base, kind: 'trim', id: c.id, side, ripple: e.ctrlKey, set, pts: snapPoints(new Set(set.map(i => i.c.id))) };
+    drag = { ...base, kind: 'trim', id: c.id, side, ripple: e.ctrlKey && S.tool === 'select', set, pts: snapPoints(new Set(set.map(i => i.c.id))) };
     return;
   }
   const ids = new Set(editable(selClips()).map(x => x.id));
@@ -5437,6 +5495,7 @@ sc.addEventListener('pointermove', e => {
   if (drag.kind === 'move') return moveDrag(e, dt);
   if (drag.kind === 'trim') return trimDrag(dt);
   if (drag.kind === 'slip') return slipDrag(dt);
+  if (drag.kind === 'roll' || drag.kind === 'slide') return edgeDrag(dt);
   if (drag.kind === 'fade') return fadeDrag(dt);
   if (drag.kind === 'trdur') {
     const r = trRegion(drag.tr), half = Math.abs(xToTime(e.clientX) - drag.cut);
@@ -5480,27 +5539,27 @@ function trimDrag(dt) {
     if (drag.ripple) {
       // 開始位置はそのまま、イン点を動かして後ろを詰める
       let lo = -Infinity, hi = Infinity;
-      for (const { c, orig: o } of drag.set) { const sp = c.speed || 1; lo = Math.max(lo, (minIn(c) - o.in) / sp); hi = Math.min(hi, (o.out - o.in) / sp - FR()); }
+      for (const { c, ref, orig: o } of drag.set) { lo = Math.max(lo, spanT(ref, o.in, minIn(c))); hi = Math.min(hi, spanT(ref, o.in, o.out) - FR()); }
       const d = q(clamp(dt, lo, hi));
-      for (const { c, orig: o, followers } of drag.set) { c.in = o.in + d * (c.speed || 1); c.start = o.start; for (const f of followers) f.c.start = q(f.start - d); }
+      for (const { c, ref, orig: o, followers } of drag.set) { c.in = srcAfter(ref, o.in, d); c.start = o.start; for (const f of followers) f.c.start = q(f.start - d); }
     } else {
       const o0 = drag.set[0].orig;
       let lo = -Infinity, hi = Infinity;
-      for (const { c, orig: o, prevEnd } of drag.set) { const sp = c.speed || 1; lo = Math.max(lo, prevEnd - o.start, (minIn(c) - o.in) / sp); hi = Math.min(hi, o.end - FR() - o.start); }
+      for (const { c, ref, orig: o, prevEnd } of drag.set) { lo = Math.max(lo, prevEnd - o.start, spanT(ref, o.in, minIn(c))); hi = Math.min(hi, o.end - FR() - o.start); }
       const d = clamp(q(snapEdge(o0.start + dt)) - o0.start, lo, hi);
-      for (const { c, orig: o } of drag.set) { c.start = q(o.start + d); c.in = o.in + (c.start - o.start) * (c.speed || 1); }
+      for (const { c, ref, orig: o } of drag.set) { c.start = q(o.start + d); c.in = srcAfter(ref, o.in, c.start - o.start); }
     }
   } else {
     const o0 = drag.set[0].orig;
     let lo = -Infinity, hi = Infinity;
-    for (const { c, orig: o, nextStart } of drag.set) {
-      const sp = c.speed || 1, hiMedia = o.start + (maxOut(c) - o.in) / sp;
+    for (const { c, ref, orig: o, nextStart } of drag.set) {
+      const hiMedia = o.start + spanT(ref, o.in, maxOut(c));
       lo = Math.max(lo, FR() - (o.end - o.start));
       hi = Math.min(hi, (drag.ripple ? hiMedia : Math.min(nextStart, hiMedia)) - o.end);
     }
     const d = clamp(q(snapEdge(o0.end + dt)) - o0.end, lo, hi);
-    for (const { c, orig: o, followers } of drag.set) {
-      c.out = o.in + (o.end + d - o.start) * (c.speed || 1);
+    for (const { c, ref, orig: o, followers } of drag.set) {
+      c.out = srcAfter(ref, o.in, o.end + d - o.start);
       if (drag.ripple) for (const f of followers) f.c.start = q(f.start + d);
     }
   }
@@ -5509,12 +5568,61 @@ function trimDrag(dt) {
   if (!P.playing && !isAudioClip(main)) renderStill(drag.side === 'L' ? main.start : clipEnd(main) - FR());
 }
 function slipDrag(dt) {
+  // イン点とアウト点を、同じ時間だけずらす（長さは変わらない）
   let lo = -Infinity, hi = Infinity;
-  for (const it of drag.items) { const span = it.out - it.in; lo = Math.max(lo, -it.in); hi = Math.min(hi, maxOut(it.c) - span - it.in); }
-  const main = drag.items[0];
-  const d = clamp(-dt * (main.c.speed || 1), lo, Math.max(lo, hi));
-  for (const it of drag.items) { it.c.in = it.in + d; it.c.out = it.out + d; }
-  slipView = main.c;
+  for (const it of drag.items) { lo = Math.max(lo, spanT(it.ref, it.in, 0)); hi = Math.min(hi, spanT(it.ref, it.out, maxOut(it.c))); }
+  const main = drag.items[0], d = clamp(-dt, lo, Math.max(lo, hi));
+  for (const it of drag.items) { it.c.in = srcAfter(it.ref, it.in, d); it.c.out = srcAfter(it.ref, it.out, d); }
+  pairView = { a: [main.c, main.c.in, 'イン'], b: [main.c, Math.max(main.c.in, main.c.out - FR()), 'アウト'] };
+  scheduleTimeline();
+  if (!P.playing) renderStill();
+}
+/* ロール編集：隣り合う 2 つの境目だけを動かす。前の終わりと後ろの始まりが一緒に動き、ほかの位置と全体の長さは変わらない。
+   スライド編集：つかんだクリップを中身ごと動かし、空いた分は前後のクリップを伸び縮みさせて埋める。
+   どちらも、tails（終わりを動かすクリップ）・heads（始まりを動かすクリップ）・body（位置だけを動かすクリップ）に分けて、同じ量だけ動かす */
+const touches = (a, b) => Math.abs(clipEnd(a) - b.start) < 1.5 / fps();
+const nextTo = c => clipsOn(c.trackId).find(o => o.id !== c.id && touches(c, o)) || null, prevTo = c => clipsOn(c.trackId).find(o => o.id !== c.id && touches(o, c)) || null;
+function edgeSet({ tails = [], heads = [], body = [] }) {
+  const all = new Set([...tails, ...heads, ...body].map(c => c.id)), wrap = c => ({ c, ref: { ...c }, end: clipEnd(c) });
+  let lo = -Infinity, hi = Infinity;
+  const others = c => clipsOn(c.trackId).filter(o => !all.has(o.id));
+  for (const c of tails) {
+    lo = Math.max(lo, FR() - clipDur(c));
+    hi = Math.min(hi, spanT(c, c.out, maxOut(c)), ...others(c).filter(o => o.start >= clipEnd(c) - EPS).map(o => o.start - clipEnd(c)));
+  }
+  for (const c of heads) {
+    hi = Math.min(hi, clipDur(c) - FR());
+    lo = Math.max(lo, spanT(c, c.in, minIn(c)), -c.start, ...others(c).filter(o => clipEnd(o) <= c.start + EPS).map(o => clipEnd(o) - c.start));
+  }
+  for (const c of body) {
+    lo = Math.max(lo, -c.start, ...others(c).filter(o => clipEnd(o) <= c.start + EPS).map(o => clipEnd(o) - c.start));
+    hi = Math.min(hi, ...others(c).filter(o => o.start >= clipEnd(c) - EPS).map(o => o.start - clipEnd(c)));
+  }
+  return { tails: tails.map(wrap), heads: heads.map(wrap), body: body.map(wrap), lo: Math.min(0, lo), hi: Math.max(0, hi), pts: snapPoints(all) };
+}
+const freePartners = c => partners(c).filter(p => !isLocked(p.trackId));
+function rollSet(c, side, alone) {
+  const a = side === 'L' ? prevTo(c) : c, b = side === 'L' ? c : nextTo(c);
+  if (!a || !b) return null; // となりがなければ、ふつうのトリミングにする
+  const near = (x, y) => Math.abs(x - y) < 1e-3;
+  return edgeSet({ tails: [a, ...(alone ? [] : freePartners(a).filter(p => near(clipEnd(p), clipEnd(a))))], heads: [b, ...(alone ? [] : freePartners(b).filter(p => near(p.start, b.start)))] });
+}
+function slideSet(c, alone) {
+  const body = [c, ...(alone ? [] : freePartners(c))];
+  return edgeSet({ body, tails: body.map(prevTo).filter(Boolean), heads: body.map(nextTo).filter(Boolean) });
+}
+function edgeDrag(dt) {
+  const s = drag.set, at = drag.at; // at は、吸い付きを見る時刻
+  let d = dt;
+  const sn = snapDelta(at.map(t => t + dt), s.pts);
+  if (sn) d += sn.d;
+  d = clamp(q(at[0] + d) - at[0], s.lo, s.hi);
+  for (const { c, ref } of s.body) c.start = q(ref.start + d);
+  for (const { c, ref } of s.heads) { c.start = q(ref.start + d); c.in = srcAfter(ref, ref.in, c.start - ref.start); }
+  for (const { c, ref, end } of s.tails) c.out = srcAfter(ref, ref.in, q(end + d) - ref.start);
+  showSnap(sn && Math.abs(d - dt - sn.d) < 1e-6 ? sn.at : null);
+  const a = s.tails[0]?.c, b = s.heads[0]?.c;
+  pairView = { a: a && [a, Math.max(a.in, a.out - FR()), '前の終わり'], b: b && [b, b.in, '次の始まり'] };
   scheduleTimeline();
   if (!P.playing) renderStill();
 }
@@ -5535,10 +5643,10 @@ function endDrag(e, cancel = false) {
   const d = drag;
   drag = null;
   S.dragIds = null;
-  slipView = null;
+  pairView = null;
   showSnap(null);
   if (d.kind === 'marquee') return endMarquee(e, d);
-  if (!d.moved) { if (d.kind === 'slip') renderStill(); return; }
+  if (!d.moved) return;
   if (cancel) { restoreState(d.before); return; }
   const push = label => { if (snapState() !== d.before) pushUndo(label, d.before); }; // 元の位置に戻しただけなら、履歴に残さない
   if (d.kind === 'move') {
@@ -5559,6 +5667,8 @@ function endDrag(e, cancel = false) {
     push(label);
   } else if (d.kind === 'trim') push(d.ripple ? 'リップルトリム' : 'トリミング');
   else if (d.kind === 'slip') push('スリップ');
+  else if (d.kind === 'roll') push('ロール編集');
+  else if (d.kind === 'slide') push('スライド編集');
   else if (d.kind === 'fade') push(d.side === 'in' ? 'フェードイン' : 'フェードアウト');
   else if (d.kind === 'trdur') push('トランジションの長さ');
   afterEdit();
@@ -6140,7 +6250,7 @@ const A = {
     $('#snapBtn').setAttribute('aria-pressed', S.snap);
     toast(S.snap ? 'スナップ：オン' : 'スナップ：オフ');
   },
-  toolSelect: () => setTool('select'), toolRazor: () => setTool('razor'), toolSlip: () => setTool('slip'),
+  toolSelect: () => setTool('select'), toolRazor: () => setTool('razor'), toolSlip: () => setTool('slip'), toolRoll: () => setTool('roll'), toolSlide: () => setTool('slide'),
   addMarker,
   nextMarker: () => gotoMarker(1),
   prevMarker: () => gotoMarker(-1),
@@ -6217,7 +6327,7 @@ const MENUS = [
     ['映像トラックを追加', '', 'addTrack'], ['音声トラックを追加', '', 'addAudioTrack'], ['字幕トラックを追加', '', 'addSubTrack'], ['再生ヘッドに字幕を追加', '', 'addSubtitle'], ['自動字幕…', '', 'autoSubs', null, () => seqEnd() > 0], ['トラックを削除', '', 'deleteTrack', null, () => { const c = selClips()[0]; return c ? tracksOf(track(c.trackId).type).length > 1 : vtracks().length > 1; }], '-',
     ['ナレーション録音…', 'Ctrl+Alt+R', 'record'], ['Melodix で曲を付ける…', '', 'scoreMusic', null, () => !!Link && seqEnd() > 0], '-',
     ['標準の映像トランジションを適用', 'Ctrl+D', 'trVideo'], ['標準の音声トランジションを適用', 'Ctrl+Shift+D', 'trAudio'], ['映像と音声に標準のトランジションを適用', 'Shift+D', 'trBoth'], '-',
-    ['選択ツール', 'V', 'toolSelect', () => S.tool === 'select'], ['レーザーツール', 'C', 'toolRazor', () => S.tool === 'razor'], ['スリップツール', 'Y', 'toolSlip', () => S.tool === 'slip'], ['スナップ', 'S', 'toggleSnap', () => S.snap], '-',
+    ['選択ツール', 'V', 'toolSelect', () => S.tool === 'select'], ['レーザーツール', 'C', 'toolRazor', () => S.tool === 'razor'], ['ローリングツール（ロール編集）', 'N', 'toolRoll', () => S.tool === 'roll'], ['スリップツール', 'Y', 'toolSlip', () => S.tool === 'slip'], ['スライドツール', 'U', 'toolSlide', () => S.tool === 'slide'], ['スナップ', 'S', 'toggleSnap', () => S.snap], '-',
     ['ズームイン', '=', 'zoomIn'], ['ズームアウト', '-', 'zoomOut'], ['全体を表示', '\\', 'zoomFit']]],
   ['マーカー', [['イン点をマーク', 'I', 'markIn'], ['アウト点をマーク', 'O', 'markOut'], ['クリップをマーク', 'X', 'markClip'], '-', ['イン点へ移動', 'Shift+I', 'goIn'], ['アウト点へ移動', 'Shift+O', 'goOut'], '-',
     ['イン点を消去', 'Ctrl+Shift+I', 'clearIn'], ['アウト点を消去', 'Ctrl+Shift+O', 'clearOut'], ['イン点とアウト点を消去', 'Ctrl+Shift+X', 'clearInOut'], '-',
@@ -6487,6 +6597,7 @@ const TUT = [
   { t: 'もっと便利に', en: 'More', hl: ['timeline'], b: `<p>慣れてきたら使ってみてください。</p>
     <ul><li><span>${K('Q')} ${K('W')}</span><span>再生ヘッドより前 / 後ろを削って詰める</span></li>
     <li><span>${K('Y')} スリップ</span><span>位置と長さはそのまま、使う部分だけずらす</span></li>
+    <li><span>${K('N')} ロール / ${K('U')} スライド</span><span>境目だけを動かす / 前後のクリップを伸び縮みさせて動かす</span></li>
     <li><span>コピー・複製</span><span>${K('Ctrl+C')} ${K('Ctrl+V')}、または ${K('Alt')} を押しながらドラッグ</span></li>
     <li><span>まとめる</span><span>${K('Ctrl+G')} でグループ化。${K('Shift+E')} で一時的に無効（非表示）</span></li>
     <li><span>差し替え</span><span>素材を ${K('Alt')} を押しながらクリップへドロップ</span></li>
@@ -7131,8 +7242,8 @@ const musicClip = () => [...selClips(), ...S.project.clips].find(c => isMedia(c)
 function beatTimes(c, line, every) {
   const l = musicOf(mediaById(c.mediaId))?.lines.find(x => x.id === line);
   if (!l) return [];
-  const sp = c.speed || 1, out = new Set();
-  l.t.forEach((ms, i) => { const t = ms / 1000; if (i % every === 0 && t >= c.in - 1e-3 && t < c.out - 1e-3) out.add(q(c.start + (t - c.in) / sp)); });
+  const out = new Set();
+  l.t.forEach((ms, i) => { const t = ms / 1000; if (i % every === 0 && t >= c.in - 1e-3 && t < c.out - 1e-3) out.add(q(localOf(c, t))); });
   return [...out];
 }
 // 同じ曲から付けたマーカーは入れ替える。手で付けたマーカーは残す
