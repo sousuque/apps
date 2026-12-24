@@ -2258,7 +2258,7 @@ function imgOf(assetId){
 }
 async function imagesReady(){
   if(!S.doc)return;
-  const ids=new Set();walk(S.doc.children,n=>{if(n.type==='image')ids.add(n.asset)});
+  const ids=new Set();walk([...mainChildren(),...Object.values(S.doc.symbols||{}).flatMap(s=>s.children)],n=>{if(n.type==='image')ids.add(n.asset)});
   await Promise.all([...ids].map(id=>{const im=imgOf(id);return im&&!im.complete&&im.decode?im.decode().catch(()=>{}):null}));
 }
 
@@ -3399,8 +3399,9 @@ cv.addEventListener('dblclick',e=>{
 });
 
 /* 移動後に、中心があるアートボードへ入れ替える */
+/* 重なり順を保つため、選んだ順ではなく下にあるものから移す */
 function reparentAfterMove(ids){
-  for(const id of ids){
+  for(const id of docOrder(ids.map(N).filter(Boolean)).map(n=>n.id)){
     const n=N(id);if(!n||n.type==='artboard')continue;
     const p=parentOf(n);if(p&&p.type==='group')continue;
     const ab=artboardAt(bcenter(bounds(n)));
@@ -4818,7 +4819,9 @@ function showDlg({title,body=[],actions=[{label:'閉じる',value:null,pri:true}
     form.append(el('h2',null,title),...[].concat(body));
     const act=el('div',{class:'dlg-act'});
     let fin=false;
-    const done=v=>{if(fin)return;fin=true;const out=typeof v==='function'?v():v;dlg.close();res(out)};
+    /* close は少し遅れて届く。続けて次のダイアログを出したとき、前の close で閉じないように、開いている間は無視する */
+    const onCancel=()=>done(null),onClose=()=>{if(!dlg.open)done(null)};
+    const done=v=>{if(fin)return;fin=true;dlg.removeEventListener('cancel',onCancel);dlg.removeEventListener('close',onClose);const out=typeof v==='function'?v():v;dlg.close();res(out)};
     for(const a of actions){
       const b=el('button',{class:'btn'+(a.pri?' pri':'')+(a.del?' del':''),type:'button'},a.label);
       b.addEventListener('click',e=>{e.preventDefault();done(a.value)});act.append(b);
@@ -4826,8 +4829,8 @@ function showDlg({title,body=[],actions=[{label:'閉じる',value:null,pri:true}
     form.append(act);
     form.addEventListener('submit',e=>{e.preventDefault();const p=actions.find(a=>a.pri);done(p?p.value:null)});
     dlg.append(form);
-    dlg.addEventListener('cancel',()=>done(null),{once:true});
-    dlg.addEventListener('close',()=>done(null),{once:true});
+    dlg.addEventListener('cancel',onCancel);
+    dlg.addEventListener('close',onClose);
     dlg.showModal();
     if(init)init(dlg);
   });
@@ -4872,7 +4875,7 @@ async function dbDel(id){
 let saveT=0,persisted=false;
 function markDirty(){S.dirty=true;updateSaveState();clearTimeout(saveT);saveT=setTimeout(autosave,2000)}
 setInterval(()=>{if(S.dirty&&S.doc)autosave()},30000);
-function docAssetIds(doc){const ids=new Set();walk([...mainChildren(doc),...Object.values(doc.symbols||{}).flatMap(s=>s.children)],n=>{if(n.type==='image')ids.add(n.asset)});for(const[id,a]of Object.entries(doc.assets))if(a.type==='font')ids.add(id);return ids}
+function docAssetIds(doc){const ids=new Set();walk([...mainChildren(doc),...Object.values(doc.symbols||{}).flatMap(s=>s.children)],n=>{if(n.type==='image'){ids.add(n.asset);/* 消しゴムの「消した部分を戻す」に使う、描き込む前の画像 */if(n.origAsset)ids.add(n.origAsset)}});for(const[id,a]of Object.entries(doc.assets))if(a.type==='font')ids.add(id);return ids}
 function serializeDoc(doc=S.doc){const assets={};for(const id of docAssetIds(doc))if(doc.assets[id]){assetData(doc.assets[id]);assets[id]=doc.assets[id]}return Object.assign({},doc,{assets,children:mainChildren(doc)})}
 async function autosave(){
   if(!S.doc||S.saving)return;
@@ -4889,7 +4892,12 @@ async function autosave(){
     toast(tr('自動保存できませんでした')+(err&&err.name==='QuotaExceededError'?tr('（ブラウザの保存領域が足りません）'):''),true);
   }finally{S.saving=false;updateSaveState()}
 }
-async function flushSave(){clearTimeout(saveT);if(S.doc&&S.dirty)await autosave()}
+/* 保存の最中に直したものも残るよう、いまの保存が終わるのを待ってから、もう一度保存する */
+async function flushSave(){
+  clearTimeout(saveT);
+  for(let i=0;i<200&&S.saving;i++)await new Promise(r=>setTimeout(r,50));
+  if(S.doc&&S.dirty)await autosave();
+}
 function updateSaveState(){const e=$('#saveState');if(e)e.textContent=S.saving?'保存中…':S.dirty?'未保存の変更あり':'自動保存済み'}
 function updateDocName(){if(!S.doc)return;const i=$('#docName');if(document.activeElement!==i)i.value=S.doc.name;document.title=`${S.doc.name} — atelia`}
 
@@ -5451,6 +5459,14 @@ function paintPad(n){
   scan(n);return pad;
 }
 function fxCanvas(i,W,H){const c=document.createElement('canvas');c.width=W;c.height=H;return c}
+/* 印刷用の大きな書き出しでは、途中の画像が大きくなりすぎるので、横長の帯に分けて描く。[帯の上端, 帯の高さ] を返す */
+const PX_MAX=36e6;
+function bands(W,H){
+  if(W*H<=PX_MAX)return[[0,H]];
+  const h=Math.max(64,Math.floor(PX_MAX/2/W)),out=[];
+  for(let y=0;y<H;y+=h)out.push([y,Math.min(h,H-y)]);
+  return out;
+}
 /* 効果の計算（ぼかした影）は重いので、画面の表示では結果を取っておく。上限は画素の合計 */
 const FXCACHE=new Map(),FXCACHE_MAX=24e6;
 let fxCachePx=0;
@@ -5509,7 +5525,19 @@ function drawWithFx(c,n,o){
   const x1=Math.ceil(Math.min(db.x+db.w,c.canvas.width+mg)),y1=Math.ceil(Math.min(db.y+db.h,c.canvas.height+mg));
   const W=x1-x0,H=y1-y0;
   if(W<=0||H<=0)return;
-  if(W*H>36e6||W>16000||H>16000){c.save();c.globalAlpha*=n.opacity;drawNode(c,n,{...o,raw:n.id});c.restore();return}
+  const put=(layers,y)=>{for(const l of layers){
+    c.globalCompositeOperation=l.body&&n.blend&&n.blend!=='source-over'?n.blend:'source-over';
+    c.drawImage(l.img,x0,y);
+  }};
+  if(W*H>PX_MAX){
+    /* 帯の外から影や光が届くので、上下に余白を付けて計算し、帯の中だけを置く */
+    const m=Math.ceil(mg);
+    for(const[ty,th]of bands(W,H)){
+      const y=y0+ty-m,layers=fxLayers(c,n,o,M,s,x0,y,W,th+m*2);
+      c.save();c.setTransform(1,0,0,1,0,0);c.beginPath();c.rect(x0,y0+ty,W,th);c.clip();c.globalAlpha*=n.opacity;put(layers,y);c.restore();
+    }
+    return;
+  }
   const keep=o.live&&!S.paint&&!S.cropping&&!S.editing&&!S.warp&&!hasAdjustIn(n);
   const key=keep?fxKey(n,M,x0,y0,W,H):null;
   const hit=key&&FXCACHE.get(key);
@@ -5520,12 +5548,7 @@ function drawWithFx(c,n,o){
     /* ドラッグ中のグループは毎回変わるので、取っておかない */
     if(key&&!(o.dyn&&n.children))fxStore(key,layers,W*H*layers.length);
   }
-  c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha*=n.opacity;
-  for(const l of layers){
-    c.globalCompositeOperation=l.body&&n.blend&&n.blend!=='source-over'?n.blend:'source-over';
-    c.drawImage(l.img,x0,y0);
-  }
-  c.restore();
+  c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha*=n.opacity;put(layers,y0);c.restore();
 }
 const wide=f=>(f.classList.add('wide'),f);
 function effectSection(ns){
@@ -5824,15 +5847,17 @@ function devRect(c,b,pad){
 function drawMasked(c,n,o){
   const mk=n.children[0];
   const{M,x0,y0,W,H}=devRect(c,bounds(mk),paintPad(mk)+2);
-  if(W<=0||H<=0||W*H>36e6)return;
-  const L=fxCanvas(0,W,H),lc=L.getContext('2d');lc.setTransform(M.a,M.b,M.c,M.d,M.e-x0,M.f-y0);lc.imageSmoothingQuality='high';
-  for(const k of n.children.slice(1))drawNode(lc,k,o);
-  const K=fxCanvas(1,W,H),kc=K.getContext('2d');kc.setTransform(M.a,M.b,M.c,M.d,M.e-x0,M.f-y0);
-  drawNode(kc,mk.visible?mk:Object.assign({},mk,{visible:true}),o);
-  lc.setTransform(1,0,0,1,0,0);lc.globalCompositeOperation='destination-in';lc.drawImage(K,0,0);
-  c.save();c.setTransform(1,0,0,1,0,0);
-  if(o.raw!==n.id){c.globalAlpha*=n.opacity;if(n.blend&&n.blend!=='source-over')c.globalCompositeOperation=n.blend}
-  c.drawImage(L,x0,y0);c.restore();
+  if(W<=0||H<=0)return;
+  for(const[ty,th]of bands(W,H)){
+    const y=y0+ty,L=fxCanvas(0,W,th),lc=L.getContext('2d');lc.setTransform(M.a,M.b,M.c,M.d,M.e-x0,M.f-y);lc.imageSmoothingQuality='high';
+    for(const k of n.children.slice(1))drawNode(lc,k,o);
+    const K=fxCanvas(1,W,th),kc=K.getContext('2d');kc.setTransform(M.a,M.b,M.c,M.d,M.e-x0,M.f-y);
+    drawNode(kc,mk.visible?mk:Object.assign({},mk,{visible:true}),o);
+    lc.setTransform(1,0,0,1,0,0);lc.globalCompositeOperation='destination-in';lc.drawImage(K,0,0);
+    c.save();c.setTransform(1,0,0,1,0,0);
+    if(o.raw!==n.id){c.globalAlpha*=n.opacity;if(n.blend&&n.blend!=='source-over')c.globalCompositeOperation=n.blend}
+    c.drawImage(L,x0,y);c.restore();
+  }
 }
 function groupInto(ns,props){
   const p=parentOf(ns[0]);
@@ -6030,7 +6055,7 @@ function drawWarped(c,n,o){
   const db=ptsBounds(dev);
   const x0=Math.max(0,Math.floor(db.x)),y0=Math.max(0,Math.floor(db.y));
   const W=Math.min(c.canvas.width,Math.ceil(db.x+db.w))-x0,Ht=Math.min(c.canvas.height,Math.ceil(db.y+db.h))-y0;
-  if(W<=0||Ht<=0||W*Ht>36e6)return;
+  if(W<=0||Ht<=0)return;
   /* 平らな状態を、画面上でいちばん大きく写る辺の解像度で描く */
   let s=0;for(let i=0;i<4;i++)s=Math.max(s,dist(dev[i],dev[(i+1)%4])/(dist(R.pts[i],R.pts[(i+1)%4])||1));
   const G=warpGL(),max=G?G.max:4096;
@@ -6040,10 +6065,12 @@ function drawWarped(c,n,o){
   const F=fxCanvas(0,fw,fh),f=F.getContext('2d');f.imageSmoothingQuality='high';
   f.scale(s,s);f.translate(-R.x,-R.y);f.rotate(-ang*D2R);
   drawNode(f,n,{...o,flat:n.id,raw:n.id,editor:o.editor});
-  const out=warpImage(F,R.w*s/fw,R.h*s/fh,q.map(p=>({x:p.x-x0*p.w,y:p.y-y0*p.w,w:p.w})),W,Ht);
-  c.save();c.setTransform(1,0,0,1,0,0);
-  if(o.raw!==n.id){c.globalAlpha*=n.opacity;if(n.blend&&n.blend!=='source-over')c.globalCompositeOperation=n.blend}
-  c.drawImage(out,x0,y0);c.restore();
+  for(const[ty,th]of bands(W,Ht)){
+    const y=y0+ty,out=warpImage(F,R.w*s/fw,R.h*s/fh,q.map(p=>({x:p.x-x0*p.w,y:p.y-y*p.w,w:p.w})),W,th);
+    c.save();c.setTransform(1,0,0,1,0,0);
+    if(o.raw!==n.id){c.globalAlpha*=n.opacity;if(n.blend&&n.blend!=='source-over')c.globalCompositeOperation=n.blend}
+    c.drawImage(out,x0,y);c.restore();
+  }
 }
 /* SVG には遠近変形がないので、その部分だけ画像にする */
 function warpedSvg(n){
@@ -6397,15 +6424,22 @@ function applyAdjustLayer(c,n,o){
   const b=ab?{x:ab.x,y:ab.y,w:ab.w,h:ab.h}:null;
   let x0=0,y0=0,W=c.canvas.width,H=c.canvas.height,M=c.getTransform();
   if(b)({x0,y0,W,H,M}=devRect(c,b,0));
-  if(W<=0||H<=0||W*H>36e6)return;
-  const T=fxCanvas(3,W,H);T.getContext('2d').drawImage(c.canvas,x0,y0,W,H,0,0,W,H);
-  /* 重いフィルターは、編集中の表示だけ小さくして計算する */
-  const k=o&&o.editor&&heavyAdj(a)?Math.min(1,768/Math.max(W,H)):1;
-  const out=runAdjust(T,Math.max(1,Math.round(W*k)),Math.max(1,Math.round(H*k)),a,(Math.hypot(M.a,M.b)||1)*k,!!(o&&o.editor));
-  c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';
-  c.beginPath();c.rect(x0,y0,W,H);c.clip();c.clearRect(x0,y0,W,H);
-  if(n.opacity<1){c.drawImage(T,x0,y0);c.globalAlpha=n.opacity}
-  c.drawImage(out,x0,y0,W,H);c.restore();
+  if(W<=0||H<=0)return;
+  const paint=(y,h,k)=>{
+    const T=fxCanvas(3,Math.max(1,Math.round(W*k)),Math.max(1,Math.round(h*k))),tc=T.getContext('2d');tc.imageSmoothingQuality='high';tc.drawImage(c.canvas,x0,y,W,h,0,0,T.width,T.height);
+    /* 重いフィルターは、編集中の表示だけ小さくして計算する */
+    const q=o&&o.editor&&heavyAdj(a)?Math.min(1,768/Math.max(W,h)):1;
+    const out=runAdjust(T,Math.max(1,Math.round(T.width*q)),Math.max(1,Math.round(T.height*q)),a,(Math.hypot(M.a,M.b)||1)*k*q,!!(o&&o.editor));
+    c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+    c.beginPath();c.rect(x0,y,W,h);c.clip();
+    /* 小さくして計算したときは、薄く重ねる分の元の絵を荒らさない */
+    if(n.opacity<1)c.globalAlpha=n.opacity;else c.clearRect(x0,y,W,h);
+    if(n.opacity<1&&k===1){c.globalAlpha=1;c.clearRect(x0,y,W,h);c.drawImage(T,x0,y);c.globalAlpha=n.opacity}
+    c.drawImage(out,x0,y,W,h);c.restore();
+  };
+  /* 大きな書き出し：色だけの補正は帯に分ける。ぼかしなど周りの画素を使うものは、小さくして計算してから広げる */
+  const around=heavyAdj(a)||['blur','sharpen','noise','mosaic','vignette'].some(k=>adjVal(a,k));
+  if(around)paint(y0,H,Math.min(1,Math.sqrt(PX_MAX/(W*H))));else for(const[ty,th]of bands(W,H))paint(y0+ty,th,1);
 }
 function addAdjustLayer(){
   const sel=selNodes()[0];
@@ -7005,7 +7039,12 @@ function newLayerCmd(){const n=newPixelLayer(currentArtboard());if(!n){toast('�
 
 /* ---------- 選択範囲 ---------- */
 function pselBase(ab){const k=Math.min(1,4096/Math.max(ab.w,ab.h));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(ab.w*k));c.height=Math.max(1,Math.round(ab.h*k));return{ab:ab.id,k,x:ab.x,y:ab.y,w:ab.w,h:ab.h,canvas:c}}
-function canvasEmpty(c){const t=document.createElement('canvas');t.width=t.height=64;const x=t.getContext('2d',{willReadFrequently:true});x.drawImage(c,0,0,64,64);const d=x.getImageData(0,0,64,64).data;for(let i=3;i<d.length;i+=4)if(d[i]>2)return false;return true}
+/* 縮めて調べると、大きなアートボードの小さな範囲を見落とすので、帯に分けて全部見る */
+function canvasEmpty(c){
+  const x=c.getContext('2d');
+  for(let y=0;y<c.height;y+=512){const d=new Uint32Array(x.getImageData(0,y,c.width,Math.min(512,c.height-y)).data.buffer);for(let i=0;i<d.length;i++)if(d[i]>>>24>2)return false}
+  return true;
+}
 function pselApply(ab,op,drawFn){
   let ps=S.psel;
   if(!ps||ps.ab!==ab.id||op==='new')ps=pselBase(ab);
@@ -7115,8 +7154,9 @@ function startPaint(e,dp){
   P.stroke.width=P.work.width=W;P.stroke.height=P.work.height=H;
   P.work.complete=true;P.work.naturalWidth=W;P.work.naturalHeight=H;
   if(erase&&cfg.restore){
-    if(!n.origAsset){toast('戻せる元の画像がありません',true);return}
-    const o=imgOf(n.origAsset);if(o&&o.complete){P.orig=document.createElement('canvas');P.orig.width=W;P.orig.height=H;P.orig.getContext('2d').drawImage(o,0,0,W,H)}
+    const o=n.origAsset&&imgOf(n.origAsset);if(!o){toast('戻せる元の画像がありません',true);return}
+    if(!o.complete||!o.naturalWidth){toast('画像の読み込みを待っています',true);return}
+    P.orig=document.createElement('canvas');P.orig.width=W;P.orig.height=H;P.orig.getContext('2d').drawImage(o,0,0,W,H);
   }
   if(kind!=='brush'&&kind!=='eraser'&&!setupRetouch(P,dp,e))return;
   S.paint=P;
