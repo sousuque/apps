@@ -114,6 +114,7 @@ const WORDS = {
   moxion: [['moviedit', 'Moxion'], ['素材ビン', '素材'], ['プロジェクト', '作品'], ['the media bin', 'the assets']],
   melodix: [['moviedit', 'Melodix'], ['素材', '楽譜'], ['プロジェクト', '作品']],
   scorenoter: [['moviedit', 'ScoreNoter'], ['素材', '曲'], ['プロジェクト', '楽譜']],
+  atelia: [['moviedit', 'atelia'], ['の素材ビンに入りました', 'に入りました'], ['素材ビン', 'アートボード'], ['に曲を入れました', 'の写真を差し替えました'], ['曲が入ります', '差し替わります'], ['素材', '写真'], ['プロジェクト', '作品']],
 };
 /* 渡し方：file 書き出した 1 つのファイル / scene レイヤーに分ける / score パートごとの音符 */
 const wayOf = to => (cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : 'file');

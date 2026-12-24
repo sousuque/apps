@@ -82,6 +82,7 @@ select.in,.sel{appearance:none;-webkit-appearance:none;cursor:pointer;background
 select option,select optgroup{background:var(--bg);color:var(--ink)}
 .custom{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 24px;max-width:680px}
 .recent{border-top:1px solid var(--line)}
+.inrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;padding-block:10px;border-top:1px solid var(--line);overflow-wrap:anywhere}.inrow>span{margin-right:auto}#inbox{margin-bottom:28px}
 .rc{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:20px;align-items:center;padding-block:16px;border-bottom:1px solid var(--line)}
 .rc img,.rc .ph{width:120px;aspect-ratio:3/2;object-fit:contain;background:var(--ph);display:block}
 .rc .nm{display:block;font-size:clamp(18px,2.4vw,22px);text-align:left;line-height:1.5;overflow-wrap:anywhere;transition:color .3s}
@@ -399,6 +400,7 @@ dialog h2{font-size:15px;font-weight:500;letter-spacing:.12em;margin-bottom:20px
 </div></section>
 <section class="sec" id="recent"><h2>Recent</h2><div>
 <p class="intro">このブラウザに自動保存された作品。</p>
+<div id="inbox" hidden></div>
 <div class="recent" id="recentList"></div>
 <p class="hint" id="storageInfo"></p>
 </div></section>
@@ -1677,7 +1679,24 @@ const I18N=EN?{
 "moviedit に戻す":"Return to moviedit",
 "moviedit に置いた素材を、今の内容に差し替えます":"Replace the media in moviedit with the current version",
 "moviedit の「{}」の素材を差し替えました。":"Updated the media in “{}” in moviedit.",
-"できました。moviedit で「{}」を開くと差し替わります。":"Done. Open “{}” in moviedit to update the media."
+"できました。moviedit で「{}」を開くと差し替わります。":"Done. Open “{}” in moviedit to update the media.",
+"Imagedit で直す":"Edit in Imagedit",
+"Imagedit でこの写真の色や明るさを直します。枠・位置・効果はそのままで、写真の中身だけが替わります":"Adjust this photo's color and light in Imagedit. The frame, position, and effects stay; only the photo itself changes",
+"{} でこの写真を開いているタブがあります。そのタブに切り替えて直してください":"This photo is already open in {}. Switch to that tab to edit it",
+"新しいタブを開けませんでした。ブラウザのポップアップの設定を確認してください":"Couldn't open a new tab. Check your browser's pop-up settings",
+"{}「{}」を読み込めませんでした":"Couldn't load the photo from {} (“{}”)",
+"{}「{}」を差し替える写真が、この作品に見つかりませんでした":"The photo to update from {} (“{}”) isn't in this design",
+"{}「{}」に、変わったところはありませんでした":"Nothing changed in the photo from {} (“{}”)",
+"{}「{}」の内容に差し替えました":"Updated the photo from {} (“{}”)",
+"{}「{}」をアートボードに置きました":"Placed the photo from {} (“{}”) on the artboard",
+"{}「{}」から新しい作品を作りました":"Made a new design from {} (“{}”)",
+"写真の更新":"Update photo",
+"ほかのアプリから届いた写真が {} 件あります。作品を開くか作ると、アートボードに入ります。":"{} photos arrived from other apps. Open or create a design to place them.",
+"ほかのアプリから届いた写真が {} 件あります。":"{} photos arrived from other apps.",
+"{}「{}」：「{}」を開くと差し替わります":"{} “{}”: open “{}” to update it",
+"{}「{}」（差し替え先の作品がありません）":"{} “{}” (its design is no longer here)",
+"新しい作品にする":"Make a new design",
+"受け取らない":"Discard"
 }:{};
 function tr(s){
   if(!EN||typeof s!=='string')return s;
@@ -4029,7 +4048,7 @@ const MENUS=[
   ['オブジェクト',['group','ungroup','-',['重ね順',['front','forward','backward','back']],['整列',['alignL','alignC','alignR','-','alignT','alignM','alignB','-','distH','distV']],['反転',['flipH','flipV']],'lock','hide','-','makeMask','releaseMask','-',['パス',['toPath','outlineStroke','offsetPath','simplify']],['パスファインダー',['pfUnite','pfMinus','pfIntersect','pfExclude','pfDivide']],['シンボル',['makeSymbol','editSymbol','detachSymbol']],['グラフ',['chartData','chartExpand']],'-','saveStyle','addArtboard']],
   ['書式',['addText',['組み方向',['textH','textV']],'-','bold','italic','underline','-','sizeUp','sizeDown','-','tAlignL','tAlignC','tAlignR','-','outlineText','-','loadFont','localFonts']],
   ['選択',['selAll','deselect','-','selChildren','selParent','-','pselInvert','pselFeather','pselClear']],
-  ['イメージ',['placeImage','replaceImage','frameImage','replaceContents','-','crop','resetCrop','naturalImg','-',['色調補正',['adjCurve','adjBalance']],'newLayer','addAdjust','-','removeBg','fillSel','clearOutside']],
+  ['イメージ',['placeImage','replaceImage','editPhoto','frameImage','replaceContents','-','crop','resetCrop','naturalImg','-',['色調補正',['adjCurve','adjBalance']],'newLayer','addAdjust','-','removeBg','fillSel','clearOutside']],
   ['フィルター',[['ぼかし',['fx_blur','fx_motion','fx_radial','fx_lens']],['シャープ',['fx_sharpen']],['ノイズ',['fx_noise','fx_denoise']],['ピクセレート',['fx_halftone','fx_crystal','fx_mosaic']],['表現手法',['fx_emboss','fx_edges','fx_oil','fx_illust']],'-','fx_glitch','fx_film','fx_vignette']],
   ['表示',['zoomIn','zoomOut','fit','fitSel','zoom100','-','rulers','grid','guides','clearGuides','-',['スナップ',['snap','-','snapPx','snapObj','snapGuide','snapGrid']],['テーマ',['themeAuto','themeLight','themeDark']]]],
   ['ウィンドウ',['pnlProps','pnlStyles','pnlAssets','pnlSymbols','pnlLayers','pnlHistory','-','hideUI']],
@@ -4137,7 +4156,7 @@ function menuKey(e,combo){
 }
 cv.addEventListener('contextmenu',e=>{
   e.preventDefault();if(!S.doc)return;
-  const items=S.sel.length?['cut','copy','paste','dup','del','-',['重ね順',['front','forward','backward','back']],['反転',['flipH','flipV']],'-','group','ungroup','makeMask','releaseMask','makeSymbol','detachSymbol',...(outlineTargets().length?['outlineText']:[]),'-','lock','hide','-','copyPng']:['paste','selAll','-','fit','addArtboard'];
+  const items=S.sel.length?[...(CMDS.editPhoto&&oneImage()?['editPhoto','-']:[]),'cut','copy','paste','dup','del','-',['重ね順',['front','forward','backward','back']],['反転',['flipH','flipV']],'-','group','ungroup','makeMask','releaseMask','makeSymbol','detachSymbol',...(outlineTargets().length?['outlineText']:[]),'-','lock','hide','-','copyPng']:['paste','selAll','-','fit','addArtboard'];
   openMenu(items,e.clientX,e.clientY,null);
 });
 
@@ -4477,6 +4496,7 @@ function imageGroup(n){
   return grp('Image',
     el('p',{class:'ptxt',style:{marginBottom:'8px'}},a?T`元の大きさ ${a.w} × ${a.h} px`:'画像が見つかりません'),
     el('div',{class:'row',style:{gap:'8px'}},
+      CMDS.editPhoto?Object.assign(b('Imagedit で直す',()=>editPhoto(n)),{title:tr('Imagedit でこの写真の色や明るさを直します。枠・位置・効果はそのままで、写真の中身だけが替わります')}):null,
       b('置き換え',()=>replaceImage()),
       b(S.cropping===n.id?'切り抜きを完了':'切り抜き',()=>{S.cropping===n.id?endCrop():startCrop(n)}),
       b('リセット',()=>{coverImage(n);commit('切り抜きをリセット')}),
@@ -4997,17 +5017,18 @@ async function loadImageAsset(file){
   }
   return{id:uid(),type:'image',name:file.name||'画像',mime,data:out,w,h};
 }
-async function placeImageFile(file,at){
+/* link：ほかのアプリから届いた写真のとき、元のアプリと作品 */
+async function placeImageFile(file,at,link){
   if(!S.doc)return;
   try{
     if(isSvgFile(file)){await placeSvg(await file.text(),(file.name||'SVG').replace(/\.[^.]+$/,''),at);return}
-    const a=await loadImageAsset(file);S.doc.assets[a.id]=a;imgOf(a.id);
+    const a=await loadImageAsset(file);if(link)a.link=link;S.doc.assets[a.id]=a;imgOf(a.id);
     const ab=at?artboardAt(at):currentArtboard();const ref=ab?bounds(ab):viewRect();
     const k=Math.min(1,ref.w*.8/a.w,ref.h*.8/a.h),w=a.w*k,h=a.h*k;
     const c=at||bcenter(ref);
     const n=mkNode('image',{name:(file.name||tr('画像')).replace(/\.[^.]+$/,''),asset:a.id,x:c.x-w/2,y:c.y-h/2,w,h,ix:0,iy:0,iw:w,ih:h});
     if(S.set.snapPx){n.x=Math.round(n.x);n.y=Math.round(n.y)}
-    (ab?ab.children:S.doc.children).push(n);reindex();setTool('select');select([n.id]);commit('画像を配置');
+    (ab?ab.children:S.doc.children).push(n);reindex();setTool('select');select([n.id]);commit('画像を配置');return n;
   }catch(err){console.error(err);toast(err.message||'画像を読み込めませんでした',true)}
 }
 function replaceImage(){
@@ -5019,8 +5040,8 @@ function createDocObj({name,w,h,unit='px',dpi=72}){
     children:[mkNode('artboard',{name:tr('アートボード 1'),x:0,y:0,w:Math.max(1,Math.round(w)),h:Math.max(1,Math.round(h))})]};
 }
 function createDoc(o){loadDoc(createDocObj(o),{fresh:true})}
-async function newDocFromImage(f){
-  const a=await loadImageAsset(f);const name=(f.name||tr('画像')).replace(/\.[^.]+$/,'');
+async function newDocFromImage(f,link){
+  const a=await loadImageAsset(f);if(link)a.link=link;const name=(f.name||tr('画像')).replace(/\.[^.]+$/,'');
   const doc=createDocObj({name,w:a.w,h:a.h});doc.assets[a.id]=a;
   doc.children[0].children.push(mkNode('image',{name,asset:a.id,x:0,y:0,w:a.w,h:a.h,ix:0,iy:0,iw:a.w,ih:a.h}));
   loadDoc(doc,{fresh:true});
@@ -5304,17 +5325,86 @@ async function moxionScene(ab,dropFx,tick){
   return{scene,files};
 }
 
-/* ---------- moviedit・Moxion との受け渡し（../applink.js） ---------- */
+/* ---------- moviedit・Moxion・Imagedit との受け渡し（../applink.js） ---------- */
 const Link=window.AppLink?.ok?window.AppLink:null;
+/* 自動保存の途中なら、終わってから保存し直す */
+async function saveSure(){for(let i=0;i<50&&S.saving;i++)await new Promise(r=>setTimeout(r,100));S.dirty=true;await autosave()}
+/* Imagedit との写真の行き来。
+   合言葉（key）は、はじめて送った画像の ID。直して戻ってきた画像は asset.link = { app, doc, docName, sub, opts, key } を持ち、
+   次からは Imagedit に残っている元の写真を、前の補正の続きから直す */
+const photoLink=a=>Link&&a&&a.link&&a.link.app==='imagedit'&&typeof a.link.doc==='string'?a.link:null;
+async function assetFile(a,name){
+  const ok=/^image\/(png|jpeg|webp|avif|gif|bmp)$/.test(a.mime);let b;
+  if(ok)b=await(await fetch(assetData(a))).blob();
+  else{await imagesReady();const c=assetCanvas(a.id);if(!c)throw new Error('image');b=await new Promise((res,rej)=>c.toBlob(x=>x?res(x):rej(new Error('canvas')),'image/png'))}
+  const ext='.'+(EXT[b.type]||'png');return new File([b],safeName(name||a.name).replace(/\.(png|jpe?g|webp|avif|gif|bmp|svg)$/i,'')+ext,{type:b.type});
+}
+async function editPhoto(n){
+  if(!Link||!n||n.type!=='image')return;finishTextEdit();endCrop();
+  const doc=S.doc,a=doc.assets[n.asset];if(!a){toast('画像が見つかりません',true);return}
+  try{
+    const l=photoLink(a),key=l?.key||a.id,file=await assetFile(a,n.name);await saveSure();
+    const r=await Link.edit({app:'imagedit',doc:l?.doc||'',sub:null,opts:l?.opts||{},key,back:{app:'atelia',project:doc.id,name:doc.name,media:key},extra:{file,photo:{orig:!l}}});
+    if(r==='tab')toast(T`${Link.NAMES.imagedit} でこの写真を開いているタブがあります。そのタブに切り替えて直してください`);
+    else if(r==='blocked')toast('新しいタブを開けませんでした。ブラウザのポップアップの設定を確認してください',true);
+  }catch(err){console.error(err);toast('画像を読み込めませんでした',true)}
+}
+/* 写真の中身を o から a に替える。縦横比が変わったときは、写真全体を見せている枠なら広さを保って形を合わせ、
+   一部を切り抜いて見せている枠なら、枠はそのままで拡大の具合と真ん中に見えている所を保つ */
+function swapPhoto(n,o,a){
+  n.asset=a.id;delete n.origAsset;
+  if(Math.abs(o.w*a.h/(o.h*a.w)-1)<.005)return;
+  const near=(p,q,s)=>Math.abs(p-q)<=Math.max(.5,s*.002);
+  if(near(n.ix,0,n.w)&&near(n.iy,0,n.h)&&near(n.iw,n.w,n.w)&&near(n.ih,n.h,n.h)){
+    const c=center(n),k=Math.sqrt(n.w*n.h/(a.w*a.h));n.w=a.w*k;n.h=a.h*k;n.x=c.x-n.w/2;n.y=c.y-n.h/2;n.ix=n.iy=0;n.iw=n.w;n.ih=n.h;return;
+  }
+  const z=Math.min(n.iw/o.w,n.ih/o.h)/Math.max(n.w/o.w,n.h/o.h),k=Math.max(n.w/a.w,n.h/a.h)*z,u=(n.w/2-n.ix)/n.iw,v=(n.h/2-n.iy)/n.ih;
+  n.iw=a.w*k;n.ih=a.h*k;const put=(at,size,box)=>size>=box?clamp(at,box-size,0):(box-size)/2;
+  n.ix=put(n.w/2-u*n.iw,n.iw,n.w);n.iy=put(n.h/2-v*n.ih,n.ih,n.h);
+}
+/* 届いた写真を受け取る。false を返すと、届いたまま残る */
+async function receivePhoto(it){
+  const app=Link.NAMES[it.from.app]||'',nm=it.from.docName,f=it.file,update=it.kind==='update',doc=S.doc;
+  if(update&&doc?.id!==it.project)return false;
+  if(!update){
+    const link={...it.from,key:uid()};
+    if(doc){exitSymbol(true);finishTextEdit();endCrop();if(!await placeImageFile(f,null,link))return true;toast(T`${app}「${nm}」をアートボードに置きました`)}
+    else{try{await newDocFromImage(f,link)}catch(err){console.error(err);toast(T`${app}「${nm}」を読み込めませんでした`,true);return true}toast(T`${app}「${nm}」から新しい作品を作りました`)}
+    await saveSure();return true;
+  }
+  let a;try{a=await loadImageAsset(f)}catch(err){console.error(err);toast(T`${app}「${nm}」を読み込めませんでした`,true);return true}
+  if(S.doc!==doc)return false;
+  exitSymbol(true);finishTextEdit();endCrop();
+  const hit=[];walk([...doc.children,...Object.values(doc.symbols||{}).flatMap(s=>s.children)],n=>{const o=n.type==='image'&&doc.assets[n.asset];if(o&&(o.id===it.media||photoLink(o)?.key===it.media))hit.push([n,o])});
+  if(!hit.length){toast(T`${app}「${nm}」を差し替える写真が、この作品に見つかりませんでした`,true);return true}
+  if(hit.every(([,o])=>assetData(o)===a.data)){toast(T`${app}「${nm}」に、変わったところはありませんでした`);return true}
+  a.link={...it.from,key:it.media};doc.assets[a.id]=a;const im=imgOf(a.id);if(im.decode)await im.decode().catch(()=>{});if(S.doc!==doc)return false;
+  for(const[n,o]of hit)swapPhoto(n,o,a);
+  commit('写真の更新');toast(T`${app}「${nm}」の内容に差し替えました`);await saveSure();return true;
+}
+/* ホーム画面に、まだ受け取っていないものを出す */
+async function drawInbox(){
+  const box=$('#inbox'),L=Link?await Link.inbox().catch(()=>[]):[],names=new Map(L.length?(await dbAllMeta().catch(()=>[])).map(m=>[m.id,m.name]):[]);
+  box.hidden=!L.length;box.textContent='';if(!L.length)return;
+  box.append(el('p',{class:'note'},L.some(x=>x.kind==='media')?T`ほかのアプリから届いた写真が ${L.length} 件あります。作品を開くか作ると、アートボードに入ります。`:T`ほかのアプリから届いた写真が ${L.length} 件あります。`));
+  const link=(t,fn,del)=>el('button',{class:'link'+(del?' del':''),type:'button',onclick:fn},t);
+  for(const x of L){
+    const up=x.kind==='update',to=names.get(x.project),app=Link.NAMES[x.from.app]||'',nm=x.from.docName;
+    box.append(el('div',{class:'inrow'},el('span',{translate:'no'},!up?`${app}「${nm}」`:to?T`${app}「${nm}」：「${to}」を開くと差し替わります`:T`${app}「${nm}」（差し替え先の作品がありません）`),
+      up?to?link('開く',()=>openFromDb(x.project)):null:link('新しい作品にする',()=>Link.take(x.id)),link('受け取らない',async()=>{await Link.discard(x.id);drawInbox()},true)));
+  }
+}
 function startLink(){
   if(!Link)return;
   CMDS.toMoviedit={label:'moviedit に送る…',key:'',run:()=>{exitSymbol(true);Link.send()}};
   CMDS.toMoxion={label:'Moxion に送る…',key:'',run:()=>{exitSymbol(true);Link.send('moxion')}};
+  CMDS.editPhoto={label:'Imagedit で直す',key:'',run:()=>editPhoto(selNodes()[0]),en:oneImage};
   Link.init({app:'atelia',slot:'#docName',toast,tr,
     current:()=>S.doc?{doc:S.doc.id,name:S.doc.name}:null,
     check:()=>{exitSymbol(true);finishTextEdit();endCrop();return artboards().length?'':'書き出すものがありません'},
-    /* 自動保存の途中なら、終わってから保存し直す */
-    async save(){for(let i=0;i<50&&S.saving;i++)await new Promise(r=>setTimeout(r,100));S.dirty=true;await autosave()},
+    save:saveSure,
+    canTake:it=>!!S.doc&&S.ready&&!drag&&!S.editing&&!document.querySelector('dialog[open]')&&(it.kind==='media'||it.kind==='update'&&it.project===S.doc.id),
+    receive:receivePhoto,changed(){if(!S.doc)drawInbox()},
     async open(it){if(S.doc?.id===it.doc)return true;const r=await dbGet(it.doc);if(!r)return false;await flushSave();loadDoc(r.doc);return true},
     scene:to=>to==='moxion',
     options:(last,to)=>{const abs=artboards(),cab=currentArtboard()||abs[0],pick=abs.length>1?[{k:'ab',label:'アートボード',v:cab.id,list:abs.map(a=>[a.id,a.name])}]:[];
@@ -5331,6 +5421,9 @@ function startLink(){
       const blob=await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('canvas')),'image/png'));
       return{blob,sub:ab.id,name:(artboards().length>1?`${safeName(S.doc.name)}-${safeName(ab.name)}`:safeName(S.doc.name))+'.png'};
     }});
+  /* 文字の編集中などで受け取れなかったものは、この画面に戻ったときに受け取る */
+  addEventListener('focus',()=>Link.drain());
+  const u=new URL(location.href),pid=u.searchParams.get('project');if(pid){u.searchParams.delete('project');history.replaceState(history.state,'',u);openFromDb(pid)}
 }
 
 /* =========================================================
@@ -8128,7 +8221,7 @@ function renderHome(){
     b.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'&&OPEN_MENU&&OPEN_MENU.btn&&OPEN_MENU.btn!==b)open()});
     cw.append(b);
   }
-  renderRecent();renderTemplates();
+  renderRecent();renderTemplates();drawInbox();
 }
 async function renderRecent(){
   const list=$('#recentList');
@@ -8164,11 +8257,11 @@ async function deleteFromDb(m){const ok=await confirmDlg('作品を削除',T`「
 /* ---------- 画面の切り替え ---------- */
 function loadDoc(doc,opt={}){
   migrate(doc);
-  S.doc=doc;S.fileHandle=opt.handle||null;S.sel=[];S.entered=null;S.editing=null;S.cropping=null;S.hover=null;S.collapsed=new Set();S.dirty=false;S.symEdit=null;PG=null;
+  S.doc=doc;S.fileHandle=opt.handle||null;S.sel=[];S.entered=null;S.editing=null;S.cropping=null;S.hover=null;S.collapsed=new Set();S.dirty=false;S.symEdit=null;PG=null;S.ready=false;
   IMG.clear();LAYOUT=new WeakMap();reindex();registerFonts();invalidateRender();
   $('#home').hidden=true;$('#editor').hidden=false;
   setTool('select');updateDocName();
-  requestAnimationFrame(()=>{relayoutTexts();fitAll();resetHistory('開く');renderAll();renderStyles();renderAssets();if(opt.fresh)markDirty();else updateSaveState();if(!LS.get('guide',0))startGuide()});
+  requestAnimationFrame(()=>{relayoutTexts();fitAll();resetHistory('開く');renderAll();renderStyles();renderAssets();if(opt.fresh)markDirty();else updateSaveState();S.ready=true;Link?.drain();if(!LS.get('guide',0))startGuide()});
 }
 async function goHome(anchor){
   endGuide(false);finishTextEdit();endCrop();closeFloating();exitSymbol(true);

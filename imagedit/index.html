@@ -206,6 +206,8 @@ dialog::backdrop{background:var(--bg);opacity:.72}
 dialog h2{font-size:15px;font-weight:500;letter-spacing:.12em;margin-bottom:22px;display:flex;justify-content:space-between;align-items:baseline}
 dialog .chips{margin:6px 0 0}
 dialog .acts{display:flex;justify-content:flex-end;gap:12px;margin-top:28px}
+#exportDlg .acts{flex-wrap:wrap;gap:16px 12px}
+@media(max-width:480px){#exLink{flex:1 0 100%}}
 dialog.confirm{width:min(420px,calc(100% - 32px))}
 dialog.confirm p{font-size:15px;letter-spacing:.06em}
 .btn.warn{border-color:var(--warn);color:var(--warn)}
@@ -384,7 +386,7 @@ body.editing{overflow:auto}
 <canvas id="wmPrev" class="wmprev" width="10" height="10" aria-label="透かしの見本"></canvas>
 </div></div>
 <p class="prog" id="exProg" role="status"></p>
-<div class="acts"><button class="link" type="button" id="exLink" hidden style="margin-right:auto" title="今の補正を反映した写真を、moviedit の素材ビンに入れます">moviedit に送る…</button><button class="btn" type="button" id="exCancel">キャンセル</button><button class="btn pri" type="submit" id="exGo">書き出す</button></div>
+<div class="acts"><span class="row" id="exLink" hidden style="margin-right:auto;gap:4px 18px"><button class="link" type="button" data-to="moviedit" title="今の補正を反映した写真を、moviedit の素材ビンに入れます">moviedit に送る…</button><button class="link" type="button" data-to="atelia" title="今の補正を反映した写真を、atelia のアートボードに入れます">atelia に送る…</button></span><button class="btn" type="button" id="exCancel">キャンセル</button><button class="btn pri" type="submit" id="exGo">書き出す</button></div>
 </form>
 </dialog>
 
@@ -935,10 +937,10 @@ void main(){
   }
   o = vec4(max(uMat * max(rgb, 0.), 0.), 1.);
 }`,
-// 8bit sRGB → リニア
+// 8bit sRGB → リニア。透明度（a）はどの段でもそのまま運ぶ
 rgb: `
 uniform sampler2D uImg;
-void main(){ o = vec4(toLin(texelFetch(uImg, ivec2(gl_FragCoord.xy), 0).rgb), 1.); }`,
+void main(){ vec4 t = texelFetch(uImg, ivec2(gl_FragCoord.xy), 0); o = vec4(toLin(t.rgb), t.a); }`,
 // 面積平均で縮小（拡大のときは双線形）
 down: `
 uniform sampler2D uSrc; uniform vec2 uSrcSize, uSrcOff, uDstOff; uniform float uRatio; uniform int uTaps;
@@ -992,7 +994,7 @@ void main(){
     chN = cs / ws;
   }
   float r = yN + chN.x, b = yN + chN.y, g = (yN - W3.r * r - W3.b * b) / W3.g;
-  vec3 o3 = max(vec3(r, g, b), 0.); o = vec4(o3 * o3, 1.);
+  vec3 o3 = max(vec3(r, g, b), 0.); o = vec4(o3 * o3, texture(uSrc, p / uSize).a);
 }`,
 // スポット修復（コピー元の画素を、周囲の明るさ・色の比で合わせて貼る）
 heal: `
@@ -1018,7 +1020,7 @@ void main(){
     }
     c = mix(c, v, (1. - smoothstep(d.z * (1. - max(d.w, 0.02)), d.z, dist)) * s.w);
   }
-  o = vec4(c, 1.);
+  o = vec4(c, texture(uSrc, p / uSize).a);
 }`,
 // ブラシの 1 打
 dab: `
@@ -1197,7 +1199,7 @@ void main(){
   if (uClip == 1) { float smx = max(s.r, max(s.g, s.b)); if (smx >= 0.998) s = uClipHi; else if (smx <= 0.003) s = uClipLo; }
   if (uShowMask >= 0 && uShowMask < uMN) { float mv = 0.; for (int i = 0; i < 8; i++) if (i == uShowMask) mv = mw[i]; s = mix(s, uMaskCol, mv * 0.55); }
   s += (hash(gl_FragCoord.xy) - 0.5) / 255.;
-  o = vec4(clamp(s, 0., 1.), 1.);
+  o = vec4(clamp(s, 0., 1.), texture(uSrc, uv).a);
 }`,
 // 画面へ
 disp: `
@@ -1509,7 +1511,8 @@ function outInfo(geo, cropMode) {
 /* =========================================================
    読み込み
    ========================================================= */
-async function openFile(file) {
+/* opt.key：写真のキー（なければファイルの名前・大きさ・日時から作る）、opt.fresh：前の補正を使わず、この写真から始める */
+async function openFile(file, opt) {
   if (!file) return;
   if (!GLOK) { toast("このブラウザでは WebGL2 が使えないため編集できません。", true); return; }
   document.body.classList.add("editing");
@@ -1517,7 +1520,7 @@ async function openFile(file) {
   try {
     const src = await decodeFile(file);
     await loadSource(src);
-    await restoreEdits(file);
+    await restoreEdits(file, opt);
   } catch (err) {
     console.error(err);
     setBusy(null);
@@ -1547,7 +1550,8 @@ async function decodeFile(file) {
       const x = c.getContext("2d", { willReadFrequently: true });
       x.drawImage(bmp, 0, 0); bmp.close();
       const id = x.getImageData(0, 0, W, H);
-      src = { kind: "rgb", W, H, data: new Uint8Array(id.data.buffer), info: (await exifP) || {}, known: true, rot: 0 };
+      const alpha = file.type !== "image/jpeg" && fillClear(id.data, W, H);
+      src = { kind: "rgb", W, H, data: new Uint8Array(id.data.buffer), info: (await exifP) || {}, known: true, rot: 0, alpha };
       if (c.width) { c.width = 1; c.height = 1; }
     }
     src.name = file.name || "image";
@@ -1555,6 +1559,35 @@ async function decodeFile(file) {
     src.file = file;
     return src;
 }
+
+/* 透明なところのある写真か。完全に透明な画素には、まわりの色をのばして入れておく（明瞭度やシャープで、境目に黒が混ざらないように）。
+   半分ずつ縮めながら色を集め、粗いほうから順に埋める */
+function fillClear(d, W, H) {
+  let alpha = false, clear = false;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 255) { alpha = true; if (!d[i]) { clear = true; break; } }
+  if (!clear) return alpha;
+  const L = [];
+  let w = (W + 1) >> 1, h = (H + 1) >> 1, a = new Float32Array(w * h * 4);
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { const k = d[i + 3] / 255; if (!k) continue; const j = ((y >> 1) * w + (x >> 1)) * 4; a[j] += d[i] * k; a[j + 1] += d[i + 1] * k; a[j + 2] += d[i + 2] * k; a[j + 3] += k; }
+  L.push({ w, h, a });
+  while (w > 1 || h > 1) {
+    const p = L[L.length - 1], nw = (w + 1) >> 1, nh = (h + 1) >> 1, b = new Float32Array(nw * nh * 4);
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) { const j = ((y >> 1) * nw + (x >> 1)) * 4; for (let c = 0; c < 4; c++) b[j + c] += p.a[i + c]; }
+    w = nw; h = nh; L.push({ w, h, a: b });
+  }
+  for (let n = L.length - 1; n >= 0; n--) {
+    const p = L[n], up = L[n + 1];
+    for (let y = 0, i = 0; y < p.h; y++) for (let x = 0; x < p.w; x++, i += 4) {
+      const s = p.a[i + 3], m = up ? Math.min(1, s) : 1, j = up ? ((y >> 1) * up.w + (x >> 1)) * 4 : 0;
+      for (let c = 0; c < 3; c++) p.a[i + c] = (s ? p.a[i + c] / s : 0) * m + (up ? up.a[j + c] * (1 - m) : 0);
+    }
+  }
+  const t = L[0];
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) if (!d[i + 3]) { const j = ((y >> 1) * t.w + (x >> 1)) * 4; d[i] = t.a[j]; d[i + 1] = t.a[j + 1]; d[i + 2] = t.a[j + 2]; }
+  return true;
+}
+// 透明なところを白にする（JPEG と見本画像）
+function onWhite(cx) { cx.save(); cx.globalCompositeOperation = "destination-over"; cx.fillStyle = "#fff"; cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height); cx.restore(); }
 
 async function loadSource(src, quiet) {
   freePool(); delTex(S && S.proxy); delTex(S && S.low); if (S && S.br) S.br.forEach(delTex);
@@ -1835,7 +1868,7 @@ let renderQueued = false, lastHisto = 0;
 function requestRender() { if (!renderQueued && S) { renderQueued = true; requestAnimationFrame(doRender); } }
 function doRender() {
   renderQueued = false;
-  if (!S || UI.batch) return;
+  if (!S || !S.proxy || UI.batch) return;   // 読み込みの途中（proxy がまだない）は、終わったときに描く
   const crop = UI.mode === "crop";
   // 4 点を置いている間は、遠近・角度・切り抜きを外した元の向きで見せる
   const geoR = UI.quad ? Object.assign({}, P.geo, { angle: 0, persp: null, crop: { x: 0, y: 0, w: 1, h: 1 } }) : P.geo;
@@ -3093,7 +3126,7 @@ $("#exportForm").addEventListener("submit", async e => {
     console.error(err); $("#exProg").textContent = ""; toast("書き出せませんでした。" + (err.message ? "（" + err.message + "）" : ""), true);
   } finally { $("#exGo").disabled = false; requestRender(); }
 });
-async function renderExport(progress) {
+async function renderExport(progress, wm = true) {
   const { w, h, oi } = exportDims(), sc = w / oi.w;
   const can = document.createElement("canvas"); can.width = w; can.height = h;
   const ctx = can.getContext("2d");
@@ -3124,7 +3157,8 @@ async function renderExport(progress) {
   for (const n2 of ["eL", "eD", "eM", "eT", "exF", "exT"]) { delTex(POOL[n2]); delete POOL[n2]; }
   progress("ファイルを作成中…");
   await new Promise(r => setTimeout(r, 0));
-  const out = await applyWatermark(can, S.info);
+  if (S.alpha && EX.fmt === "jpeg") onWhite(ctx);
+  const out = wm ? await applyWatermark(can, S.info) : can;
   const q = clamp(+$("#exQ").value, 50, 100) / 100;
   let blob = await new Promise(r => out.toBlob(r, "image/" + EX.fmt, q));
   const ow = out.width, oh = out.height;
@@ -3340,7 +3374,7 @@ $("#bClose").addEventListener("click", () => { if (B.running) { EX.cancel = true
 $("#batchForm").addEventListener("submit", async e => { e.preventDefault(); if (!B.running) await runBatch(); });
 async function runBatch() {
   B.running = true; EX.cancel = false; batchUI(); $("#bClose").textContent = "止める";
-  const editing = S && document.body.classList.contains("editing"), orig = editing ? S.file : null;
+  const editing = S && document.body.classList.contains("editing"), orig = editing ? S.file : null, origKey = editing ? S.key : null;
   if (editing) await saveNow();
   const settings = B.mode === "current" && editing ? pick(P, SET_KEYS) : null;
   const ext = { jpeg: ".jpg", png: ".png", webp: ".webp" }[EX.fmt], used = new Set(), done = [];
@@ -3379,7 +3413,7 @@ async function runBatch() {
   } finally {
     UI.batch = false; B.running = false; $("#bClose").textContent = "閉じる"; batchUI();
     // 開いていた写真に戻す（補正は自動保存から復元される）
-    if (orig) await openFile(orig);
+    if (orig) await openFile(orig, { key: origKey });
     else { freePool(); delTex(S && S.proxy); delTex(S && S.low); if (S && S.br) S.br.forEach(delTex); S = null; P = null; }
   }
 }
@@ -3422,9 +3456,10 @@ const idbDel = (s, k) => idb(s, "readwrite", st => st.delete(k)).catch(() => { }
 const fileKey = f => [f.name, f.size, f.lastModified].join(":");
 // 古い保存データに新しい項目を足す
 function upgrade(p) { const o = Object.assign(clone(DEF), p); o.geo = Object.assign(clone(DEF.geo), p.geo || {}); return o; }
-async function restoreEdits(file) {
+async function restoreEdits(file, { key: own, fresh } = {}) {
   if (!S) return;
-  S.key = fileKey(file);
+  S.key = own || fileKey(file);
+  if (fresh) await idbDel("edits", S.key);
   const rec = await idbGet("edits", S.key);
   if (rec && rec.hist && rec.hist.length > 1) {
     hist = rec.hist.map(h => ({ label: h.label, p: upgrade(h.p) })); hi = clamp(rec.hi, 0, hist.length - 1);
@@ -3434,10 +3469,11 @@ async function restoreEdits(file) {
   const key = S.key, name = S.name;
   await recentUpdate(async list => {
     const old = list.find(r => r.key === key);
-    if (!old) await idbPut("files", key, file);
+    if (!old || fresh) await idbPut("files", key, file);
     list = list.filter(r => r.key !== key);
-    list.unshift({ key, name, t: Date.now(), thumb: old ? old.thumb : null });
-    for (const d of list.splice(RECENT_MAX)) idbDel("files", d.key);
+    list.unshift({ key, name, t: Date.now(), thumb: old && !fresh ? old.thumb : null });
+    const keep = (await idbGet("kv", "linked")) || [];
+    for (const d of list.splice(RECENT_MAX)) if (!keep.includes(d.key)) idbDel("files", d.key);
     return list;
   });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
@@ -3449,13 +3485,23 @@ function recentUpdate(fn) {
   recentQ = recentQ.then(async () => { const list = (await idbGet("kv", "recent")) || []; await idbPut("kv", "recent", await fn(list)); }).catch(e => console.warn(e));
   return recentQ;
 }
+// ほかのアプリに渡した写真は、あとで元の写真から直せるように、一覧から外れても 20 枚まで残す
+const LINKED_MAX = 20;
+function keepLinked(key) {
+  return recentUpdate(async list => {
+    const L = [key, ...((await idbGet("kv", "linked")) || []).filter(k => k !== key)], out = L.splice(LINKED_MAX);
+    await idbPut("kv", "linked", L);
+    for (const k of out) if (!list.some(r => r.key === k)) idbDel("files", k);
+    return list;
+  });
+}
 // 見本画像：今のプレビューを長辺 240px の JPEG に
 async function makeThumb() {
   const src = POOL.prev; if (!src || UI.mode === "crop") return null;
   const sc = Math.min(1, 240 / Math.max(src.w, src.h)), w = Math.max(1, Math.round(src.w * sc)), h = Math.max(1, Math.round(src.h * sc));
   const t = pooled("thumb", w, h, "u8"); down(src, t, [0, 0, w, h], src.w / w, [0, 0], [0, 0]);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(t)); const px = new Uint8ClampedArray(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").putImageData(new ImageData(px, w, h), 0, 0);
+  const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").putImageData(new ImageData(px, w, h), 0, 0); onWhite(c.getContext("2d"));
   return new Promise(r => c.toBlob(r, "image/jpeg", 0.8));
 }
 async function saveThumb(key, tries) {
@@ -3498,7 +3544,7 @@ async function renderRecent() {
   $$("#recentList [data-rk]").forEach(b => b.addEventListener("click", async () => {
     const r = list[+b.dataset.rk], file = await idbGet("files", r.key);
     if (!file) { toast("写真が見つかりませんでした。一覧から外します。", true); await recentRemove(r.key, false); return; }
-    openFile(file);
+    openFile(file, { key: r.key });
   }));
   $$("#recentList [data-rdel]").forEach(b => b.addEventListener("click", async () => {
     const r = list[+b.dataset.rdel];
@@ -3537,38 +3583,55 @@ function confirmBox(title, msg, okLabel) {
 })();
 
 /* =========================================================
-   moviedit との受け渡し（../applink.js）
+   moviedit・atelia との受け渡し（../applink.js）
+   ・atelia の写真を直すときは、写真そのもの（it.file）と合言葉（it.key）が届く。キーは "ln:合言葉" にする
    ========================================================= */
 const Link = window.AppLink?.ok ? window.AppLink : null;
 Link?.init({
   app: "imagedit", slot: "#exportBtn", toast,
-  current: () => S && S.key ? { doc: S.key, name: S.name } : null,
+  current: () => S && S.key ? { doc: S.key, name: S.name, key: S.key.startsWith("ln:") ? S.key.slice(3) : undefined } : null,
   check: () => { if (UI.mode === "crop") setMode("edit"); return $("#exportDlg").open ? "書き出しの画面を閉じてから操作してください" : ""; },
   save: () => saveNow(),
-  // 写真そのものは最近の 10 枚だけ残している。なければ、同じ写真を開いてもらう（補正は復元される）
+  // 元の写真が残っていれば、前の補正の続きから直す。残っていなければ、届いた写真（今の見た目）から始めるか、同じ写真を開いてもらう
   async open(it) {
-    if (S && S.key === it.doc) return true;
-    const file = await idbGet("files", it.doc);
+    const doc = it.doc || "ln:" + it.key;
+    if (S && S.key === doc) return { doc };
+    const file = await idbGet("files", doc);
+    if (!file && it.file) {
+      // photo.orig：まだ一度も直していない写真。前に開いたときの補正があれば、そのまま使える
+      const key = "ln:" + it.key, orig = !!(it.photo && it.photo.orig);
+      await openFile(it.file, { key, fresh: !orig });
+      if (!S || S.key !== key) return false;
+      if (!orig) toast("元の写真がこの端末に残っていないため、今の見た目から直します", true);
+      await keepLinked(key);
+      return { doc: key };
+    }
     if (!file) { toast("元の写真がこの端末に残っていません。同じ写真（" + it.doc.replace(/:\d+:\d+$/, "") + "）を開くと、続きから直せます", true); return "wait"; }
-    await openFile(file);
-    return !!S && S.key === it.doc;
+    await openFile(file, { key: doc });
+    return S && S.key === doc ? { doc } : false;
   },
   options: last => [{ k: "size", label: "大きさ", v: last.size ?? 3840, list: [[0, "元のまま"], [3840, "長辺 3840"], [1920, "長辺 1920"]] }],
   // 書き出しと同じ処理を使う。書き出しの設定は、終わったら元に戻す
   async render(q, job) {
+    // atelia に渡すときは、大きさの指定がなければ元のまま。透かし・枠は付けない。PNG は PNG のまま返す
+    const design = q.to === "atelia", size = [0, 1920, 3840].includes(q.opts.size) ? q.opts.size : design ? 0 : 3840;
+    const fmt = S.alpha || design && S.mime === "image/png" ? "png" : "jpeg", base = S.name.replace(/\.[^.]+$/, "");
+    await keepLinked(S.key);
+    // 何も変えていなければ、画質を落とさないように写真をそのまま渡す
+    if (design && !size && S.kind === "rgb" && /^image\/(jpeg|png|webp)$/.test(S.mime) && JSON.stringify(P) === JSON.stringify(DEF)) return { blob: S.file, name: base + { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" }[S.mime] };
     const keep = { fmt: EX.fmt, size: EX.size, meta: EX.meta }, px = $("#exQ").value;
-    Object.assign(EX, { fmt: "jpeg", size: String([0, 1920, 3840].includes(q.opts.size) ? q.opts.size : 3840), meta: "drop", cancel: false });
+    Object.assign(EX, { fmt, size: String(size), meta: "drop", cancel: false });
     $("#exQ").value = 95;
     const stop = () => { EX.cancel = true; };
     job.signal.addEventListener("abort", stop);
     try {
-      const blob = await renderExport(t => { const m = /(\d+)%/.exec(t); if (m) job.tick(m[1] / 100); });
+      const blob = await renderExport(t => { const m = /(\d+)%/.exec(t); if (m) job.tick(m[1] / 100); }, !design);
       if (!blob) throw new Error("stop");
-      return { blob, name: S.name.replace(/\.[^.]+$/, "") + ".jpg" };
+      return { blob, name: base + (fmt === "png" ? ".png" : ".jpg") };
     } finally { Object.assign(EX, keep, { cancel: false }); $("#exQ").value = px; job.signal.removeEventListener("abort", stop); requestRender(); }
   },
 });
-if (Link) { $("#exLink").hidden = false; $("#exLink").addEventListener("click", () => { $("#exportDlg").close(); Link.send(); }); }
+if (Link) { $("#exLink").hidden = false; $$("#exLink [data-to]").forEach(b => b.addEventListener("click", () => { $("#exportDlg").close(); Link.send(b.dataset.to); })); }
 
 /* 初期化 */
 readColors(); applyTheme(); loadLutsFromDb();
