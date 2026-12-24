@@ -159,7 +159,7 @@ select.in option{background:var(--bg);color:var(--ink)}
 .tabs{display:flex;gap:16px;padding:0 14px;height:36px;align-items:center;font-size:12px;border-bottom:1px solid var(--line);flex:none;overflow:hidden}
 .tabs button{color:var(--mute);white-space:nowrap}
 .tabs button:hover,.tabs button[aria-selected=true]{color:var(--acc)}
-.bin-tools{display:flex;justify-content:space-between;align-items:center;padding:10px 14px 6px;flex:none}
+.bin-tools{display:flex;align-items:center;gap:6px;padding:10px 14px 6px;flex:none}.bin-tools small{margin-left:auto;text-align:right}
 .grid{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:14px;padding:6px 14px 14px;align-content:start}
 .card{cursor:grab;min-width:0}
 .card:active{cursor:grabbing}
@@ -172,6 +172,10 @@ select.in option{background:var(--bg);color:var(--ink)}
 .card .nm{font-size:12px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .mt{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--mute);letter-spacing:.06em}
 .card .mt .link{font-size:11px}
+.crumbs{display:flex;flex-wrap:wrap;gap:2px 8px;padding:0 14px 8px;font-size:12px;color:var(--mute);flex:none}.crumbs[hidden]{display:none}
+.crumbs button{max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.crumbs [aria-current],.crumbs button:hover{color:var(--acc)}.crumbs .over{background:var(--acc);color:var(--bg)}
+.card.fold .th{background:none;outline-color:var(--line)}.card.fold.over .th{outline:2px solid var(--acc);outline-offset:-2px}.card.fold.over .th svg.i{color:var(--acc)}
+.card .mt .link{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .empty{margin:auto;text-align:center;color:var(--mute);font-size:13px;padding:24px;line-height:1.9}
 .soon{padding:20px 14px;color:var(--mute);font-size:13px;line-height:1.9}
 .gen{flex:1;overflow:auto}
@@ -420,6 +424,8 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
   <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-9 8"/></symbol>
   <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h10v11z"/></symbol>
+  <symbol id="i-folderadd" viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h10v11zM12 11v5M9.5 13.5h5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-zin" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6M11 8v6"/></symbol>
   <symbol id="i-zout" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6"/></symbol>
@@ -452,11 +458,12 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
       <button class="ul" role="tab" aria-selected="false" data-tab="fx">エフェクト</button>
     </div>
     <div id="binMedia" style="display:flex;flex-direction:column;flex:1;min-height:0">
-      <div class="bin-tools"><button class="btn" id="importBtn" type="button"><svg class="i"><use href="#i-plus"/></svg>読み込む</button><small id="binCount"></small></div>
+      <div class="bin-tools"><button class="btn" id="importBtn" type="button"><svg class="i"><use href="#i-plus"/></svg>読み込む</button><button class="ib" type="button" data-act="newFolder" title="新しいフォルダー" aria-label="新しいフォルダー"><svg class="i"><use href="#i-folderadd"/></svg></button><small id="binCount"></small></div>
       <div class="bin-filter">
         <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input type="search" id="binQ" placeholder="素材を検索" spellcheck="false" aria-label="素材を検索"></label>
         <div class="chips" id="binChips"><button type="button" class="chip" data-bt="all" aria-pressed="true">すべて</button><button type="button" class="chip" data-bt="video" aria-pressed="false">動画</button><button type="button" class="chip" data-bt="audio" aria-pressed="false">音声</button><button type="button" class="chip" data-bt="image" aria-pressed="false">画像</button><button type="button" class="chip" data-bu aria-pressed="false">未使用のみ</button></div>
       </div>
+      <nav class="crumbs" id="binPath" aria-label="フォルダー" hidden></nav>
       <div class="grid" id="binGrid"></div>
     </div>
     <div id="binGen" class="gen" style="display:none"></div>
@@ -725,13 +732,15 @@ async function importFiles(files) {
   const fonts = list.filter(f => /\.(ttf|otf|woff2?)$/i.test(f.name));
   for (const f of subs) await importSubtitles(f);
   if (fonts.length) await importFontFiles(fonts);
-  await Promise.all(list.filter(f => !subs.includes(f) && !fonts.includes(f)).map(addMedia));
+  const dir = BIN.dir;
+  await Promise.all(list.filter(f => !subs.includes(f) && !fonts.includes(f)).map(f => addMedia(f, dir)));
 }
 
-async function addMedia(file) {
+async function addMedia(file, dir = '') { // dir は、入れるフォルダー
   const type = guessType(file);
   if (!type) { toast(`${file.name} は読み込めない形式です`, true); return; }
   const m = { id: uid(), name: file.name, type, duration: 0, width: 0, height: 0, fps: 0, size: file.size, hasAudio: false };
+  if (folderById(dir)) m.folder = dir;
   S.project.media.push(m);
   await initMedia(m, file, true);
   return m;
@@ -964,21 +973,39 @@ function fmtSize(b) {
 const TYPE_NAME = { video: '動画', audio: '音声', image: '画像' };
 
 /* ---------- Media bin ---------- */
-const BIN = { q: '', type: 'all', unused: false };
+const BIN = { q: '', type: 'all', unused: false, dir: '', sel: new Set(), fold: null }; // dir は開いているフォルダー、sel は選んだ素材（いま選んでいるのが S.selMedia）、fold は選んだフォルダー
 const usedMedia = () => new Set(S.project.clips.map(c => c.mediaId).filter(Boolean));
+/* フォルダー：project.folders = [{ id, name, parent }]。素材は folder に ID を持つ。知らない ID なら、いちばん上にあるものとして扱う */
+const folderById = id => (id && (S.project.folders || []).find(d => d.id === id)) || null;
+const folderOf = m => (folderById(m.folder) ? m.folder : '');
+const foldersIn = pid => (S.project.folders || []).filter(d => (folderById(d.parent) ? d.parent : '') === pid);
+function folderPath(id) { const out = []; for (let d = folderById(id); d && !out.includes(d) && out.length < 50; d = folderById(d.parent)) out.unshift(d); return out; }
+const folderName = id => folderPath(id).map(d => d.name).join(' › ') || '素材';
+const binItems = () => S.project.media;
+const binSel = () => (S.selMedia ? new Set([...BIN.sel, S.selMedia]) : new Set());
+// 中にある素材の数（奥のフォルダーも含む）
+function countIn(id) { const ids = new Set(foldersIn(id).map(d => d.id)); let n = binItems().filter(m => folderOf(m) === id).length; for (const x of ids) n += countIn(x); return n; }
 function renderBin() {
+  if (BIN.dir && !folderById(BIN.dir)) BIN.dir = '';
   const g = $('#binGrid');
-  const all = S.project.media, used = usedMedia();
-  const qv = BIN.q.trim().toLowerCase();
-  const list = all.filter(m => (!qv || m.name.toLowerCase().includes(qv)) && (BIN.type === 'all' || m.type === BIN.type) && (!BIN.unused || !used.has(m.id)));
+  const all = binItems(), used = usedMedia();
+  const qv = BIN.q.trim().toLowerCase(), flat = !!qv || BIN.unused; // 探しているときは、すべてのフォルダーから出す
+  const list = all.filter(m => (flat || folderOf(m) === BIN.dir) && (!qv || m.name.toLowerCase().includes(qv)) && (BIN.type === 'all' || m.type === BIN.type) && (!BIN.unused || !used.has(m.id)));
+  const folds = flat ? [] : foldersIn(BIN.dir), here = flat ? all.length : all.filter(m => folderOf(m) === BIN.dir).length;
   const nUnused = all.filter(m => !used.has(m.id)).length;
-  $('#binCount').innerHTML = all.length ? `${list.length === all.length ? '' : list.length + ' / '}${all.length} 件${nUnused ? ` · <button class="link" type="button" id="binPurge" title="タイムラインで使っていない素材を素材ビンから外します">未使用 ${nUnused} 件を外す</button>` : ''}` : '';
-  if (all.length && !list.length) { g.innerHTML = `<div class="empty" style="grid-column:1/-1">条件に合う素材がありません</div>`; return; }
-  if (!list.length) {
-    g.innerHTML = `<div class="empty" style="grid-column:1/-1">動画・画像・音声のファイルを<br>ここにドロップするか、<br>「読み込む」から選んでください<br><kbd>${esc(keyOf('import'))}</kbd><br><br><button class="link" type="button" data-act="tutorial">はじめての方はチュートリアルへ</button></div>`;
+  $('#binCount').innerHTML = all.length ? `${list.length === here ? '' : list.length + ' / '}${here} 件${nUnused ? ` · <button class="link" type="button" id="binPurge" title="タイムラインで使っていない素材を素材ビンから外します">未使用 ${nUnused} 件を外す</button>` : ''}` : '';
+  const crumbs = $('#binPath'), path = folderPath(BIN.dir);
+  crumbs.hidden = !S.project.folders?.length || flat;
+  crumbs.innerHTML = [{ id: '', name: '素材' }, ...path].map((d, i) => `${i ? '<span aria-hidden="true">›</span>' : ''}<button type="button" class="ul" data-cr="${esc(d.id)}"${i === path.length ? ' aria-current="true"' : ''}>${esc(d.name)}</button>`).join('');
+  if (!list.length && !folds.length) {
+    g.innerHTML = all.length || BIN.dir ? `<div class="empty" style="grid-column:1/-1">${flat || here ? '条件に合う素材がありません' : 'このフォルダーは空です。<br>素材をここにドロップするか、<br>ほかの所からドラッグして入れてください'}</div>`
+      : `<div class="empty" style="grid-column:1/-1">動画・画像・音声のファイルを<br>ここにドロップするか、<br>「読み込む」から選んでください<br><kbd>${esc(keyOf('import'))}</kbd><br><br><button class="link" type="button" data-act="tutorial">はじめての方はチュートリアルへ</button></div>`;
     return;
   }
-  g.innerHTML = list.map(m => {
+  const sel = binSel();
+  g.innerHTML = folds.map(d => `<div class="card fold${BIN.fold === d.id ? ' sel' : ''}" data-fid="${esc(d.id)}" draggable="true" title="${esc(d.name)}（ダブルクリックで開く）">
+      <div class="th">${icon('folder')}</div><div class="nm">${esc(d.name)}</div>
+      <div class="mt"><span>${countIn(d.id)} 件</span><button class="link" type="button" data-open-fold>開く</button></div></div>`).join('') + list.map(m => {
     const rt = mediaRt.get(m.id) || { status: 'loading', strip: [] };
     let badge = '';
     if (rt.status === 'loading') badge = '<span class="badge">読み込み中</span>';
@@ -989,37 +1016,110 @@ function renderBin() {
     const th = rt.thumbURL ? `<img src="${rt.thumbURL}" alt="">` : icon(m.type === 'audio' ? 'audio' : m.type === 'image' ? 'image' : 'film');
     const meta = m.type === 'image' ? `${m.width}×${m.height}` : fmtDur(m.duration);
     const canAdd = rt.status === 'ready';
-    return `<div class="card${S.selMedia === m.id ? ' sel' : ''}" data-id="${m.id}" draggable="${canAdd}" title="${esc(m.name)}">
+    return `<div class="card${sel.has(m.id) ? ' sel' : ''}" data-id="${m.id}" draggable="${canAdd}" title="${esc(m.name)}">
       <div class="th">${th}${badge}</div>
       <div class="nm">${esc(m.name)}</div>
-      <div class="mt"><span>${TYPE_NAME[m.type]}${meta ? ' · ' + meta : ''}</span>${canAdd ? '<button class="link" type="button" data-add>追加</button>' : rt.status === 'missing' || rt.status === 'error' ? '<button class="link" type="button" data-relink>再リンク</button>' : ''}</div>${linkName(m) ? `<div class="mt"><span>${linkName(m)} で作成</span></div>` : ''}
+      <div class="mt"><span>${TYPE_NAME[m.type]}${meta ? ' · ' + meta : ''}</span>${canAdd ? '<button class="link" type="button" data-add>追加</button>' : rt.status === 'missing' || rt.status === 'error' ? '<button class="link" type="button" data-relink>再リンク</button>' : ''}</div>${linkName(m) ? `<div class="mt"><span>${linkName(m)} で作成</span></div>` : ''}${flat && folderOf(m) ? `<div class="mt"><button class="link" type="button" data-go-fold="${esc(folderOf(m))}" title="このフォルダーを開く">${esc(folderName(folderOf(m)))}</button></div>` : ''}
     </div>`;
   }).join('');
+}
+function syncBinSel() { const s = binSel(); $$('#binGrid .card').forEach(el => el.classList.toggle('sel', el.dataset.id ? s.has(el.dataset.id) : el.dataset.fid === BIN.fold)); }
+function openFolder(id) { BIN.dir = id; BIN.fold = null; if (BIN.q || BIN.unused) { BIN.q = $('#binQ').value = ''; BIN.unused = false; $('[data-bu]').setAttribute('aria-pressed', false); } renderBin(); $('#binGrid').scrollTop = 0; }
+// 名前を 1 つ聞く
+function askText(title, label, value, ok, done) {
+  showDialog(`<h3>${title}</h3><label class="field"><span>${label}</span><input class="in" id="askV" value="${esc(value)}" maxlength="80" spellcheck="false"></label>
+    <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="button" id="askOk">${ok}</button></div>`);
+  const i = $('#askV');
+  $('#askOk').onclick = () => { const v = i.value.trim(); if (!v) { i.focus(); return; } dlg.close(); done(v); };
+  i.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('#askOk').click(); };
+  setTimeout(() => i.select(), 0);
+}
+function editBin(label, fn) { edit(label, fn); renderBin(); }
+function newFolder(move = []) {
+  askText('新しいフォルダー', '名前', `フォルダー ${(S.project.folders?.length || 0) + 1}`, '作る', name => editBin('フォルダーを作成', () => {
+    const d = { id: uid(), name, parent: BIN.dir };
+    (S.project.folders ||= []).push(d);
+    for (const m of binItems()) if (move.includes(m.id)) m.folder = d.id;
+    BIN.fold = d.id;
+  }));
+}
+function moveToFolder(ids, fid) {
+  const list = binItems().filter(m => ids.includes(m.id) && folderOf(m) !== fid);
+  if (!list.length) return;
+  editBin('フォルダーへ移動', () => { for (const m of list) if (fid) m.folder = fid; else delete m.folder; });
+  toast(`${list.length} 件を「${folderById(fid)?.name || '素材'}」に移しました`);
+}
+// 自分の中へは動かせない
+function moveFolder(id, to) {
+  const d = folderById(id);
+  if (!d || id === to || folderPath(to).some(x => x.id === id) || (d.parent || '') === to) return;
+  editBin('フォルダーへ移動', () => { d.parent = to; });
+}
+function deleteFolder(id) {
+  const d = folderById(id);
+  editBin('フォルダーを削除', () => {
+    const up = folderById(d.parent) ? d.parent : '';
+    for (const x of S.project.folders) if (x.parent === id) x.parent = up;
+    for (const m of binItems()) if (m.folder === id) { if (up) m.folder = up; else delete m.folder; }
+    S.project.folders = S.project.folders.filter(x => x.id !== id);
+    if (!S.project.folders.length) delete S.project.folders;
+    if (BIN.dir === id) BIN.dir = up;
+  });
+}
+function askMove(ids) {
+  const rows = [], walk = (pid, n) => { for (const d of foldersIn(pid)) { rows.push([d.id, d.name, n]); walk(d.id, n + 1); } };
+  rows.push(['', '素材（いちばん上）', 0]); walk('', 1);
+  showDialog(`<h3>フォルダーへ移動</h3><p class="hint">${ids.length} 件の素材の移動先を選んでください。</p>
+    <div class="fontlist">${rows.map(([id, n, k]) => `<button type="button" class="fl" data-mv="${esc(id)}" style="font-size:14px;padding-left:${k * 18}px">${esc(n)}</button>`).join('')}</div>
+    <div class="acts"><button class="btn" type="button" id="mvNew" style="margin-right:auto">新しいフォルダー…</button><button class="btn" type="button" data-close>キャンセル</button></div>`);
+  $$('[data-mv]', dlg).forEach(b => b.onclick = () => { dlg.close(); moveToFolder(ids, b.dataset.mv); });
+  $('#mvNew').onclick = () => { dlg.close(); newFolder(ids); };
 }
 
 $('#binGrid').addEventListener('click', e => {
   const card = e.target.closest('.card');
-  if (!card) { S.selMedia = null; renderBin(); renderInspector(); return; }
+  if (!card) { S.selMedia = null; BIN.fold = null; renderBin(); renderInspector(); return; }
+  if (e.target.closest('[data-go-fold]')) { openFolder(e.target.closest('[data-go-fold]').dataset.goFold); return; }
+  if (e.target.closest('[data-open-fold]')) { openFolder(card.dataset.fid); return; }
   if (e.target.closest('[data-add]')) { addClip(card.dataset.id, null); return; }
   if (e.target.closest('[data-relink]')) { relinkOne = mediaById(card.dataset.id); $('#relinkIn').click(); return; }
-  S.selMedia = card.dataset.id;
+  if (card.dataset.fid) { BIN.fold = card.dataset.fid; S.selMedia = null; syncBinSel(); renderInspector(); return; }
+  // Ctrl で足す・外す、Shift で間もまとめて選ぶ
+  const id = card.dataset.id, sel = binSel(), shown = $$('#binGrid .card[data-id]').map(x => x.dataset.id);
+  if (e.shiftKey && S.selMedia && shown.includes(S.selMedia)) { const [a, b] = [shown.indexOf(S.selMedia), shown.indexOf(id)].sort((x, y) => x - y); BIN.sel = new Set(shown.slice(a, b + 1)); }
+  else if (e.ctrlKey || e.metaKey) { if (sel.has(id)) { sel.delete(id); BIN.sel = sel; S.selMedia = [...sel].pop() || null; } else { BIN.sel = sel; S.selMedia = id; } }
+  else { BIN.sel = new Set(); S.selMedia = id; }
+  BIN.fold = null;
   S.sel.clear();
-  $$('#binGrid .card').forEach(el => el.classList.toggle('sel', el === card));
+  syncBinSel();
   renderSelection(); renderInspector();
 });
 $('#binGrid').addEventListener('dblclick', e => {
   const card = e.target.closest('.card');
-  if (card) addClip(card.dataset.id, null);
+  if (card?.dataset.fid) openFolder(card.dataset.fid);
+  else if (card) addClip(card.dataset.id, null);
 });
+let dragMediaId = null, dragMedias = [], dragFolder = null; // ドラッグしている素材（いくつか選んでいれば、並び順にすべて）とフォルダー
 $('#binGrid').addEventListener('dragstart', e => {
   const card = e.target.closest('.card');
   if (!card) return;
-  e.dataTransfer.setData('application/x-moviedit-media', card.dataset.id);
-  e.dataTransfer.effectAllowed = 'copy';
-  dragMediaId = card.dataset.id;
+  e.dataTransfer.effectAllowed = 'copyMove';
+  if (card.dataset.fid) { dragFolder = card.dataset.fid; e.dataTransfer.setData('application/x-moviedit-folder', dragFolder); return; }
+  const sel = binSel();
+  dragMedias = sel.has(card.dataset.id) ? $$('#binGrid .card[data-id]').map(x => x.dataset.id).filter(id => sel.has(id)) : [card.dataset.id];
+  e.dataTransfer.setData('application/x-moviedit-media', dragMedias.join());
+  dragMediaId = dragMedias[0];
 });
-$('#binGrid').addEventListener('dragend', () => { dragMediaId = null; $('#ghost').style.display = 'none'; });
-let dragMediaId = null;
+$('#binGrid').addEventListener('dragend', () => { dragMediaId = dragFolder = null; dragMedias = []; $('#ghost').style.display = 'none'; markDropFold(null); });
+// 素材とフォルダーを、フォルダーか上の道すじへドロップして移す
+const dropFold = e => { const el = e.target.closest?.('.fold,[data-cr]'), id = el && (el.dataset.fid ?? el.dataset.cr); return el && (dragMediaId || (dragFolder && dragFolder !== id && !folderPath(id).some(x => x.id === dragFolder))) ? { el, id } : null; };
+const markDropFold = el => $$('.fold.over,[data-cr].over').forEach(x => x !== el && x.classList.remove('over'));
+for (const box of [$('#binGrid'), $('#binPath')]) {
+  box.addEventListener('dragover', e => { const d = dropFold(e); markDropFold(d?.el); if (!d) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; d.el.classList.add('over'); });
+  box.addEventListener('dragleave', () => markDropFold(null));
+  box.addEventListener('drop', e => { const d = dropFold(e); if (!d) return; e.preventDefault(); e.stopPropagation(); markDropFold(null); if (dragFolder) moveFolder(dragFolder, d.id); else moveToFolder(dragMedias, d.id); });
+}
+$('#binPath').addEventListener('click', e => { const b = e.target.closest('[data-cr]'); if (b) openFolder(b.dataset.cr); });
 
 $('#binTabs').addEventListener('click', e => {
   const b = e.target.closest('[data-tab]');
@@ -1061,15 +1161,25 @@ $('#binCount').addEventListener('click', e => {
 });
 $('#binGrid').addEventListener('contextmenu', e => {
   const card = e.target.closest('.card');
-  if (!card) return;
   e.preventDefault();
-  const m = mediaById(card.dataset.id), rt = mediaRt.get(m.id) || {}, inUse = usedMedia().has(m.id);
+  if (!card) return showCtx(e.clientX, e.clientY, [['素材を読み込む…', 'import', () => $('#fileIn').click()], ['新しいフォルダー…', '', () => newFolder()]]);
+  const fid = card.dataset.fid, d = folderById(fid);
+  if (d) {
+    BIN.fold = fid; S.selMedia = null; syncBinSel();
+    return showCtx(e.clientX, e.clientY, [['開く', '', () => openFolder(fid)], ['名前を変更…', '', () => askText('フォルダーの名前', '名前', d.name, '変更', v => { if (v !== d.name) editBin('フォルダーの名前', () => { d.name = v; }); })],
+      ['上のフォルダーへ移動', '', () => moveFolder(fid, folderById(folderById(BIN.dir)?.parent)?.id || ''), !BIN.dir], '-', ['フォルダーを削除（中身は上に移す）', '', () => deleteFolder(fid)]]);
+  }
+  if (!binSel().has(card.dataset.id)) { BIN.sel = new Set(); S.selMedia = card.dataset.id; S.sel.clear(); renderSelection(); renderInspector(); }
+  BIN.fold = null; syncBinSel();
+  const m = mediaById(card.dataset.id), rt = mediaRt.get(m.id) || {}, used = usedMedia(), ids = $$('#binGrid .card[data-id]').map(x => x.dataset.id).filter(id => binSel().has(id)), many = ids.length > 1, free = ids.filter(id => !used.has(id));
   showCtx(e.clientX, e.clientY, [
-    ['タイムラインに追加', '', () => addClip(m.id, null), rt.status !== 'ready'],
-    ['再リンク…', '', () => { relinkOne = m; $('#relinkIn').click(); }],
-    ...(linkName(m) ? [[`${linkName(m)} で直す`, '', () => editSource(m)]] : []),
+    [many ? `${ids.length} 件をタイムラインに追加` : 'タイムラインに追加', '', () => addClips(ids, null), rt.status !== 'ready'],
+    ...(many ? [] : [['再リンク…', '', () => { relinkOne = m; $('#relinkIn').click(); }], ...(linkName(m) ? [[`${linkName(m)} で直す`, 'editSource', () => editSource(m)]] : [])]),
     '-',
-    [inUse ? '素材ビンから外す（使用中のため不可）' : '素材ビンから外す', '', () => detachMedia([m.id]), inUse],
+    [many ? `${ids.length} 件をフォルダーへ移動…` : 'フォルダーへ移動…', '', () => askMove(ids)],
+    [many ? `${ids.length} 件を新しいフォルダーに入れる…` : '新しいフォルダーに入れる…', '', () => newFolder(ids)],
+    '-',
+    [!free.length ? '素材ビンから外す（使用中のため不可）' : many ? `素材ビンから外す（未使用の ${free.length} 件）` : '素材ビンから外す', '', () => detachMedia(free), !free.length],
   ]);
 });
 $('#fileIn').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
@@ -1100,7 +1210,10 @@ async function dropFiles(files) {
    History（元に戻す / やり直し）
    ========================================================= */
 const H = { undo: [], redo: [] };
-const snapState = () => JSON.stringify({ clips: S.project.clips, tracks: S.project.tracks, markers: S.project.markers, transitions: S.project.transitions, luts: S.project.luts || [] });
+const snapState = () => {
+  const { clips, tracks, markers, transitions, luts = [], folders } = S.project;
+  return JSON.stringify({ clips, tracks, markers, transitions, luts, ...(folders ? { folders, inFolder: Object.fromEntries(binItems().map(m => [m.id, folderOf(m)])) } : {}) });
+};
 function pushUndo(label, before) {
   H.undo.push({ label, state: before, at: Date.now() });
   if (H.undo.length > 100) { H.undo.shift(); H.cut = true; } // cut は、古いものを捨てた印
@@ -1117,12 +1230,17 @@ function edit(label, fn) {
 }
 function restoreState(state) {
   const hs = new Map(S.project.tracks.map(t => [t.id, t.h]));
-  Object.assign(S.project, JSON.parse(state));
+  const { folders, inFolder = {}, ...st } = JSON.parse(state);
+  Object.assign(S.project, st);
+  // フォルダーの分け方も戻す。あとから読み込んだ素材は、そのままにする
+  if (folders) S.project.folders = folders; else delete S.project.folders;
+  for (const m of binItems()) { if (m.id in inFolder) m.folder = inFolder[m.id]; if (!folderOf(m)) delete m.folder; }
   for (const t of S.project.tracks) if (hs.has(t.id)) { if (hs.get(t.id)) t.h = hs.get(t.id); else delete t.h; }
   S.sel = new Set([...S.sel].filter(id => clipById(id)));
   for (const id of [...vpool.keys()]) if (!clipById(id)) dropVideo(id);
   afterEdit();
   renderFxBin();
+  renderBin();
 }
 // 操作を k 個したところまで、まとめて戻す・やり直す。undo の state は操作の前、redo の state は操作の後
 function jumpHistory(k) {
@@ -1288,25 +1406,31 @@ function placeClips(list, mode) {
 }
 function trackEnd(tid) { return S.project.clips.filter(c => c.trackId === tid).reduce((m, c) => Math.max(m, clipEnd(c)), 0); }
 
-// 素材ビンから追加（ダブルクリック・「追加」・ドロップ）
-function addClip(mediaId, start, trackId = null, mode = 'overwrite') {
-  const m = mediaById(mediaId), rt = mediaRt.get(mediaId);
-  if (!m || rt.status !== 'ready') return;
-  const type = m.type === 'audio' ? 'audio' : 'video';
-  const tr = trackId ? track(trackId) : tracksOf(type).find(t => !t.locked);
-  if (!tr || tr.locked) { toast('トラックがロックされています'); return; }
-  maybeMatchSettings(m);
-  let made = [];
-  edit('クリップを配置', () => {
-    const s0 = start == null ? Math.max(trackEnd(tr.id), m.type === 'video' && m.hasAudio ? trackEnd(counterpart(tr, 'audio').id) : 0) : Math.max(0, start);
-    made = buildClips(m, tr, s0);
-    S.project.clips.push(...made);
-    placeClips(made, mode);
-    S.sel = new Set(made.map(c => c.id));
+// 素材ビンから追加（ダブルクリック・「追加」・ドロップ）。いくつかあれば、順に続けて置く
+const addClip = (mediaId, start, trackId = null, mode = 'overwrite') => addClips([mediaId], start, trackId, mode);
+function addClips(ids, start, trackId = null, mode = 'overwrite', newTrack = '') { // newTrack は、新しいトラックを足して置くときの種類
+  const list = ids.map(mediaById).filter(m => m && mediaRt.get(m.id)?.status === 'ready');
+  if (!list.length) return;
+  const trackFor = m => (trackId ? track(trackId) : tracksOf(m.type === 'audio' ? 'audio' : 'video').find(t => !t.locked));
+  if (!newTrack && list.some(m => { const t = trackFor(m); return !t || t.locked; })) { toast('トラックがロックされています'); return; }
+  for (const m of list) maybeMatchSettings(m);
+  const all = [];
+  edit(newTrack ? '新しいトラックに配置' : list.length > 1 ? `${list.length} 個のクリップを配置` : 'クリップを配置', () => {
+    if (newTrack) trackId = addTrack(newTrack).id;
+    let at = start == null ? null : Math.max(0, start);
+    for (const m of list) {
+      const tr = trackFor(m), s0 = at ?? Math.max(trackEnd(tr.id), m.type === 'video' && m.hasAudio ? trackEnd(counterpart(tr, 'audio').id) : 0);
+      const made = buildClips(m, tr, s0);
+      S.project.clips.push(...made);
+      placeClips(made, mode);
+      if (at != null && made.length) at = clipEnd(made[0]);
+      all.push(...made);
+    }
+    S.sel = new Set(all.map(c => c.id));
   });
   S.selMedia = null;
   renderBin();
-  if (made.length && !P.playing) seekTo(made[0].start);
+  if (all.length && !P.playing) seekTo(all[0].start);
 }
 
 // Premiere Pro の「クリップに合わせたシーケンス」と同じく、最初の動画に設定を合わせる
@@ -1571,15 +1695,15 @@ function moveTrack(tid, to) {
     S.project.tracks = S.project.tracks.map(t => (t.type === tr.type ? list[i++] : t));
   });
 }
+let renaming = null; // 名前の入力中だけ、終える関数
 function renameTrack(tid) {
   const tr = track(tid), el = headsEl.querySelector(`.tl-th[data-track="${CSS.escape(tid)}"] .nm`);
   if (!el) return;
   el.innerHTML = `<span>${trackNo(tr)}</span><input class="in" value="${esc(tr.name || '')}" maxlength="40" placeholder="トラックの名前" spellcheck="false" aria-label="トラックの名前">`;
   const i = $('input', el);
-  let done = false;
-  const end = ok => {
-    if (done) return;
-    done = true;
+  const end = renaming = ok => {
+    if (renaming !== end) return;
+    renaming = null;
     const v = i.value.trim();
     if (ok && v !== (tr.name || '')) edit('トラックの名前', () => { if (v) tr.name = v; else delete tr.name; });
     else renderTimeline();
@@ -3445,7 +3569,7 @@ async function freezeFrame() {
   cvs.width = src.videoWidth || src.width; cvs.height = src.videoHeight || src.height;
   cvs.getContext('2d').drawImage(src, 0, 0);
   const blob = await new Promise(r => cvs.toBlob(r, 'image/png'));
-  const m = await addMedia(new File([blob], `フリーズフレーム ${++freezeCount}.png`, { type: 'image/png' }));
+  const m = await addMedia(new File([blob], `フリーズフレーム ${++freezeCount}.png`, { type: 'image/png' }), mediaById(c.mediaId).folder);
   if (!m || mediaRt.get(m.id).status !== 'ready') return;
   const D = 2;
   edit('フリーズフレーム', () => {
@@ -4375,7 +4499,7 @@ async function reverseClips() {
       const file = await makeReversed(src, a, b);
       EXJ.stage = 1;
       if (CUR !== cur) throw new Error('canceled');
-      const m = await addMedia(file);
+      const m = await addMedia(file, src.folder);
       if (!m || mediaRt.get(m.id).status !== 'ready') throw new Error('作った素材を読み込めませんでした');
       m.rev = { from: src.id, a, b };
       made.set(src.id, m);
@@ -4881,6 +5005,7 @@ async function runAutoSubs(clips) {
 const sc = $('#tlScroll'), inner = $('#tlInner'), lanesEl = $('#tlLanes'), ruler = $('#ruler'), headsEl = $('#tlHeads');
 
 function renderTimeline() {
+  if (renaming) { renaming(true); return; } // 描き直す前に、入力した名前を確定する（その中で描き直す）
   const vw = sc.clientWidth;
   inner.style.width = Math.max(vw, (seqEnd() + 30) * S.pps) + 'px';
   const vs = vtracks().slice().reverse(); // 上から V(n) … V1
@@ -5512,7 +5637,7 @@ function dropPlan(e) {
     const el = e.target.closest?.('.clip');
     if (el) return { kind: 'replace', clip: clipById(el.dataset.id), el, m };
   }
-  const dur = m.type === 'image' ? 5 : m.duration;
+  const dur = dragMedias.map(mediaById).reduce((s, x) => s + (x ? (x.type === 'image' ? 5 : x.duration) : 0), 0);
   let s = Math.max(0, xToTime(e.clientX));
   const sn = snapDelta([s, s + dur], snapPoints()); if (sn) s += sn.d;
   return { kind: 'place', m, dur, start: q(Math.max(0, s)), lane, isNew: lane.dataset.new || null, snapAt: sn?.at, insert: e.ctrlKey };
@@ -5540,7 +5665,7 @@ sc.addEventListener('dragover', e => {
 });
 sc.addEventListener('dragleave', e => { if (!sc.contains(e.relatedTarget)) clearDropUi(); });
 sc.addEventListener('drop', e => {
-  const id = e.dataTransfer.getData('application/x-moviedit-media');
+  const ids = e.dataTransfer.getData('application/x-moviedit-media').split(',').filter(Boolean), id = ids[0];
   const gen = e.dataTransfer.getData('application/x-moviedit-gen');
   const fxd = e.dataTransfer.getData('application/x-moviedit-fx');
   const trd = e.dataTransfer.getData('application/x-moviedit-tr');
@@ -5565,21 +5690,12 @@ sc.addEventListener('drop', e => {
   }
   if (p.kind === 'replace') { replaceClip(p.clip, id); return; }
   if (p.isNew) {
-    const before = snapState();
-    const type = p.m.type === 'audio' ? 'audio' : p.isNew;
-    const tr = addTrack(type);
-    maybeMatchSettings(p.m);
-    const made = buildClips(p.m, tr, p.start);
-    S.project.clips.push(...made);
-    placeClips(made, 'overwrite');
-    S.sel = new Set(made.map(c => c.id));
-    pushUndo('新しいトラックに配置', before);
-    afterEdit();
+    addClips(ids, p.start, null, 'overwrite', p.m.type === 'audio' ? 'audio' : p.isNew);
     return;
   }
   const tid = p.lane.dataset.track;
   if (isLocked(tid)) { toast('トラックがロックされています'); return; }
-  addClip(id, p.start, tid, p.insert ? 'insert' : 'overwrite');
+  addClips(ids, p.start, tid, p.insert ? 'insert' : 'overwrite');
 });
 
 /* ---------- トラック見出し ---------- */
@@ -5965,6 +6081,7 @@ $('#pname').oninput = e => { S.project.name = e.target.value; const f = $('#fNam
    ========================================================= */
 const A = {
   import: () => $('#fileIn').click(),
+  newFolder: () => newFolder(),
   undo, redo, toggleHistory: () => toggleHistory(),
   cut: cutSel,
   copy: () => { if (copySel()) toast(`${CB.items.length} 個のクリップをコピーしました`); },
@@ -6086,7 +6203,7 @@ mv.ondblclick = () => { mv.value = 0; mv.oninput(); };
 // [ラベル, はじめのキー, アクション名, チェック状態の関数, 押せるかの関数]。画面に出すキーは、変えたあとのもの（keyOf）
 const hasSel = () => S.sel.size > 0;
 const MENUS = [
-  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
+  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['素材ビンに新しいフォルダー…', '', 'newFolder'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ['素材ごと保存（.moviedit）…', '', 'saveBundle'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
   ['編集', [['元に戻す', 'Ctrl+Z', 'undo', null, () => H.undo.length > 0], ['やり直し', 'Ctrl+Shift+Z', 'redo', null, () => H.redo.length > 0], ['操作履歴の一覧', '', 'toggleHistory', () => !$('#hist').hidden], '-',
     ['切り取り', 'Ctrl+X', 'cut', null, hasSel], ['コピー', 'Ctrl+C', 'copy', null, hasSel], ['貼り付け', 'Ctrl+V', 'paste', null, () => !!CB], ['挿入して貼り付け', 'Ctrl+Shift+V', 'pasteInsert', null, () => !!CB], ['効果だけを貼り付け…', 'Ctrl+Alt+V', 'pasteAttrs', null, () => !!CB && hasSel()],
     ['消去', 'Delete', 'delete', null, () => hasSel() || !!S.gap], ['リップル削除', 'Shift+Delete', 'rippleDelete', null, () => hasSel() || !!S.gap], '-',
@@ -6572,6 +6689,7 @@ function resetEditor() {
   clearLuts();
   H.undo.length = 0; H.redo.length = 0; H.cut = false; renderHistory();
   S.sel = new Set(); S.selTr = null; S.gap = null; S.selMedia = null; S.t = 0;
+  Object.assign(BIN, { dir: '', sel: new Set(), fold: null });
   CB = null;
 }
 function renderAll() {

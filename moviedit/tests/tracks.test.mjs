@@ -17,6 +17,8 @@ export default {
     R.eq('ダブルクリックで名前を付ける', await p.ev(id => [track(id).name, trackName(track(id)), $(`.tl-th[data-track="${id}"] small`).textContent, H.undo.at(-1).label], v2), ['テロップ<b>', 'V2 テロップ<b>', 'テロップ<b>', 'トラックの名前']);
     await p.dbl(head(v2, '.nm small')); await p.key('Ctrl+A'); await p.type('取り消す'); await p.key('Escape');
     R.eq('Esc でやめる', await p.ev(id => track(id).name, v2), 'テロップ<b>');
+    await p.dbl(head(v1, '.nm small')); await p.type('途中'); await p.ev(() => renderTimeline());
+    R.eq('入力中に描き直しても、入れた名前が残る', await p.ev(id => [track(id).name, !!$('.tl-th .nm input')], v1), ['途中', false]); await p.key('Ctrl+Z');
     R.is('名前の入力中にショートカットが働かない', await p.ev(() => S.tool === 'select' && S.project.markers.length === 0));
     await p.click(...await spot(p, v2, 1));
     R.is('インスペクターにも名前が出る', await p.ev(() => $('#insp').textContent.includes('V2 テロップ<b>')));
