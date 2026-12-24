@@ -176,10 +176,10 @@ export async function kit(p) {
     const T = window.T = {};
     await mbReady;
     T.fmt = await detectFormat(320, 180, 1e6);
-    T.video = async ({ sec = 4, f = 30, w = 320, h = 180, hue = 0, name = 'v', sound = true, step = 0.5, off = 0, alpha = false } = {}) => {
+    T.video = async ({ sec = 4, f = 30, w = 320, h = 180, hue = 0, name = 'v', sound = true, step = 0.5, off = 0, alpha = false, fine = false } = {}) => { // fine は、縮めると灰色になる細かいしまを、帯の下半分に入れる
       const fi = alpha ? { container: 'webm', vcodec: 'vp9', acodec: 'opus', ext: 'webm', mime: 'video/webm' } : T.fmt;
       const out = new MB.Output({ format: fi.container === 'mp4' ? new MB.Mp4OutputFormat({ fastStart: 'in-memory' }) : new MB.WebMOutputFormat(), target: new MB.BufferTarget() });
-      const c = new OffscreenCanvas(w, h), x = c.getContext('2d'), vs = new MB.CanvasSource(c, { codec: fi.vcodec, bitrate: 1.5e6, keyFrameInterval: 1, latencyMode: 'quality', ...(alpha ? { alpha: 'keep' } : {}) });
+      const c = new OffscreenCanvas(w, h), x = c.getContext('2d'), vs = new MB.CanvasSource(c, { codec: fi.vcodec, bitrate: fine ? 12e6 : 1.5e6, keyFrameInterval: 1, latencyMode: 'quality', ...(alpha ? { alpha: 'keep' } : {}) });
       out.addVideoTrack(vs, { frameRate: f });
       const as = sound && new MB.AudioBufferSource({ codec: fi.acodec, bitrate: 128000 });
       if (as) out.addAudioTrack(as);
@@ -190,6 +190,7 @@ export async function kit(p) {
         if (!alpha) { x.fillStyle = '#404040'; x.fillRect(0, 0, w, h); }
         for (let b = 0; b < 12; b++) { x.fillStyle = i >> b & 1 ? '#fff' : '#000'; x.fillRect(b % 4 * w / 5, Math.floor(b / 4) * h / 3, w / 5, h / 3); }
         x.fillStyle = `hsl(${hue} 90% 50%)`; x.fillRect(w * .8, 0, w * .2, h);
+        if (fine) for (let u = Math.round(w * .8); u < w; u += 2) { x.fillStyle = '#fff'; x.fillRect(u, h * .7, 1, h * .3); x.fillStyle = '#000'; x.fillRect(u + 1, h * .7, 1, h * .3); }
         await vs.add(i / f, 1 / f);
       }
       await out.finalize();
