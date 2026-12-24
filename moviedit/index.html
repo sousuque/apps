@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>moviedit</title>
 <meta name="description" content="ブラウザで動くマルチトラック動画編集アプリ">
+<meta http-equiv="Content-Security-Policy" content="script-src-attr 'none'; object-src 'none'; base-uri 'none'">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cstyle%3E*%7Bstroke:%231f4d5c%7D@media(prefers-color-scheme:dark)%7B*%7Bstroke:%238ec5d3%7D%7D%3C/style%3E%3Crect x='4' y='7' width='24' height='18' fill='none' stroke-width='1.5'/%3E%3Cpath d='M13.5 12v8l6.5-4z' fill='none' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1158,12 +1159,12 @@ function renderBin() {
     else if (rt.audio === 'loading') badge = '<span class="badge">音声を解析中</span>';
     else if (m.seq || !used.has(m.id)) badge = `<span class="badge">${!m.seq ? '未使用' : m.id === curSeq() ? '表示中' : 'タイムライン'}</span>`;
     const th = rt.thumbURL ? `<img src="${rt.thumbURL}" alt="">` : icon(m.seq ? 'seq' : m.type === 'audio' ? 'audio' : m.type === 'image' ? 'image' : 'film');
-    const meta = m.type === 'image' ? `${m.width}×${m.height}` : m.mark ? `${fmtDur(srcRange(m)[1] - srcRange(m)[0])} / ${fmtDur(m.duration)}` : fmtDur(m.duration);
+    const meta = m.type === 'image' ? `${+m.width}×${+m.height}` : m.mark ? `${fmtDur(srcRange(m)[1] - srcRange(m)[0])} / ${fmtDur(m.duration)}` : fmtDur(m.duration);
     const canAdd = rt.status === 'ready' && (!m.seq || canNest(m.id));
-    return `<div class="card${sel.has(m.id) ? ' sel' : ''}" data-id="${m.id}" draggable="${canAdd}" title="${esc(m.name)}">
+    return `<div class="card${sel.has(m.id) ? ' sel' : ''}" data-id="${esc(m.id)}" draggable="${canAdd}" title="${esc(m.name)}">
       <div class="th">${th}${badge}</div>
       <div class="nm">${esc(m.name)}</div>
-      <div class="mt"><span>${[m.seq ? '' : TYPE_NAME[m.type], meta].filter(Boolean).join(' · ')}</span>${canAdd ? '<button class="link" type="button" data-add>追加</button>' : rt.status === 'missing' || rt.status === 'error' ? '<button class="link" type="button" data-relink>再リンク</button>' : ''}</div>${linkName(m) ? `<div class="mt"><span>${linkName(m)} で作成</span></div>` : ''}${m.proxy ? `<div class="mt"><span>プロキシあり（${m.proxy.w}×${m.proxy.h}）</span></div>` : ''}${flat && folderOf(m) ? `<div class="mt"><button class="link" type="button" data-go-fold="${esc(folderOf(m))}" title="このフォルダーを開く">${esc(folderName(folderOf(m)))}</button></div>` : ''}
+      <div class="mt"><span>${[m.seq ? '' : TYPE_NAME[m.type], meta].filter(Boolean).join(' · ')}</span>${canAdd ? '<button class="link" type="button" data-add>追加</button>' : rt.status === 'missing' || rt.status === 'error' ? '<button class="link" type="button" data-relink>再リンク</button>' : ''}</div>${linkName(m) ? `<div class="mt"><span>${linkName(m)} で作成</span></div>` : ''}${m.proxy ? `<div class="mt"><span>プロキシあり（${+m.proxy.w}×${+m.proxy.h}）</span></div>` : ''}${flat && folderOf(m) ? `<div class="mt"><button class="link" type="button" data-go-fold="${esc(folderOf(m))}" title="このフォルダーを開く">${esc(folderName(folderOf(m)))}</button></div>` : ''}
     </div>`;
   }).join('');
 }
@@ -1905,8 +1906,8 @@ function setTrackH(tr, h) {
 function trackSettings(tid) {
   const tr = track(tid);
   showDialog(`<h3>${esc(trackName(tr))} の音量とパン</h3>
-    <label class="field"><span>音量 <b class="mono" id="tsVolV">${fmtDb(tr.volume)}</b></span><input type="range" class="sl" id="tsVol" min="-48" max="6" step="0.1" value="${tr.volume}"></label>
-    <label class="field"><span>パン <b class="mono" id="tsPanV">${fmtPan(tr.pan)}</b></span><input type="range" class="sl" id="tsPan" min="-100" max="100" step="1" value="${tr.pan}"></label>
+    <label class="field"><span>音量 <b class="mono" id="tsVolV">${fmtDb(tr.volume)}</b></span><input type="range" class="sl" id="tsVol" min="-48" max="6" step="0.1" value="${+tr.volume || 0}"></label>
+    <label class="field"><span>パン <b class="mono" id="tsPanV">${fmtPan(tr.pan)}</b></span><input type="range" class="sl" id="tsPan" min="-100" max="100" step="1" value="${+tr.pan || 0}"></label>
     <p class="hint">トラックの音量は、そのトラックのすべてのクリップにかかります。ダブルクリックで 0 に戻ります。</p>
     <div class="acts"><button class="btn pri" type="button" data-close>閉じる</button></div>`);
   const before = snapState();
@@ -1918,7 +1919,7 @@ function trackSettings(tid) {
   dlg.addEventListener('close', () => { if (snapState() !== before) pushUndo(`${trackName(tr)} の音量・パン`, before); renderTimeline(); }, { once: true });
 }
 const fmtDb = v => v <= -48 ? '-∞ dB' : (v > 0 ? '+' : '') + (+v).toFixed(1) + ' dB';
-const fmtPan = v => v == 0 ? '中央' : v < 0 ? `左 ${-v}` : `右 ${v}`;
+const fmtPan = v => !(v = +v || 0) ? '中央' : v < 0 ? `左 ${-v}` : `右 ${v}`;
 
 /* ---------- タイムラインの切り替え・追加・削除 ---------- */
 const seqPos = new Map(); // タイムラインの ID → 見ていた所。作品には保存しない
@@ -1974,7 +1975,7 @@ function addSeq(name, data) {
 function seqNewName(base) { const has = new Set((PROJ.seqs || [{ name: 'タイムライン 1' }]).map(e => e.name)); for (let i = 1; ; i++) if (!has.has(`${base} ${i}`)) return `${base} ${i}`; }
 function newSeqDialog() {
   if (EXJ) return;
-  const st = PROJ.settings, now = `${st.width}×${st.height}`, list = [[st.width, st.height, `${now}（今のタイムラインと同じ）`], ...RES.filter(r => r[0] !== st.width || r[1] !== st.height)];
+  const st = PROJ.settings, now = `${+st.width}×${+st.height}`, list = [[st.width, st.height, `${now}（今のタイムラインと同じ）`], ...RES.filter(r => r[0] !== st.width || r[1] !== st.height)];
   showDialog(`<h3>新しいタイムライン</h3>
     <label class="field"><span>名前</span><input class="in" id="sqN" value="${esc(seqNewName('タイムライン'))}" maxlength="80" spellcheck="false"></label>
     <div class="g2"><label class="field"><span>解像度</span><select class="in" id="sqR">${list.map((r, i) => `<option value="${i}">${r[2]}</option>`).join('')}</select></label>
@@ -2528,7 +2529,7 @@ async function makeProxy(m, job) {
       x.clearRect(0, 0, w, h); x.drawImage(r.canvas, 0, 0, w, h);
       await vs.add(Math.max(0, r.timestamp), r.duration);
       job.done = clamp(r.timestamp / m.duration, 0, 1);
-      if (performance.now() - shown > 500) { shown = performance.now(); syncProxyUi(); const b = $(`#binGrid .card[data-id="${m.id}"] [data-pxp]`); if (b) b.textContent = `プロキシ ${Math.floor(job.done * 100)}%`; await new Promise(res => setTimeout(res, 0)); }
+      if (performance.now() - shown > 500) { shown = performance.now(); syncProxyUi(); const b = $(`#binGrid .card[data-id="${CSS.escape(m.id)}"] [data-pxp]`); if (b) b.textContent = `プロキシ ${Math.floor(job.done * 100)}%`; await new Promise(res => setTimeout(res, 0)); }
     }
     await out.finalize(); out = null;
     try { await ws.close(); } catch { }
@@ -3803,7 +3804,7 @@ const getPath = (o, k) => k.split('.').reduce((a, p) => a?.[p], o);
 function setPath(o, k, v) { const ps = k.split('.'); let a = o; for (const p of ps.slice(0, -1)) a = a[p] = a[p] || {}; a[ps[ps.length - 1]] = v; }
 const fNum = (k, label, v, min, max, step = 1) => `<label class="field"><span>${label}</span><input class="in mono" type="number" data-k="${k}" data-t="num" value="${+(+v).toFixed(2)}" min="${min}" max="${max}" step="${step}"></label>`;
 const fColor = (k, label, v) => `<div class="field"><span>${label}</span><div style="display:flex;align-items:center;gap:10px;padding-top:6px"><input type="color" class="swatch" data-k="${k}" data-t="str" value="${esc(v)}"><span class="mono" style="font-size:12px">${esc(v)}</span></div></div>`;
-const fSel = (k, label, opts, v) => `<label class="field"><span>${label}</span><select class="in" data-k="${k}" data-t="str">${opts.map(([o, l]) => `<option value="${o}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+const fSel = (k, label, opts, v) => `<label class="field"><span>${label}</span><select class="in" data-k="${k}" data-t="str">${opts.map(([o, l]) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
 const fChips = (k, label, opts, v, type = 'str') => `<div class="field"><span>${label}</span><div class="chips" style="padding-top:6px">${opts.map(([o, l]) => `<button type="button" class="chip" data-k="${k}" data-t="${type}" data-v="${o}" aria-pressed="${String(o) === String(v)}">${l}</button>`).join('')}</div></div>`;
 const fToggle = (k, label, v) => `<button type="button" class="chip" data-k="${k}" data-t="toggle" aria-pressed="${!!v}">${label}</button>`;
 function styleFields(prefix, st) {
@@ -5047,7 +5048,7 @@ function trnHtml(tid) {
   return S.project.transitions.filter(tr => tr.trackId === tid).map(tr => {
     const r = trRegion(tr);
     if (!r) return '';
-    return `<div class="trn${S.selTr === tr.id ? ' sel' : ''}${r.a && r.b ? '' : r.a ? ' tail' : ' head'}" data-tr="${tr.id}" style="left:${r.r0 * S.pps}px;width:${Math.max(6, (r.r1 - r.r0) * S.pps)}px" title="${esc(trName(tr.type))}（${tr.duration.toFixed(2)} 秒）"></div>`;
+    return `<div class="trn${S.selTr === tr.id ? ' sel' : ''}${r.a && r.b ? '' : r.a ? ' tail' : ' head'}" data-tr="${esc(tr.id)}" style="left:${r.r0 * S.pps}px;width:${Math.max(6, (r.r1 - r.r0) * S.pps)}px" title="${esc(trName(tr.type))}（${tr.duration.toFixed(2)} 秒）"></div>`;
   }).join('');
 }
 
@@ -5179,14 +5180,14 @@ function renderExportDialog() {
     ${isWav ? '' : `
     <label class="field"><span>プリセット</span><select class="in" id="exPreset">${opt('custom', EX.preset, 'カスタム')}${EXPORT_PRESETS.map(p => opt(p.id, EX.preset, `${p.name}（${p.w}×${p.h}${p.fps ? '・' + p.fps + 'fps' : ''}）`)).join('')}</select></label>
     <div class="row2">
-      <label class="field" style="margin:0"><span>解像度</span><select class="in" id="exRes"${pr ? ' disabled' : ''}>${pr ? `<option>${pr.w}×${pr.h}</option>` : [['project', `プロジェクト設定（${S.project.settings.width}×${S.project.settings.height}）`], [2160, '2160p'], [1080, '1080p'], [720, '720p'], [480, '480p']].map(([v, l]) => opt(v, EX.res, l)).join('')}</select></label><span></span>
-      <label class="field" style="margin:0"><span>フレームレート</span><select class="in" id="exFps"${pr?.fps ? ' disabled' : ''}>${pr?.fps ? `<option>${pr.fps} fps</option>` : [['project', `プロジェクト設定（${S.project.settings.fps} fps）`], [24, '24 fps'], [30, '30 fps'], [60, '60 fps']].map(([v, l]) => opt(v, EX.fps, l)).join('')}</select></label>
+      <label class="field" style="margin:0"><span>解像度</span><select class="in" id="exRes"${pr ? ' disabled' : ''}>${pr ? `<option>${pr.w}×${pr.h}</option>` : [['project', `プロジェクト設定（${+S.project.settings.width}×${+S.project.settings.height}）`], [2160, '2160p'], [1080, '1080p'], [720, '720p'], [480, '480p']].map(([v, l]) => opt(v, EX.res, l)).join('')}</select></label><span></span>
+      <label class="field" style="margin:0"><span>フレームレート</span><select class="in" id="exFps"${pr?.fps ? ' disabled' : ''}>${pr?.fps ? `<option>${pr.fps} fps</option>` : [['project', `プロジェクト設定（${+S.project.settings.fps} fps）`], [24, '24 fps'], [30, '30 fps'], [60, '60 fps']].map(([v, l]) => opt(v, EX.fps, l)).join('')}</select></label>
     </div>
     <div class="row2" style="margin-top:16px">
       <label class="field" style="margin:0"><span>画質</span><select class="in" id="exQ"${pr ? ' disabled' : ''}>${pr ? `<option>${pr.mbps} Mbps</option>` : [['low', '低'], ['std', '標準'], ['high', '高'], ['custom', 'カスタム（ビットレート指定）']].map(([v, l]) => opt(v, EX.quality, l)).join('')}</select></label><span></span>
       ${!pr && EX.quality === 'custom' ? `<label class="field" style="margin:0"><span>ビットレート（Mbps）</span><input class="in mono" id="exMbps" type="number" min="0.5" max="200" step="0.5" value="${EX.mbps}"></label>` : `<div class="field" style="margin:0"><span>映像ビットレート</span><span class="mono" style="padding:6px 0;font-size:14px">${(st.bitrate / 1e6).toFixed(1)} Mbps</span></div>`}
     </div>
-    ${st.aspectDiff ? `<div class="field" style="margin-top:16px"><span>縦横比がプロジェクトと違います（プロジェクト ${S.project.settings.width}×${S.project.settings.height}）</span><div class="chips" style="padding-top:6px">
+    ${st.aspectDiff ? `<div class="field" style="margin-top:16px"><span>縦横比がプロジェクトと違います（プロジェクト ${+S.project.settings.width}×${+S.project.settings.height}）</span><div class="chips" style="padding-top:6px">
       <button type="button" class="chip" data-exfit="contain" aria-pressed="${EX.fit === 'contain'}">黒帯で収める</button>
       <button type="button" class="chip" data-exfit="cover" aria-pressed="${EX.fit === 'cover'}">画面を埋める（端を切る）</button></div></div>` : ''}`}
     <div class="field" style="margin-top:16px"><span>範囲</span><div class="chips" style="padding-top:6px">
@@ -5707,7 +5708,7 @@ function showDuck() {
   const on = new Set(voices.filter(t => !mine.has(t.id) || voices.length === 1).map(t => t.id)), had = list.some(c => c.duck);
   showDialog(`<h3>声に合わせて BGM を下げる</h3>
     <p class="hint">${list.length > 1 ? `選んだ ${list.length} 個のクリップ` : `「${esc(list[0].name || '')}」`}の音量を、声が入っているところだけ下げます。音量のキーフレームとして入るので、あとから手で直せます。</p>
-    <div class="field"><span>声の入ったトラック</span><div class="chips" style="padding-top:6px">${voices.map(t => `<button type="button" class="chip" data-dv="${t.id}" aria-pressed="${on.has(t.id)}">${esc(trackName(t))}</button>`).join('')}</div></div>
+    <div class="field"><span>声の入ったトラック</span><div class="chips" style="padding-top:6px">${voices.map(t => `<button type="button" class="chip" data-dv="${esc(t.id)}" aria-pressed="${on.has(t.id)}">${esc(trackName(t))}</button>`).join('')}</div></div>
     <label class="field"><span>下げる量 <b class="mono" id="dkV">${DUCK.db} dB</b></span><input type="range" class="sl" id="dkDb" min="3" max="30" step="1" value="${DUCK.db}"></label>
     <div class="g2"><label class="field"><span>声の見つけやすさ</span><select class="in" id="dkS">${[['low', '低い（まわりの音が大きいとき）'], ['mid', '標準'], ['high', '高い（小さな声も拾う）']].map(([v, l]) => `<option value="${v}"${v === DUCK.sense ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field"><span>下がる・戻るなめらかさ</span><select class="in" id="dkF">${[[0.2, '速い'], [0.4, '標準'], [0.9, 'ゆっくり']].map(([v, l]) => `<option value="${v}"${v === DUCK.fade ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
@@ -5803,7 +5804,7 @@ function showMarkers() {
   const before = snapState();
   const draw = () => {
     const ms = S.project.markers.slice().sort((a, b) => a.time - b.time), html = `<h3>マーカーの一覧</h3>
-      <ul class="rows mklist">${ms.map(m => `<li data-mk="${m.id}"><button type="button" class="mc" data-mc style="background:${m.color}" title="色を変える" aria-label="色を変える"></button><button type="button" class="link mono" data-mg title="この位置へ移動">${tc(m.time)}</button><input class="in" value="${esc(m.name)}" placeholder="名前" maxlength="100" spellcheck="false" aria-label="マーカーの名前"><button type="button" class="link" data-md>削除</button></li>`).join('')}</ul>
+      <ul class="rows mklist">${ms.map(m => `<li data-mk="${esc(m.id)}"><button type="button" class="mc" data-mc style="background:${esc(m.color)}" title="色を変える" aria-label="色を変える"></button><button type="button" class="link mono" data-mg title="この位置へ移動">${tc(m.time)}</button><input class="in" value="${esc(m.name)}" placeholder="名前" maxlength="100" spellcheck="false" aria-label="マーカーの名前"><button type="button" class="link" data-md>削除</button></li>`).join('')}</ul>
       <p class="hint">「チャプターをコピー」は、YouTube の説明欄に貼り付けられる形にします。チャプターになるのは、0:00 から始まり、3 つ以上あり、それぞれ 10 秒以上のときです。</p>
       <div class="acts"><button class="btn" type="button" id="mkCh" style="margin-right:auto">チャプターをコピー</button><button class="btn pri" type="button" data-close>閉じる</button></div>`;
     if (dlg.open) dlg.innerHTML = html; else showDialog(html);
@@ -6091,19 +6092,19 @@ function renderTimeline() {
   const as = tracksOf('audio');           // 上から A1 … A(n)
   const low = tr => trackH(tr) < (tr.type === 'subtitle' ? 60 : 46), thAttr = (tr, cls) => `class="tl-th${cls}${low(tr) ? ' low' : tr.type === 'audio' && trackH(tr) < 62 ? ' mid' : ''}" data-track="${esc(tr.id)}" style="height:${trackH(tr)}px"`;
   const nm = (tr, kind) => `<div class="nm" title="${esc(trackName(tr))}（ダブルクリックで名前を変更、ドラッグで並べ替え）"><span>${trackNo(tr)}</span><small>${esc(tr.name || kind)}</small></div>`;
-  const lockBtn = tr => `<button class="chip sm" type="button" data-tlock="${tr.id}" aria-pressed="${tr.locked}" title="${tr.locked ? 'ロックを解除' : 'トラックをロック'}" aria-label="トラックをロック">${icon(tr.locked ? 'lock' : 'unlock')}</button>`;
-  const eyeBtn = tr => `<button class="chip sm" type="button" data-teye="${tr.id}" aria-pressed="${tr.hidden}" title="${tr.hidden ? 'トラックを表示' : 'トラックを非表示'}" aria-label="トラックを非表示">${icon(tr.hidden ? 'eyeoff' : 'eye')}</button>`;
-  const grip = tr => `<i class="thr" data-thr="${tr.id}" title="ドラッグで高さを変更（ダブルクリックで元に戻す）"></i>`;
+  const lockBtn = tr => `<button class="chip sm" type="button" data-tlock="${esc(tr.id)}" aria-pressed="${!!tr.locked}" title="${tr.locked ? 'ロックを解除' : 'トラックをロック'}" aria-label="トラックをロック">${icon(tr.locked ? 'lock' : 'unlock')}</button>`;
+  const eyeBtn = tr => `<button class="chip sm" type="button" data-teye="${esc(tr.id)}" aria-pressed="${!!tr.hidden}" title="${tr.hidden ? 'トラックを表示' : 'トラックを非表示'}" aria-label="トラックを非表示">${icon(tr.hidden ? 'eyeoff' : 'eye')}</button>`;
+  const grip = tr => `<i class="thr" data-thr="${esc(tr.id)}" title="ドラッグで高さを変更（ダブルクリックで元に戻す）"></i>`;
   const vHead = tr => `
     <div ${thAttr(tr, '')}>${nm(tr, '映像')}<div class="btns">${lockBtn(tr)}${eyeBtn(tr)}</div>${grip(tr)}</div>`;
   const aHead = tr => `
     <div ${thAttr(tr, ' a')}>${nm(tr, '音声')}
       <div class="btns">${lockBtn(tr)}
-        <button class="chip sm tx" type="button" data-tmute="${tr.id}" aria-pressed="${tr.muted}" title="ミュート" aria-label="ミュート">M</button>
-        <button class="chip sm tx" type="button" data-tsolo="${tr.id}" aria-pressed="${tr.solo}" title="ソロ" aria-label="ソロ">S</button>
-        <button class="chip sm rec" type="button" data-trec="${tr.id}" aria-pressed="${!!REC && REC.trackId === tr.id}" title="このトラックに録音${keyIn('record')}" aria-label="録音">${icon('rec')}</button>
+        <button class="chip sm tx" type="button" data-tmute="${esc(tr.id)}" aria-pressed="${!!tr.muted}" title="ミュート" aria-label="ミュート">M</button>
+        <button class="chip sm tx" type="button" data-tsolo="${esc(tr.id)}" aria-pressed="${!!tr.solo}" title="ソロ" aria-label="ソロ">S</button>
+        <button class="chip sm rec" type="button" data-trec="${esc(tr.id)}" aria-pressed="${!!REC && REC.trackId === tr.id}" title="このトラックに録音${keyIn('record')}" aria-label="録音">${icon('rec')}</button>
       </div>
-      <input type="range" class="sl" data-tvol="${tr.id}" min="-48" max="6" step="0.1" value="${tr.volume || 0}" title="トラックの音量 ${fmtDb(tr.volume || 0)}（ダブルクリックで 0 dB）" aria-label="トラックの音量">${grip(tr)}
+      <input type="range" class="sl" data-tvol="${esc(tr.id)}" min="-48" max="6" step="0.1" value="${+tr.volume || 0}" title="トラックの音量 ${fmtDb(tr.volume || 0)}（ダブルクリックで 0 dB）" aria-label="トラックの音量">${grip(tr)}
     </div>`;
   const sHead = tr => `
     <div ${thAttr(tr, ' s')}>${nm(tr, '')}<div class="btns">${lockBtn(tr)}${eyeBtn(tr)}</div>${grip(tr)}</div>`;
@@ -6116,18 +6117,18 @@ function renderTimeline() {
       const ic = c.kind === 'shape' ? 'shape' : c.kind === 'color' ? 'shape' : c.kind === 'subtitle' ? 'sub' : c.kind === 'censor' ? 'eyeoff' : 'text';
       const label = clipLabel(c);
       const body = c.kind === 'color' ? `<div class="body" style="background:${esc(c.color)}"></div>` : `<div class="body"><span class="tx">${esc(c.kind === 'text' ? stripTags(c.text.content).replace(/\n/g, ' ') : c.kind === 'shape' ? '' : '')}</span></div>`;
-      return `<div class="${cls}" data-id="${c.id}" style="left:${c.start * S.pps}px;width:${Math.max(2, clipDur(c) * S.pps)}px" title="${esc(label)}">
+      return `<div class="${cls}" data-id="${esc(c.id)}" style="left:${c.start * S.pps}px;width:${Math.max(2, clipDur(c) * S.pps)}px" title="${esc(label)}">
         <div class="band">${icon(ic)}<span>${esc(label)}</span>${overKeys(c).length ? icon('text') : ''}</div>${body}${kfMarks(c)}</div>`;
     }
     const m = mediaById(c.mediaId), au = isAudioClip(c);
     const cls = ['clip', au && 'au', S.sel.has(c.id) && 'sel', c.disabled && 'off', S.dragIds?.has(c.id) && 'drag', c.audio?.muted && au && 'off'].filter(Boolean).join(' ');
     const fi = au ? Math.min((c.audio?.fadeIn || 0) * S.pps, clipDur(c) * S.pps) : 0, fo = au ? Math.min((c.audio?.fadeOut || 0) * S.pps, clipDur(c) * S.pps) : 0;
-    return `<div class="${cls}" data-id="${c.id}" style="left:${c.start * S.pps}px;width:${Math.max(2, clipDur(c) * S.pps)}px" title="${esc(c.name || m.name)}">
+    return `<div class="${cls}" data-id="${esc(c.id)}" style="left:${c.start * S.pps}px;width:${Math.max(2, clipDur(c) * S.pps)}px" title="${esc(c.name || m.name)}">
       <div class="band">${icon(m.seq ? 'seq' : au ? 'audio' : m.type === 'image' ? 'image' : 'film')}<span>${esc(c.name || m.name)}</span>${c.linkId ? icon('link') : ''}</div>
       <div class="body"><canvas></canvas></div>
       ${au ? `<i class="fh l" data-fade="in" style="left:${fi}px" title="フェードイン"></i><i class="fh r" data-fade="out" style="right:${fo}px" title="フェードアウト"></i>` : ''}${kfMarks(c)}</div>`;
   };
-  const lane = tr => `<div class="lane${tr.type === 'audio' ? ' a' : tr.type === 'subtitle' ? ' s' : ''}${tr.hidden ? ' hid' : ''}${tr.locked ? ' lock' : ''}${tr.muted ? ' mute' : ''}${trackH(tr) < 46 ? ' low' : ''}" data-track="${tr.id}" style="height:${trackH(tr)}px">${clipsOn(tr.id).map(clipHtml).join('')}${trnHtml(tr.id)}</div>`;
+  const lane = tr => `<div class="lane${tr.type === 'audio' ? ' a' : tr.type === 'subtitle' ? ' s' : ''}${tr.hidden ? ' hid' : ''}${tr.locked ? ' lock' : ''}${tr.muted ? ' mute' : ''}${trackH(tr) < 46 ? ' low' : ''}" data-track="${esc(tr.id)}" style="height:${trackH(tr)}px">${clipsOn(tr.id).map(clipHtml).join('')}${trnHtml(tr.id)}</div>`;
   lanesEl.innerHTML = `<div class="lane new" data-new="video">ここにドロップすると新しい映像トラックに置きます</div>`
     + ss.map(lane).join('') + vs.map(lane).join('') + `<div class="tl-sep"></div>` + as.map(lane).join('')
     + `<div class="lane new b" data-new="audio">ここにドロップすると新しい音声トラックに置きます</div>`;
@@ -6146,7 +6147,7 @@ function renderSelection() {
   $$('.clip', lanesEl).forEach(el => el.classList.toggle('sel', S.sel.has(el.dataset.id)));
   updateSelOverlay();
 }
-function laneEl(tid) { return lanesEl.querySelector(`.lane[data-track="${tid}"]`); }
+function laneEl(tid) { return lanesEl.querySelector(`.lane[data-track="${CSS.escape(tid)}"]`); }
 function renderGap() {
   const g = S.gap, el = $('#gapEl');
   const lane = g && laneEl(g.trackId);
@@ -7110,10 +7111,10 @@ function renderInspector() {
        ${many ? `<div class="field"><span>タイムライン</span><button type="button" class="fontbtn" data-seqname style="font-size:14px" title="名前を変更">${esc(seqName(curSeq()))}</button></div>` : ''}
        <label class="field"><span>解像度</span><select class="in" id="fRes">${RES.map((r, i) => `<option value="${i}"${i === preset ? ' selected' : ''}>${r[2]}</option>`).join('')}<option value="custom"${preset < 0 ? ' selected' : ''}>カスタム</option></select></label>
        <div class="field" id="fCustom" style="display:${preset < 0 ? 'block' : 'none'}"><div class="row2">
-         <label class="field" style="margin:0"><span>幅</span><input class="in mono" id="fW" type="number" min="16" max="7680" step="2" value="${st.width}"></label><span style="padding-bottom:8px;color:var(--mute)">×</span>
-         <label class="field" style="margin:0"><span>高さ</span><input class="in mono" id="fH" type="number" min="16" max="7680" step="2" value="${st.height}"></label></div></div>
+         <label class="field" style="margin:0"><span>幅</span><input class="in mono" id="fW" type="number" min="16" max="7680" step="2" value="${+st.width}"></label><span style="padding-bottom:8px;color:var(--mute)">×</span>
+         <label class="field" style="margin:0"><span>高さ</span><input class="in mono" id="fH" type="number" min="16" max="7680" step="2" value="${+st.height}"></label></div></div>
        <label class="field"><span>フレームレート</span><select class="in" id="fFps">${[24, 25, 30, 60].map(f => `<option value="${f}"${f === st.fps ? ' selected' : ''}>${f} fps</option>`).join('')}</select></label>
-       <div class="field"><span>背景色</span><div style="display:flex;align-items:center;gap:10px;padding-top:6px"><input type="color" class="swatch" id="fBg" value="${st.background}"><span class="mono" style="font-size:13px">${st.background}</span></div></div>
+       <div class="field"><span>背景色</span><div style="display:flex;align-items:center;gap:10px;padding-top:6px"><input type="color" class="swatch" id="fBg" value="${esc(st.background)}"><span class="mono" style="font-size:13px">${esc(st.background)}</span></div></div>
        <p class="hint">${many ? '解像度・フレームレート・背景色は、タイムラインごとに持ちます。' : '最初に置いた動画に合わせて自動で設定されます（手で変えた後は自動では変わりません）。'}</p>`)
       + sec('basic', 'タイムライン', 'Sequence', kv([
         ['長さ', `<span class="mono">${tc(seqEnd())}</span>`],
@@ -7138,8 +7139,8 @@ function audioSec(ac) {
   const a = ac.audio || (ac.audio = newAudio());
   const st = mediaRt.get(ac.mediaId)?.audio;
   return sec('audio', '音声', 'Audio', `
-    <label class="field"><span>音量 <b class="mono" id="aVolV">${fmtDb(a.volume)}</b></span><input type="range" class="sl" id="aVol" min="-48" max="12" step="0.1" value="${a.volume}" title="ダブルクリックで 0 dB"></label>
-    <label class="field"><span>パン <b class="mono" id="aPanV">${fmtPan(a.pan)}</b></span><input type="range" class="sl" id="aPan" min="-100" max="100" step="1" value="${a.pan}" title="ダブルクリックで中央"></label>
+    <label class="field"><span>音量 <b class="mono" id="aVolV">${fmtDb(a.volume)}</b></span><input type="range" class="sl" id="aVol" min="-48" max="12" step="0.1" value="${+a.volume || 0}" title="ダブルクリックで 0 dB"></label>
+    <label class="field"><span>パン <b class="mono" id="aPanV">${fmtPan(a.pan)}</b></span><input type="range" class="sl" id="aPan" min="-100" max="100" step="1" value="${+a.pan || 0}" title="ダブルクリックで中央"></label>
     <div class="field"><span>フェード（秒）</span><div class="row2">
       <label class="field" style="margin:0"><span>イン</span><input class="in mono" id="aFi" type="number" min="0" step="0.1" value="${(+a.fadeIn).toFixed(2)}"></label><span></span>
       <label class="field" style="margin:0"><span>アウト</span><input class="in mono" id="aFo" type="number" min="0" step="0.1" value="${(+a.fadeOut).toFixed(2)}"></label></div></div>
@@ -7208,9 +7209,9 @@ function mediaKv(m) {
   const rt = mediaRt.get(m.id);
   const rows = [[m.seq ? '名前' : 'ファイル名', esc(m.name)], ['種類', m.seq ? 'タイムライン（複合クリップ）' : TYPE_NAME[m.type]]];
   if (m.type !== 'image') rows.push(['デュレーション', `<span class="mono">${tc(m.duration)}</span>`]);
-  if (m.width) rows.push(['解像度', `${m.width}×${m.height}`]);
-  if (m.fps) rows.push(['フレームレート', `${m.fps} fps`]);
-  if (m.proxy) rows.push(['プロキシ', `${m.proxy.w}×${m.proxy.h}`]);
+  if (m.width) rows.push(['解像度', `${+m.width}×${+m.height}`]);
+  if (m.fps) rows.push(['フレームレート', `${+m.fps} fps`]);
+  if (m.proxy) rows.push(['プロキシ', `${+m.proxy.w}×${+m.proxy.h}`]);
   if (m.type === 'video') rows.push(['音声', m.hasAudio ? 'あり' : 'なし']);
   if (!m.seq) rows.push(['サイズ', fmtSize(m.size)]);
   if (rt?.status === 'error') rows.push(['状態', `<span style="color:var(--warn)">${esc(rt.error || '読み込めません')}</span>`]);
@@ -7899,7 +7900,90 @@ async function newProject() {
   await saveNow(true);
   Link?.drain();
 }
+/* 作品ファイルの値を確かめる。型や形が決まりと違うものは外し、名前（ID）に使えない文字があれば付け直す。正しい作品は、1 文字も変えない。
+   項目を足すときは、数なら CK.num、はい・いいえなら CK.bool、ID なら CK.id、自由な文字なら CK.text に名前を足す（ほかの文字は、記号のない短い言葉だけを通す） */
+const words = s => new Set(s.split(' '));
+const CK = {
+  num: words('version start in out speed x y scale rotation opacity anchorX anchorY top right bottom left blur darken brightness contrast saturate hue temperature vignette vignetteSize grayscale sepia invert lutAmount volume fadeIn fadeOut pan gain size lineHeight letterSpacing width height dist pad radius w h fillOpacity strokeWidth strength feather duration time fps master a b was dur s v db marginBottom inPoint outPoint bpm'),
+  bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy'),
+  id: words('id trackId mediaId linkId groupId fromClipId toClipId folder parent seq lut file beat clip line key score from'),
+  text: words('name content docName font'), color: words('color background fill stroke'), skip: words('opts doc sub data pack mime'),
+  okId: /^[\w.:-]{1,100}$/, okText: /^[^<>"'&`\x00-\x1f]*$/, hex: /^#[0-9a-f]{3,8}$/i,
+};
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), isNum = v => typeof v === 'number' && Number.isFinite(v);
+function cleanProject(p) {
+  const ids = new Map(), idOf = v => (typeof v === 'string' && (v === '' || CK.okId.test(v)) ? v : ids.get(String(v)) || (ids.set(String(v), uid()), ids.get(String(v))));
+  // 1 つの値。undefined なら、その項目を外す
+  const val = (k, v) => {
+    const t = typeof v, ob = t === 'object';
+    if (v === null || (CK.skip.has(k) && (k !== 'data' || !ob))) return v; // data は、写真の色では文字、タイムラインでは中身
+    if (k === 'data') return isObj(v) ? obj(v) : undefined;
+    if (CK.text.has(k)) return ob ? undefined : String(v);
+    if (CK.color.has(k)) return isObj(v) ? obj(v) : t === 'string' && CK.hex.test(v) ? v : '#000000';
+    if (CK.id.has(k)) return isObj(v) ? obj(v) : ob || t === 'boolean' ? undefined : idOf(v);
+    if (CK.bool.has(k)) return isObj(v) ? obj(v) : !!v;
+    if (Array.isArray(v)) { const l = v.map(x => (isObj(x) ? obj(x) : k === 'tabs' ? idOf(x) : val('', x))).filter(x => x !== undefined); return l.length === v.length && l.every((x, i) => x === v[i]) ? v : l; }
+    if (ob) return obj(v);
+    if (CK.num.has(k)) return t === 'number' ? v : t === 'string' && v.trim() && Number.isFinite(+v) ? +v : undefined;
+    return t === 'string' && !CK.okText.test(v) ? undefined : v;
+  };
+  const obj = o => {
+    let lost = false;
+    for (const k of Object.keys(o)) { const v = /^[\w.$-]{1,60}$/.test(k) && k !== '__proto__' ? val(k, o[k]) : undefined; if (v === undefined) { delete o[k]; lost = true; } else if (v !== o[k]) o[k] = v; }
+    if (lost) broken.add(o);
+    return o;
+  };
+  const broken = new Set(), only = (o, k, ok) => { const l = Array.isArray(o[k]) ? o[k] : [], r = l.filter(x => isObj(x) && ok(x)); if (r.length !== l.length || l !== o[k]) o[k] = r; };
+  const fix = (o, k, d) => { if (o[k] !== undefined && !isObj(o[k])) delete o[k]; else if (broken.has(o[k])) o[k] = { ...d, ...o[k] }; }; // 欠けた所は、はじめの値で埋める
+  const str = v => typeof v === 'string' && !!v, GEN = { text: 'text', subtitle: 'text', shape: 'shape', censor: 'censor' };
+  obj(p);
+  // タイムライン 1 本の中身
+  const line = d => {
+    const st = isObj(d.settings) ? d.settings : (d.settings = {}), D = defaultProject().settings;
+    for (const k of ['width', 'height', 'fps']) if (!(isNum(st[k]) && st[k] > 0)) st[k] = D[k];
+    if (!str(st.background)) st.background = D.background;
+    if (!isObj(d.mix)) d.mix = { master: 0 }; else if (!isNum(d.mix.master)) d.mix.master = 0;
+    only(d, 'tracks', t => str(t.id) && ['video', 'audio', 'subtitle'].includes(t.type));
+    for (const t of d.tracks) { if (broken.has(t)) for (const k of ['volume', 'pan']) if (!isNum(t[k])) t[k] = 0; if (t.type === 'subtitle') fix(t, 'subtitleStyle', baseTextStyle()); }
+    for (const type of ['video', 'audio']) if (!d.tracks.some(t => t.type === type)) d.tracks.push(newTracks().find(t => t.type === type));
+    only(d, 'clips', c => str(c.id) && str(c.trackId) && ['start', 'in', 'out'].every(k => isNum(c[k])) && (GEN[c.kind] ? isObj(c[GEN[c.kind]]) : c.kind === 'color' || ((!c.kind || c.kind === 'media') && str(c.mediaId))));
+    const has = new Set([...p.media.map(m => m.id), ...(Array.isArray(p.seqs) ? p.seqs.filter(e => isObj(e) && (e.id === p.seq || isObj(e.data))).map(e => e.id) : [])]);
+    if (d.clips.some(c => c.mediaId && !has.has(c.mediaId))) d.clips = d.clips.filter(c => !c.mediaId || has.has(c.mediaId)); // 素材のないクリップは、出しようがない
+    for (const c of d.clips) {
+      if (c.speed !== undefined && !(c.speed > 0)) c.speed = 1;
+      if (c.ramp !== undefined && !(Array.isArray(c.ramp) && c.ramp.every(isObj))) delete c.ramp;
+      fix(c, 'transform', { x: st.width / 2, y: st.height / 2 }); fix(c, 'crop', CROP0); fix(c, 'filters', FX0); fix(c, 'blurFill', { blur: 40, darken: 30 }); fix(c, 'duck', {}); fix(c, 'anim', {});
+      if (c.audio !== undefined) { fix(c, 'audio', newAudio()); if (!c.audio) c.audio = newAudio(); }
+      if (c.duck && !isNum(c.duck.volume)) delete c.duck; else if (c.duck?.kf && !Array.isArray(c.duck.kf)) c.duck.kf = null;
+      if (c.text && c.kind === 'text') fix(c, 'text', { ...baseTextStyle(), content: '' }); else if (c.text && !str(c.text.content) && c.text.content !== '') c.text.content = '';
+      if (c.text?.over !== undefined && !isObj(c.text.over)) delete c.text.over;
+      fix(c, 'shape', { type: 'rect', w: 100, h: 100, fill: '#ffffff', stroke: '#ffffff' }); fix(c, 'censor', { mode: 'mosaic', form: 'rect', strength: 24, x: st.width / 2, y: st.height / 2, w: st.width / 4, h: st.height / 4 });
+      if (c.keyframes !== undefined && !isObj(c.keyframes)) delete c.keyframes;
+      for (const k of Object.keys(c.keyframes || {})) { const l = c.keyframes[k], r = Array.isArray(l) ? l.filter(x => isObj(x) && isNum(x.s) && isNum(x.v)) : []; if (!r.length && l?.length !== 0) delete c.keyframes[k]; else if (r.length !== l.length) c.keyframes[k] = r; }
+    }
+    only(d, 'transitions', t => str(t.id) && isNum(t.duration) && t.duration > 0 && (str(t.fromClipId) || str(t.toClipId)));
+    for (const t of d.transitions) if (!str(t.type)) t.type = 'crossfade';
+    only(d, 'markers', m => str(m.id) && isNum(m.time)); for (const m of d.markers) { if (typeof m.name !== 'string') m.name = ''; if (!str(m.color)) m.color = MCOLORS[0][0]; }
+    if (d.score !== undefined && !(isObj(d.score) && str(d.score.key) && isNum(d.score.a) && isNum(d.score.b))) delete d.score;
+  };
+  only(p, 'media', m => str(m.id));
+  for (const m of p.media) {
+    if (!['video', 'audio', 'image'].includes(m.type)) m.type = 'video';
+    if (typeof m.name !== 'string') m.name = '素材';
+    for (const k of ['duration', 'width', 'height', 'fps', 'size']) if (m[k] === undefined) m[k] = 0;
+    for (const k of ['mark', 'link', 'marks', 'rev', 'music']) if (m[k] !== undefined && !isObj(m[k])) delete m[k];
+    if (m.proxy !== undefined && !(isObj(m.proxy) && str(m.proxy.file) && isNum(m.proxy.w) && isNum(m.proxy.h))) delete m.proxy;
+    if (m.marks && !(str(m.marks.clip) && str(m.marks.line) && isNum(m.marks.every))) delete m.marks;
+  }
+  if (p.luts !== undefined) { only(p, 'luts', l => str(l.id) && str(l.file)); for (const l of p.luts) { if (typeof l.name !== 'string') l.name = '写真の色'; if (l.link !== undefined && !isObj(l.link)) l.link = null; } }
+  if (p.view !== undefined && !isObj(p.view)) delete p.view;
+  if (typeof p.name !== 'string') p.name = '無題のプロジェクト';
+  if (Array.isArray(p.seqs)) for (const e of p.seqs) if (isObj(e)) { if (e.name !== undefined && typeof e.name !== 'string') delete e.name; if (e.mark !== undefined && !isObj(e.mark)) delete e.mark; if (e.data !== undefined && !isObj(e.data)) delete e.data; if (e.data) line(e.data); }
+  line(p);
+  return p;
+}
 async function loadProjectData(data, id, created, fresh = false) {
+  data = cleanProject(isObj(data) ? data : {});
   resetEditor();
   for (const k of Object.keys(S.project)) delete S.project[k];
   S.settingsTouched = !!data.settingsTouched;
@@ -8044,12 +8128,12 @@ async function showHome() {
   document.body.classList.add('at-home');
   const list = storageOk ? (await dbAll()).sort((a, b) => b.updated - a.updated) : [];
   $('#projList').innerHTML = list.length ? list.map(r => `
-    <article class="card" data-pid="${r.id}">
+    <article class="card" data-pid="${esc(r.id)}">
       <div><time>${fmtDate(r.updated)}</time>
-        <h3><button type="button" class="ttl" data-open="${r.id}"><span>${esc(r.name)}</span></button></h3>
+        <h3><button type="button" class="ttl" data-open="${esc(r.id)}"><span>${esc(r.name)}</span></button></h3>
         <p class="ex">${esc(recInfo(r))}${r.id === CUR ? ' · 編集中' : ''}</p>
-        <div class="ctags"><button type="button" data-dup="${r.id}">複製</button>${Keep ? `<button type="button" data-ver="${r.id}">版の履歴</button>` : ''}<button type="button" class="del" data-del="${r.id}">削除</button></div></div>
-      ${r.thumb ? `<img class="thumb" src="${r.thumb}" alt="">` : '<span class="thumb"></span>'}
+        <div class="ctags"><button type="button" data-dup="${esc(r.id)}">複製</button>${Keep ? `<button type="button" data-ver="${esc(r.id)}">版の履歴</button>` : ''}<button type="button" class="del" data-del="${esc(r.id)}">削除</button></div></div>
+      ${r.thumb ? `<img class="thumb" src="${esc(r.thumb)}" alt="">` : '<span class="thumb"></span>'}
     </article>`).join('') : `<p class="note" style="padding:24px 0">${storageOk ? 'まだプロジェクトがありません。「新規プロジェクト」から始めましょう。' : 'このブラウザでは保存機能を使えません。プロジェクトファイル（.moviedit.json）で保存してください。'}</p>`;
   if (storageOk && navigator.storage?.estimate) {
     const est = await navigator.storage.estimate();
