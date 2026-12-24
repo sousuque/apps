@@ -1152,6 +1152,7 @@ return{Player,Bank,Graph,Strip,render,encodeOpus,encodeMp3,PRESETS,SYN,synth,dru
 })();
 </script>
 <script src="../applink.js"></script>
+<script src="../keep.js"></script>
 <script id="app">
 "use strict";
 /* =========================================================
@@ -1217,20 +1218,20 @@ const DB={db:null,ok:true,
   async run(st,mode,fn){const d=await this.open();return new Promise((ok,ng)=>{const t=d.transaction(st,mode),r=fn(t.objectStore(st));t.oncomplete=()=>ok(r&&"result"in r?r.result:undefined);t.onerror=()=>ng(t.error);t.onabort=()=>ng(t.error)})},
   get(st,id){return this.run(st,"readonly",s=>s.get(id))},all(st){return this.run(st,"readonly",s=>s.getAll())},put(st,v){return this.run(st,"readwrite",s=>s.put(v))},del(st,id){return this.run(st,"readwrite",s=>s.delete(id))},
   backups(pid){return this.run("backups","readonly",s=>s.index("pid").getAll(pid))}};
-let dirty=false,saveT=0,saving=null,lastBak=0,OP=null;
+const Keep=window.AppKeep?.ok?window.AppKeep:null;
+let dirty=false,saveT=0,saving=null,OP=null;
 function state(s){const x=$("#sstate");x.textContent={busy:"保存中…",ok:"保存済み",ng:"保存されません","":""}[s];x.classList.toggle("err",s==="ng")}
 function markDirty(){dirty=true;state(DB.ok?"busy":"ng");clearTimeout(saveT);saveT=setTimeout(autosave,1500)}
 function autosave(){if(OP){saveT=setTimeout(autosave,500);return}save()}
 const thumb=p=>{const e=Math.max(1,C.songEnd(p));return{n:Math.max(4,p.tracks.length),r:p.tracks.flatMap((t,i)=>t.clips.map(c=>[i,+(c.start/e).toFixed(4),+(C.clipLen(c,p.bpm)/e).toFixed(4)])).slice(0,400)}};
 async function save(){
-  clearTimeout(saveT);if(!P||!dirty)return saving;dirty=false;const p=JSON.parse(JSON.stringify(P)),now=Date.now();
+  clearTimeout(saveT);if(!P||!dirty||Keep?.away)return saving;dirty=false;const p=JSON.parse(JSON.stringify(P)),now=Date.now();
   saving=(async()=>{try{
     await DB.put("projects",{id:p.id,name:p.name,updated:now,info:`${p.tracks.length} トラック · ${+p.bpm.toFixed(2)} BPM · ${C.timeText(C.tickToSec(C.songEnd(p),p.bpm)).slice(0,5)}`,thumb:thumb(p),data:p});DB.ok=true;
-    if(now-lastBak>3e5){lastBak=now;await DB.put("backups",{pid:p.id,at:now,data:p});const b=await DB.backups(p.id);for(const x of b.slice(0,-8))await DB.del("backups",x.k)}
-    if(!dirty)state("ok")}catch(e){console.error(e);if(DB.ok)toast("自動で保存できませんでした（「ファイルに保存」で残してください）",true);DB.ok=false;state("ng")}})();return saving}
+    Keep?.saved();if(!dirty)state("ok")}catch(e){console.error(e);if(DB.ok)toast("自動で保存できませんでした（「ファイルに保存」で残してください）",true);DB.ok=false;state("ng")}})();return saving}
 addEventListener("visibilitychange",()=>{if(document.hidden)save()});addEventListener("pagehide",()=>save());
-/* どの作品とバックアップからも使われていない素材を消す */
-async function sweep(){try{const used=new Set(P?Object.keys(P.assets):[]);for(const st of["projects","backups"])for(const r of await DB.all(st))for(const k in r.data.assets)used.add(k);
+/* どの作品と版からも使われていない素材を消す。backups は、版の履歴ができる前の自動バックアップ */
+async function sweep(){try{const used=new Set([...(P?Object.keys(P.assets):[]),...await Keep?.refs()||[]]);for(const st of["projects","backups"])for(const r of await DB.all(st))for(const k in r.data.assets)used.add(k);
   const ids=await DB.run("assets","readonly",s=>s.getAllKeys());/* 別のタブで読み込んだばかりで、まだ作品が保存されていない素材を消さないよう、1 時間は残す */
   for(const id of ids)if(!used.has(id)&&Date.now()-((await DB.get("assets",id))?.t||0)>36e5)await DB.del("assets",id)}catch(e){console.error(e)}}
 
@@ -1882,12 +1883,12 @@ function normal(p){
 /* ---------- 作品を開く・閉じる ---------- */
 async function leave(){if(!P)return;player.stop();toggleKeys(false);if(dirty)await save();else if(saving)await saving}
 async function openProject(p,write=false,saved=false){
-  P=p;S.clips.clear();S.notes.clear();S.clip=null;S.track=P.tracks[0]?P.tracks[0].id:null;S.focus="arr";Roll.center=true;Roll.last=0;lastBak=0;peaks.clear();resetHist("開く");
-  $("#home").hidden=true;$("#ed").hidden=false;scrollTo(0,0);if(!history.state||!history.state.ed)history.pushState({ed:1},"");dirty=false;state("");player.load(P);layout();A.ppb=28;refresh(true);renderLib();const e=C.songEnd(P);if(e)fitArr();drawHeads();quiet=0;loop();if(write)markDirty();else state(saved?"ok":"");
+  P=p;S.clips.clear();S.notes.clear();S.clip=null;S.track=P.tracks[0]?P.tracks[0].id:null;S.focus="arr";Roll.center=true;Roll.last=0;peaks.clear();resetHist("開く");
+  $("#home").hidden=true;$("#ed").hidden=false;scrollTo(0,0);if(!history.state||!history.state.ed)history.pushState({ed:1},"");dirty=false;state("");Keep?.enter(P.id,{fresh:!saved});player.load(P);layout();A.ppb=28;refresh(true);renderLib();const e=C.songEnd(P);if(e)fitArr();drawHeads();quiet=0;loop();if(write)markDirty();else state(saved?"ok":"");
   let miss=0;await busy(async()=>{for(const id in P.assets){const a=P.assets[id],bk=player.bank;if(bk.audio.has(id)||bk.sf.has(id))continue;try{const r=BLOB.has(id)?{blob:BLOB.get(id)}:await DB.get("assets",id);if(!r)throw 0;BLOB.set(id,r.blob);if(a.kind==="video")continue;if(a.kind==="sf2")bk.sf.set(id,C.parseSf2(await r.blob.arrayBuffer()));else bk.audio.set(id,await decode(r.blob))}catch(e){miss++}}});
   if(miss)toast(`${miss} 件の素材が見つかりませんでした`,true);if(Object.keys(P.assets).length){player.update();refresh(true);renderLib()}
   if(!store.get("toured",false)){store.set("toured",true);tour()}Link?.drain()}
-async function goHome(){await leave();endTour();P=null;player.p=null;$("#ed").hidden=true;$("#home").hidden=false;document.title="Melodix";renderHome();sweep()}
+async function goHome(){await leave();Keep?.leave();endTour();P=null;player.p=null;$("#ed").hidden=true;$("#home").hidden=false;document.title="Melodix";renderHome();sweep()}
 $("#brand").addEventListener("click",()=>{if(recording())return;if(history.state&&history.state.ed)history.back();else goHome()});
 addEventListener("popstate",()=>{if(!$("#ed").hidden)goHome()});
 
@@ -1900,8 +1901,8 @@ async function renderHome(){
   if(!l.length){box.innerHTML='<p class="note">まだ作品はありません。作った作品は自動で保存され、ここに並びます。</p>';$("#usage").textContent="";return}
   l.sort((a,b)=>b.updated-a.updated);const w=el(`<div class="rcs"></div>`);
   for(const r of l){const d=el(`<div class="rc"><button class="th" type="button" aria-label="${esc(r.name)}を開く">${thumbSvg(r.thumb)}</button><div><button class="nm" type="button">${esc(r.name)}</button><small>${esc(r.info)} · ${dt(r.updated)}</small></div><div class="acts"></div></div>`),op=()=>openProject(normal(r.data),false,true);$(".th",d).addEventListener("click",op);$(".nm",d).addEventListener("click",op);
-    $(".acts",d).append(tbtn("複製",async()=>{const id=uid(),name=r.name+" のコピー";await DB.put("projects",{...r,id,name,updated:Date.now(),data:{...r.data,id,name}});renderHome()},"link"),tbtn("名前を変更",async()=>{const n=await askName("作品の名前",r.name);if(n&&n!==r.name){await DB.put("projects",{...r,name:n,data:{...r.data,name:n}});renderHome()}},"link"),
-      tbtn("削除",async()=>{if(await ask("作品を削除",`「${r.name}」を削除します。自動バックアップも一緒に消え、この操作は元に戻せません。読み込んだ元のファイルは消えません。`)){await DB.del("projects",r.id);for(const b of await DB.backups(r.id))await DB.del("backups",b.k);await sweep();renderHome()}},"link del"));w.append(d)}
+    $(".acts",d).append(tbtn("複製",async()=>{const id=uid(),name=r.name+" のコピー";await DB.put("projects",{...r,id,name,updated:Date.now(),data:{...r.data,id,name}});renderHome()},"link"),tbtn("名前を変更",async()=>{if(await heldElsewhere(r.id))return;const n=await askName("作品の名前",r.name);if(n&&n!==r.name){await DB.put("projects",{...r,name:n,data:{...r.data,name:n}});renderHome()}},"link"),...(Keep?[tbtn("版の履歴",()=>Keep.show(r.id),"link")]:[]),
+      tbtn("削除",async()=>{if(await heldElsewhere(r.id))return;if(await ask("作品を削除",`「${r.name}」を削除します。版の履歴も一緒に消え、この操作は元に戻せません。読み込んだ元のファイルは消えません。`)){await DB.del("projects",r.id);for(const b of await DB.backups(r.id))await DB.del("backups",b.k);await Keep?.drop(r.id).catch(e=>console.warn(e));await sweep();renderHome()}},"link del"));w.append(d)}
   box.replaceChildren(w);try{const e=await navigator.storage.estimate();$("#usage").textContent=`${l.length} 作品 · 保存領域 ${size(e.usage)} を使用中。`}catch(e){}}
 const TPL={empty:["空",()=>[]],band:["バンド",()=>[["drum","ドラム",null],["midi","ベース","指弾きベース"],["midi","エレピ","エレピ"],["midi","リード","ノコギリリード"]]],beat:["ビート",()=>[["drum","ドラム",null],["midi","ベース","サブベース"],["midi","パッド","あたたかいパッド"]]]};
 async function newDialog(){let sig="4/4",tp="empty";const p=await dialog({title:"新しい作品",ok:"作る",body:`<label class="field"><span>作品名</span><input class="in" name="n" value="無題" maxlength="80" spellcheck="false"></label><div class="g2" style="gap:0 24px"><label class="field"><span>テンポ（BPM）</span><input class="in" name="b" value="120" inputmode="decimal"></label><label class="field"><span>拍子</span><select class="in" name="s">${SIGS.map(s=>`<option${s==="4/4"?" selected":""}>${s}</option>`).join("")}</select></label></div><div class="field" style="margin:0"><span>はじめのトラック</span><div class="tp" style="padding-top:6px"></div></div>`,
@@ -1957,9 +1958,20 @@ async function exportDialog(){
       catch(e){d.busy=false;const stop=e&&e.name==="AbortError";if(!stop)console.error(e);pr.hidden=true;ok.disabled=false;ok.textContent="書き出す";$("[data-c]",d).textContent="キャンセル";$$("input,.chip:not([title])",d).forEach(x=>x.disabled=false);sz_(d,stop?"止めました。":X.fmt==="mp3"&&!navigator.onLine||e.message==="lame"||e instanceof TypeError&&X.fmt==="mp3"?"書き出せませんでした（MP3 の変換にはインターネット接続が必要です。WAV か OGG ならそのまま書き出せます）。":"書き出せませんでした（曲を短くするか、別の形式でお試しください）。",!stop);return undefined}}})}
 const sz_=(d,t,err)=>{const s=$(".sz",d);s.textContent=t;s.style.color=err?"var(--warn)":""},toastLater=t=>setTimeout(()=>toast(t),60);
 $("#export").addEventListener("click",exportDialog);
-async function backups(){let l=[];try{l=(await DB.backups(P.id)).reverse()}catch(e){}if(!l.length)return toast("まだバックアップはありません（編集すると 5 分ごとに残ります）");
-  const r=await dialog({title:"バックアップから戻す",ok:"",cancel:"キャンセル",body:`<p>選んだ時点の内容に戻します。今の内容もバックアップに残ります。</p><div class="l" style="margin-top:12px"></div>`,setup:d=>{for(const b of l){const x=el(`<div class="bk"><span>${dt(b.at)}</span><small>${b.data.tracks.length} トラック · ${b.data.tracks.reduce((s,t)=>s+t.clips.length,0)} クリップ</small></div>`);x.append(tbtn("戻す",()=>d.end(b),"link"));$(".l",d).append(x)}}});
-  if(!r)return;await leave();try{await DB.put("backups",{pid:P.id,at:Date.now(),data:clone(P)})}catch(e){}await openProject(normal(r.data),true);toast(`${dt(r.at)} の内容に戻しました`)}
+/* ---------- 編集するタブを 1 つにする・版の履歴（../keep.js） ---------- */
+const heldElsewhere=async id=>{const b=!!await Keep?.busy(id);if(b)toast("別のタブで編集しています。先にそのタブで閉じてください",true);return b};
+const snapOf=(p,r)=>({at:r.updated,title:p.name,info:`${p.tracks.length} トラック · ${p.tracks.reduce((s,t)=>s+t.clips.length,0)} クリップ`,thumb:r.thumb||thumb(p),data:JSON.stringify(p),refs:Object.keys(p.assets||{})});
+Keep?.init({app:"melodix",toast,pic:t=>el(`<span>${thumbSvg(t)}</span>`).firstChild,
+  current:()=>P?{doc:P.id,name:P.name}:null,home:()=>goHome(),
+  stop(){player.stop()},
+  async save(){if(!P)return;if(!dirty&&!await DB.get("projects",P.id))dirty=true;await save();return DB.ok&&!dirty},
+  async snap(id,live){if(live)return P?.id===id?snapOf(P,{updated:Date.now()}):null;const r=await DB.get("projects",id);return r?snapOf(r.data,r):null},
+  /* 素材の読み込みは待たない */
+  async reload(id){const r=await DB.get("projects",id);if(!r)return false;player.stop();await Promise.race([openProject(normal(r.data),false,true),new Promise(q=>setTimeout(q,1500))])},
+  async restore({doc,title,data},copy){const p=normal(JSON.parse(data));if(copy){p.id=uid();p.name=title+" のコピー"}else p.id=doc;await leave();openProject(p,true).catch(e=>console.error(e));await save()},
+  swept:()=>sweep(),taken(){Link?.drain()}});
+/* 前の版の自動バックアップを、版の履歴に移す */
+(async()=>{if(!Keep)return;for(const b of await DB.all("backups")){try{await Keep.put(b.pid,snapOf(b.data,{updated:b.at}),{when:b.at})}catch(e){console.warn(e);return}await DB.del("backups",b.k)}})().catch(e=>console.warn(e));
 
 /* ---------- 映像の小窓 ----------
    moviedit から届いた映像を、曲の再生位置に合わせて動かす。曲の先頭が映像の先頭 */
@@ -2065,7 +2077,7 @@ if(Link){/* 録音中などで受け取れなかったものは、この画面�
    メニュー・キー・案内
    ========================================================= */
 const MENUS={
-  file:()=>[["新しい作品…","",newDialog],["作品を開く…","Ctrl+O",()=>$("#fopen").click()],"-",["ファイルに保存","Ctrl+S",saveFile],["バックアップから戻す…","",backups],"-",["読み込む…","Ctrl+I",()=>$("#fimp").click()],["書き出し…","Ctrl+E",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()],["Moxion に送る…","",()=>Link.send("moxion")],["ScoreNoter に送る…","",()=>Link.send("scorenoter")],...links().map((L,i,a)=>["元の楽譜"+(a.length>1?`「${L.docName||"無題"}」`:"")+"を "+Link.NAMES[L.app]+" で直す","",()=>editScore(L)])]:[]),"-",["起動画面に戻る","",()=>$("#brand").click()]],
+  file:()=>[["新しい作品…","",newDialog],["作品を開く…","Ctrl+O",()=>$("#fopen").click()],"-",["ファイルに保存","Ctrl+S",saveFile],...(Keep?[["版の履歴…","",()=>Keep.show()]]:[]),"-",["読み込む…","Ctrl+I",()=>$("#fimp").click()],["書き出し…","Ctrl+E",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()],["Moxion に送る…","",()=>Link.send("moxion")],["ScoreNoter に送る…","",()=>Link.send("scorenoter")],...links().map((L,i,a)=>["元の楽譜"+(a.length>1?`「${L.docName||"無題"}」`:"")+"を "+Link.NAMES[L.app]+" で直す","",()=>editScore(L)])]:[]),"-",["起動画面に戻る","",()=>$("#brand").click()]],
   edit:()=>[["取り消し","Ctrl+Z",undo,{off:H.i<=0}],["やり直し","Ctrl+Shift+Z",redo,{off:H.i>=H.list.length-1}],"-",["切り取り","Ctrl+X",cut],["コピー","Ctrl+C",copy],["貼り付け","Ctrl+V",paste,{off:!CB}],["複製","Ctrl+D",dup],["再生位置で分割","Ctrl+K",splitHere],["すべてを選択","Ctrl+A",selAll],["削除","Delete",del],"-",["クオンタイズ","Q",()=>doQuant(1),{off:!openClip()}],["移調","","",{off:!openClip(),sub:[["1 オクターブ上","Shift+↑",()=>transpose(12)],["半音上","↑",()=>transpose(1)],["半音下","↓",()=>transpose(-1)],["1 オクターブ下","Shift+↓",()=>transpose(-12)]]}]],
   track:()=>[...addItems(),"-",...(trk()?trackItems(trk()):[["トラックを削除","",()=>{},{off:true}]]),"-",["鍵盤入力","P",()=>toggleKeys(),{on:KEYS.on}],["MIDI キーボードをつなぐ","",connectMidi,{on:midiIn.size>0}],["すべての音を止める","",()=>{player.stop();player.ctx&&player.halt();for(const p of[...LIVE.keys()])liveOff(p);syncBar()}]],
   view:()=>[["素材","",()=>pane("left"),{on:UI.left}],["設定","",()=>pane("right"),{on:UI.right}],["編集のパネル","",()=>pane("bottom"),{on:UI.bottom}],["作業面だけにする","",()=>{const v=!(UI.left||UI.right||UI.bottom);UI.left=UI.right=UI.bottom=v;saveUI();layout();refresh(true)},{on:!(UI.left||UI.right||UI.bottom)}],"-",...BT.map(([k,n],i)=>[n,String(i+1),()=>openTab(k),{on:UI.bottom&&UI.tab===k}]),"-",["曲全体を表示","Ctrl+0",fitArr],["再生位置を追いかける","",()=>{UI.follow=!UI.follow;saveUI()},{on:UI.follow}],...(P.video?["-",["映像の小窓と目印","",()=>{UI.video=!UI.video;saveUI();refresh(true)},{on:UI.video}],["テンポを場面に合わせる…","",tempoDialog,{off:!P.video.marks.length}],["映像を外す","",dropVideo],"-"]:[]),["作品の設定","",()=>{S.track=null;S.clips.clear();UI.right=true;UI.rtab="set";layout();refresh(true)}]],

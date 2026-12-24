@@ -539,6 +539,7 @@ dialog td:first-child{width:46%;font:12px var(--mono);letter-spacing:0;color:var
 <div class="recbar" id="recBar" role="status"><span class="dot"></span><span>録音中</span><span class="mono" id="recTime">0:00</span><button class="btn del" type="button" data-act="record">停止</button></div>
 
 <script src="../applink.js"></script>
+<script src="../keep.js"></script>
 <script type="module">
 /* =========================================================
    moviedit — M2
@@ -1015,7 +1016,7 @@ $('#binChips').addEventListener('click', e => {
   if (u) { BIN.unused = !BIN.unused; u.setAttribute('aria-pressed', BIN.unused); }
   renderBin();
 });
-// 素材ビンから外す（元のファイルはそのまま。ブラウザ内の保存は、どのプロジェクトも使わなくなったら片付ける）
+// 素材ビンから外す（元のファイルはそのまま。ブラウザ内の保存は、どのプロジェクトと版も使わなくなったら片付ける）
 function detachMedia(ids) {
   const set = new Set(ids);
   for (const id of set) { const rt = mediaRt.get(id); if (rt?.url) URL.revokeObjectURL(rt.url); mediaRt.delete(id); }
@@ -2090,6 +2091,7 @@ function updateRecBar() {
   const s = (performance.now() - REC.t0) / 1000;
   $('#recTime').textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 }
+let recEnd = Promise.resolve(); // 録音を止めてから、クリップになるまで
 function stopRecording() {
   if (!REC) return;
   const r = REC, real = (performance.now() - r.t0) / 1000;
@@ -2100,7 +2102,8 @@ function stopRecording() {
   try { r.src.disconnect(); } catch { }
   updateBuses();
   if (P.playing) pause();
-  r.recorder.onstop = async () => {
+  recEnd = new Promise(done => { r.recorder.onstop = () => made().catch(e => console.error(e)).finally(done); });
+  const made = async () => {
     r.stream.getTracks().forEach(t => t.stop());
     const blob = new Blob(r.chunks, { type: r.recorder.mimeType || 'audio/webm' });
     if (!blob.size) { toast('録音できませんでした', true); return; }
@@ -5149,6 +5152,7 @@ const A = {
   export: showExport,
   newProject: () => newProject(),
   home: () => showHome(),
+  versions: () => Keep.show(),
   openFile: () => $('#projIn').click(),
   saveFile: saveProjectFile,
   cycleTheme: () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; applyTheme(); },
@@ -5232,7 +5236,7 @@ mv.ondblclick = () => { mv.value = 0; mv.oninput(); };
 // [ラベル, キー表示, アクション名 | null(今後追加), チェック状態の関数, 押せるかの関数]
 const hasSel = () => S.sel.size > 0;
 const MENUS = [
-  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
+  ['ファイル', [['素材を読み込む…', 'Ctrl+I', 'import'], ['字幕ファイルを読み込む（SRT / VTT）…', '', 'importSubs'], ['字幕を書き出し（SRT / VTT）…', '', 'exportSubs', null, () => tracksOf('subtitle').some(t => S.project.clips.some(c => c.trackId === t.id))], '-', ['新規プロジェクト', '', 'newProject'], ['プロジェクト一覧…', '', 'home'], '-', ['プロジェクトファイルを開く…', 'Ctrl+O', 'openFile'], ['プロジェクトファイルを保存', 'Ctrl+S', 'saveFile'], ...(window.AppKeep?.ok ? [['版の履歴…', '', 'versions', null, () => !!CUR && storageOk]] : []), '-', ['フレームを書き出し（PNG）', 'Ctrl+Shift+E', 'exportFrame', null, () => seqEnd() > 0], ['書き出し…', 'Ctrl+M', 'export', null, () => seqEnd() > 0]]],
   ['編集', [['元に戻す', 'Ctrl+Z', 'undo', null, () => H.undo.length > 0], ['やり直し', 'Ctrl+Shift+Z', 'redo', null, () => H.redo.length > 0], '-',
     ['切り取り', 'Ctrl+X', 'cut', null, hasSel], ['コピー', 'Ctrl+C', 'copy', null, hasSel], ['貼り付け', 'Ctrl+V', 'paste', null, () => !!CB], ['挿入して貼り付け', 'Ctrl+Shift+V', 'pasteInsert', null, () => !!CB],
     ['消去', 'Delete', 'delete', null, () => hasSel() || !!S.gap], ['リップル削除', 'Shift+Delete', 'rippleDelete', null, () => hasSel() || !!S.gap], '-',
@@ -5628,22 +5632,32 @@ const fileKeyOf = m => m.file || m.id; // 保存したファイルの名前。�
 async function persistMedia(id, file) {
   if (!storageOk) return false;
   pendingWrites++; setSaveState();
-  try {
+  const write = async () => {
     const dir = await opfsDir('media');
     try { const f = await (await dir.getFileHandle(id)).getFile(); if (f.size === file.size) return true; } catch { }
     const w = await (await dir.getFileHandle(id, { create: true })).createWritable();
     await w.write(file); await w.close();
     return true;
+  };
+  try {
+    try { return await write(); } catch (e) {
+      // 容量が足りなければ、古い版と、版だけが使っていた素材を消してからもう一度
+      if (e.name !== 'QuotaExceededError' || !await Keep?.shrink()) throw e;
+      await gcMedia(id);
+      return await write();
+    }
   } catch (e) { console.warn('素材を保存できませんでした', e); toast(`${file.name} をブラウザに保存できませんでした（容量が足りない可能性があります）`, true); return false; }
   finally { pendingWrites--; setSaveState(); }
 }
 async function loadMediaFile(id) {
   try { return await (await (await opfsDir('media')).getFileHandle(id)).getFile(); } catch { return null; }
 }
-// どのプロジェクトからも使われていない素材ファイルを消す
-async function gcMedia() {
+// どのプロジェクトと版からも使われていない素材ファイルを消す。keep は、残しておくファイル
+async function gcMedia(keep) {
   if (!storageOk) return;
-  const used = new Set([...S.project.media.map(fileKeyOf), ...(S.project.luts || []).map(l => l.file), ...lutRt.keys()]); // lutRt：元に戻す（Ctrl+Z）で使うかもしれない色
+  let vers = [];
+  try { vers = await Keep?.refs() || []; } catch (e) { console.warn(e); return; } // 版を読めないときは、消さないでおく
+  const used = new Set([keep, ...vers, ...S.project.media.map(fileKeyOf), ...(S.project.luts || []).map(l => l.file), ...lutRt.keys()]); // lutRt：元に戻す（Ctrl+Z）で使うかもしれない色
   for (const rec of await dbAll()) { try { const p = JSON.parse(rec.data); for (const m of p.media || []) used.add(fileKeyOf(m)); for (const l of p.luts || []) used.add(l.file); } catch { } }
   const dir = await opfsDir('media');
   for await (const name of dir.keys()) if (!used.has(name)) { try { await dir.removeEntry(name); } catch { } }
@@ -5665,9 +5679,10 @@ function projectThumb() {
     return c.toDataURL('image/jpeg', 0.7);
   } catch { return ''; }
 }
+const Keep = window.AppKeep?.ok ? window.AppKeep : null;
 let saving = false;
 async function saveNow(force = false) {
-  if (!storageOk || !CUR || saving) return;
+  if (!storageOk || !CUR || saving || Keep?.away) return;
   const json = projectJson();
   if (!force && json === lastSavedJson) return;
   saving = true;
@@ -5676,12 +5691,13 @@ async function saveNow(force = false) {
     const { width, height } = S.project.settings;
     await dbPut({ id: CUR, name: S.project.name || '無題のプロジェクト', created: curCreated, updated: Date.now(), data: json, thumb: projectThumb(), duration: seqEnd(), clips: S.project.clips.length, size: `${width}×${height}` });
     lastSavedJson = json;
+    Keep?.saved();
   } catch (e) { console.warn(e); toast('自動保存に失敗しました', true); }
   saving = false;
   setSaveState();
 }
 // 保存の途中なら終わりを待ち、その間に直したところも保存する
-async function flushSave() { while (saving) await new Promise(r => setTimeout(r, 20)); await saveNow(); }
+async function flushSave() { await recEnd; while (saving) await new Promise(r => setTimeout(r, 20)); await saveNow(); }
 setInterval(() => { if (!document.hidden && CUR && !EXJ && !drag && !pvDrag) saveNow(); }, 2000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 addEventListener('pagehide', () => { saveNow(); });
@@ -5717,18 +5733,20 @@ async function newProject() {
   Object.assign(S.project, defaultProject());
   S.settingsTouched = false;
   CUR = uid(); curCreated = Date.now(); lastSavedJson = ''; loadingProject = false;
+  Keep?.enter(CUR, { fresh: true });
   hideHome();
   renderAll();
   await saveNow(true);
   Link?.drain();
 }
-async function loadProjectData(data, id, created) {
+async function loadProjectData(data, id, created, fresh = false) {
   resetEditor();
   for (const k of Object.keys(S.project)) delete S.project[k];
   S.settingsTouched = !!data.settingsTouched;
   delete data.settingsTouched;
   Object.assign(S.project, defaultProject(), data);
   CUR = id; curCreated = created;
+  Keep?.enter(id, { fresh });
   for (const m of S.project.media) mediaRt.set(m.id, { status: 'loading', strip: [] }); // 読み込み終わるまでの仮の状態
   hideHome();
   loadingProject = true;
@@ -5755,6 +5773,45 @@ async function openProject(id) {
   await loadProjectData(JSON.parse(rec.data), rec.id, rec.created);
 }
 
+/* ---------- 編集するタブを 1 つにする・版の履歴（../keep.js） ---------- */
+const mediaOf = p => [...(p.media || []).map(fileKeyOf), ...(p.luts || []).map(l => l.file)];
+const recInfo = r => `${r.size || ''} · ${fmtDur(r.duration || 0) || '0:00'} · クリップ ${r.clips || 0} 個`;
+function closeProject() { resetEditor(); CUR = null; for (const k of Object.keys(S.project)) delete S.project[k]; Object.assign(S.project, defaultProject()); renderAll(); Keep?.leave(); }
+async function heldElsewhere(id) { const b = !!await Keep?.busy(id); if (b) toast('別のタブで編集しています。先にそのタブで閉じてください', true); return b; }
+function startKeep() {
+  Keep?.init({
+    app: 'moviedit', toast, words: [['作品', 'プロジェクト']],
+    current: () => (CUR ? { doc: CUR, name: S.project.name || '無題のプロジェクト' } : null),
+    stop() { if (REC) stopRecording(); if (P.playing) pause(); },
+    async save() {
+      await flushSave();
+      for (let i = 0; i < 250 && pendingWrites; i++) await new Promise(r => setTimeout(r, 100));
+      return projectJson() === lastSavedJson;
+    },
+    async snap(id, live) {
+      const r = live ? (CUR === id ? { name: S.project.name, updated: Date.now(), data: projectJson(), duration: seqEnd(), clips: S.project.clips.length } : null) : await dbGet(id);
+      return r ? { at: r.updated, title: r.name, info: recInfo(r), thumb: r.thumb || null, data: r.data, refs: mediaOf(JSON.parse(r.data)) } : null;
+    },
+    // 素材の読み込みは待たない
+    async reload(id) {
+      const r = await dbGet(id);
+      if (!r) return false;
+      await Promise.race([loadProjectData(JSON.parse(r.data), id, r.created), new Promise(res => setTimeout(res, 1500))]);
+    },
+    async restore({ doc, title, data }, copy) {
+      const p = JSON.parse(data), created = copy ? Date.now() : (await dbGet(doc))?.created || Date.now();
+      if (copy) p.name = `${title} のコピー`;
+      if (CUR) await flushSave();
+      loadProjectData(p, copy ? uid() : doc, created, true).catch(e => console.error(e));
+      await new Promise(r => setTimeout(r, 200));
+      await saveNow(true);
+    },
+    home() { closeProject(); return showHome(); },
+    swept: () => gcMedia(),
+    taken: () => Link?.drain(),
+  });
+}
+
 /* ---------- プロジェクトファイル（.moviedit.json） ---------- */
 function saveProjectFile() {
   saveNow();
@@ -5769,7 +5826,7 @@ async function openProjectFile(file) {
   try { obj = JSON.parse(await file.text()); } catch { toast('プロジェクトファイルを読めませんでした', true); return; }
   if (obj?.app !== 'moviedit' || !obj.project) { toast('moviedit のプロジェクトファイルではありません', true); return; }
   if (CUR) await flushSave();
-  await loadProjectData(obj.project, uid(), Date.now());
+  await loadProjectData(obj.project, uid(), Date.now(), true);
   await saveNow(true);
   toast(`「${S.project.name}」を開きました`);
 }
@@ -5813,8 +5870,8 @@ async function showHome() {
     <article class="card" data-pid="${r.id}">
       <div><time>${fmtDate(r.updated)}</time>
         <h3><button type="button" class="ttl" data-open="${r.id}"><span>${esc(r.name)}</span></button></h3>
-        <p class="ex">${esc(r.size || '')} · ${fmtDur(r.duration || 0) || '0:00'} · クリップ ${r.clips || 0} 個${r.id === CUR ? ' · 編集中' : ''}</p>
-        <div class="ctags"><button type="button" data-dup="${r.id}">複製</button><button type="button" class="del" data-del="${r.id}">削除</button></div></div>
+        <p class="ex">${esc(recInfo(r))}${r.id === CUR ? ' · 編集中' : ''}</p>
+        <div class="ctags"><button type="button" data-dup="${r.id}">複製</button>${Keep ? `<button type="button" data-ver="${r.id}">版の履歴</button>` : ''}<button type="button" class="del" data-del="${r.id}">削除</button></div></div>
       ${r.thumb ? `<img class="thumb" src="${r.thumb}" alt="">` : '<span class="thumb"></span>'}
     </article>`).join('') : `<p class="note" style="padding:24px 0">${storageOk ? 'まだプロジェクトがありません。「新規プロジェクト」から始めましょう。' : 'このブラウザでは保存機能を使えません。プロジェクトファイル（.moviedit.json）で保存してください。'}</p>`;
   if (storageOk && navigator.storage?.estimate) {
@@ -5831,6 +5888,7 @@ $('#home').addEventListener('click', async e => {
   if (e.target.closest('#homeOpen')) return $('#projIn').click();
   if (e.target.closest('#homeBack')) { hideHome(); Link?.drain(); return; }
   if (o) return openProject(o.dataset.open);
+  if (e.target.closest('[data-ver]')) return Keep.show(e.target.closest('[data-ver]').dataset.ver);
   if (du) {
     const r = await dbGet(du.dataset.dup);
     const data = JSON.parse(r.data); data.name = `${r.name} のコピー`;
@@ -5840,19 +5898,21 @@ $('#home').addEventListener('click', async e => {
   }
   if (de) {
     const r = await dbGet(de.dataset.del);
-    showDialog(`<h3>プロジェクトを削除</h3><p>「${esc(r.name)}」を削除します。元に戻せません。ほかのプロジェクトで使っていない素材のファイルも、ブラウザから消えます（元のファイルは消えません）。</p>
+    if (await heldElsewhere(r.id)) return;
+    showDialog(`<h3>プロジェクトを削除</h3><p>「${esc(r.name)}」を削除します。版の履歴も一緒に消え、元に戻せません。ほかのプロジェクトで使っていない素材のファイルも、ブラウザから消えます（元のファイルは消えません）。</p>
       <div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn del" type="button" id="pdGo">削除する</button></div>`);
     $('#pdGo').onclick = async () => {
       dlg.close();
       await dbDel(r.id);
-      if (r.id === CUR) { resetEditor(); CUR = null; for (const k of Object.keys(S.project)) delete S.project[k]; Object.assign(S.project, defaultProject()); renderAll(); }
+      if (r.id === CUR) closeProject();
+      try { await Keep?.drop(r.id); } catch (err) { console.warn(err); }
       await gcMedia();
       toast('プロジェクトを削除しました');
       showHome();
     };
   }
 });
-document.addEventListener('keydown', e => { if (!$('#home').hidden && e.key === 'Escape' && CUR) hideHome(); }, true);
+document.addEventListener('keydown', e => { if (!$('#home').hidden && e.key === 'Escape' && CUR && !document.querySelector('dialog[open]')) hideHome(); }, true);
 
 /* ---------- フォントの保存（手持ちのフォントファイル・Google Fonts の追加分） ---------- */
 async function persistFontFile(file) {
@@ -6205,7 +6265,7 @@ renderTimeline();
 renderStill();
 booted = true;
 checkEnvironment();
-initStorage().then(() => { startLink(); return startScreen(); });
+initStorage().then(() => { if (storageOk) startKeep(); startLink(); return startScreen(); });
 // 開発・動作確認用
 window.moviedit = { S, P, H, A, mediaRt, vpool, actx, get anodes() { return anodes; }, importFiles, addClip, seekTo, play, pause, vtracks, tracksOf };
 </script>

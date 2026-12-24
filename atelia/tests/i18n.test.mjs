@@ -1,6 +1,7 @@
 // 英語の辞書に抜けがないこと、差し込みの数がそろっていることを確かめる
 import test from 'node:test';
 import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { jsStrings, htmlStrings, script, JA } from './i18n-extract.mjs';
 
 const from = script.indexOf('const I18N=EN?{') + 'const I18N=EN?'.length;
@@ -27,5 +28,13 @@ test('連結に使う前後の空白が英語にも残っている', () => {
     if (/^ /.test(ja)) assert.ok(/^[ ,.]/.test(en), JSON.stringify(ja));
     if (/(: | )$/.test(ja)) assert.ok(/ $/.test(en), JSON.stringify(ja));
     if (/：$/.test(ja)) assert.ok(/ $/.test(en), JSON.stringify(ja));
+  }
+});
+
+test('共通の部品（applink.js・keep.js）が atelia で出す文も辞書にある', () => {
+  for (const f of ['../../applink.js', '../../keep.js']) {
+    const code = readFileSync(new URL(f, import.meta.url), 'utf8');
+    const miss = [...code.matchAll(/\bL\('((?:[^'\\]|\\.)+)'/g), ...(f.includes('keep') ? code.matchAll(/why: '([^']+)'/g) : [])].map(m => m[1]).filter(s => JA.test(s) && !(s in dict));
+    assert.deepStrictEqual([...new Set(miss)], [], f);
   }
 });

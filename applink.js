@@ -45,7 +45,8 @@ const bc = new BroadcastChannel('apps-link'), post = m => bc.postMessage(m);
 for (const t of ['focus', 'pointerdown', 'keydown']) addEventListener(t, () => { seen = Date.now(); }, true);
 bc.addEventListener('message', ({ data: m }) => {
   if (!cfg || !m) return;
-  if (m.t === 'who' && m.app === cfg.app) post({ t: 'me', q: m.q, tab: TAB, app: cfg.app, seen, ...(cfg.current() || { doc: null }) });
+  /* 編集を別のタブに移したタブ（keep.js）は、作品を開いていないものとして返す */
+  if (m.t === 'who' && m.app === cfg.app) post({ t: 'me', q: m.q, tab: TAB, app: cfg.app, seen, ...(!window.AppKeep?.away && cfg.current() || { doc: null }) });
   else if (m.t === 'edit' && m.tab === TAB) begin(m.id);
   else if (m.t === 'mail' && m.to === cfg.app) { if (m.tab === TAB) drain(); cfg.changed?.(); }
 });
@@ -85,6 +86,7 @@ const takeOne = id => navigator.locks.request('apps-link:' + id, { ifAvailable: 
 /* 届いたものを 1 つずつ受け取る。receive が false を返したら残しておく */
 function drain() {
   return queue = queue.then(async () => {
+    if (window.AppKeep?.away) return;
     for (const x of await inbox()) if (cfg.canTake(x)) await takeOne(x.id);
     cfg.changed?.();
   }).catch(e => console.error(e));

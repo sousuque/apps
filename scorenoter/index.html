@@ -418,6 +418,7 @@ body{background:#fff}#home,#ed,.toasts,dialog{display:none!important}#print{disp
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 <input type="file" id="fileIn" accept=".scorenoter,.json,.musicxml,.xml,.mxl,.mid,.midi" hidden>
 <script src="../applink.js"></script>
+<script src="../keep.js"></script>
 <script>
 "use strict";
 /* 記号の輪郭。tools/extract-glyphs.mjs が作る。直接書き換えない。
@@ -2374,7 +2375,7 @@ function refresh(){if(!E.S)return;refreshBar();refreshStatus();refreshLeft();ref
 
 /* ---------- メニュー ---------- */
 const Link=window.AppLink?.ok?window.AppLink:null,linkName=()=>{const L=E.S&&E.S.link;return Link&&L&&Link.isApp(L.app)?Link.NAMES[L.app]:""};
-const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],["書き出し…","export",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()],["Moxion に送る…","",()=>Link.send("moxion")],["Melodix に送る…","",()=>Link.send("melodix")],...(linkName()?[[`元の曲を ${linkName()} で直す`,"",editSource]]:[])]:[]),["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
+const MENUS=[["ファイル",()=>[["新しい楽譜…","",()=>newDialog()],["開く…","open",openFile],"-",["保存","save",saveFile],...(window.AppKeep?.ok?[["版の履歴…","",()=>Keep.show()]]:[]),["書き出し…","export",exportDialog],...(Link?[["moviedit に送る…","",()=>Link.send()],["Moxion に送る…","",()=>Link.send("moxion")],["Melodix に送る…","",()=>Link.send("melodix")],...(linkName()?[[`元の曲を ${linkName()} で直す`,"",editSource]]:[])]:[]),["印刷…","print",printScore],"-",["起動画面に戻る","",goHome]]],
 ["編集",()=>[["取り消し"+(E.hp?"："+E.hist[E.hp].label:""),"undo",undo,{off:!E.hp}],["やり直し"+(E.hist[E.hp+1]?"："+E.hist[E.hp+1].label:""),"redo",redo,{off:!E.hist[E.hp+1]}],"-",...clipItems(),"-",["すべてを選択","selAll",selAll],["移調…","transpose",transposeDlg,{off:!E.sel.length}],["連符","",null,{sub:tupletMenu()}]]],
 ["追加",()=>{const o={off:!E.sel.length};return[["入力","input",()=>setInput(!E.input),{on:E.input}],"-",["スラー","slur",()=>doSpan("slur","スラー"),o],["クレッシェンド","cresc",()=>doSpan("cresc","クレッシェンド"),o],["デクレッシェンド","dim",()=>doSpan("dim","デクレッシェンド"),o],["タイ","tie",doTie,o],"-",["歌詞","ly",()=>startText("ly"),o],["歌詞をまとめて流し込む…","",pourDialog,o],["コードネーム","ch",()=>startText("ch"),o],["文字","tx",()=>startText("tx"),o],"-",["小節","",null,{sub:barItems()}],["パート…","addPart",addPartDlg]]}],
 ["表示",()=>[["ページ","",()=>setView({view:"page"}),{on:E.view==="page"}],["横に流す","scrollView",()=>setView({view:"scroll"}),{on:E.view==="scroll"}],"-",["実音で表示","",()=>setView({concert:!E.concert}),{on:E.concert}],["表示するパート","",null,{sub:[["総譜","",()=>setView({part:null}),{on:E.part==null}],"-",...E.S.parts.map((p,i)=>[p.name,"",()=>setView({part:i,sel:[]}),{on:E.part===i}])]}],"-",["拡大","zoomIn",()=>setZoom(E.zoom*1.2)],["縮小","zoomOut",()=>setZoom(E.zoom/1.2)],["幅に合わせる","fit",fitZoom],["100%","zoom100",()=>setZoom(1)],"-",["パネルを隠す","panels",togglePanels,{on:$("#ed").classList.contains("bare")}],["入力した音を鳴らす","",()=>{E.sound=!E.sound;LS.set("sound",E.sound)},{on:E.sound}],["MIDI キーボードを使う","",toggleMidi,{on:!!midi}]]],
@@ -2470,6 +2471,7 @@ document.addEventListener("keydown",e=>{
 const DB=(()=>{let p=null;const open=()=>p=p||new Promise((res,rej)=>{let r;try{r=indexedDB.open("scorenoter",1)}catch(e){return rej(e)}r.onupgradeneeded=()=>{r.result.createObjectStore("scores",{keyPath:"id"});r.result.createObjectStore("data",{keyPath:"id"})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);r.onblocked=()=>rej(new Error("blocked"))}),
   tx=async(m,fn)=>{const d=await open();return new Promise((res,rej)=>{const t=d.transaction(["scores","data"],m),out=fn(t.objectStore("scores"),t.objectStore("data"));t.oncomplete=()=>res(out&&out.result);t.onerror=t.onabort=()=>rej(t.error)})};
   return{list:()=>tx("readonly",s=>s.getAll()),get:id=>tx("readonly",(s,d)=>d.get(id)),meta:id=>tx("readonly",s=>s.get(id)),put:(m,S)=>tx("readwrite",(s,d)=>{s.put(m);if(S)d.put({id:m.id,S})}),del:id=>tx("readwrite",(s,d)=>{s.delete(id);d.delete(id)})}})();
+const Keep=window.AppKeep?.ok?window.AppKeep:null;
 let saveT=0,dirty=false,saving=null;const setState=(t,err)=>{const s=$("#sstate");s.textContent=t;s.classList.toggle("err",!!err)};
 function saveSoon(){dirty=true;setState("保存中…");clearTimeout(saveT);saveT=setTimeout(()=>drag?saveSoon():saveNow(),1500)}
 async function thumb(S){try{const L=layoutScore(S,{concert:false});return await pagePNG(L.pages[0],S.layout.font,62,true)}catch(e){return null}}
@@ -2477,19 +2479,30 @@ async function thumb(S){try{const L=layoutScore(S,{concert:false});return await 
 let saveNo=0,stored=Promise.resolve(true);   /* stored：楽譜そのものを書き終えたか（見本の画像は待たない）。書けなければ false */
 const storeNow=()=>{dirty=true;saveNow();return stored};
 function saveNow(){
-  if(!dirty||!E.S)return saving;clearTimeout(saveT);dirty=false;let wrote;stored=new Promise(r=>wrote=r);const no=++saveNo,data=JSON.parse(JSON.stringify(E.S)),meta={id:E.id,name:data.title,at:Date.now(),parts:data.parts.length,bars:data.measures.length};
-  return saving=(saving||Promise.resolve()).then(async()=>{try{const old=await DB.meta(meta.id);meta.thumb=old&&old.thumb||null;await DB.put(meta,data);wrote(true);if(!dirty&&no===saveNo)setState("保存済み");if(no===saveNo){meta.thumb=await thumb(data);if(no===saveNo||!E.S)await DB.put(meta)}}
+  if(!dirty||!E.S||Keep?.away)return saving;clearTimeout(saveT);dirty=false;let wrote;stored=new Promise(r=>wrote=r);const no=++saveNo,data=JSON.parse(JSON.stringify(E.S)),meta={id:E.id,name:data.title,at:Date.now(),parts:data.parts.length,bars:data.measures.length};
+  return saving=(saving||Promise.resolve()).then(async()=>{try{const old=await DB.meta(meta.id);meta.thumb=old&&old.thumb||null;await DB.put(meta,data);wrote(true);Keep?.saved();if(!dirty&&no===saveNo)setState("保存済み");if(no===saveNo){meta.thumb=await thumb(data);if(no===saveNo||!E.S)await DB.put(meta)}}
     catch(e){wrote(false);console.error(e);if(!saveNow.told){saveNow.told=true;toast("自動保存に失敗しました（ファイル > 保存 で、ファイルに残してください）",true)}setState("保存されません",true)}});
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&dirty)saveNow()});addEventListener("pagehide",()=>{if(dirty)saveNow()});
 function saveFile(){closeInline(true);download(new Blob([JSON.stringify({app:"scorenoter",...E.S})],{type:"application/json"}),fileName(E.S.title)+".scorenoter");toast("ファイルに保存しました")}
 
+/* ---------- 編集するタブを 1 つにする・版の履歴（../keep.js） ---------- */
+const heldElsewhere=async id=>{const b=!!await Keep?.busy(id);if(b)toast("別のタブで編集しています。先にそのタブで閉じてください",true);return b};
+Keep?.init({app:"scorenoter",toast,words:[["作品","楽譜"]],
+  current:()=>E.S?{doc:E.id,name:E.S.title||"無題"}:null,home:()=>goHome(),
+  stop(){stopPlay(true);closeInline(true)},
+  async save(){if(!E.S)return;if(!dirty){await saving;if(await DB.meta(E.id))return}return await storeNow()},
+  async snap(id,live){const m=live?{at:Date.now()}:await DB.meta(id),S=live?E.id===id&&E.S:(await DB.get(id))?.S;return m&&S?{at:m.at,title:S.title||"無題",info:`${S.parts.length} パート · ${S.measures.length} 小節`,thumb:m.thumb||null,data:JSON.stringify(S)}:null},
+  async reload(id){const d=await DB.get(id);if(!d)return false;openScore(checkScore(d.S),id)},
+  async restore({doc,title,data},copy){const S=checkScore(JSON.parse(data));if(copy)S.title=title+" のコピー";if(E.S){if(dirty)await saveNow();await saving}openScore(S,copy?undefined:doc);if(!await storeNow())throw new Error("保存できませんでした")},
+  taken(){Link?.drain()}});
+
 /* ---------- 開く ---------- */
 function openScore(S,id){
-  stopPlay(true);E.S=S;E.id=id||"s"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);Object.assign(E,{sel:[],input:false,part:null,concert:false,bar:null,last:null,resume:0,cur:{mi:0,pi:0,si:0,vi:0,t:0},voice:0,anchor:null});$("#ed").classList.remove("input");E.ix=buildIndex(S);E.hist=[snap("開いたとき")];E.hp=0;leftKey="";
+  stopPlay(true);E.S=S;E.id=id||"s"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);Object.assign(E,{sel:[],input:false,part:null,concert:false,bar:null,last:null,resume:0,cur:{mi:0,pi:0,si:0,vi:0,t:0},voice:0,anchor:null});$("#ed").classList.remove("input");E.ix=buildIndex(S);E.hist=[snap("開いたとき")];E.hp=0;leftKey="";Keep?.enter(E.id,{fresh:!id});
   $("#home").hidden=true;$("#ed").hidden=false;scrollTo(0,0);for(const p of pageEls){io.unobserve(p.box);p.box.remove()}pageEls=[];seen=new Set();relayout();refresh();work.scrollTop=0;work.scrollLeft=0;if(work.clientWidth<700)fitZoom();if(id)setState("保存済み");else saveSoon();work.focus({preventScroll:true});if(!LS.get("toured",false)&&innerWidth>1023)setTimeout(tour,400);Link?.drain();
 }
-async function goHome(){closeInline(true);stopPlay(true);if(dirty)await saveNow();await saving;E.S=null;$("#ed").hidden=true;$("#home").hidden=false;document.title="ScoreNoter";scrollTo(0,0);drawRecent()}
+async function goHome(){closeInline(true);stopPlay(true);if(dirty)await saveNow();await saving;Keep?.leave();E.S=null;$("#ed").hidden=true;$("#home").hidden=false;document.title="ScoreNoter";scrollTo(0,0);drawRecent()}
 const openFile=()=>{$("#fileIn").value="";$("#fileIn").click()};$("#fileIn").addEventListener("change",e=>{const f=e.target.files[0];if(f)loadFile(f)});
 async function loadFile(f){
   const ext=(/\.(\w+)$/.exec(f.name)||["",""])[1].toLowerCase(),base=f.name.replace(/\.\w+$/,"");let S,skipped=0,what="";
@@ -2507,7 +2520,7 @@ async function drawRecent(){
   if(!L.length){R.replaceChildren(el("p",{class:"note",style:"margin:0"},"まだ楽譜はありません。作った楽譜は自動で保存され、ここに並びます。"));$("#hUsage").textContent="";return}
   const open=async id=>{try{const d=await DB.get(id);openScore(checkScore(d.S),id)}catch(e){console.error(e);toast("この楽譜を開けませんでした（保存されたデータを読めません）",true)}},copyS=async m=>{try{const d=await DB.get(m.id);const n={...m,id:"s"+Date.now().toString(36),name:(m.name||"無題")+" のコピー",at:Date.now()};d.S.title=n.name;await DB.put(n,d.S);drawRecent()}catch(e){toast("複製できませんでした（保存領域を確認してください）",true)}};
   R.replaceChildren(el("div",{class:"rcs"},L.map(m=>{const u=m.thumb?URL.createObjectURL(m.thumb):null;u&&urls.push(u);const nm=m.name||"無題";return el("div",{class:"rc"},u?el("img",{class:"th",src:u,alt:"",onclick:()=>open(m.id)}):el("span",{class:"th"}),el("div",null,el("button",{class:"nm",type:"button",onclick:()=>open(m.id)},nm),el("small",null,`${m.parts} パート · ${m.bars} 小節 · ${dt(m.at)}`)),el("div",{class:"acts"},link("複製",()=>copyS(m)),
-    link("名前を変更",async()=>{const i=inp(m.name,{"data-focus":true});if(await dialog({title:"名前を変更",body:field("曲名",i),okText:"変更する",cls:"confirm"})){const d=await DB.get(m.id);d.S.title=i.value.trim();await DB.put({...m,name:d.S.title,thumb:await thumb(checkScore(clone(d.S)))},d.S);drawRecent()}}),link("削除",async()=>{if(await confirmDlg("楽譜を削除",`「${nm}」を削除します。この操作は元に戻せません。書き出したファイルは消えません。`,"削除する")){await DB.del(m.id);drawRecent()}},"del")))})));
+    link("名前を変更",async()=>{if(await heldElsewhere(m.id))return;const i=inp(m.name,{"data-focus":true});if(await dialog({title:"名前を変更",body:field("曲名",i),okText:"変更する",cls:"confirm"})){const d=await DB.get(m.id);d.S.title=i.value.trim();await DB.put({...m,name:d.S.title,thumb:await thumb(checkScore(clone(d.S)))},d.S);drawRecent()}}),Keep?link("版の履歴",()=>Keep.show(m.id)):null,link("削除",async()=>{if(await heldElsewhere(m.id))return;if(await confirmDlg("楽譜を削除",`「${nm}」を削除します。版の履歴も一緒に消え、この操作は元に戻せません。書き出したファイルは消えません。`,"削除する")){await DB.del(m.id);Keep?.drop(m.id).catch(e=>console.warn(e));drawRecent()}},"del")))})));
   try{const q=await navigator.storage.estimate();$("#hUsage").textContent=`この端末の保存領域：${(q.usage/1048576).toFixed(1)} MB を使用`}catch(e){}
 }
 $("#hNew").addEventListener("click",()=>newDialog());$("#hOpen").addEventListener("click",openFile);$("#hDemo").addEventListener("click",()=>openScore(demoScore()));TEMPLATES.forEach(([n],i)=>$("#hTpl").append(el("button",{class:"chip",type:"button",onclick:()=>newDialog(i)},n)));$("#hKeys").append(keyTable());

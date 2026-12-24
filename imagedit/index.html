@@ -806,6 +806,7 @@ self.onmessage = function (e) {
 };
 </script>
 <script src="../applink.js"></script>
+<script src="../keep.js"></script>
 <script>
 "use strict";
 /* =========================================================
@@ -1512,7 +1513,7 @@ function outInfo(geo, cropMode) {
 /* =========================================================
    読み込み
    ========================================================= */
-/* opt.key：写真のキー（なければファイルの名前・大きさ・日時から作る）、opt.fresh：前の補正を使わず、この写真から始める */
+/* opt.key：写真のキー（なければファイルの名前・大きさ・日時から作る）、opt.fresh：前の補正を使わず、この写真から始める、opt.name：写真の名前（コピーのとき） */
 async function openFile(file, opt) {
   if (!file) return;
   if (!GLOK) { toast("このブラウザでは WebGL2 が使えないため編集できません。", true); return; }
@@ -1521,6 +1522,7 @@ async function openFile(file, opt) {
   setBusy("読み込み中…");
   try {
     const src = await decodeFile(file);
+    if (opt?.name) src.name = opt.name;
     await loadSource(src);
     await restoreEdits(file, opt);
   } catch (err) {
@@ -2138,7 +2140,7 @@ $("#panels").innerHTML =
      <div class="sub"><span>粒子</span></div>${["grain.amount", "grain.size", "grain.rough"].map(k => slider(k)).join("")}
      <div class="tail"><span></span><button class="link del" type="button" data-reset="fx">効果をリセット</button></div>`) +
   acc("history", "履歴", "history", `<ul class="hist-list" id="histList"></ul>
-     <div class="tail"><span></span><button class="link del" type="button" id="resetAll">すべての補正をリセット</button></div>`);
+     <div class="tail"><button class="link" type="button" id="verBtn" hidden>版の履歴…</button><span></span><button class="link del" type="button" id="resetAll">すべての補正をリセット</button></div>`);
 
 $("#cropPanel").innerHTML = `
   <div class="accs"><div class="acc open"><h3><button class="grp" type="button" aria-expanded="true" tabindex="-1"><span>切り抜き</span><small>crop</small></button></h3>
@@ -3503,16 +3505,20 @@ const idbDel = (s, k) => idb(s, "readwrite", st => st.delete(k)).catch(() => { }
 const fileKey = f => [f.name, f.size, f.lastModified].join(":");
 // 古い保存データに新しい項目を足す
 function upgrade(p) { const o = Object.assign(clone(DEF), p); o.geo = Object.assign(clone(DEF.geo), p.geo || {}); return o; }
-async function restoreEdits(file, { key: own, fresh } = {}) {
+function loadHist(rec) {
+  hist = rec.hist.map(h => ({ label: h.label, p: upgrade(h.p) })); hi = clamp(rec.hi, 0, hist.length - 1);
+  presetBase = null; P = clone(hist[hi].p); syncUI(); fitView(); requestRender();
+}
+async function restoreEdits(file, { key: own, fresh, quiet } = {}) {
   if (!S) return;
   S.key = own || fileKey(file);
   if (fresh) await idbDel("edits", S.key);
   const rec = await idbGet("edits", S.key);
   if (rec && rec.hist && rec.hist.length > 1) {
-    hist = rec.hist.map(h => ({ label: h.label, p: upgrade(h.p) })); hi = clamp(rec.hi, 0, hist.length - 1);
-    P = clone(hist[hi].p); syncUI(); fitView(); requestRender();
-    toast("前回の補正を復元しました");
+    loadHist(rec);
+    if (!quiet) toast("前回の補正を復元しました");
   }
+  Keep?.enter(S.key, { fresh: !rec });
   const key = S.key, name = S.name;
   await recentUpdate(async list => {
     const old = list.find(r => r.key === key);
@@ -3552,17 +3558,59 @@ async function makeThumb() {
   return new Promise(r => c.toBlob(r, "image/jpeg", 0.8));
 }
 async function saveThumb(key, tries) {
-  if (!S || S.key !== key) return;
+  if (!S || S.key !== key || Keep?.away) return;
   // プレビューがまだ描けていなければ少し待つ
   if (!POOL.prev || renderQueued) { if ((tries || 0) < 10) setTimeout(() => saveThumb(key, (tries || 0) + 1), 500); return; }
   const thumb = await makeThumb(); if (!thumb) return;
   await recentUpdate(list => { const e = list.find(r => r.key === key); if (e) { e.thumb = thumb; e.t = Date.now(); list = [e, ...list.filter(r => r !== e)]; } return list; });
 }
 let saveTimer = 0;
+/* 編集するタブを 1 つにする・版の履歴（../keep.js）。版には、補正の値だけを残す。写真そのものは変わらない */
+const Keep = window.AppKeep?.ok ? window.AppKeep : null;
+const heldElsewhere = async key => { const b = !!await Keep?.busy(key); if (b) toast("別のタブで編集しています。先にそのタブで閉じてください", true); return b; };
+// 同じ写真を、別の名前と補正で開く。rec は補正の履歴
+async function openCopy(file, name, rec) {
+  const names = new Set(((await idbGet("kv", "recent")) || []).map(r => r.name)), m = /^(.*?)(?: コピー(?: \d+)?)?(\.[^.]+)?$/.exec(name);
+  let nm, n = 1;
+  do { nm = m[1] + " コピー" + (n > 1 ? " " + n : "") + (m[2] || ""); n++; } while (names.has(nm));
+  const key = "cp:" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  if (rec) await idbPut("edits", key, { ...rec, name: nm, t: Date.now() });
+  await openFile(file, { key, name: nm, quiet: true });
+  return !!S && S.key === key;
+}
+Keep?.init({
+  app: "imagedit", toast, words: [["別の作品として開きました", "コピーとして開きました"], ["別の作品にする", "コピーを作る"], ["作品をファイルに保存してください", "写真を書き出してください"], ["作品", "写真"]],
+  current: () => S && S.key ? { doc: S.key, name: S.name } : null,
+  // はじめの画面は、ページを開き直して出す
+  home: () => { clearTimeout(saveTimer); saveTimer = 0; location.href = location.pathname; return new Promise(() => { }); },
+  stop: () => { if (UI.mode === "crop") setMode("edit"); },
+  save: () => saveNow(),
+  async snap(key, live) {
+    const rec = live ? (S && S.key === key ? { t: Date.now(), name: S.name, hi, hist } : null) : await idbGet("edits", key);
+    if (!rec || !rec.hist || !rec.hist[rec.hi]) return null;
+    const r = ((await idbGet("kv", "recent")) || []).find(x => x.key === key);
+    return { at: rec.t, title: rec.name, info: rec.hist[rec.hi].label, thumb: r?.thumb || null, data: JSON.stringify({ p: rec.hist[rec.hi].p }) };
+  },
+  async reload(key) {
+    const rec = await idbGet("edits", key);
+    if (!S || S.key !== key) return false;
+    await loadLutsFromDb();
+    if (rec) loadHist(rec);
+    return true;
+  },
+  async restore({ doc, title, data }, copy) {
+    const p = upgrade(JSON.parse(data).p), here = S && S.key === doc, file = here ? S.file : await idbGet("files", doc);
+    if (!file) throw new Error("写真が見つかりません");
+    if (copy) return openCopy(file, title, { hi: 1, hist: [{ label: "読み込み", p: clone(p) }, { label: "版から作成", p }] });
+    if (!here) { await openFile(file, { key: doc, name: title, quiet: true }); if (!S || S.key !== doc) return false; }
+    P = p; presetBase = null; commit("版に戻す"); syncUI(); fitView(); requestRender(); await saveNow();
+  },
+  taken: () => Link?.drain(),
+});
 function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); }
 async function saveNow() {
   clearTimeout(saveTimer); saveTimer = 0;
-  if (!S || !S.key) return;
+  if (!S || !S.key || Keep?.away) return;
   const from = Math.max(0, hist.length - 60), key = S.key;
   await idbPut("edits", key, { name: S.name, t: Date.now(), hi: hi - from, hist: hist.slice(from) });
   // 古い写真の記録は 100 件まで
@@ -3570,6 +3618,7 @@ async function saveNow() {
   while (idx.length > 100) idbDel("edits", idx.shift());
   idbPut("kv", "editKeys", idx);
   saveThumb(key);
+  Keep?.saved();
 }
 addEventListener("pagehide", () => { if (saveTimer) saveNow(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden && saveTimer) saveNow(); });
@@ -3586,16 +3635,18 @@ async function renderRecent() {
     const u = r.thumb ? URL.createObjectURL(r.thumb) : ""; if (u) recentUrls.push(u);
     return `<li class="rrow"><button class="rthumb" type="button" data-rk="${i}" aria-label="${esc(r.name)}を開く">${u ? `<img src="${u}" alt="">` : ""}</button>
       <div class="rmeta"><span class="rname">${esc(r.name)}</span><small>${fmtDate(r.t)} に編集</small></div>
-      <span class="row"><button class="link del" type="button" data-rdel="${i}">削除</button><button class="btn" type="button" data-rk="${i}">続きから編集</button></span></li>`;
+      <span class="row"><button class="link del" type="button" data-rdel="${i}">削除</button>${Keep ? `<button class="link" type="button" data-rver="${i}">版の履歴</button>` : ""}<button class="btn" type="button" data-rk="${i}">続きから編集</button></span></li>`;
   }).join("");
   $$("#recentList [data-rk]").forEach(b => b.addEventListener("click", async () => {
     const r = list[+b.dataset.rk], file = await idbGet("files", r.key);
     if (!file) { toast("写真が見つかりませんでした。一覧から外します。", true); await recentRemove(r.key, false); return; }
-    openFile(file, { key: r.key });
+    openFile(file, { key: r.key, name: r.name });
   }));
+  $$("#recentList [data-rver]").forEach(b => b.addEventListener("click", () => Keep.show(list[+b.dataset.rver].key)));
   $$("#recentList [data-rdel]").forEach(b => b.addEventListener("click", async () => {
     const r = list[+b.dataset.rdel];
-    const ok = await confirmBox("履歴から削除", `「${r.name}」を最近の写真から削除しますか？ この端末に保存した写真と補正の記録も消えます。元のファイルは消えません。`, "削除する");
+    if (await heldElsewhere(r.key)) return;
+    const ok = await confirmBox("履歴から削除", `「${r.name}」を最近の写真から削除しますか？ この端末に保存した写真と、補正の記録、版の履歴も消えます。元のファイルは消えません。`, "削除する");
     if (!ok) return;
     await recentRemove(r.key, true);
     toast("「" + r.name + "」を削除しました");
@@ -3604,7 +3655,7 @@ async function renderRecent() {
 async function recentRemove(key, withEdits) {
   await recentUpdate(list => list.filter(r => r.key !== key));
   await idbDel("files", key);
-  if (withEdits) { await idbDel("edits", key); const idx = ((await idbGet("kv", "editKeys")) || []).filter(k => k !== key); await idbPut("kv", "editKeys", idx); }
+  if (withEdits) { Keep?.drop(key).catch(e => console.warn(e)); await idbDel("edits", key); const idx = ((await idbGet("kv", "editKeys")) || []).filter(k => k !== key); await idbPut("kv", "editKeys", idx); }
   renderRecent();
 }
 $("#recentAcc .grp").addEventListener("click", e => {
@@ -3688,6 +3739,7 @@ Link?.init({
     } finally { Object.assign(EX, keep, { cancel: false }); $("#exQ").value = px; job.signal.removeEventListener("abort", stop); requestRender(); }
   },
 });
+if (Keep) { $("#verBtn").hidden = false; $("#verBtn").addEventListener("click", () => Keep.show()); }
 if (Link) { $("#exLink").hidden = false; $$("#exLink [data-to]").forEach(b => b.addEventListener("click", () => { $("#exportDlg").close(); Link.send(b.dataset.to); })); }
 
 /* 初期化 */
