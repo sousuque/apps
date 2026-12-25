@@ -29,6 +29,16 @@ export default {
     R.is('途中から書き出しても同じ揺れ', r['途中から 同じテンポ'] < .01, r['途中から 同じテンポ']); R.is('テンポが変わる曲でも同じ揺れ', r['途中から 変わるテンポ'] < .02, r['途中から 変わるテンポ']);
     R.is('広がり 0 でモノラル、200 で広がる', r.width[0] < 1e-6 && r.width[2] > r.width[1] * 1.8, r.width);
   },
+  async 再生中に入れても揺れが曲に合う(R, open) {
+    const p = await ready(open); await tools(p);
+    // 拍の前半だけ鳴る四角のトレモロを、再生の途中で入れる。どの拍でも、前半が大きく後半が小さくなる
+    const r = await p.ev(async () => {
+      const t = Q.tone(500); t.clips = [Q.clip([Q.note(0, 71, 480 * 15)], 480 * 16)]; await window.Melodix.openProject(Q.proj([t], null, { bpm: 100 })); player.play({ from: 0 }); await __wait(730); Object.assign(P.tracks[0].fx.trem, { on: true, time: '1/4', shape: 'square', depth: 100 }); commit('入れる'); await __wait(400);
+      const s = player.g.strips.get(t.id), an = player.ctx.createAnalyser(), b = new Float32Array(256); an.fftSize = 256; s.gate.connect(an); const L = []; const t0 = performance.now(); while (performance.now() - t0 < 3000) { an.getFloatTimeDomainData(b); const u = player.now(player.ctx.currentTime - 128 / player.ctx.sampleRate) / 480 % 1; L.push([u, b.reduce((m, x) => Math.max(m, Math.abs(x)), 0)]); await __wait(7); } player.stop();
+      const mean = (a, z) => { const q = L.filter(x => x[0] > a && x[0] < z).map(x => x[1]); return q.reduce((x, y) => x + y, 0) / q.length; }; return [mean(.1, .4), mean(.6, .9), L.length];
+    });
+    R.is('拍の前半が大きく、後半が小さい', r[0] > r[1] * 4 && r[2] > 30, r);
+  },
   async 画面と再生(R, open) {
     const p = await ready(open); await p.ev(async () => { await window.Melodix.openProject(window.Melodix.demo()); UI.bh = 480; S.track = P.tracks[2].id; layout(); openTab('fx'); });
     await p.shot('fx'); await p.key('Space'); await wait(500);

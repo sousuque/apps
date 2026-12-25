@@ -1,0 +1,28 @@
+// 新しい機能をすべて使った作品が、自動保存・作品ファイル・版の履歴・コピー・複製で失われないか
+import { ready, wait } from '../lib.mjs';
+import { tools } from './bus.mjs';
+const same = 'const s=x=>JSON.stringify(x,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort()):v);';
+const build = p => p.ev(async () => {
+  const M = window.Melodix, { makeFont } = await import('/melodix/tests/sf2.mjs'), pcm = Int16Array.from({ length: 2000 }, (_, i) => Math.sin(i / 100 * 2 * Math.PI) * 16000); await M.openProject(M.demo(), true);
+  await M.importFiles([new File([makeFont({ samples: [{ name: 's', pcm, sr: 44100, ls: 100, le: 1900, root: 69 }], insts: [{ name: 'i', zones: [{ g: [[54, 1], [16, 300], [53, 0]] }] }], presets: [{ name: 'p', prog: 3, bank: 0, zones: [{ g: [[41, 0]] }] }] })], 'f.sf2')]); const sf = Object.keys(P.assets)[0]; addInst(sfInst(sf, { bank: 0, prog: 3 }), 'SF'); P.tracks.at(-1).inst.mw = 40; P.tracks.at(-1).clips = [M.newClip(0, 960, { notes: [{ id: 'z', t: 0, p: 69, d: 900, v: 100 }] })];
+  const a = Float32Array.from({ length: 48000 * 2 }, (_, i) => { const h = i < 48000 ? 225 : 340; return Math.sin(i / 48000 * 2 * Math.PI * h) * .3 + Math.sin(i / 48000 * 4 * Math.PI * h) * .15; }); await M.importFiles([new File([Core.encodeWav([a], 48000, 24)], '歌.wav')], { at: 1920, tid: null }); const w = P.tracks.flatMap(t => t.clips).find(c => c.kind === 'audio'); S.clips = new Set([w.id]); openTab('pit'); await pitScan(); pitEdit(q => ({ ...q, t: Math.round(q.p) + 1, k: 60 })); Core.setStretch(w, 1.25); w.sh = -2;
+  const bus = addBus('bus', 'empty', { from: P.tracks[0] }), ret = addBus('ret', 'delay', { from: P.tracks[1] }); setOut(P.tracks[1], bus.id); P.tracks[1].sends[0].tap = 'pre'; P.tracks[1].auto = { ['s:' + ret.id]: [[0, -20], [1920, 0]], mod: [[0, 0], [960, 80]] }; Object.assign(P.tracks[2].fx.sat, { on: true, type: 'tube', drive: 9 }); Object.assign(P.tracks[2].fx.trem, { on: true, sync: false, rate: 3 }); bus.auto = { vol: [[0, 0], [960, -6]] }; bus.fx.width.on = true; P.sigs = [{ bar: 3, sig: [3, 4] }]; P.tempos = [{ t: 1920, bpm: 80 }]; commit('全部');
+});
+const wave = p => p.ev(async () => { const b = await Engine.render(P, player.bank, { from: 0, to: 3840, tail: .5, sr: 44100 }), d = b.getChannelData(0), o = []; for (let i = 0; i + 4410 <= d.length; i += 4410) { let s = 0; for (let k = i; k < i + 4410; k++) s += d[k] * d[k]; o.push(Math.round(100 * Math.log10(s / 4410 + 1e-9)) / 10); } return o; });
+export default {
+  async 失われない(R, open) {
+    const p = await ready(open); await tools(p); await build(p); const j = await p.ev(`(()=>{${same}return s(P)})()`), w0 = await wave(p), id = await p.ev(() => P.id), keep = async n => { R.is(n + '：中身が同じ', await p.ev(`(()=>{${same}return s(P)})()`) === j); const w = await wave(p); R.is(n + '：音の大きさも同じ', w.length === w0.length && w.every((x, i) => Math.abs(x - w0[i]) < .3 || Math.max(x, w0[i]) < -60), [w, w0]); };
+    R.is('新しい機能が入っている', /"pc":/.test(j) && /"sends":/.test(j) && /"tap":"rev"/.test(j) && /"v":2/.test(j));
+    // 自動保存から開き直す
+    await p.ev(async () => { await save(); await __wait(300); }); await p.goto('/melodix/?project=' + id); await p.until(() => !!P && Object.keys(P.assets).every(k => player.bank.audio.has(k) || player.bank.sf.has(k))); await tools(p); await keep('自動保存');
+    // 作品ファイル
+    await p.ev(async () => { __made.length = 0; await saveFile(); }); await p.ev(async () => { await window.Melodix.importFiles([__made[0]]); P.id = 'x'; }); await p.until(() => Object.keys(P.assets).every(k => player.bank.audio.has(k) || player.bank.sf.has(k))); await p.ev(id => { P.id = id; }, id); await keep('作品ファイル');
+    // 版の履歴：残す → 変える → 戻す
+    await p.goto('/melodix/?project=' + id); await p.until(() => !!P && Object.keys(P.assets).every(k => player.bank.audio.has(k) || player.bank.sf.has(k))); await p.ev(() => { Keep.show(); }); await p.until(() => !!document.querySelector('.akp-new button')); await p.click('.akp-new button'); await wait(500); await p.key('Escape'); await p.ev(async () => { P.tracks.splice(0, 3); delete P.buses; C.tidyBuses(P); commit('壊す'); await save(); });
+    await p.ev(() => { Keep.show(); }); await p.until(() => document.querySelectorAll('.akp-do').length > 0); await p.ev(() => { const L = [...document.querySelectorAll('.akp-do')]; L[0].querySelector('button').click(); }); await p.until(() => P?.tracks.length > 5); await wait(500); await p.until(() => Object.keys(P.assets).every(k => player.bank.audio.has(k) || player.bank.sf.has(k))); await tools(p); await keep('版の履歴');
+    // コピーと貼り付け、複製
+    const r = await p.ev(async () => { const c = P.tracks.flatMap(t => t.clips).find(c => c.kind === 'audio'), t = P.tracks.find(t => t.clips.includes(c)); S.focus = 'arr'; S.track = t.id; S.clips = new Set([c.id]); copy(); paste(9600); const a = t.clips.at(-1); S.clips = new Set([c.id]); dup(); const b = t.clips.at(-1), g = x => JSON.stringify([x.pc, x.st, x.sh]); trackItems(P.tracks[1]).find(x => x[0] === 'トラックを複製')[2](); return [g(a) === g(c), g(b) === g(c), JSON.stringify(P.tracks[2].sends) === JSON.stringify(P.tracks[1].sends) && P.tracks[2].out === P.tracks[1].out && JSON.stringify(P.tracks[2].auto) === JSON.stringify(P.tracks[1].auto)]; }); R.eq('コピーと貼り付け・クリップの複製・トラックの複製で、補正と送りが残る', r, [true, true, true]);
+    // 別の作品へ貼る
+    await p.ev(async () => { const c = P.tracks.flatMap(t => t.clips).find(c => c.kind === 'audio'); S.clips = new Set([c.id]); copy(); await window.Melodix.openProject(window.Melodix.newProject({ name: '別', tracks: [] }), true); P.tracks.push(window.Melodix.newTrack('audio')); S.track = P.tracks[0].id; paste(0); }); R.eq('別の作品へ貼っても、補正と素材が付いてくる', await p.ev(() => [P.tracks[0].clips[0].pc.notes.length, Object.keys(P.assets).length]), [2, 1]);
+  },
+};

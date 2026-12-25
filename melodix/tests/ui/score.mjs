@@ -2,7 +2,7 @@
 import { ready, wait } from '../lib.mjs';
 const btn = async (p, label) => { await p.until(l => [...document.querySelectorAll('dialog.alk .btn, .alk-bar .btn, #inbox button, #hInbox button')].some(b => b.textContent === l && !b.disabled), label); await p.ev(l => { [...document.querySelectorAll('dialog.alk .btn, .alk-bar .btn, #inbox button, #hInbox button')].find(b => b.textContent === l && !b.disabled).click(); }, label); await wait(150); };
 const shape = s => s.ev(() => ({ sig: attrs(E.S).map(a => a.ts.n + '/' + a.ts.d).join(' '), bpm: E.S.measures.map(m => m.tempo?.bpm ?? '-').join(' '), lines: E.S.spans.filter(x => x.type === 'rit' || x.type === 'accel').map(x => x.type + ' ' + x.to).join() }));
-const toasts = p => p.ev(() => document.querySelector('#toasts').textContent);
+const toasts = p => p.ev(() => __said.join(' / '));
 const done = p => p.until(() => !document.querySelector('dialog.alk .alk-p') && document.querySelector('dialog.alk'));
 export default {
   async Melodixの曲を楽譜にして戻す(R, open) {
@@ -16,13 +16,21 @@ export default {
     await s.ev(() => editSource()); await m.until(() => !!document.querySelector('.alk-bar')); await m.front();
     await m.ev(() => { P.sigs = [{ bar: 2, sig: [2, 4] }]; P.tempos = [{ t: 1920, bpm: 80 }, { t: 3840, bpm: 132 }]; P.tracks[0].clips[0].notes[0].p = 72; commit('直す'); }); await btn(m, 'ScoreNoter に戻す'); await done(m); await m.shot('score-back');
     await s.until(() => attrs(E.S)[2].ts.n === 2); R.eq('直した拍子とテンポが反映され、楽譜で変えたテンポは残る', await shape(s), { sig: '4/4 4/4 2/4 2/4 2/4 2/4 2/4', bpm: '120 100 132 - - - -', lines: '' });
-    R.eq('歌詞は残る', await s.ev(() => E.S.measures[2].st[E.S.parts[0].id][0].v[0][0].ly?.[0].t), 'ラ'); const t = await toasts(s); R.is('変えたものと残したものを知らせる', /拍子/.test(t) && /途中のテンポ/.test(t) && /そのままにしました/.test(t), t); await s.front(); await s.shot('score-merged');
+    R.eq('歌詞は残る', await s.ev(() => E.S.measures[2].st[E.S.parts[0].id][0].v[0][0].ly?.[0].t), 'ラ'); await s.until(() => __said.some(x => /変更を反映しました/.test(x))); const t = await toasts(s); R.is('変えたものと残したものを知らせる', /拍子/.test(t) && /途中のテンポ/.test(t) && /そのままにしました/.test(t), t); await s.front(); await s.shot('score-merged');
     await s.ev(() => undo()); R.eq('取り消し 1 回で戻る', (await shape(s)).sig, '4/4 4/4 3/4 3/4 3/4');
+  },
+  async movieditとMoxionへ渡す(R, open) {
+    // バスとリターンを使った曲を渡す。音は書き出しと同じで、拍と音の時刻はソロとミュートを反映する
+    const m = await ready(open); await m.ev(async () => { await window.Melodix.openProject(window.Melodix.demo(), true); const b = addBus('bus', 'empty', { from: P.tracks[1] }); addBus('ret', 'rev', { from: P.tracks[2] }); setOut(P.tracks[2], b.id); b.solo = true; P.loop = { on: true, start: 7680, end: 11520 }; commit('x'); await save(); });
+    for (const to of ['moviedit', 'moxion']) {
+      await m.ev(to => { Link.send(to); }, to); await btn(m, '送る'); await done(m); await m.key('Escape'); const it = await m.ev(async to => { const d = await new Promise(r => { const q = indexedDB.open('apps-link', 1); q.onsuccess = () => r(q.result); }), L = await new Promise(r => { const q = d.transaction('items').objectStore('items').getAll(); q.onsuccess = () => r(q.result); }), x = L.find(x => x.to === to); d.close(); const a = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await x.file.arrayBuffer()), c = a.getChannelData(0); let s = 0; for (const v of c) s += v * v; return { kind: x.kind, name: x.file.name, sec: a.duration, rms: Math.sqrt(s / c.length), lines: AppLink.music(x.music).lines.map(l => l.id.split(':')[0] + (l.id.startsWith('tr') ? P.tracks.findIndex(t => 'tr:' + t.id === l.id) : '')) }; }, to);
+      R.is(`${to}：音と時刻が渡る`, it.kind === 'media' && it.name === '冬の朝.wav' && Math.abs(it.sec - (2 * 4 * 60 / 92 + 2)) < .02 && it.rms > .003, it); R.eq(`${to}：ソロのバスにまとめたトラックだけの時刻になる`, it.lines, ['bar', 'beat', 'tr1', 'tr2']);
+    }
   },
   async 楽譜をMelodixで鳴らして戻す(R, open) {
     const s = await open('/scorenoter/'); await s.ev(() => { const S = newScore({ title: '合奏', insts: ['flute'], bars: 6, bpm: 120 }), ids = writeNotes(S, 0, 0, 0, 0, 'c5/4 c5/4 c5/4 c5/4 | c5/4 c5/4 c5/4 c5/4 | c5/1 | c5/1'); addSpan(S, 'rit', ids.slice(4, 8)); S.measures[2].tempo = { bpm: 90, d: 4, dots: 0, txt: '' }; setTimeSig(S, 4, { n: 3, d: 4 }); openScore(S); return storeNow(); });
     await s.ev(() => { Link.send('melodix'); }); await btn(s, '送る'); await done(s); const m = await ready(open); await btn(m, '新しい作品にする'); await m.until(() => !!P);
-    const got = () => m.ev(() => [P.tempos, P.sigs]); const a = await got(); R.is('テンポと拍子が渡る', a[0].length === 3 && a[0][1].ramp && a[1][0].bar === 4, a); await s.key('Escape'); await m.ev(() => { P.sigs = [{ bar: 5, sig: [3, 4] }]; commit('x'); return save(); });
+    const got = () => m.ev(() => [P.tempos, P.sigs]); const a = await got(); R.is('テンポと拍子が渡る', a[0].length === 3 && a[0][1].ramp && a[1][0].bar === 4, a); await btn(s, '閉じる'); await m.ev(() => { P.sigs = [{ bar: 5, sig: [3, 4] }]; commit('x'); return save(); });
     await m.ev(() => editScore(links()[0])); await s.until(() => !!document.querySelector('.alk-bar')); await s.ev(() => edit('テンポ', S => { S.measures[2].tempo.bpm = 72; })); await btn(s, 'Melodix に戻す'); await done(s);
     await m.until(() => P.tempos.some(x => x.bpm === 72)); const b = await got(); R.eq('直したテンポだけが反映され、Melodix で変えた拍子は残る', b[1], [{ bar: 5, sig: [3, 4] }]);
   },

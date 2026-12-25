@@ -167,6 +167,8 @@ export const PRE = `(() => {
   const blobs = new Map(), mk = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
   URL.createObjectURL = b => { const u = mk.call(URL, b); blobs.set(u, b); return u; };
   HTMLAnchorElement.prototype.click = function () { if (this.download) window.__made.push(new File([blobs.get(this.href)], this.download, { type: blobs.get(this.href)?.type })); else click.call(this); };
+  // 知らせは数秒で消えるので、出たものを残しておく
+  window.__said = []; addEventListener('DOMContentLoaded', () => { const t = document.querySelector('#toasts'); if (t) new MutationObserver(L => { for (const m of L) for (const n of m.addedNodes) __said.push(n.textContent); }).observe(t, { childList: true }); });
   window.__wait = ms => new Promise(r => setTimeout(r, ms));
 })();`;
 

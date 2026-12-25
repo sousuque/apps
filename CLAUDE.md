@@ -55,7 +55,7 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 - 受け取りの後片づけは、作品そのものを保存できたあとにする。`receive` が `false` を返すと、届いたものは残る。見本の画像づくりなど、遅れることのある処理は待たない。
 - 送る前の画面で、ほかの項目しだいで使わない項目は、`options` の `when(選んだ値)` で隠す。隠した項目は `opts` に入らない。
 - `opts` はプロジェクトファイルから来ることもあるので、使う側で決まった値だけを受け付ける。
-- atelia の画面に出る文を足したら、`atelia/index.html` の英語の辞書にも足す。
+- atelia の画面に出る文を足したら、`atelia/index.html` の英語の辞書にも足す。Melodix も英語の表示があるので、Melodix でも出る文なら `melodix/index.html` の `WORDS` にも足す（`melodix/tests/i18n.test.mjs` が確かめる）。
 
 ## 作品の保護（`keep.js`）
 
@@ -72,7 +72,7 @@ atelia・Imagedit・moviedit・Moxion・Melodix・ScoreNoter は、直下の `ke
   - 素材を別に置くアプリは、`snap()` の `refs` に素材の名前を入れ、使われていない素材を消す前に `refs()` にあるものを除く。
   - 作品を消したら `drop(ID)` で版も消す。
 - 読み込めなくても各アプリが単独で動く形を保つ（`window.AppKeep?.ok` を見る）。
-- 文は「作品」で書き、アプリでの呼び名は `words` で置き換える。文を足したら、`atelia/index.html` の英語の辞書にも足す（`atelia/tests/i18n.test.mjs` が確かめる）。
+- 文は「作品」で書き、アプリでの呼び名は `words` で置き換える。文を足したら、`atelia/index.html` の英語の辞書と `melodix/index.html` の `WORDS` にも足す（`atelia/tests/i18n.test.mjs` と `melodix/tests/i18n.test.mjs` が確かめる）。
 
 ## 元のリポジトリ
 
