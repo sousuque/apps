@@ -48,6 +48,23 @@ export default {
     const e = await p.ev(async () => { S.doc.symbols.s1.children[0].effects = [{ ...mkEffect('extrude'), depth: 20, angle: 0 }]; S.doc.symbols.s1.children[1].effects = [{ ...mkEffect('bevel'), size: 6 }]; commit('y'); return K.diff(K.art(), await K.svgCanvas(await K.svg()), 60); }); R.is('回したシンボルの中の立体とベベル', e.n < 1, e);
     const b = await p.ev(async () => { const n = artboards()[0].children.length; await newDocFromSvg(window.__s, 'b'); await K.ready(); const L = artboards()[0].children; return { n, m: L.length, sym: Object.keys(S.doc.symbols).length, use: L.filter(k => k.type === 'symbol').length, rot: L.filter(k => k.type === 'rect').map(k => Math.round(k.rotation)) }; }); R.is('読み直すと、シンボルは 1 つに戻り、余計なグループはできない', b.m === b.n + 1/* 背景の四角 */ && b.sym === 1 && b.use === 4 && b.rot[1] === 90, b);
   },
+  'グループの影と、太い線の影が、途中で切れない': async (R, open) => {
+    const p = await ready(open); await p.ev(async () => {
+      fitAll(); S.set.slots = false; const F = () => [solid('#1f4d5c')], sh = (o = {}) => ({ ...mkEffect('shadow'), color: '#cc0044', alpha: 1, x: 40, y: 30, blur: 0, ...o }), Q = (x, y, o = {}) => mkNode('rect', { x, y, w: 80, h: 60, fills: F(), ...o }), A = artboards()[0].children;
+      A.push(mkNode('group', { children: [Q(60, 60), Q(100, 100)], effects: [sh()] }));
+      A.push(mkNode('group', { children: [Q(320, 60, { effects: [sh({ x: 0, y: 40, color: '#ffaa00' })] })], effects: [sh({ x: 50, y: 0 })] }));
+      A.push(Q(560, 60, { strokes: [mkStroke('#16181d', 24, { align: 'outside' })], effects: [sh({ x: 40, y: 40 })] }));
+      A.push(mkNode('group', { rotation: 0, children: [mkNode('group', { children: [Q(80, 320)], effects: [sh({ x: 30, y: 0 })] })], effects: [sh({ x: 0, y: 50, color: '#2b8a3e' })] }));
+      S.doc.symbols.s1 = { id: 's1', name: 's', x: 0, y: 0, w: 80, h: 60, children: [Q(0, 0, { effects: [sh({ x: 30, y: 0 })] })] }; syncSymbols(); A.push(mkNode('symbol', { symbol: 's1', x: 320, y: 320, w: 80, h: 60, effects: [sh({ x: 0, y: 50, color: '#2b8a3e' })] }));
+      A.push(mkNode('group', { children: [Q(560, 320)], effects: [{ ...mkEffect('glow'), color: '#cc0044', alpha: 1, blur: 40 }] })); reindex(); select([]); commit('x'); await imagesReady();
+    }); await p.shot('fx-pad');
+    // 影の端の色。[x, y, 色があるべきか]
+    const at_ = await p.ev(() => { const c = K.art(), red = (x, y) => { const q = K.px(c, x, y); return q[0] > 180 && q[1] < 60; }, green = (x, y) => { const q = K.px(c, x, y); return q[1] > 110 && q[0] < 80; }; return { 'グループの影の右下の端': [red(217, 187), red(222, 187)], '子の影にも、グループの影が付く': [red(447, 157), red(452, 157)], '太い線の影の端': [red(701, 181), red(706, 181)], '入れ子のグループ': [green(187, 427), green(192, 427)], 'シンボルの影': [green(427, 427), green(432, 427)], '光彩は、だんだん消える': [K.px(c, 560 + 80 + 26, 350)[1] < 252, K.px(c, 560 + 80 + 70, 350)[1] < 252] }; });
+    for (const [k, v] of Object.entries(at_)) R.eq(k, v, [true, false]);
+    const d = await p.ev(async () => { S.view = { z: 1, x: 0, y: 0 }; S.sel = []; render(false); const a = K.art(), s = K.image(780, 560, x => x.drawImage(cv, 0, 0)), b = K.image(780, 560, x => x.drawImage(a, 0, 0)); const r = { 画面: K.diff(s, b, 40).n, SVG: K.diff(a, await K.svgCanvas(await K.svg()), 60).n }; fitAll(); return r; }); for (const [k, v] of Object.entries(d)) R.is(`${k} も同じ`, v < .4, v);
+    const f = await save(p, 'fx-pad.pdf', async () => { const r = await buildVectorPDF({ ab: artboards()[0].id, scope: 'ab', scale: 2, q: 95 }); return K.b64(r.blob); }), png = pdfPng(f, 1); if (png) { const q = await p.ev(async u => K.diff(K.art(), await K.draw(u, 800, 600), 60), 'data:image/png;base64,' + readB64(png)); R.is('PDF も同じ', q.n < .5, q); }
+    R.is('選んだものだけの書き出しにも、影が入る', await p.ev(() => { const b = exportBounds([artboards()[0].children[0]]); return b.x + b.w >= 220 && b.y + b.h >= 190; }));
+  },
   'どの種類のものを選んでも、設定の欄が出る': async (R, open) => {
     const p = await ready(open, { w: 1200, h: 900 }); await p.click('#toolbar [data-tool="table"]'); await p.drag(await at(p, 100, 100), await at(p, 500, 300)); await p.until(() => dlg.open); await p.ev(() => $$('.dlg-act .btn').pop().click()); await wait(300);
     R.is('表を作ると、色と列の欄が出る', await p.ev(() => K.sel().type === 'table' && /列の幅/.test($('#propsBody').textContent) && /1 行おきの地/.test($('#propsBody').textContent)));

@@ -7073,17 +7073,19 @@ const hasFx=n=>!!(n.effects&&n.effects.some(e=>e.visible));
 function fxPad(n){let p=0;for(const e of n.effects||[]){if(!e.visible)continue;p=Math.max(p,e.type==='extrude'?e.depth:FX_DRAWN(e.type)?0:e.blur*1.5+(FX_OFFSET(e.type)?Math.max(Math.abs(e.x),Math.abs(e.y)):0))}
   /* 立体の影は、押し出した形にも付く */
   const x=(n.effects||[]).reduce((m,e)=>e.visible&&e.type==='extrude'?Math.max(m,e.depth):m,0);return x&&p>x?p+x:p}
-function paintPad(n){
+/* 枠の外へはみ出す量。影や光彩は、線や、グループの中身のはみ出しにも付くので、自分の効果の分は足し合わせる */
+function paintPad(k){
+  if(k.children)return Math.max(0,...k.children.map(paintPad))+fxPad(k);
+  if(k.type==='symbol'){const sym=symOf(k);return sym?Math.max(0,...sym.children.map(c=>paintPad(c)*Math.max(k.w/sym.w,k.h/sym.h)))+fxPad(k):0}
   let pad=0;
-  const scan=k=>{if(k.children){k.children.forEach(scan);return}
-    if(k.type==='symbol'){const sym=symOf(k);if(sym)pad=Math.max(pad,fxPad(k),...sym.children.map(c=>paintPad(c)*Math.max(k.w/sym.w,k.h/sym.h)));return}
-    for(const s of k.strokes||[]){if(!s.visible)continue;if(k.type==='connector'){pad=Math.max(pad,s.width,headLen(s));continue}
-      if(s.style==='coast')pad=Math.max(pad,s.width*3);
-      pad=Math.max(pad,s.widths?Math.max(s.width*maxMult(s),headLen(s)):k.type==='line'?Math.max(s.width,headLen(s)):k.type==='text'?s.width*(s.align==='center'?.5:1):s.width*(s.align==='inside'?0:s.align==='center'?.5:1))}
-    if(isBent(k))pad=Math.max(pad,textPad(k)*1.6);
-    if(k.type==='text')pad=Math.max(pad,...(k.text.runs||[{}]).map(r=>k.text.size*((r.k||1)*.3+Math.abs(r.up||0))));
-    pad=Math.max(pad,fxPad(k));};
-  scan(n);return pad;
+  for(const s of k.strokes||[]){if(!s.visible)continue;if(k.type==='connector'){pad=Math.max(pad,s.width,headLen(s));continue}
+    if(s.style==='coast')pad=Math.max(pad,s.width*3);
+    pad=Math.max(pad,s.widths?Math.max(s.width*maxMult(s),headLen(s)):k.type==='line'?Math.max(s.width,headLen(s)):k.type==='text'?s.width*(s.align==='center'?.5:1):s.width*(s.align==='inside'?0:s.align==='center'?.5:1))}
+  pad+=fxPad(k);
+  /* 文字は、書体によって枠から少し出ることがあるので、余裕を見る */
+  if(isBent(k))pad=Math.max(pad,textPad(k)*1.6);
+  if(k.type==='text')pad=Math.max(pad,...(k.text.runs||[{}]).map(r=>k.text.size*((r.k||1)*.3+Math.abs(r.up||0))));
+  return pad;
 }
 function fxCanvas(i,W,H){const c=document.createElement('canvas');c.width=W;c.height=H;return c}
 /* 印刷用の大きな書き出しでは、途中の画像が大きくなりすぎるので、横長の帯に分けて描く。[帯の上端, 帯の高さ] を返す */

@@ -75,6 +75,8 @@ const plain = s => s.replace(/<(text|tspan) [^>]*>/g, t => t.replace(/ (y|domina
 export default {
   '以前の作品の見た目が変わらない': async (R, open) => {
     const a = await open('/__base/atelia/'); await kit(a);
+    /* グループの影と、太い線の影が途中で切れる不具合を直した（2026-12-25）。前の版にも同じ直しを当てて、ほかが変わっていないことを見る */
+    await a.ev(() => { const old = paintPad, line = k => k.type === 'text' ? Math.max(0, ...k.strokes.filter(s => s.visible).map(s => s.width * (s.align === 'center' ? .5 : 1))) : old({ ...k, effects: [] }); paintPad = k => k.children ? Math.max(0, ...k.children.map(paintPad)) + fxPad(k) : k.type === 'symbol' ? (s => s ? Math.max(0, ...s.children.map(c => paintPad(c) * Math.max(k.w / s.w, k.h / s.h))) + fxPad(k) : 0)(symOf(k)) : Math.max(line(k) + fxPad(k), k.type === 'text' ? k.text.size * .3 : 0); });
     const docs = await a.ev(samples), b = await open('/atelia/'); await kit(b);
     R.is('見本の作品を作れる', Object.keys(docs).length === 20, Object.keys(docs));
     for (const [name, doc] of Object.entries(docs)) {
