@@ -886,14 +886,18 @@ function mergeScore(p,L,now,mk){
   /* 楽譜で並び順を変えたときだけ、並べ直す */
   if(!same(was.parts.filter(x=>Q.has(x.id)).map(x=>x.id),now.parts.filter(x=>O.has(x.id)).map(x=>x.id))){const l=now.parts.flatMap(x=>tracksOf(x.id)),at=l.map(t=>p.tracks.indexOf(t)).sort((a,b)=>a-b);at.forEach((i,j)=>{p.tracks[i]=l[j]})}
   L.base=now;return R}
+/* 途中のテンポと拍子を、from を 0 とした形にする。from が小節の途中なら、小節の数え方が合わないので拍子は渡さない（lost） */
+function scoreMaps(p,from,to){
+  const T=(p.tempos||[]).filter(x=>x.t>from+.5&&x.t<to-.5).map(x=>({t:Math.round(x.t-from),bpm:x.bpm,...(x.ramp?{ramp:true}:{})})),next=(p.tempos||[]).find(x=>x.t>=to-.5);if(next?.ramp)T.push({t:Math.round(to-from),bpm:+bpmAt(p,to).toFixed(2),ramp:true});
+  const b=barOf(p,from),G=(p.sigs||[]).filter(x=>x.bar>b.i&&barNo(p,x.bar).t<to-.5).map(x=>({bar:x.bar-b.i,sig:x.sig})),lost=G.length>0&&Math.abs(from-b.t)>1;return{T,G:lost?[]:G,lost}}
 /* 作品 → 曲の音符。what：all 曲全体・loop 範囲（from〜to）・track トラック・clip クリップ（ids）。くり返しは展開し、スイングは入れない。音がなければ null */
 function scoreOf(p,{what="all",ids=[],from=0,to=0}={},progOf=()=>0){
   const has=new Set(ids),drum=t=>t.type==="drum"||!!t.inst&&t.inst.kind==="sf2"&&t.inst.bank===128,sung=t=>t.type!=="audio"&&!drum(t);
   const L=p.tracks.filter(t=>sung(t)&&(what!=="track"||has.has(t.id))).map(t=>({t,c:t.clips.filter(c=>c.kind==="notes"&&(what!=="clip"||has.has(c.id)||has.has(c.of)))})).filter(x=>x.c.length),A=L.flatMap(x=>x.c);if(!A.length)return null;
   if(what!=="loop"){from=what==="clip"?barOf(p,Math.min(...A.map(c=>c.start))).t:0;to=Math.max(...A.map(c=>c.start+c.len))}
   const parts=L.map(({t,c})=>({id:t.id,name:t.name,prog:progOf(t),vol:clamp(+(.8*Math.sqrt(dbGain(t.vol))).toFixed(3),0,1),notes:c.flatMap(x=>expandClip({...x,swing:0})).filter(n=>n.t>=from-.5&&n.t<to-.5).sort((a,b)=>a.t-b.t||a.p-b.p).map(n=>["",Math.max(0,Math.round(n.t-from)),Math.max(1,Math.round(Math.min(n.d,to-n.t))),n.p,Math.round(n.v)])})).filter(x=>x.notes.length);
-  if(!parts.length)return null;const left=f=>what==="all"||what==="loop"?p.tracks.filter(t=>f(t)&&t.clips.length).length:0;
-  return{v:1,name:p.name,bpm:+bpmAt(p,from).toFixed(2),sig:barOf(p,from).sig,key:fifthsOf(p.key),len:Math.max(1,Math.round(to-from)),parts,info:{drum:left(drum),audio:left(t=>t.type==="audio")}}}
+  if(!parts.length)return null;const M=scoreMaps(p,from,to),left=f=>what==="all"||what==="loop"?p.tracks.filter(t=>f(t)&&t.clips.length).length:0;
+  return{v:1,name:p.name,bpm:+bpmAt(p,from).toFixed(2),sig:barOf(p,from).sig,...(M.T.length?{tempos:M.T}:{}),...(M.G.length?{sigs:M.G}:{}),key:fifthsOf(p.key),len:Math.max(1,Math.round(to-from)),parts,info:{map:1,...(M.lost?{sig:1}:{}),drum:left(drum),audio:left(t=>t.type==="audio")}}}
 
 /* ---------- 数値の欄：四則計算と全角の数字 ---------- */
 function calc(s){s=String(s).replace(/[０-９．＋－＊／（）]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/−/g,"-").replace(/[,\s]/g,"");let i=0;
@@ -2738,7 +2742,7 @@ Link?.init({app:"melodix",slot:"#export",toast,
   canTake:it=>!!P&&!!it.score&&!recording()&&!OP&&!$("dialog[open]")&&(it.kind==="media"?!LATER.has(it.id):it.kind==="update"&&it.project===P.id),
   receive:receiveScore,changed(){if(!P)drawInbox()},
   score:to=>to==="scorenoter",
-  note:to=>to==="scorenoter"?["1 つのトラックが 1 つのパートになります。音は 16 分音符と 3 連符にそろえ、重なって伸びる音は次の音の手前までにします。","ドラムとオーディオのトラック、音色、エフェクト、スイングは渡りません。",...(P.tempos||P.sigs?["途中のテンポと拍子の変更は渡りません。初めのテンポと拍子で楽譜にします。"]:[])]:to==="moxion"?"拍や音符の時刻も一緒に送ります。Moxion でレイヤーを選んで「アニメーション」の「曲に合わせて動かす…」を使うと、拍やドラムに合わせて動きます。":"拍や音符の時刻も一緒に送ります。moviedit で曲のクリップを右クリックして「拍をマーカーにする…」を選ぶと、曲に合わせて切り替えられます。",
+  note:to=>to==="scorenoter"?["1 つのトラックが 1 つのパートになります。音は 16 分音符と 3 連符にそろえ、重なって伸びる音は次の音の手前までにします。","ドラムとオーディオのトラック、音色、エフェクト、スイングは渡りません。",...(P.tempos||P.sigs?["途中のテンポと拍子も渡します。だんだん変わるテンポは rit. か accel. に、小節の途中で変わるテンポは、近い小節の頭に置きます。"]:[])]:to==="moxion"?"拍や音符の時刻も一緒に送ります。Moxion でレイヤーを選んで「アニメーション」の「曲に合わせて動かす…」を使うと、拍やドラムに合わせて動きます。":"拍や音符の時刻も一緒に送ります。moviedit で曲のクリップを右クリックして「拍をマーカーにする…」を選ぶと、曲に合わせて切り替えられます。",
   current:()=>P?{doc:P.id,name:P.name,key:P.video?.key}:null,
   check:to=>recording()?"録音を止めてから操作してください":to==="scorenoter"?sung().length?"":"楽譜にできるノートがありません。楽器のトラックに打ち込んでから送ってください":C.songEnd(P)?"":"先にトラックへクリップを置いてください",
   async save(){dirty=true;await save()},

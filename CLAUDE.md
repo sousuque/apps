@@ -37,7 +37,7 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
   - 時刻のあるもの（ScoreNoter）は、`scene` に `dur`（ミリ秒）と `music`、レイヤーに `t`（出ている間 `[始まり, 終わり]`、ミリ秒）・`keys.pos`（位置のキー `[[ミリ秒, [x, y], 次まで止めるなら 1]]`）・`like`（仲間の名前。増えたときに見た目を引き継ぐ）・`alt`（行に入っている音節の番号。頭の音が変わっても同じ行だと分かるため）を足す。音は `kind: 'audio'`。
   - レイヤーの `id` は、直しても同じものに同じ番号が付くようにする。番号が変わると、Moxion で付けた動きが外れる。
   - 書き出した音のデータは、同じ楽譜でも毎回わずかに違う。同じ音かどうかは、音符と音色から作った名前で見分ける。
-- ScoreNoter ⇄ Melodix は、`file` の代わりに `score`（パートごとの音符）を渡す: `{ name, bpm, sig, key: ♯の数か null, len, parts: [{ id, name, prog, vol, drum?, notes: [[元の印, 位置, 長さ, 高さ, 強さ]] }], tempos?, sigs?, info }`（drum・tempos・sigs は ScoreNoter → Melodix だけ）。位置と長さは 4 分音符 = 480。使う前に `AppLink.score()` で形を確かめる。`info` は、渡せなかったものを利用者に知らせるために使う。
+- ScoreNoter ⇄ Melodix は、`file` の代わりに `score`（パートごとの音符）を渡す: `{ name, bpm, sig, key: ♯の数か null, len, parts: [{ id, name, prog, vol, drum?, notes: [[元の印, 位置, 長さ, 高さ, 強さ]] }], tempos?, sigs?, info }`（drum は ScoreNoter → Melodix だけ）。位置と長さは 4 分音符 = 480。`tempos`（`[{ t, bpm, ramp? }]`）と `sigs`（`[{ bar, sig }]`、`bar` は 0 から）は途中の変わり目で、両方の向きで渡す。Melodix は、これを渡す版であることを `info.map` で示す（ないときは、前の版から届いたものとして初めのテンポと拍子だけで扱う）。使う前に `AppLink.score()` で形を確かめる。`info` は、渡せなかったものを利用者に知らせるために使う。
   - 作る側は `scorenoter/src/35-song.js` の `scoreToSong` と、`melodix/index.html` の `scoreOf`。受けた側は最後に届いた `score` を `base` として作品に持ち、直して戻ってきたら `base` と比べて違うところだけを反映する（Melodix は `mergeScore` で音ごと、ScoreNoter は `mergeSong` で小節ごと）。形を変えたら、両方とテストを合わせる。
   - 新しく届いた `score` は、起動画面から新しい作品として受け取れる。URL は `(アプリ)/?take=(id)`。開いている作品に足せないアプリ（ScoreNoter）は、`current()` で `solo: true` を返す。
 - まだ作品がない相手に頼むときは、`edit` の `doc` を空にして `key`（合言葉）を渡す。受けた側の `open` は、同じ `key` の作品があれば続け、なければ作り、`{ doc }` を返す。戻るときの `back.media` も同じ `key` にする。

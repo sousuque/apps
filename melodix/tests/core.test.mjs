@@ -154,7 +154,7 @@ test("楽譜：入れ直した同じ音は、位置と高さで見つける", ()
 test("作品から楽譜へ：範囲・くり返し・スイング・ドラム", () => {
   const T = (id, o = {}) => ({ id, name: id, type: "midi", inst: null, vol: 0, clips: [], ...o }), c1 = clip({ id: "c1", start: 1920, len: 1920, loop: 480, swing: 100, notes: [note(120, 60, 60)] }), c2 = clip({ id: "c2", start: 0, len: 1920, notes: [note(0, 72, 1900)] });
   const P = { name: "x", bpm: 90, sig: [4, 4], key: { root: 7, scale: "major" }, tracks: [T("a", { clips: [c2, c1] }), T("d", { type: "drum", clips: [clip({ notes: [note(0, 36)] })] }), T("e")] };
-  const all = C.scoreOf(P, {}, () => 5); eq(all.parts.map(p => p.id), ["a"]); assert.equal(all.parts[0].prog, 5); eq(all.parts[0].notes.map(n => n[1]), [0, 2040, 2520, 3000, 3480]); assert.equal(all.key, 1); assert.equal(all.len, 3840); eq(all.info, { drum: 1, audio: 0 }); near(all.parts[0].vol, .8);
+  const all = C.scoreOf(P, {}, () => 5); eq(all.parts.map(p => p.id), ["a"]); assert.equal(all.parts[0].prog, 5); eq(all.parts[0].notes.map(n => n[1]), [0, 2040, 2520, 3000, 3480]); assert.equal(all.key, 1); assert.equal(all.len, 3840); eq(all.info, { map: 1, drum: 1, audio: 0 }); near(all.parts[0].vol, .8);
   const one = C.scoreOf(P, { what: "clip", ids: ["c1"] }); eq(one.parts[0].notes.map(n => n[1]), [120, 600, 1080, 1560]); assert.equal(one.len, 1920); eq(C.scoreOf(P, { what: "loop", from: 1920, to: 2880 }).parts[0].notes.map(n => n[1]), [120, 600]);
   P.tracks[0].clips = [c2, ...C.splitClip(c1, 2880, 90)]; eq(C.scoreOf(P, { what: "clip", ids: ["c1"] }).parts[0].notes.length, 4); assert.equal(C.scoreOf(P, { what: "track", ids: ["zz"] }), null); assert.equal(C.scoreOf(P, { what: "track", ids: ["d"] }), null);
 });
@@ -316,4 +316,12 @@ test("音程：フレーズごとに別々に作っても、まとめて作っ�
 });
 test("音程：伸縮と一緒に使える", () => {
   const x = voiceOf(1, () => 60.4), n = C.pitchTrack(x, SRP).notes, y = C.stretch([fixed(x, n.map(q => ({ ...q, t: 60 })))], SRP, 1.5)[0], r = C.pitchTrack(y, SRP).notes; near(y.length, SRP * 1.5, 2); near(r[0].p, 60, .05); near(r[0].b, 1.5, .06);
+});
+
+test("作品から楽譜へ：途中のテンポと拍子を、送る範囲に合わせて渡す", () => {
+  const p = { name: "x", bpm: 120, sig: [4, 4], key: { root: 0, scale: "major" }, sigs: [{ bar: 2, sig: [3, 4] }, { bar: 9, sig: [4, 4] }], tempos: [{ t: 1920, bpm: 90 }, { t: 5760, bpm: 150, ramp: true }], tracks: [{ id: "a", name: "a", type: "midi", inst: null, vol: 0, clips: [clip({ len: 3840 + 1440 * 3, notes: [note(0), note(2000), note(4000), note(7000)] })] }] };
+  const all = C.scoreOf(p); eq(all.tempos, p.tempos); eq(all.sigs, [{ bar: 2, sig: [3, 4] }]); eq(all.sig, [4, 4]); assert.equal(all.info.map, 1);
+  /* 途中から送ると、そこを 0 にする。だんだん変わる途中で切れたら、そこまでの分にする */ const part = C.scoreOf(p, { what: "loop", from: 1920, to: 3840 }); eq(part.sig, [4, 4]); assert.equal(part.bpm, 90); eq(part.tempos, [{ t: 1920, bpm: 120, ramp: true }]); assert.ok(!part.sigs);
+  const mid = C.scoreOf(p, { what: "loop", from: 2400, to: 8160 }); assert.equal(mid.info.sig, 1); assert.ok(!mid.sigs); near(mid.bpm, 97.5, .01); const late = C.scoreOf(p, { what: "loop", from: 3840, to: 8160 }); eq(late.sig, [3, 4]); assert.ok(!late.sigs && !late.info.sig);
+  const { tempos, sigs, ...q } = p; const none = C.scoreOf(q); assert.ok(!("tempos" in none) && !("sigs" in none));
 });

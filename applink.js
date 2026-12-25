@@ -345,7 +345,7 @@ function music(m) {
 }
 
 /* パートごとの音符（ScoreNoter ⇄ Melodix）。使う前に形を確かめる。位置と長さは 4 分音符 = 480
-   { name, bpm, sig, tempos?: [{ t, bpm, ramp? }], sigs?: [{ bar, sig }]（ScoreNoter → Melodix だけ。途中の変わり目）, key: ♯の数か null, len, parts: [{ id, name, prog, vol: 0〜1, drum: 打楽器か（高さは GM の番号）, notes: [[元の印, 位置, 長さ, 高さ, 強さ]…] }], info } */
+   { name, bpm, sig, tempos?: [{ t, bpm, ramp? }], sigs?: [{ bar, sig }]（途中の変わり目。bar は 0 から）, key: ♯の数か null, len, parts: [{ id, name, prog, vol: 0〜1, drum: 打楽器か（高さは GM の番号）, notes: [[元の印, 位置, 長さ, 高さ, 強さ]…] }], info } */
 function score(m) {
   if (!m || !Array.isArray(m.parts)) return null;
   const num = (v, a, b, d) => (Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d), sig = Array.isArray(m.sig) ? m.sig : [];

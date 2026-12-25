@@ -308,13 +308,15 @@ async function editSource(){if(PL.on)stopPlay();closeInline(true);const{app,doc,
 async function receiveSong(it){
   const now=Link.score(it.score),n=Link.NAMES[it.from.app]||"",nm=it.from.docName;if(!now){toast(`${n}「${nm}」を読み込めませんでした`,true);return true}
   const I=now.info,out=[I.drum&&"ドラム",I.audio&&"オーディオ"].filter(Boolean).join("と"),L={key:String(it.media||it.id),app:it.from.app,doc:it.from.doc,docName:nm,sub:it.from.sub,opts:it.from.opts,base:now};
-  if(it.kind!=="update"){const S=songToScore(now);S.link={...L,k:S.measures[0].key};if(E.S)await goHome();openScore(S);const ok=await storeNow();toast(`${n}「${nm}」を ${S.parts.length} パート・${S.measures.length} 小節の楽譜にしました${out?`。${out}のトラックは入っていません`:""}`);return ok}
+  if(it.kind!=="update"){const S=songToScore(now),off=songTempo(now,attrs(S)).off;S.link={...L,k:S.measures[0].key};if(E.S)await goHome();openScore(S);const ok=await storeNow();toast(`${n}「${nm}」を ${S.parts.length} パート・${S.measures.length} 小節の楽譜にしました${out?`。${out}のトラックは入っていません`:""}${mapNote(n,now,off)}`);return ok}
   if(!E.S||E.id!==it.project)return false;if(!E.S.link||E.S.link.key!==it.media){toast(`${n}「${nm}」を反映する相手が、この楽譜にありません`,true);return true}
-  closeInline(true);let r=null;const was=Link.score(E.S.link.base);if(was)edit(`${n} の変更を反映`,S=>{const k0=S.link,view=E.part!=null&&S.parts[E.part].id;S.link={...k0,base:was};r=mergeSong(S,now);S.link=r?{...S.link,...L,k:S.link.k,base:now}:k0;if(view){const i=S.parts.findIndex(p=>p.id===view);E.part=i<0?null:i}fixCur()});
-  if(!r){toast(`${n} で拍子が変わりましたが、この楽譜は小節を増やしたり減らしたりしているため、反映できませんでした。${n} から新しい楽譜として送り直してください`,true);return true}
+  closeInline(true);let r=null;const was=Link.score(E.S.link.base);if(was)edit(`${n} の変更を反映`,S=>{const k0=S.link,view=E.part!=null&&S.parts[E.part].id;S.link={...k0,base:was};r=mergeSong(S,now);S.link=r?{...S.link,...L,k:S.link.k,base:S.link.base}:k0;if(view){const i=S.parts.findIndex(p=>p.id===view);E.part=i<0?null:i}fixCur()});
+  if(!r){toast(`${n} で拍子が変わりましたが、この楽譜は、そこから後ろの小節を増やしたり減らしたりしているため、反映できませんでした。${n} から新しい楽譜として送り直してください`,true);return true}
   const T=[r.ch&&`変更 ${r.ch} 小節`,r.add&&`追加 ${r.add} 小節`,r.del&&`削除 ${r.del} 小節`,r.partAdd&&`パートの追加 ${r.partAdd}`,r.partDel&&`パートの削除 ${r.partDel}`,...r.set].filter(Boolean).join("・");
-  toast(`${n}「${nm}」の変更を反映しました（${T||"違いなし"}）`+(r.over?`。${r.over} 小節は、ここで直した音も ${n} の内容になりました`:"")+(r.miss?`。${r.miss} 小節は、ここで消したか拍子を変えたため、そのままにしました`:"")+(r.lost?`。歌詞や記号 ${r.lost} 個は、付ける音がなくなったため外れました`:"")+(r.kept.length?`。ここで変えた${r.kept.join("と")}は、そのままにしました`:""));
+  toast(`${n}「${nm}」の変更を反映しました（${T||"違いなし"}）`+(r.over?`。${r.over} 小節は、ここで直した音も ${n} の内容になりました`:"")+(r.miss?`。${r.miss} 小節は、ここで消したか拍子を変えたため、そのままにしました`:"")+(r.lost?`。歌詞や記号 ${r.lost} 個は、付ける音がなくなったため外れました`:"")+(r.kept.length?`。ここで変えた${r.kept.join("と")}は、そのままにしました`:"")+(r.old?`。途中のテンポと拍子も入れるには、${n} から新しい楽譜として送ってください`:mapNote(n,now,r.off)));
   return storeNow()}
+/* 途中のテンポと拍子で、そのままにはできなかったこと */
+function mapNote(n,now,off){return(off?`。小節の途中で変わるテンポ ${off} 個は、近い小節の頭に置きました`:"")+(now.info.sig?"。範囲が小節の途中から始まるため、途中の拍子の変更は入っていません":"")}
 /* 起動画面に、まだ受け取っていないものを出す */
 async function drawInbox(){const B=$("#hInbox"),L=Link?await Link.inbox().catch(()=>[]):[],N=new Map(L.length?(await DB.list().catch(()=>[])).map(r=>[r.id,r.name||"無題"]):[]);B.hidden=!L.length;
   B.replaceChildren(...(L.length?[el("p",null,`ほかのアプリから届いた曲が ${L.length} 件あります。`),...L.map(x=>{const up=x.kind==="update",has=N.has(x.project);return el("p",{style:"display:flex;gap:6px 20px;flex-wrap:wrap;align-items:baseline;margin:0;padding:8px 0;border-bottom:1px solid var(--line)"},el("span",{style:"margin-right:auto"},`${Link.NAMES[x.from.app]||""}「${x.from.docName}」${up?has?`：「${N.get(x.project)}」を開くと、変更が反映されます`:"（反映先の楽譜がありません）":""}`),
