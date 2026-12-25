@@ -1242,37 +1242,51 @@ function env(pm,t,base,peak,A,D,S){
   return(x,R)=>{x=Math.max(x,t+.001);const v=val(x),r4=Math.max(.004,R)/4;rl={x,v,tc:r4};pm.cancelScheduledValues(x);if(x<t+A)pm.linearRampToValueAtTime(v,x);else pm.setValueAtTime(v,x);pm.setTargetAtTime(base,x,r4)};
 }
 const NOV={off(){},end:0};
+/* ---------- 書き出しで、毎回まったく同じ音にするための決まり（ctx.exact のときだけ） ----------
+   Chrome は、1 か所につないだ音を毎回違う順番で足す。小数の足し算は 3 本以上だと順番で丸めが変わり、その差を EQ のローカットなどが広げる。
+   2 本なら順番によらないので、2 本ずつの足し算に分ける */
+/* 並び L を to に足す */
+function sum(ctx,to,L){if(!ctx.exact||L.length<3){for(const x of L)x.connect(to);return}let a=L[0];for(let i=1;i<L.length-1;i++){const g=ctx.createGain();a.connect(g);L[i].connect(g);a=g}a.connect(to);L.at(-1).connect(to)}
+/* to に 1 本足すための入り口。あとから何本でも足せる */
+function port(ctx,to){if(!ctx.exact)return to;if(!to.tip)return to.tip=to;const g=ctx.createGain();g.connect(to.tip);return to.tip=g}
+/* 鳴り終わったあとの片づけ。書き出しでは、いつ片づくかで左右の本数が変わらないよう、render が決まった時刻に行う */
+const after=(ctx,src,fn)=>{if(!ctx.exact)src.onended=fn};
+/* 音が止まると、Chrome はフィルターの余韻を途中で打ち切り、その時刻が 128 標本ずれることがある。大きさ 0 の音をつないでおくと、打ち切らない。
+   鳴る前のフィルターまで計算すると遅くなるので、音のフィルターは woken に覚えるだけにして、render が鳴っている間だけつなぐ */
+function zero(ctx,L,t=0,end=Infinity){const z=ctx.createConstantSource();z.offset.value=0;for(const n of L)z.connect(n);z.start(t);if(end<Infinity)z.stop(end)}
+const awake=(ctx,n)=>{if(ctx.exact)ctx.woken.push(n)};
 /* 返す値の off(時刻, 短く) で離す。end は鳴り終わる時刻 */
 function synthVoice(ctx,bank,out,p,note,vel,t){
   const f=midiHz(note),v=(vel/127)**1.5,amp=ctx.createGain(),flt=ctx.createBiquadFilter(),src=[],mods=[];
   /* フィルターの係数は 128 サンプルごとに計算する。1 サンプルごとだと、これだけで音切れするほど重い */
-  for(const k of["frequency","detune","Q","gain"])flt[k].automationRate="k-rate";amp.gain.value=0;flt.type=p.ft;flt.Q.value=p.res;flt.frequency.value=clamp(p.cut,20,ctx.sampleRate*.45);flt.connect(amp);amp.connect(out);
+  for(const k of["frequency","detune","Q","gain"])flt[k].automationRate="k-rate";amp.gain.value=0;flt.type=p.ft;flt.Q.value=p.res;flt.frequency.value=clamp(p.cut,20,ctx.sampleRate*.45);flt.connect(amp);amp.connect(out);const into=[];
   const peak=.22*dbGain(p.gain)*v,rel=[env(amp.gain,t,0,peak,p.a,p.d,p.s)];
   if(p.fenv)rel.push(env(flt.detune,t,0,p.fenv*1200*(.5+v*.5),p.fa,p.fd,p.fs));
   /* 重ねた波形は、左・中央・右の 3 つにまとめて広げる */
-  const side={},bus=(d,g)=>{const k=d+":"+g;if(!side[k]){const n=side[k]=ctx.createGain();n.gain.value=g;if(d){const s=ctx.createStereoPanner();s.pan.value=d*.45;n.connect(s);s.connect(flt)}else n.connect(flt)}return side[k]};
-  const osc=(type,hz,cents,g,pan=0)=>{const o=ctx.createOscillator();o.type=type;o.frequency.value=hz;o.detune.automationRate="k-rate";o.detune.value=cents;o.connect(bus(Math.sign(pan),g));o.start(t);src.push(o);return o};
+  const side={},bus=(d,g)=>{const k=d+":"+g;if(!side[k]){const n=side[k]=ctx.createGain();n.gain.value=g;n.all=[];if(d){const s=ctx.createStereoPanner();s.pan.value=d*.45;n.connect(s);into.push(s)}else into.push(n)}return side[k]};
+  const osc=(type,hz,cents,g,pan=0)=>{const o=ctx.createOscillator();o.type=type;o.frequency.value=hz;o.detune.automationRate="k-rate";o.detune.value=cents;bus(Math.sign(pan),g).all.push(o);o.start(t);src.push(o);return o};
   const uni=clamp(Math.round(p.uni),1,5),g1=(1-p.mix)/Math.sqrt(uni),mains=[];
   for(let i=0;i<uni;i++){const x=uni>1?i/(uni-1)*2-1:0;mains.push(osc(p.o1,f,x*p.spread,g1,uni>1&&i!==(uni-1)/2?i%2?1:-1:0))}
   const f2=f*2**p.oct2;
   if(p.mix>0)mains.push(osc(p.o2,f2,p.det2,p.mix));
   if(p.sub>0)mains.push(osc("sine",f/2,0,p.sub));
   if(p.fm>0){const o=ctx.createOscillator(),g=ctx.createGain();o.type=p.o2;o.frequency.value=f2;o.detune.value=p.det2;g.gain.value=0;rel.push(env(g.gain,t,0,p.fm/10*f*(.4+v*.6),.001,p.fd,p.fs));o.connect(g);for(let i=0;i<uni;i++)g.connect(mains[i].frequency);o.start(t);src.push(o);mods.push(g)}
-  if(p.noise>0){const n=ctx.createBufferSource(),g=ctx.createGain();n.buffer=bank.noiseBuf(ctx);n.loop=true;g.gain.value=p.noise;n.connect(g);g.connect(flt);n.start(t);src.push(n)}
+  if(p.noise>0){const n=ctx.createBufferSource(),g=ctx.createGain();n.buffer=bank.noiseBuf(ctx);n.loop=true;g.gain.value=p.noise;n.connect(g);into.push(g);n.start(t);src.push(n)}
+  for(const k in side)sum(ctx,side[k],side[k].all);sum(ctx,flt,into);awake(ctx,flt);
   if(p.lp||p.lf){const l=ctx.createOscillator();l.frequency.value=p.lr;l.start(t);src.push(l);
     if(p.lp){const g=ctx.createGain();g.gain.value=p.lp;l.connect(g);for(const m of mains)g.connect(m.detune)}
     if(p.lf){const g=ctx.createGain();g.gain.value=p.lf*1200;l.connect(g);g.connect(flt.detune)}}
-  src[0].onended=()=>{amp.disconnect();flt.disconnect()};
+  after(ctx,src[0],()=>{amp.disconnect();flt.disconnect()});
   const vo={end:Infinity,off(x,fast){if(fast&&x<=t){amp.disconnect();vo.end=x;for(const s of src)s.stop(x);return}const R=fast?.03:p.r;rel.forEach((e,i)=>e(x,i&&!fast?p.fr:R));vo.end=Math.max(x,t)+R*1.8+.03;for(const s of src)s.stop(vo.end)}};return vo;
 }
 /* バッファを鳴らす音（サンプラー・ドラム・SF2） */
 function bufVoice(ctx,out,{buf,rate,gain,pan=0,a=.001,h=0,d=.1,s=1,r=.1,cut=0,q=0,offset=0,loop=null,oneShot=false},t){
   const b=ctx.createBufferSource(),g=ctx.createGain();b.buffer=buf;b.playbackRate.value=rate;let last=g;
   if(loop){b.loop=true;b.loopStart=loop[0];b.loopEnd=loop[1]}
-  if(cut>0&&cut<ctx.sampleRate*.45){const f=ctx.createBiquadFilter();f.type="lowpass";f.frequency.value=cut;f.Q.value=q;b.connect(f);f.connect(g)}else b.connect(g);
+  if(cut>0&&cut<ctx.sampleRate*.45){const f=ctx.createBiquadFilter();f.type="lowpass";f.frequency.value=cut;f.Q.value=q;b.connect(f);f.connect(g);awake(ctx,f)}else b.connect(g);
   if(pan){const p=ctx.createStereoPanner();p.pan.value=pan;g.connect(p);last=p}
   last.connect(out);g.gain.value=0;const off=env(g.gain,t,0,gain,a+h,d,s);b.start(t,offset);
-  const nat=loop?Infinity:t+(buf.duration-offset)/rate;b.onended=()=>last.disconnect();
+  const nat=loop?Infinity:t+(buf.duration-offset)/rate;after(ctx,b,()=>last.disconnect());
   const vo={end:nat,off(x,fast){if(oneShot&&!fast)return;if(fast&&x<=t){last.disconnect();vo.end=x;b.stop(x);return}const R=fast?.02:r;off(x,R);vo.end=Math.min(nat,Math.max(x,t)+R*1.8+.03);b.stop(vo.end)}};return vo;
 }
 /* SoundFont の決まりのエンベロープ。立ち上がりはまっすぐ、減るときは db なら dB でまっすぐ（音量）、そうでなければ値でまっすぐ（音程とフィルター）。s は db なら減衰の cB、そうでなければ残る割合 */
@@ -1290,19 +1304,22 @@ function sfPlay(ctx,out,buf,r,q,gain,t,strip){
   let last=b;const lfo=(o,f)=>{if(!f)return null;const x=ctx.createOscillator();x.type="triangle";x.frequency.value=o.hz;x.start(T+(o.del>.0011?o.del:0));src.push(x);return x},to=(x,pm,k)=>{if(!x||!k)return;const y=ctx.createGain();y.gain.value=k;x.connect(y);y.connect(pm);nodes.push(y)};
   let head=null;const ml=lfo(q.ml,q.ml.p||q.ml.f||q.ml.v),vl=lfo(q.vl,q.vl.p),rel=[];to(ml,b.detune,q.ml.p);to(vl,b.detune,q.vl.p);if(q.me.p)rel.push(sfEnv(b.detune,T,q.me.p,q.me));
   /* 上に動くフィルターもあるので、動きがあれば、いちばん明るいときも通す */
-  if(q.fc<13400||q.q>0||q.ml.f||q.me.f){const f=ctx.createBiquadFilter();f.type="lowpass";for(const k of["frequency","detune","Q"])f[k].automationRate="k-rate";f.frequency.value=Math.min(8.176*2**(q.fc/1200),ctx.sampleRate*.45);f.Q.value=q.q;last.connect(f);last=f;nodes.push(f);to(ml,f.detune,q.ml.f);if(q.me.f)rel.push(sfEnv(f.detune,T,q.me.f,q.me))}
+  if(q.fc<13400||q.q>0||q.ml.f||q.me.f){const f=ctx.createBiquadFilter();f.type="lowpass";for(const k of["frequency","detune","Q"])f[k].automationRate="k-rate";f.frequency.value=Math.min(8.176*2**(q.fc/1200),ctx.sampleRate*.45);f.Q.value=q.q;last.connect(f);last=f;nodes.push(f);awake(ctx,f);to(ml,f.detune,q.ml.f);if(q.me.f)rel.push(sfEnv(f.detune,T,q.me.f,q.me))}
   head=last===b?g:last;last.connect(g);last=g;g.gain.value=0;const amp=sfEnv(g.gain,T,peak,q.env,true);
   if(q.ml.v){/* 音量の揺れは dB でまっすぐなので、曲線を通して倍率にする */const s=ctx.createWaveShaper(),c=new Float32Array(257),y=ctx.createGain();for(let i=0;i<257;i++)c[i]=10**(q.ml.v*(i/128-1)/200)-1;s.curve=c;ml.connect(s);s.connect(y.gain);last.connect(y);last=y;nodes.push(s,y)}
   if(q.pan){const p=ctx.createStereoPanner();p.pan.value=q.pan;last.connect(p);last=p;nodes.push(p)}
   last.connect(out);for(const k of["rev","cho"])if(q[k]>.0005&&strip?.x?.[k]){const y=ctx.createGain();y.gain.value=q[k];last.connect(y);y.connect(strip.x[k].in);nodes.push(y)}
   /* くり返しの位置は、音の頭からの秒にする。k は、標本の数が端末の扱える範囲を超えて読み替えたときの倍率 */
   const base=r.s.zip?0:r.start,k=r.s.zip?1:r.s.sr/buf.sampleRate,rate=b.playbackRate.value,off=r.s.zip?Math.max(0,r.start/r.s.sr):0,ls=(r.ls-base)/r.s.sr*k,le=Math.min((r.le-base)/r.s.sr*k,buf.duration),loop=(r.loop&1)&&le-ls>4/r.s.sr&&ls>=0,st=T+(q.env.del>.0011?q.env.del:0);if(loop){b.loop=true;b.loopStart=ls;b.loopEnd=le}
-  const down=Math.max(0,-q.me.p)+Math.abs(q.ml.p)+Math.abs(q.vl.p),nat=loop?Infinity:st+Math.max(0,buf.duration-off)/rate*2**(down/1200),done=()=>{for(const n of nodes)n.disconnect()};b.start(st,off);b.onended=done;
+  const down=Math.max(0,-q.me.p)+Math.abs(q.ml.p)+Math.abs(q.vl.p),nat=loop?Infinity:st+Math.max(0,buf.duration-off)/rate*2**(down/1200),done=()=>{for(const n of nodes)n.disconnect()};b.start(st,off);after(ctx,b,done);
   const stop=x=>{for(const s of src)try{s.stop(x)}catch(e){}},vo={end:Math.min(nat,amp.dead),off(x,fast){
     if(fast&&x<=T){done();vo.end=x;stop(x);return}x=Math.max(x,T+.001);const R=fast?.02:undefined,e=amp.off(x,R);for(const z of rel)z.off(x,R);vo.end=Math.min(nat,Math.max(e,x))+.01;
     /* 離したらくり返しを抜ける音（種類 3）は、その時刻の位置から終わりまでを、別に鳴らしてつなぐ */
-    if(loop&&r.loop===3&&!fast&&!down&&!q.me.p&&src[0]===b&&x>st){let p=off+(x-st)*rate;if(p>le)p=ls+(p-ls)%(le-ls);const b2=ctx.createBufferSource();b2.buffer=buf;b2.playbackRate.value=rate;b2.connect(head);b2.start(x,p);b.onended=null;b.stop(x);b2.onended=done;src[0]=b2}stop(vo.end)}};
+    if(loop&&r.loop===3&&!fast&&!down&&!q.me.p&&src[0]===b&&x>st){let p=off+(x-st)*rate;if(p>le)p=ls+(p-ls)%(le-ls);const b2=ctx.createBufferSource();b2.buffer=buf;b2.playbackRate.value=rate;b2.connect(head);b2.start(x,p);b.onended=null;b.stop(x);after(ctx,b2,done);src[0]=b2}stop(vo.end)}};
   if(amp.dead<Infinity)stop(amp.dead+.05);return vo}
+/* 1 つの音を作る層を、並びに集めてから足す。end で、out と送り（コーラス・リバーブ）につなぐ */
+function layers(ctx,out,strip){if(!ctx.exact)return{out:()=>out,strip:()=>strip,end(){}};const L=new Map(),to=d=>{const g=ctx.createGain();L.has(d)||L.set(d,[]);L.get(d).push(g);return g};
+  return{out:()=>to(out),strip:()=>({x:Object.fromEntries(Object.entries(strip.via||strip.x).map(([k,q])=>[k,{in:to(q.in)}]))}),end(){for(const[d,l]of L)sum(ctx,d,l)}}}
 function playNote(ctx,bank,out,inst,note,vel,t,strip){
   if(!inst)return NOV;
   if(inst.kind==="synth")return synthVoice(ctx,bank,out,inst,note,vel,t);
@@ -1311,16 +1328,16 @@ function playNote(ctx,bank,out,inst,note,vel,t,strip){
     if(strip&&(p===42||p===46)){if(strip.hat&&strip.hat.t<t)strip.hat.v.off(t,true);strip.hat={v,t}}return v}
   if(inst.kind==="sampler"){const buf=bank.audio.get(inst.asset);if(!buf)return NOV;const st=clamp(inst.start,0,.99)*buf.duration;
     return bufVoice(ctx,out,{buf,rate:2**((note-inst.root+inst.tune/100)/12),gain:.7*dbGain(inst.gain)*(vel/127)**1.5,a:inst.a,d:inst.d,s:inst.s,r:inst.r,cut:inst.cut>=19900?0:inst.cut,offset:st,loop:inst.loop?[st,buf.duration]:null},t)}
-  if(inst.kind==="sf2"&&inst.v===2){const rs=bank.sfRegions(inst.asset,inst.bank,inst.prog,2);if(!rs)return NOV;const vs=[],cc={1:inst.mw||0,91:inst.rv||0,93:inst.ch||0},gain=.5*dbGain(inst.gain||0),V=Math.round(vel);
-    for(const r of rs){if(note<r.k0||note>r.k1||V<r.v0||V>r.v1)continue;const buf=bank.sfSample(ctx,inst.asset,r,true);if(!buf)continue;const v=sfPlay(ctx,out,buf,r,Core.sfVoice(r,note,V,cc),gain,t,strip);
-      if(r.excl&&strip){strip.ex??=new Map();const o=strip.ex.get(r.excl);if(o&&o.t<t)for(const x of o.v)x.off(t,true);if(!o||o.t<t)strip.ex.set(r.excl,{t,v:[v]});else o.v.push(v)}vs.push(v)}
+  if(inst.kind==="sf2"&&inst.v===2){const rs=bank.sfRegions(inst.asset,inst.bank,inst.prog,2);if(!rs)return NOV;const vs=[],cc={1:inst.mw||0,91:inst.rv||0,93:inst.ch||0},gain=.5*dbGain(inst.gain||0),V=Math.round(vel),lay=layers(ctx,out,strip);
+    for(const r of rs){if(note<r.k0||note>r.k1||V<r.v0||V>r.v1)continue;const buf=bank.sfSample(ctx,inst.asset,r,true);if(!buf)continue;const v=sfPlay(ctx,lay.out(),buf,r,Core.sfVoice(r,note,V,cc),gain,t,lay.strip());
+      if(r.excl&&strip){strip.ex??=new Map();const o=strip.ex.get(r.excl);if(o&&o.t<t)for(const x of o.v)x.off(t,true);if(!o||o.t<t)strip.ex.set(r.excl,{t,v:[v]});else o.v.push(v)}vs.push(v)}lay.end();
     return vs.length?{get end(){return Math.max(...vs.map(v=>v.end))},off(x,f){vs.forEach(v=>v.off(x,f))}}:NOV}
-  if(inst.kind==="sf2"){const rs=bank.sfRegions(inst.asset,inst.bank,inst.prog);if(!rs)return NOV;const vs=[];
+  if(inst.kind==="sf2"){const rs=bank.sfRegions(inst.asset,inst.bank,inst.prog);if(!rs)return NOV;const vs=[],lay=layers(ctx,out);
     for(const r of rs){if(note<r.k0||note>r.k1||vel<r.v0||vel>r.v1)continue;const buf=bank.sfSample(ctx,inst.asset,r);if(!buf)continue;
       const cents=(note-r.root)*r.scale+r.tune,lp=(r.loop&1)&&r.le-r.ls>4&&r.ls>=r.start?[(r.ls-r.start)/buf.sampleRate,(r.le-r.start)/buf.sampleRate]:null;
-      const v=bufVoice(ctx,out,{buf,rate:2**(cents/1200)*r.s.sr/buf.sampleRate,gain:.5*dbGain(inst.gain||0)*10**(-r.att*.4/200)*(vel/127)**1.8,pan:r.pan,a:r.a,h:r.h,d:r.d,s:r.sus,r:Math.max(.02,r.r),cut:r.fc<13400?8.176*2**(r.fc/1200):0,q:r.q,loop:lp},t+r.del*(r.del>.002));
+      const v=bufVoice(ctx,lay.out(),{buf,rate:2**(cents/1200)*r.s.sr/buf.sampleRate,gain:.5*dbGain(inst.gain||0)*10**(-r.att*.4/200)*(vel/127)**1.8,pan:r.pan,a:r.a,h:r.h,d:r.d,s:r.sus,r:Math.max(.02,r.r),cut:r.fc<13400?8.176*2**(r.fc/1200):0,q:r.q,loop:lp},t+r.del*(r.del>.002));
       if(r.excl&&strip){strip.ex??=new Map();const o=strip.ex.get(r.excl);if(o&&o.t<t)for(const x of o.v)x.off(t,true);if(!o||o.t<t)strip.ex.set(r.excl,{t,v:[v]});else o.v.push(v)}
-      vs.push(v)}
+      vs.push(v)}lay.end();
     return vs.length?{get end(){return Math.max(...vs.map(v=>v.end))},off(x,f){vs.forEach(v=>v.off(x,f))}}:NOV}
   return NOV;
 }
@@ -1370,7 +1387,9 @@ class Strip{
           else{m.fi=c.createGain();m.mi.connect(m.fi);const[sp,g]=split(m.fi),mg=own(c.createChannelMerger(2));m.l1=c.createGain();m.t=[0,1].map(i=>{const d=own(c.createDelay(.1));sp.connect(d,i);d.connect(mg,0,i);m["l"+i].connect(d.delayTime);return d});mg.connect(m.mw);if(fx.mod.type==="fla"){m.fb=c.createGain();mg.connect(m.fb);m.fb.connect(g)}}},
         trem(){m.tl=c.createGain();if(fx.trem.type==="pan"){m.tp=c.createStereoPanner();last.connect(m.tp);m.tl.connect(m.tp.pan);last=m.tp}else{m.tg=c.createGain();last.connect(m.tg);m.tl.connect(m.tg.gain);last=m.tg}},
         delay(){[m.di,m.do,m.dd,m.dw]=wetWay();m.d1=c.createDelay(4);m.dl=c.createBiquadFilter();m.df=c.createGain();m.di.connect(m.d1);
-          if(fx.delay.ping){m.d2=c.createDelay(4);m.p1=c.createStereoPanner();m.p2=c.createStereoPanner();m.p1.pan.value=-.8;m.p2.pan.value=.8;m.mono=c.createGain();m.mono.channelCount=1;m.mono.channelCountMode="explicit";m.di.disconnect(m.d1);m.di.connect(m.mono);m.mono.connect(m.d1);m.d1.connect(m.dl);m.dl.connect(m.p1);m.p1.connect(m.dw);m.dl.connect(m.df);m.df.connect(m.d2);m.d2.connect(m.p2);m.p2.connect(m.dw);m.dg=c.createGain();m.d2.connect(m.dg);m.dg.connect(m.d1)}
+          if(fx.delay.ping){m.d2=c.createDelay(4);m.p1=c.createStereoPanner();m.p2=c.createStereoPanner();m.p1.pan.value=-.8;m.p2.pan.value=.8;m.mono=c.createGain();m.mono.channelCount=1;m.mono.channelCountMode="explicit";m.di.disconnect(m.d1);m.di.connect(m.mono);m.mono.connect(m.d1);m.d1.connect(m.dl);m.dl.connect(m.df);m.df.connect(m.d2);
+            /* 輪から 2 か所で取り出すと、Chrome がどちらから計算し始めるかが毎回変わり、返りの一部が 128 標本ずれる。Merger は入り口の番号の順に計算するので、いつも d2（右）から始まる */
+            const mg=own(c.createChannelMerger(2)),sp=own(c.createChannelSplitter(2));m.d2.connect(mg,0,0);m.dl.connect(mg,0,1);mg.connect(sp);sp.connect(m.p2,0);sp.connect(m.p1,1);m.p1.connect(m.dw);m.p2.connect(m.dw);m.dg=c.createGain();m.d2.connect(m.dg);m.dg.connect(m.d1)}
           else{m.d1.connect(m.dl);m.dl.connect(m.dw);m.dl.connect(m.df);m.df.connect(m.d1)}},
         rev(){[m.ri,m.ro,m.rd,m.rw]=wetWay();m.rv=c.createConvolver();m.rv.normalize=false;m.ri.connect(m.rv);m.rv.connect(m.rw)},
         /* 左右の和と差に分ける代わりに、反対側の音を足し引きする */
@@ -1401,7 +1420,7 @@ class Strip{
   wave(fx,bpm,tick,sec,x){const m=this.n,c=this.ctx;for(const o of this.osc)try{o.stop(x)}catch(e){}this.osc=[];const go=(k,shape,ph,to)=>{const o=c.createOscillator(),f=this.rate(fx,bpm,k),p=(k==="trem"&&fx.trem.sync?tick/(TTIME[fx.trem.time]||240):sec*fx[k].rate)+ph;o.setPeriodicWave(lfoWave(c,shape,p-Math.floor(p)));o.frequency.value=f;o.for=k;o.hz=f;o.connect(to);o.start(x);this.osc.push(o)};
     if(fx.mod.on&&m.l0){go("mod","sine",0,m.l0);if(m.l1)go("mod","sine",.25,m.l1)}if(fx.trem.on&&m.tl)go("trem",fx.trem.shape,fx.trem.type==="vol"&&fx.trem.shape!=="square"?.25:0,m.tl)}
   /* 行き先 key へつなぐ。dest は相手の入り口、dl はそろえるための遅れ（秒） */
-  link(key,from,dest,dl){const q=this.to.get(key);if(q&&q.from===from&&q.dest===dest&&!!q.d===dl>0){if(q.d&&q.dl!==dl){q.dl=dl;q.d.delayTime.value=dl}return}this.unlink(key);let d=null;if(dl>0){d=this.ctx.createDelay(1);d.delayTime.value=dl;from.connect(d);d.connect(dest)}else from.connect(dest);this.to.set(key,{from,dest,d,dl})}
+  link(key,from,dest,dl){const q=this.to.get(key);if(q&&q.from===from&&q.dest===dest&&!!q.d===dl>0){if(q.d&&q.dl!==dl){q.dl=dl;q.d.delayTime.value=dl}return}this.unlink(key);let d=null;if(dl>0){d=this.ctx.createDelay(1);d.delayTime.value=dl;from.connect(d);d.connect(port(this.ctx,dest))}else from.connect(port(this.ctx,dest));this.to.set(key,{from,dest,d,dl})}
   unlink(key){const q=this.to.get(key);if(!q)return;this.to.delete(key);try{q.from.disconnect(q.d||q.dest)}catch(e){}q.d?.disconnect()}
   /* 送り。量（オートメーションで動く）と、開け閉めを分ける */
   send(key,tap,dest,amt,open,dl){const x=this.sends??=new Map();let q=x.get(key);const first=!q;if(!q){q={g:this.ctx.createGain(),o:this.ctx.createGain()};q.g.connect(q.o);x.set(key,q)}if(q.tap!==tap){try{q.tap?.disconnect(q.g)}catch(e){}tap.connect(q.g);q.tap=tap}const put=(pm,v)=>first?pm.value=v:this.set(pm,v);if(!this.held.has("s:"+key))put(q.g.gain,dbGain(amt));put(q.o.gain,open?1:0);this.link(key,q.o,dest,dl)}
@@ -1455,7 +1474,7 @@ function playClip(ctx,bank,strip,c,skip,at,lim=Infinity){
   b.buffer=buf;b.playbackRate.value=rate;b.connect(g);g.connect(strip.in);const G=g.gain;G.setValueAtTime(0,at);G.linearRampToValueAtTime(lev(skip+.002),at+.002);
   if(fi>skip+.002)G.linearRampToValueAtTime(lev(fi),at+fi-skip);
   if(fo>0){const fs=c.dur-fo;if(fs>skip+.002)G.setValueAtTime(lev(fs),at+fs-skip);if(at+c.dur-skip<=at+dur+.001)G.linearRampToValueAtTime(0,at+c.dur-skip)}
-  b.start(at,off*rate,dur*rate);b.onended=()=>g.disconnect();
+  b.start(at,off*rate,dur*rate);after(ctx,b,()=>g.disconnect());
   const vo={end:at+dur,off(x){G.cancelScheduledValues(x);G.setTargetAtTime(0,x,.006);vo.end=x+.05;try{b.stop(x+.05)}catch(e){}}};return vo;
 }
 
@@ -1528,11 +1547,15 @@ class Player{
 /* only はトラックかバスの ID。その 1 本だけを鳴らす。raw はマスターを通さない */
 async function render(p,bank,{from=0,to,tail=2,sr=44100,progress=()=>{},signal,only=null,raw=false}={}){
   await bank.prepAll(p);await measure(sr);
-  const S0=secAt(p,from),len=secAt(p,to)-S0+tail,ctx=new OfflineAudioContext(2,Math.max(1,Math.ceil(len*sr)),sr),b=new Bank();b.audio=bank.audio;b.str=bank.str;b.sf=bank.sf;b.ir=bank.ir;b.drum=bank.drum;b.sfb=bank.sfb;b.sfz=bank.sfz;b.fix=bank.fix;
+  const S0=secAt(p,from),len=secAt(p,to)-S0+tail,ctx=new OfflineAudioContext(2,Math.max(1,Math.ceil(len*sr)),sr),b=new Bank();b.audio=bank.audio;b.str=bank.str;b.sf=bank.sf;b.ir=bank.ir;b.drum=bank.drum;b.sfb=bank.sfb;b.sfz=bank.sfz;b.fix=bank.fix;ctx.exact=true;
   const g=new Graph(ctx,b,false,raw,only);g.sync(p,from);g.phase(p,p,from,0);const ev=compile(p).filter(e=>g.strips.has(e.tr)&&e.t<to&&(e.k==="a"?e.t+e.d>from+1:e.t>=from-.5)),at=t=>secAt(p,t)-S0,lim=at(to);let i=0;g.run(p,p,from,to,at);
+  /* 音ごとに出口 w を作り、同時に鳴らない音どうしで 1 本の列（lane）を使い回す。鳴り終わった音は出口を 0 にするので、足し算は、いつも 2 本までになる */
+  zero(ctx,[...g.strips.values(),g.master].map(s=>s.in));const lanes=new Map(),live=new Set(),lane=(dest,t,end)=>{let L=lanes.get(dest);if(!L)lanes.set(dest,L=[]);let q=L.find(q=>q.free<=t);if(!q)L.push(q={n:port(ctx,dest)});q.free=end;return q.n};
+  const voice=(s,t,play)=>{const outs=[],w=d=>{const o=ctx.createGain();outs.push([o,d]);return o},x=Object.fromEntries(Object.entries(s.x).map(([k,q])=>[k,{in:w(q.in)}])),v=(ctx.woken=[],play(w(s.in),x)),woken=ctx.woken;if(!v.end)return;const end=v.end+.1;if(woken.length)zero(ctx,woken,t,end+.1);for(const[o,d]of outs){if(end<Infinity)o.gain.setValueAtTime(0,end);o.connect(lane(d,t,end))}live.add({outs,end})};
+  const sweep=t=>{for(const v of live)if(v.end<t){for(const[o]of v.outs)o.disconnect();live.delete(v)}};
   const put=until=>{for(;i<ev.length;i++){const e=ev[i],t=Math.max(0,at(e.t));if(t>=until)break;const s=g.strips.get(e.tr);
-    if(e.k==="a")playClip(ctx,b,s,e.c,Math.max(0,-at(e.t)),t,lim);else playNote(ctx,b,s.in,s.inst,e.p,e.v,t,s).off(Math.min(at(e.t+e.d),lim))}};
-  if(ctx.suspend){put(1.5);for(let t=1;t<len;t++)ctx.suspend(t).then(()=>{if(signal&&signal.aborted)return;put(t+1.5);progress(t/len);ctx.resume()})}else put(Infinity);
+    voice(s,t,(o,x)=>{if(e.k==="a")return playClip(ctx,b,{in:o},e.c,Math.max(0,-at(e.t)),t,lim);s.via=x;const v=playNote(ctx,b,o,s.inst,e.p,e.v,t,s);v.off(Math.min(at(e.t+e.d),lim));return v})}};
+  if(ctx.suspend){put(1.5);for(let t=1;t<len;t++)ctx.suspend(t).then(()=>{if(signal&&signal.aborted)return;sweep(t);put(t+1.5);progress(t/len);ctx.resume()})}else put(Infinity);
   const out=await new Promise((ok,ng)=>{signal?.addEventListener("abort",()=>ng(new DOMException("","AbortError")));ctx.startRendering().then(ok,ng)});progress(1);return out;
 }
 /* OGG（Opus）。48 kHz の音を渡す */
@@ -2656,7 +2679,7 @@ const lanesBox=$("#lanes");
 const dropLen=()=>!DRAG?barTicks(P.sig):DRAG.k==="sample"?C.tickAt(P,P.assets[DRAG.id]?.dur||1):DRAG.k==="rh"?1920*4:DRAG.k==="pr"?C.PROGS[DRAG.i][1].length*barTicks(P.sig):barTicks(P.sig)*4;
 lanesBox.addEventListener("dragover",e=>{if(!DRAG&&!e.dataTransfer.types.includes("Files"))return;e.preventDefault();const[x,y]=lpos(e);A.ghost={row:clamp(rowAt(y),0,P.tracks.length),t:Math.max(0,aFloor(aT(x),e)),len:dropLen()};if(DRAG&&DRAG.k==="inst")A.ghost.t=0;drawArr()});
 lanesBox.addEventListener("dragleave",()=>{A.ghost=null;drawArr()});
-lanesBox.addEventListener("drop",e=>{const g=A.ghost;A.ghost=null;if(!g||recording())return;e.preventDefault();const t=P.tracks[g.row],d=DRAG;DRAG=null;if(!d){e.stopPropagation();hideDrop();importFiles([...e.dataTransfer.files],{at:Math.round(g.t),tid:t&&t.id});return}
+lanesBox.addEventListener("drop",e=>{const g=A.ghost;A.ghost=null;if(!g||recording())return;e.preventDefault();const t=P.tracks[g.row],d=DRAG;DRAG=null;if(!d){e.stopPropagation();hideDrop();importFiles([...e.dataTransfer.files],{at:Math.round(g.t),tid:t?t.id:null});return}
   if(d.k==="inst")t?setInst(t,d.inst):addInst(d.inst,tr(instName(d.inst)));else if(d.k==="sample"){if(t&&t.type==="midi"&&t.inst.kind==="sampler")useSample(t,d.id);else placeAudio(d.id,Math.round(g.t),t&&t.type==="audio"?t.id:null)}else if(d.k==="rh")placeRhythm(d.i,Math.round(g.t),t&&t.type==="drum"?t.id:S.track);else placeProg(d.i,Math.round(g.t),t&&t.type==="midi"?t.id:S.track)});
 /* ファイルは画面のどこに落としても受け取る */
 let dropN=0;const hideDrop=()=>{dropN=0;$(".dropov")?.remove()};
@@ -2683,7 +2706,8 @@ function midiTracks(m){return m.tracks.map(x=>{const drum=x.ch===9,inst=drum?E.d
 const midiNote=m=>{const w=[m.tempoChanges&&"テンポ",m.sigChanges&&"拍子"].filter(Boolean).join("と");if(w)toast(`${w}は、この作品のものを使います（途中の変更も読み込むには、起動画面から開いてください）`)};
 async function openMidi(f){let m;try{m=C.parseMidi(await f.arrayBuffer());if(!m.tracks.length)throw new Error("ノートがありません")}catch(e){return toast(`「${f.name}」を開けませんでした（${/[ぁ-ん]/.test(e.message)?e.message:"ファイルが壊れています"}）`,true)}
   await leave();const sig=SIGS.includes(m.sig.join("/"))?m.sig:[4,4];P=newProject({name:base(f.name),bpm:clamp(+m.bpm.toFixed(2),20,300),sig});const p=P;if(m.tempos.length)p.tempos=m.tempos;const G=m.sigs.filter(x=>SIGS.includes(x.sig.join("/")));if(G.length&&SIGS.includes(m.sig.join("/")))p.sigs=G;midiTracks(m);await openProject(p,true);if(G.length<m.sigs.length)toast("対応していない拍子の変更は、読み込まれません")}
-async function importFiles(files,{at,tid}={}){
+/* at は置く位置（なければ、素材の一覧に足すだけ）、tid は落とした段。段のない所（null）では新しいトラックに置き、選んでいるトラックは使わない */
+async function importFiles(files,{at,tid=null}={}){
   if(!files.length)return;if(recording())return;const pj=files.find(f=>ext(f.name)==="melodix");if(pj)return openFile(pj);
   if($("#ed").hidden){if(!files.some(f=>/^(midi?|sf2|sf3)$/.test(ext(f.name))||AEXT.includes(ext(f.name))||f.type.startsWith("audio/")))return toast(`${files.length} 件のファイルは対応していない形式です`,true);const m=files.find(f=>/^midi?$/.test(ext(f.name)));if(m)return openMidi(m);await leave();await openProject(newProject({name:base(files[0].name)}),true)}
   await busy(async()=>{let n=0,k=0,pos=at,bad=0;for(const f of files){const x=ext(f.name);

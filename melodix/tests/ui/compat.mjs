@@ -2,7 +2,7 @@
 import { ready } from '../lib.mjs';
 const load = p => p.ev(async () => {
   const m = await import('/melodix/tests/old.mjs'), bank = new Engine.Bank(); await m.oldAssets(bank); const L = m.oldProjects(); L.demo = window.Melodix.demo();
-  // 左右交互のディレイは、輪の中の計算の順番がブラウザの中で毎回変わり、同じ版でもわずかに違う音になる。切ったもので 1 標本ずつ比べ、入れたものは大きさだけを比べる
+  // 左右交互のディレイは、前の版では、輪の中の計算の順番が毎回変わり、わずかに違う音になる（今の版は同じになる。same.mjs）。切ったもので 1 標本ずつ比べ、入れたものは大きさだけを比べる
   for (const k of ['fx', 'demo']) { L[k + ' ディレイなし'] = JSON.parse(JSON.stringify(L[k])); for (const t of L[k + ' ディレイなし'].tracks) t.fx.delay.on = false; }
   L['fx ディレイなし'].master.fx.comp.on = L['fx ディレイなし'].master.fx.eq.on = false; // マスターの EQ とコンプも、同じ版で 0.003 ほど違う（トラックのものは同じになる）
   // 今の版は、開くときと同じように足りない値を補ってから鳴らす
@@ -24,7 +24,9 @@ export default {
     }
     // 左右交互のディレイが入ったものは、前の版を何度か書き出して揺れる幅を測り、今の版がその幅の中にあるかを見る
     for (const k of ['fx', 'demo']) {
-      const L = []; for (let i = 0; i < 5; i++) { await a.ev(k => X.take(k), k); L.push((await send(a, k)).map(f32)); } await b.ev(k => X.take(k), k); const y = (await send(b, k)).map(f32);
+      const L = []; await b.ev(k => X.take(k), k); const y = (await send(b, k)).map(f32);
+      // 前の版の揺れ方は 2 通り以上あるので、少なくとも 5 回、今の版とほとんど同じもの（0.05 dB 以内）が出るまで、12 回まで書き出す
+      for (let i = 0; i < 12 && (i < 5 || ![0, 1].every(c => L.some(p => levels(p[c], y[c]) <= .05))); i++) { await a.ev(k => X.take(k), k); L.push((await send(a, k)).map(f32)); }
       for (const c of [0, 1]) { let wide = 0; for (const p of L) for (const q of L) wide = Math.max(wide, levels(p[c], q[c])); const near = Math.min(...L.map(p => levels(p[c], y[c]))); R.is(`${k} の${c ? '右' : '左'}が、前の版の揺れの中にある`, y[c].length === L[0][c].length && near <= Math.max(wide, .05), [near, wide]); if (!c) R.note(`${k}：前の版どうしの違い ${wide.toFixed(3)} dB、今の版との違い ${near.toFixed(3)} dB`); }
     }
   },
