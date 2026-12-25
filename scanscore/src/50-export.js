@@ -27,21 +27,21 @@ function toMusicXML(doc){
         if(!vs.length||(E.every(e=>e.mr||e.g))){go(0);o.push(`<note><rest measure="yes"/><duration>${Q(m.len)}</duration><voice>${ri*4+1}</voice>${staff}</note>`);pos=m.len;for(const c of mids){o.push(`<attributes>${clefX(c.c,ri)}</attributes>`);cc[ri]=c.c}return}
         vs.forEach((v,vk)=>{const L=E.filter(e=>!e.g&&(e.v||0)===v).sort((a,b)=>a.on-b.on||a.x-b.x),voice=ri*4+Math.min(vk,3)+1,gr=E.filter(e=>e.g);go(0);
           const pad=(a,b)=>{if(b-a<1)return;if(vk){pos=a;go(b);return}const R=restsFor(b-a);for(const[d,t,x]of R.out)o.push(`<note><rest/><duration>${Q(x)}</duration><voice>${voice}</voice><type>${XTYPE[d]}</type>${t?'<dot/>':''}${staff}</note>`);pos=b-R.left;if(R.left>=1)go(b)};
-          const beams=beamTags(L);let tuOpen=null;
-          L.forEach((e,i)=>{if(e.on>pos+.5)pad(pos,e.on);
+          const beams=beamTags(L);let tuOpen=null,far=0;
+          L.forEach((e,i)=>{/* 拍の合わない小節で音が重なっていたら、位置を戻して書く（後ろの音をずらさない） */if(e.on<pos-.5)go(e.on);else if(e.on>pos+.5)pad(pos,e.on);
             if(vk===0)while(ci<mids.length&&mids[ci].x<e.x){o.push(`<attributes>${clefX(mids[ci].c,ri)}</attributes>`);cc[ri]=mids[ci].c;ci++}
             if(vk===0&&e.k==='n'&&(e.oc||0)!==(oct[r]||0)){const sh=t=>o.push(`<direction><direction-type><octave-shift type="${t}" size="8" number="${ri+1}"/></direction-type>${staff}</direction>`);if(oct[r])sh('stop');if(e.oc)sh(e.oc>0?'down':'up');oct[r]=e.oc||0}
             /* 前打音は、すぐ右の音の前に置く */
             if(e.k==='n')for(const q of gr.filter(q=>!q.done&&q.x<e.x&&q.x>(L[i-1]?L[i-1].x:-1e9)))if(q.k==='n'){q.done=1;q.h.forEach((h,k)=>o.push(noteX(h,`<grace${e.k==='n'?' slash="yes"':''}/>`+(k?'<chord/>':''),`<voice>${voice}</voice><type>${XTYPE[q.d]||'eighth'}</type>${h.a?`<accidental>${XAC[h.a]}</accidental>`:''}${staff}`)))}
-            const du=e.mr?m.len:evDur(e),type=e.mr?'':`<type>${XTYPE[e.d]}</type>${'<dot/>'.repeat(e.dots||0)}`,tm=e.tu?`<time-modification><actual-notes>${e.tu[0]}</actual-notes><normal-notes>${e.tu[1]}</normal-notes></time-modification>`:'';
+            const du=e.mr?m.len:Math.min(evDur(e),Math.max(g,m.len-e.on))/* 小節からはみ出す分は書かない */,type=e.mr?'':`<type>${XTYPE[e.d]}</type>${'<dot/>'.repeat(e.dots||0)}`,tm=e.tu?`<time-modification><actual-notes>${e.tu[0]}</actual-notes><normal-notes>${e.tu[1]}</normal-notes></time-modification>`:'';
             const N=[];if(e.tu&&e.tid!==tuOpen){N.push('<tuplet type="start" bracket="'+(e.bm?'no':'yes')+'"/>');tuOpen=e.tid}if(e.tu&&(!L[i+1]||L[i+1].tid!==e.tid)){N.push('<tuplet type="stop"/>');tuOpen=null}if(!e.tu)tuOpen=null;
             if(e.k==='n'){for(const k of(slurE.get(e.id)||[]))N.push(`<slur type="stop" number="${k}"/>`);const mate=(doc.slurs||[]).filter(s=>s[0]===e.id&&alive.has(s[1]));(slurS.get(e.id)||[]).slice(0,mate.length).forEach(k=>N.push(`<slur type="start" number="${k}"/>`))}
             const ar=(e.ar||[]),AR={stacc:'<staccato/>',accent:'<accent/>',tenuto:'<tenuto/>',marcato:'<strong-accent type="up"/>'};const as=ar.filter(a=>AR[a]).map(a=>AR[a]).join('');if(as)N.push(`<articulations>${as}</articulations>`);if(ar.includes('trill'))N.push('<ornaments><trill-mark/></ornaments>');if(ar.includes('fermata'))N.push('<fermata type="upright"/>');
             if(e.k==='r')o.push(`<note><rest${e.mr?' measure="yes"':''}/><duration>${Q(du)}</duration><voice>${voice}</voice>${type}${tm}${staff}${N.length?`<notations>${N.join('')}</notations>`:''}</note>`);
             else [...e.h].sort((a,b)=>a.step-b.step).forEach((h,k)=>{const T=(h.ti?'<tie type="stop"/>':'')+(h.t?'<tie type="start"/>':''),TN=(h.ti?'<tied type="stop"/>':'')+(h.t?'<tied type="start"/>':''),nn=TN+(k?'':N.join(''));
               o.push(noteX(h,k?'<chord/>':'',`<duration>${Q(du)}</duration>${T}<voice>${voice}</voice>${type}${h.a?`<accidental>${XAC[h.a]}</accidental>`:''}${tm}${e.sd&&e.d>1?`<stem>${e.sd>0?'up':'down'}</stem>`:''}${staff}${k?'':beams.get(e)||''}${nn?`<notations>${nn}</notations>`:''}`))});
-            pos=e.on+du});
-          if(pos<m.len-.5)pad(pos,m.len);
+            pos=e.on+du;far=Math.max(far,pos)});
+          if(far>pos+.5)go(far);if(pos<m.len-.5)pad(pos,m.len);
           if(vk===0)while(ci<mids.length){o.push(`<attributes>${clefX(mids[ci].c,ri)}</attributes>`);cc[ri]=mids[ci].c;ci++}});
         for(const q of E)delete q.done;
         if(mi===doc.ms.length-1&&oct[r])o.push(`<direction><direction-type><octave-shift type="stop" size="8" number="${ri+1}"/></direction-type>${staff}</direction>`)});
@@ -56,8 +56,8 @@ const chanOf=i=>{const c=i%15;return c>=9?c+1:c};
 /** くり返しを展開した小節の順。vol は 1 番・2 番かっこ */
 function playOrder(doc,expand){const M=doc.ms,n=M.length,O=[];if(!expand){for(let i=0;i<n;i++)O.push(i);return O}let s=0,i=0,pass=1;const done=new Set();
   while(i<n&&O.length<5000){const m=M[i];if(m.bl==='S'&&i!==s){s=i;pass=1}if(m.vol&&m.vol!==pass){i++;if(i>=n||!M[i].vol){s=i;pass=1}continue}O.push(i);if(m.br==='E'&&!done.has(i)){done.add(i);pass++;i=s;continue}i++;if(m.br==='E'&&!(M[i]&&M[i].vol)||m.vol&&!(M[i]&&M[i].vol)){s=i;pass=1}}return O}
-/** 演奏の並び。{on, dur, midi, part, m}（TQ 単位） */
-function performance_(doc,expand){const N=resolve(doc),by=doc.ms.map(()=>[]);for(const n of N)by[n.m].push(n);const pt=[];doc.parts.forEach((p,i)=>p.rows.forEach(r=>pt[r]=i));let at=0;const out=[],bars=[];for(const i of playOrder(doc,expand)){const m=doc.ms[i];bars.push({m:i,at,len:m.len});for(const n of by[i])out.push({on:at+n.on-m.at,dur:n.dur,midi:n.midi,part:pt[n.row]??0,m:i,e:n.e,st:n.e.ar&&n.e.ar.includes('stacc'),ac:n.e.ar&&(n.e.ar.includes('accent')||n.e.ar.includes('marcato'))});at+=m.len}return{notes:out,bars,total:at}}
+/** 演奏の並び。{on, dur, midi, part, m, e 音符, k 和音の何番目か, b bars の何番目か}（TQ 単位） */
+function performance_(doc,expand){const N=resolve(doc),by=doc.ms.map(()=>[]);for(const n of N)by[n.m].push(n);const pt=[];doc.parts.forEach((p,i)=>p.rows.forEach(r=>pt[r]=i));let at=0;const out=[],bars=[];for(const i of playOrder(doc,expand)){const m=doc.ms[i];bars.push({m:i,at,len:m.len});for(const n of by[i])out.push({k:n.e.h.indexOf(n.h),b:bars.length-1,on:at+n.on-m.at,dur:n.dur,midi:n.midi,part:pt[n.row]??0,m:i,e:n.e,st:n.e.ar&&n.e.ar.includes('stacc'),ac:n.e.ar&&(n.e.ar.includes('accent')||n.e.ar.includes('marcato'))});at+=m.len}return{notes:out,bars,total:at}}
 function toMIDI(doc,expand){
   const P=480,k=P/TQ,{notes,bars}=performance_(doc,expand),vl=n=>{const b=[n&127];while(n>>=7)b.unshift(n&127|128);return b},u32=n=>[n>>>24,n>>>16&255,n>>>8&255,n&255];
   const track=ev=>{ev.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let t=0;const d=[];for(const[at,,b]of ev){d.push(...vl(Math.max(0,at-t)),...b);t=Math.max(t,at)}d.push(0,0xff,0x2f,0);return[0x4d,0x54,0x72,0x6b,...u32(d.length),...d]};

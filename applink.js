@@ -8,8 +8,9 @@
 (() => {
 'use strict';
 const ok = /^https?:$/.test(location.protocol) && 'indexedDB' in window && 'BroadcastChannel' in window && !!navigator.locks;
-const ROOT = new URL('./', document.currentScript.src).href;
-const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter' };
+/* ScanScore は、CSP をゆるめないために、このファイルを index.html に組み込んで使う（src がない） */
+const SRC = document.currentScript.src, ROOT = new URL(SRC ? './' : '../', SRC || location.href).href;
+const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter', scanscore: 'ScanScore' };
 const KEEP = 30 * 864e5; // 受け取られなかったものは 30 日で消す
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const TAB = uid();
@@ -194,7 +195,7 @@ async function make(d, req, item) {
       id: uid(), at: Date.now(), to: dest, ...item,
       from: { app: cfg.app, doc: cur.doc, docName: cur.name, sub: r.sub ?? null, opts: req.opts },
       ...(r.score ? { score: r.score } : r.lut ? { lut: r.lut } : r.scene ? { scene: r.scene, files: r.files } : { file: new File([r.blob], r.name, { type: r.blob.type }) }),
-      ...(r.music ? { music: r.music } : {}),
+      ...(r.music ? { music: r.music } : {}), ...(r.xml ? { xml: r.xml } : {}),
     };
     await put(it);
     return { ...await deliver(it), id: it.id };
@@ -375,7 +376,7 @@ function lut(m) {
 /* ---------- 使い始める ----------
    共通   app, current() → { doc, name, home?, solo?, key? } か null（solo は、開いている作品に新しいものを足せないアプリ）, toast(文, 失敗か)
    送る側 slot, check(送り先), options(前回, 送り先) → [{ k, label, v, list: [[値, 名前, 選べない理由]], when(選んだ値) → 出すか }], scene(送り先) → レイヤーに分けて送るか, score(送り先) → 音符で送るか, lut(送り先, 選んだ値) → 色だけを送るか,
-          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score } か { lut }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先, 選んだ値) → 文か文の並び
+          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score, xml? } か { lut }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先, 選んだ値) → 文か文の並び
    受け側 canTake(もの), receive(もの), changed() */
 function init(c) {
   cfg = c;

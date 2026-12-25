@@ -42,7 +42,7 @@ function glissRun(I,key,a,b){const g=I.group;if((g==="弦"||g==="声"||I.id==="t
 /* 演奏データ。notes の t・dur は展開後の位置（PPQ）。bars は展開後の小節 */
 function perform(S){
   const ix=buildIndex(S),at=ix.at,order=unroll(S),notes=[],bars=[],segs=[];let T=0,sec=0;
-  const slur=new Set();for(const s of S.spans)if(s.type==="slur"){const a=ix.map.get(s.a),b=ix.map.get(s.b);if(a&&b)for(let i=a.i;i<b.i;i++)slur.add(ix.seq[a.k][i].e.id)}
+  const slur=new Set();for(const s of S.spans)if(s.type==="slur"){const a=ix.map.get(s.a),b=ix.map.get(s.b);/* 読み込んだ楽譜では、別の声部で終わるスラーもある */if(a&&b)for(let i=a.i,q=ix.seq[a.k];i<q.length&&q[i].abs<b.abs-1;i++)slur.add(q[i].e.id)}
   /* 隣の音符へつなぐ線（グリッサンドなど）と、パームミュート・レットリングの範囲 */
   const join=new Map(),hopTo=new Map(),zones=[];for(const s of S.spans){const f=SPAN_FAM[s.type],a=ix.map.get(s.a),b=ix.map.get(s.b);if(!a||!b)continue;if(f==="join"){join.set(s.a,{type:s.type,b:b.e});if(s.type!=="gliss")hopTo.set(s.b,s.type)}else if(f==="pm"||f==="ring")zones.push({f,pi:a.pi,si:a.si,a:a.abs,b:b.abs+b.dur})}
   const zone=(f,pi,si,abs)=>zones.length?zones.find(z=>z.f===f&&z.pi===pi&&z.si===si&&abs>=z.a-1&&abs<z.b-1):null;

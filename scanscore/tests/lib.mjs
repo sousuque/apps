@@ -12,6 +12,8 @@ fs.mkdirSync(OUT, { recursive: true });
 export const wait = ms => new Promise(r => setTimeout(r, ms));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json' };
 
+// Melodix はモジュールなので、中の変数に触れるように、配るときだけ window.__e を足す（../../melodix/tests/lib.mjs と同じ）
+const hook = html => html.replace('window.Melodix={', 'window.__e=s=>eval(s);\nwindow.Melodix={');
 export async function serve() {
   const srv = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -21,7 +23,8 @@ export async function serve() {
       if (p.endsWith('/')) p += 'index.html';
       const f = path.join(ROOT, p);
       if (!f.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
-      const d = fs.readFileSync(f);
+      let d = fs.readFileSync(f);
+      if (p === '/melodix/index.html') d = hook(d.toString('utf8'));
       send(d, TYPES[path.extname(f)] || 'application/octet-stream');
     } catch { res.writeHead(404); res.end('not found'); }
   });
@@ -81,7 +84,7 @@ async function openPage(B, pathname, { width = 1440, height = 900, mobile = fals
     errors, send, targetId, url: B.url,
     async ev(fn, ...args) { // fn はモジュールの中で動く
       const src = typeof fn === 'function' ? `(${fn})(${args.map(a => JSON.stringify(a) ?? 'undefined').join(',')})` : fn;
-      const r = await send('Runtime.evaluate', { expression: src, awaitPromise: true, returnByValue: true, userGesture: true });
+      const r = await send('Runtime.evaluate', { expression: `(window.__e || eval)(${JSON.stringify(src)})`, awaitPromise: true, returnByValue: true, userGesture: true });
       if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception?.description || r.exceptionDetails.text) + '\n  ← ' + src.slice(0, 200));
       return r.result.value;
     },

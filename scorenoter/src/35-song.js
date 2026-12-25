@@ -75,11 +75,13 @@ function songToScore(song,{k=song.key,insts={},lines=true,old=false}={}){
 const voiceSig=L=>L.map(e=>e.d+"."+(e.dots||0)+(e.tu?"t"+[e.tu.n,e.tu.m,e.tu.d]:"")+(e.r?"r":e.n.map(n=>midiOf(n)+(n.t?"~":"")).sort().join("+"))).join(" ");
 /* 鳴る音だけの並び。タイでつないだ音は 1 つに数える（同じ長さの、書き方の違いを見ない） */
 const soundSig=(L,cap)=>{const out=[],held=new Map();let t=0;for(const e of L){const d=evTicks(e,cap),now=new Map();for(const n of e.n||[]){const m=midiOf(n),q=held.get(m)||[Math.round(t),0,m];if(!held.has(m))out.push(q);q[1]+=Math.round(d);if(n.t)now.set(m,q)}held.clear();now.forEach((q,m)=>held.set(m,q));t+=d}return out.map(q=>q.join(".")).sort().join()};
-/* 小節の並び a → b の対応。同じ中身の小節を手がかりにし、あいだは前から順に当てる。戻り値：a の番号 → b の番号（なくなったら -1） */
-function alignBars(a,b){
+/* 小節の並び a → b の対応。同じ中身の小節を手がかりにし、あいだは前から順に当てる。戻り値：a の番号 → b の番号（なくなったら -1）。
+   数が同じなら 1 つずつ当てる。move なら、足した所と消した所が別にあって、間がまとめてずれていないかも見る */
+function alignBars(a,b,move){
   const to=Array(a.length).fill(-1);let s=0,x=a.length,y=b.length;while(s<x&&s<y&&a[s]===b[s]){to[s]=s;s++}while(x>s&&y>s&&a[x-1]===b[y-1]){x--;y--;to[x]=y}
-  const n=x-s,m=y-s,gap=(i,i1,j,j1)=>{while(i<i1&&j<j1)to[i++]=j++};if(n===m||!n||!m||n*m>4e6){gap(s,x,s,y);return to}
+  const n=x-s,m=y-s,gap=(i,i1,j,j1)=>{while(i<i1&&j<j1)to[i++]=j++};if(n===m&&!move||!n||!m||n*m>4e6){gap(s,x,s,y);return to}
   const W=m+1,D=new Uint16Array((n+1)*W);for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)D[i*W+j]=a[s+i]===b[s+j]?D[(i+1)*W+j+1]+1:Math.max(D[(i+1)*W+j],D[i*W+j+1]);
+  if(n===m){let k=0;for(let i=0;i<n;i++)if(a[s+i]===b[s+i])k++;if(D[0]-k<=2){gap(s,x,s,y);return to}}
   let i=0,j=0,pi=0,pj=0;while(i<n&&j<m){if(a[s+i]===b[s+j]){gap(s+pi,s+i,s+pj,s+j);to[s+i]=s+j;pi=++i;pj=++j}else if(D[(i+1)*W+j]>=D[i*W+j+1])i++;else j++}
   gap(s+pi,x,s+pj,y);return to;
 }

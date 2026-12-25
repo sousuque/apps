@@ -20,8 +20,9 @@
 
 ## アプリどうしの受け渡し（`applink.js`）
 
-Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
+Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。ScanScore で読み取った楽譜は、ScoreNoter と Melodix に送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
 
+- ScanScore だけは、CSP をゆるめないために、`applink.js` を `index.html` に組み込んで使う。`applink.js` を直したら `node scanscore/tools/build.mjs` で作り直す。
 - `applink.js` を消したり動かしたりしない。ただし、読み込めなくても各アプリが単独で動く形を保つ（`window.AppLink?.ok` を見て、なければメニューも出さない）。
 - 渡すものは IndexedDB `apps-link` の `items` に置き、BroadcastChannel `apps-link` で開いているタブに知らせる。受け取ったら消す。受け取られないものは 30 日で消える。
 - 開いているタブは Web Locks の `apps-link:tab:(アプリ):(タブ)` で数える。返事を待つ時間で決め打ちしない（裏のタブは返事に 1 秒近くかかることがある）。
@@ -43,6 +44,9 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
   - `tempos` の `t` は小節の途中でもよく、`bpm` は小数 2 桁まで。どちらのアプリも、位置と値を丸めずに持つ（ScoreNoter は `measure.tempo` と `measure.tps`）。ScoreNoter の作品の `link.tp` は、この決まりで作った印。ないものは、途中のテンポを小節の頭へ動かし、整数に丸めていた前の版で受け取った楽譜なので、直して戻ってきたときに `mergeSong` が読み替える。
   - 作る側は `scorenoter/src/35-song.js` の `scoreToSong` と、`melodix/index.html` の `scoreOf`。受けた側は最後に届いた `score` を `base` として作品に持ち、直して戻ってきたら `base` と比べて違うところだけを反映する（Melodix は `mergeScore` で音ごと、ScoreNoter は `mergeSong` で小節ごと）。形を変えたら、両方とテストを合わせる。
   - 新しく届いた `score` は、起動画面から新しい作品として受け取れる。URL は `(アプリ)/?take=(id)`。開いている作品に足せないアプリ（ScoreNoter）は、`current()` で `solo: true` を返す。
+- ScanScore → ScoreNoter・Melodix も `score` で渡す。Melodix には、ほかの楽譜と同じ形なので、特別な扱いはない（作る側は `scanscore/src/52-song.js` の `toSong`）。ScoreNoter には、声部・連符・スラー・くり返しが残るように、MusicXML を `xml` で付ける。
+  - ScoreNoter は、`xml` があれば `score` の代わりに使う（`scorenoter/src/36-scan.js`）。`score` は、どのパートかの印（`parts[].id`。`xml` のパートと同じ順）と、`xml` を知らない版のためのもの。
+  - 作品には `link.scan` の印と、届いた楽譜の要点（`scanMark`）を `base` として持つ。直して戻ってきたら、`mergeScan` が小節・声部ごとに `base` と比べて、変わったところだけを替える。
 - まだ作品がない相手に頼むときは、`edit` の `doc` を空にして `key`（合言葉）を渡す。受けた側の `open` は、同じ `key` の作品があれば続け、なければ作り、`{ doc }` を返す。戻るときの `back.media` も同じ `key` にする。
 - atelia → Imagedit の `edit` には、いつも写真そのもの `file` と `photo: { orig }` を付ける。`orig` は、まだ一度も直していない写真かどうか。`key` は、はじめに送った画像の ID で、何度直しても変えない。
   - Imagedit は、写真を `ln:(key)` の名前で覚える。元の写真が残っていれば、`file` は使わず、元の写真を前の補正の続きから開く。残っていなければ `file`（今の見た目）から始める。直したあとの写真に、前の補正をもう一度かけないため。

@@ -6,6 +6,7 @@
 - 見た目は Sousuqué アプリ用スタイルガイドに従う。`src/app-guide.css` はガイドの標準 CSS の写しなので変更せず、足すものは `src/app.css` に書く。
 - `src/index.html` の CSP をゆるめない。楽譜を外に送らないための要。
 - 保存名は `scanscore.`（localStorage）と `scanscore`（IndexedDB）。
+- `../applink.js`（アプリどうしの受け渡し）は、CSP をゆるめないために外から読まず、`tools/build.mjs` で `index.html` に組み込む。`applink.js` を直したら、ここも作り直す（`tests/engine.test.mjs` が同じかどうかを見る）。
 
 ## データの形
 
@@ -14,6 +15,13 @@
 - `ev`（音符・休符）: `row`、`x`（ページの画素）、`d`（音価）、`dots`、`h[]`（符頭。`p` は下の線を 0 とした半間ごとの高さ、`a` は臨時記号、`t` は次の音へのタイ）、`sd`（棒の向き）、`bm`（けたの組）
 - `on`（拍の位置）・`v`（声部）・`tu`（連符）は `solveOne` が決める。長さを直したら必ず解き直す。利用者が決めた長さは `fix`、声部は `vd`、連符は `tuFix`。`fix` のある小節では、長さを勝手に直さない。
 - 高さ（`step`・`midi`）は `resolve(doc)` が、音部記号・調号・臨時記号・タイから毎回求める。
+
+## ほかのアプリへの受け渡し
+
+- `src/52-song.js` の `toSong` が Melodix に渡す曲（`../applink.js` の `score()` の形）を、`src/50-export.js` の `toMusicXML` が ScoreNoter に渡す楽譜を作る。画面側は `src/95-link.js`。
+- 音の印は「音符の番号（`ev.id`）・和音の何番目か・くり返しの何回目か」、パートの印は行の番号。直して戻したときに同じ音だと分かるように、`ev.id` は直しても変えない。
+- 拍の合わない小節は長い小節のまま渡す。音が重なっていたら `<backup>` で位置を戻して書き、後ろの音と小節をずらさない。
+- `toMusicXML` を変えたら、`node --test ../scorenoter/tests/scan.test.mjs` も動かす（`tests/rand.mjs` のでたらめな楽譜を ScoreNoter で読み、直して戻す）。往復は `node tests/run.mjs link`。
 
 ## 学習
 

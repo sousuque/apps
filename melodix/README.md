@@ -26,6 +26,7 @@
 - パソコンのキーと MIDI キーボードでの演奏と録音、マイクでの録音
 - MIDI の読み込みと書き出し、WAV / MP3 / OGG の書き出し（1 曲にまとめる・トラックごとに分ける）
 - [ScoreNoter](https://apps.sousuque.com/scorenoter/) との行き来: 楽譜をパートごとのトラックにして受け取り、打ち込んだ曲を楽譜にして送る
+- [ScanScore](https://apps.sousuque.com/scanscore/) で読み取った紙の楽譜を、パートごとのトラックにして受け取る
 
 画面は日本語と英語に切り替えられます（起動画面の右上か、「ヘルプ → 言語 / Language」）。
 
