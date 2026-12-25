@@ -3,6 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -222,4 +223,19 @@ export function report() {
   R.eq = (name, a, b) => R.is(name, JSON.stringify(a) === JSON.stringify(b), { got: a, want: b });
   R.near = (name, a, b, tol = 1e-3) => R.is(name, Array.isArray(b) ? a?.length === b.length && b.every((x, i) => Math.abs(a[i] - x) <= tol) : Math.abs(a - b) <= tol, { got: a, want: b });
   return R;
+}
+// PDF の中身を、書き出したコードとは別に読む。objs = [{ id, dict, data: 展開した中身 }]
+export function pdfRaw(file) {
+  const b = fs.readFileSync(file), s = b.toString('latin1'), objs = [];
+  for (const m of s.matchAll(/(?:^|\n)(\d+) 0 obj\n/g)) {
+    const at = m.index + m[0].length, st = s.indexOf('stream\n', at), en = s.indexOf('\nendobj', at), has = st >= 0 && st < en && /\/Length \d+>>\n$/.test(s.slice(at, st));
+    const dict = s.slice(at, has ? st - 1 : en), len = has && +/\/Length (\d+)>>$/.exec(dict)[1]; let data = has ? b.subarray(st + 7, st + 7 + len) : null;
+    if (data && dict.includes('/FlateDecode')) data = zlib.inflateSync(data); objs.push({ id: +m[1], dict, data });
+  }
+  return { objs, all: s, ops: objs.filter(o => o.data && !/\/Subtype\/Image|FontFile|CIDFontType0C|FunctionType/.test(o.dict)).map(o => o.data.toString('latin1')).join('\n') };
+}
+// Python（PyMuPDF）で、ページの枠・文字・フォントを読む。なければ null
+export function pdfInfo(file, page = 0) {
+  try { return JSON.parse(execFileSync('python', ['-c', 'import sys,json,pymupdf\nd=pymupdf.open(sys.argv[1]);p=d[int(sys.argv[2])]\nprint(json.dumps({"n":len(d),"media":list(p.mediabox),"trim":list(p.trimbox),"bleed":list(p.bleedbox),"text":p.get_text(),"fonts":[f[3] for f in d.get_page_fonts(int(sys.argv[2]))],"chars":[[c["c"],c["origin"][0],c["origin"][1]] for b in p.get_text("rawdict")["blocks"] if b["type"]==0 for l in b["lines"] for s in l["spans"] for c in s["chars"]],"warn":pymupdf.TOOLS.mupdf_warnings()}))', file, String(page)], { env: { ...process.env, PYTHONIOENCODING: 'utf-8' }, maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] }).toString()); }
+  catch (e) { if (!pdfPng.told) { pdfPng.told = true; console.log('  （PyMuPDF がないため、PDF の中の文字は確かめません）', String(e.stderr || e).slice(0, 200)); } return null; }
 }
