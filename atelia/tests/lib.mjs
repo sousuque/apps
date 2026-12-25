@@ -49,8 +49,8 @@ export async function start() {
     '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2',
     // GPU で描くと、同じ絵でも文字の縁などがわずかに変わる。いつも同じ結果になるように CPU で描く（GPU=1 で本物に近い描き方にする）
     ...(process.env.GPU ? [] : ['--disable-accelerated-2d-canvas']),
-    // 見た目を比べるときに書体の読み込みの早さで結果が変わらないよう、Web フォントは読まない
-    '--host-resolver-rules=MAP fonts.googleapis.com 127.0.0.1:9,MAP fonts.gstatic.com 127.0.0.1:9', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    // 見た目を比べるときに書体の読み込みの早さで結果が変わらないよう、Web フォントは読まない（FONTS=1 で読む）
+    ...(process.env.FONTS ? [] : ['--host-resolver-rules=MAP fonts.googleapis.com 127.0.0.1:9,MAP fonts.gstatic.com 127.0.0.1:9']), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   const ws = await new Promise((res, rej) => {
     let s = '';
     proc.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) res(m[0]); });
