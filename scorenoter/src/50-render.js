@@ -20,7 +20,7 @@ function svgGroups(items,fam,outline){
       path:p=>{s+=`<path d="${p.map(c=>c[0]+c.slice(1).map(f3).join(" ")).join("")}"/>`},
       text:o=>{const[,t,x,y,z,a,st]=o;if(outline){s+=`<path d="${textPath(t,st,fam).map(c=>c[0]+c.slice(1).map((v,i)=>f3(i%2?y+v*z:x+(v-textW(t,st,fam)*a)*z)).join(" ")).join("")}"/>`;return}
         s+=`<text x="${f3(x)}" y="${f3(y)}" font-size="${z}"${a?` text-anchor="${a===1?"end":"middle"}"`:""}${/i/.test(st||"")?' font-style="italic"':""}${/b/.test(st||"")?' font-weight="700"':""} xml:space="preserve">${esc(t)}</text>`}});
-    out.push(`<g${g.cls?` class="${g.cls}"`:""}${g.id!=null&&!outline?` data-e="${g.id}"`:""}${g.n!=null&&!outline?` data-n="${g.n}"`:""} transform="translate(${f3(g.x)} ${f3(g.y)})${g.s!==1?` scale(${+g.s.toFixed(5)})`:""}">${s}</g>`)}
+    out.push(`<g${g.cls?` class="${g.cls}"`:""}${g.id!=null&&!outline?` data-e="${g.id}"`:""}${g.n!=null&&!outline?` data-n="${g.n}"`:""}${g.k&&!outline?` data-k="${g.k}"`:""}${g.sl!=null&&!outline?` data-sl="${g.sl}"`:""} transform="translate(${f3(g.x)} ${f3(g.y)})${g.s!==1?` scale(${+g.s.toFixed(5)})`:""}">${s}</g>`)}
   return out.join("");
 }
 const glyphDefs=names=>[...names].map(n=>`<path id="g-${n}" d="${GLYPHS[n][5]}"/>`).join("");

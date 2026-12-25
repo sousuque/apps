@@ -38,7 +38,7 @@ function drumWave(m,sr){
     case 49:w=hp(mix(metal(1.9,[1310,2217,3411,4427,5871,7433],.5,.6),noise(.3,.04),.6),3000);break;case 51:w=mix(hp(metal(1.4,[2960,3787,4973,5921,7213,8819],.4,.25),4500),tone(.5,3150,3150,1,.12),.18);break;default:w=hp(mix(tone(.4,562,562,1,.09),tone(.4,845,845,1,.09),1),500)}
   return norm(w,{36:.95,38:.8,37:.55,39:.6,42:.42,44:.36,46:.42,43:.8,47:.75,50:.72,49:.5,51:.36}[m]||.45)}
 class Player{
-  constructor(){this.cx=null;this.on=false;this.rate=1;this.metro=false;this.count=false;this.bufs=new Map();this.waves={};this.mix=[];this.onEnd=()=>{}}
+  constructor(){this.cx=null;this.on=false;this.rate=1;this.shift=0;/* 練習用の移調（半音）。再生だけに効く */this.metro=false;this.count=false;this.bufs=new Map();this.waves={};this.mix=[];this.onEnd=()=>{}}
   init(){
     if(!this.cx){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw new Error("audio");this.wire(new C({latencyHint:"interactive"}))}
     if(this.cx.state==="suspended")this.cx.resume();return this.cx}
@@ -47,32 +47,36 @@ class Player{
     this.vib=cx.createOscillator();this.vib.frequency.value=5.3;this.vib.start()}
   wave(k){if(!this.waves[k]){const h=SUSTAIN[k][0],im=new Float32Array(h.length+1);h.forEach((v,i)=>im[i+1]=v);this.waves[k]=this.cx.createPeriodicWave(new Float32Array(h.length+1),im)}return this.waves[k]}
   buf(k,m){const r=Math.round(m/4)*4,key=k+r;if(!this.bufs.has(key)){const sr=this.cx.sampleRate,d=PLUCKED[k](440*2**((r-69)/12),sr),b=this.cx.createBuffer(1,d.length,sr);b.copyToChannel(d,0);this.bufs.set(key,b)}return[this.bufs.get(key),2**((m-r)/12)]}
-  voice(k,m,at,dur,v,to){
-    const cx=this.cx,g=cx.createGain();g.connect(to);
+  /* ex = { b: 高さの動き [[秒, 半音], …], x: 鳴らさない音（弦を触れるだけ） } */
+  voice(k,m,at,dur,v,to,ex){
+    const cx=this.cx,g=cx.createGain(),b=ex&&ex.b;g.connect(to);
+    /* 半音の数 → 値、の折れ線。はじめの値を置いてから、あいだをまっすぐ動かす */const glide=(p,fn)=>{p.setValueAtTime(fn(b[0][1]),at);for(const[t,s]of b)p.linearRampToValueAtTime(fn(s),at+Math.max(t,1e-4))};
     if(k==="drum"){const key="drum"+m;if(!this.bufs.has(key)){const d=drumWave(m,cx.sampleRate),b=cx.createBuffer(1,d.length,cx.sampleRate);b.copyToChannel(d,0);this.bufs.set(key,b)}const s=cx.createBufferSource();s.buffer=this.bufs.get(key);g.gain.value=.8*(.12+v*v*.95);s.connect(g);s.start(at);return s}
-    if(PLUCKED[k]){const[b,r]=this.buf(k,m),s=cx.createBufferSource(),ring=["bell","mallet","timp","harp"].includes(k),f=cx.createBiquadFilter();s.buffer=b;s.playbackRate.value=r;f.type="lowpass";f.frequency.value=Math.min(18000,1200+v*v*11000);const a=.42*(.15+v*v*.95);g.gain.setValueAtTime(a,at);let end=at+b.duration/r;if(!ring){g.gain.setValueAtTime(a,at+dur);g.gain.setTargetAtTime(0,at+dur,.07);end=Math.min(end,at+dur+.5)}s.connect(f).connect(g);s.start(at);s.stop(end);return s}
-    const[,atk,rel,cut,vib,amp]=SUSTAIN[k]||SUSTAIN.flute,o=cx.createOscillator(),f=cx.createBiquadFilter(),hz=440*2**((m-69)/12);o.setPeriodicWave(this.wave(SUSTAIN[k]?k:"flute"));o.frequency.value=hz;f.type="lowpass";f.frequency.value=Math.min(16000,hz*cut*(.45+v*.8)+300);
+    if(PLUCKED[k]){const[B,r]=this.buf(k,m),s=cx.createBufferSource(),ring=["bell","mallet","timp","harp"].includes(k),f=cx.createBiquadFilter();s.buffer=B;s.playbackRate.value=r;if(b)glide(s.playbackRate,x=>r*2**(x/12));f.type="lowpass";f.frequency.value=ex&&ex.x?Math.min(900,300+v*900):Math.min(18000,1200+v*v*11000);const a=.42*(.15+v*v*.95);g.gain.setValueAtTime(a,at);let end=at+B.duration/r;if(!ring){g.gain.setValueAtTime(a,at+dur);g.gain.setTargetAtTime(0,at+dur,ex&&ex.x?.012:.07);end=Math.min(end,at+dur+.5)}s.connect(f).connect(g);s.start(at);s.stop(end);return s}
+    const[,atk,rel,cut,vib,amp]=SUSTAIN[k]||SUSTAIN.flute,o=cx.createOscillator(),f=cx.createBiquadFilter(),hz=440*2**((m-69)/12);o.setPeriodicWave(this.wave(SUSTAIN[k]?k:"flute"));o.frequency.value=hz;if(b)glide(o.frequency,x=>hz*2**(x/12));f.type="lowpass";f.frequency.value=Math.min(16000,hz*cut*(.45+v*.8)+300);
     const a=amp*(.18+v*v*.95),up=Math.min(atk,dur*.4);g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(a,at+up);g.gain.setTargetAtTime(a*.82,at+up,.25);g.gain.setTargetAtTime(0,at+dur,rel/3);o.connect(f).connect(g);
     let q=null;if(vib&&dur>.35){q=cx.createGain();q.gain.setValueAtTime(0,at);q.gain.linearRampToValueAtTime(vib,at+Math.min(.6,dur));this.vib.connect(q);q.connect(o.detune);o.onended=()=>{try{this.vib.disconnect(q)}catch(e){}}}
     o.start(at);o.stop(at+dur+rel*2.2);return o}
   click(at,strong,to){const cx=this.cx,o=cx.createOscillator(),g=cx.createGain();o.type="triangle";o.frequency.value=strong?1760:1175;g.gain.setValueAtTime(strong?.5:.32,at);g.gain.exponentialRampToValueAtTime(.001,at+.05);o.connect(g).connect(to);o.start(at);o.stop(at+.06);return o}
   /* 入力した音を短く鳴らす */
   preview(ms,inst,v=.6){try{this.init()}catch(e){return}const at=this.cx.currentTime+.005;for(const m of ms.slice(0,8))this.voice(INST[inst].snd,m,at,.35,v,this.out)}
-  setMix(parts){const solo=parts.some(p=>p.solo);this.mix=parts.map(p=>p.mute||solo&&!p.solo?0:clamp(p.vol,0,1)*1.15);if(this.on)this.gains.forEach((g,i)=>g.gain.setTargetAtTime(this.mix[i]||0,this.cx.currentTime,.02))}
-  /* P = perform() の結果。from・to は展開後の位置。loop なら [a, b) をくり返す */
+  /* パートの音の通り道。左右は、真ん中なら何も通さない（これまでと同じ音になる）。振るときは、合わせた大きさが変わらないようにする */
+  lane(p,gain,to){const cx=this.cx,g=cx.createGain(),v=clamp(+p.pan||0,-1,1);g.gain.value=gain;if(!v||!cx.createStereoPanner){g.connect(to);return g}const s=cx.createStereoPanner(),k=cx.createGain();s.pan.value=v;k.gain.value=Math.SQRT2;g.connect(k).connect(s).connect(to);g.pan=s.pan;return g}
+  setMix(parts){const solo=parts.some(p=>p.solo);this.mix=parts.map(p=>p.mute||solo&&!p.solo?0:clamp(p.vol,0,1)*1.15);if(this.on)this.gains.forEach((g,i)=>{g.gain.setTargetAtTime(this.mix[i]||0,this.cx.currentTime,.02);if(g.pan&&parts[i])g.pan.setTargetAtTime(clamp(+parts[i].pan||0,-1,1),this.cx.currentTime,.02)})}
+  /* P = perform() の結果。from・to は展開後の位置。loop なら [a, b) をくり返す。count は予備拍の小節の数 */
   play(P,S,{from=0,loop=null,count=this.count}={}){
-    this.stop(true);const cx=this.init();this.P=P;this.S=S;this.setMix(S.parts);this.bus=cx.createGain();this.bus.connect(this.out);this.gains=S.parts.map((p,i)=>{const g=cx.createGain();g.gain.value=this.mix[i];g.connect(this.bus);return g});
+    count=+count;this.stop(true);const cx=this.init();this.P=P;this.S=S;this.setMix(S.parts);this.bus=cx.createGain();this.bus.connect(this.out);this.gains=S.parts.map((p,i)=>this.lane(p,this.mix[i],this.bus));
     const a=loop?loop[0]:0,b=loop?loop[1]:P.ticks;if(from<a||from>=b)from=a;this.lp=!!loop;this.A=tickToSec(P,a);this.B=tickToSec(P,b);const s0=tickToSec(P,from);
     this.ev=P.notes.map(n=>({s:tickToSec(P,n.t),n})).filter(e=>e.s<this.B-1e-6);const beats=[];for(const r of P.bars){const c=isCompound(r.ts)&&r.ts.d>=8?WHOLE/r.ts.d*3:WHOLE/r.ts.d;for(let t=0;t<r.cap-1;t+=c)beats.push({s:tickToSec(P,r.t+t),c:t===0&&r.num>0?2:1})}
     this.ev.push(...beats.filter(e=>e.s<this.B-1e-6));this.ev.sort((x,y)=>x.s-y.s);
     let t0=cx.currentTime+.09;this.live=new Set();this.runs=[];
-    if(count){const r=barAt(P,from),c=isCompound(r.ts)&&r.ts.d>=8?WHOLE/r.ts.d*3:WHOLE/r.ts.d,spt=segFind(P.segs,"tick",from).spt/this.rate,n=Math.round(WHOLE*r.ts.n/r.ts.d/c);for(let i=0;i<n;i++)this.live.add(this.click(t0+i*c*spt,!i,this.bus));t0+=n*c*spt}
+    if(count){const r=barAt(P,from),c=isCompound(r.ts)&&r.ts.d>=8?WHOLE/r.ts.d*3:WHOLE/r.ts.d,spt=segFind(P.segs,"tick",from).spt/this.rate,n=Math.round(WHOLE*r.ts.n/r.ts.d/c);for(let i=0;i<n*count;i++)this.live.add(this.click(t0+i*c*spt,i%n===0,this.bus));t0+=n*count*c*spt}
     this.begin(t0,s0);this.on=true;this.pump();this.timer=setInterval(()=>this.pump(),30)}
   begin(t0,s0){this.runs.push({t0,s0});if(this.runs.length>4)this.runs.shift();let i=0;while(i<this.ev.length&&this.ev[i].s<s0-1e-4)i++;this.i=i}
   pump(){
     const cx=this.cx,now=cx.currentTime,lim=now+(document.hidden?1.6:.22);
     for(let guard=0;guard<50;guard++){const r=this.runs[this.runs.length-1];while(this.i<this.ev.length){const e=this.ev[this.i],at=r.t0+(e.s-r.s0)/this.rate;if(at>lim)return this.check(now);this.i++;if(at<now-.05)continue;
-          let x;if(e.c){if(!this.metro)continue;x=this.click(Math.max(at,now),e.c===2,this.bus)}else{const n=e.n,d=(tickToSec(this.P,noteEnd(n))-e.s)/this.rate;x=this.voice(INST[this.S.parts[n.pi].inst].snd,n.m,Math.max(at,now),Math.max(.03,d),n.v,this.gains[n.pi])}
+          let x;if(e.c){if(!this.metro)continue;x=this.click(Math.max(at,now),e.c===2,this.bus)}else{const n=e.n,d=(tickToSec(this.P,noteEnd(n))-e.s)/this.rate;const snd=INST[this.S.parts[n.pi].inst].snd,m=snd==="drum"?n.m:clamp(n.m+this.shift,0,127);x=this.voice(snd,m,Math.max(at,now),Math.max(.03,d),n.v,this.gains[n.pi],voiceEx(this.P,n,e.s,this.rate))}
           this.live.add(x);x.addEventListener("ended",()=>this.live.delete(x))}
       const end=r.t0+(this.B-r.s0)/this.rate;if(!this.lp||this.B-this.A<.05){this.endAt=end;return this.check(now)}if(end>lim)return;this.begin(end,this.A)}}
   check(now){if(!this.lp&&this.i>=this.ev.length&&now>this.endAt+.25){this.stop();this.onEnd()}}
@@ -80,21 +84,23 @@ class Player{
   pos(){if(!this.on)return null;const t=this.cx.currentTime-(this.cx.outputLatency||0);let r=this.runs[0];for(const q of this.runs)if(q.t0<=t)r=q;return clamp(secToTick(this.P,clamp(r.s0+Math.max(0,t-r.t0)*this.rate,this.lp?this.A:0,this.B)),0,this.P.ticks)}
   stop(){if(!this.on)return;this.on=false;clearInterval(this.timer);const b=this.bus,n=this.cx.currentTime;b.gain.setTargetAtTime(0,n,.02);const L=this.live;setTimeout(()=>{L.forEach(x=>{try{x.stop()}catch(e){}});b.disconnect()},150)}
 }
-/* 曲の頭から終わりまでを、待たずに音にする（モノラル）。P = perform() の結果。ミュート・ソロ・音量は再生と同じ。
-   戻り値：波形。大きすぎるときは割れないように下げる */
-async function renderSong(S,P,{sr=48000,tail=1.2,tick=()=>{},signal}={}){
-  const len=Math.ceil((P.secs+tail)*sr),cx=new OfflineAudioContext(1,len,sr),pl=new Player();pl.wire(cx);pl.setMix(S.parts);const bus=S.parts.map((p,i)=>{const g=cx.createGain();g.gain.value=pl.mix[i];g.connect(pl.out);return g});
-  const ev=P.notes.map(n=>({n,s:tickToSec(P,n.t),e:tickToSec(P,noteEnd(n))})).sort((a,b)=>a.s-b.s);let i=0;const put=to=>{for(;i<ev.length&&ev[i].s<to;i++){const{n,s,e}=ev[i];if(pl.mix[n.pi]>0)pl.voice(INST[S.parts[n.pi].inst].snd,n.m,s,Math.max(.03,e-s),n.v,bus[n.pi])}};
+/* 高さの動きなどを、秒で表して voice に渡す形にする */
+function voiceEx(P,n,s,rate=1){return n.b||n.x?{x:n.x,b:n.b&&n.b.map(([t,v])=>[(tickToSec(P,n.t+t)-s)/rate,v])}:undefined}
+/* 曲の頭から終わりまでを、待たずに音にする。P = perform() の結果。ミュート・ソロ・音量・左右は再生と同じ（移調して再生は入れない）。
+   戻り値：波形の並び [左, 右]（mono なら [1 本]）。大きすぎるときは割れないように、左右とも同じだけ下げる */
+async function renderSong(S,P,{sr=48000,tail=1.2,tick=()=>{},signal,mono=false}={}){
+  const ch=mono?1:2,len=Math.ceil((P.secs+tail)*sr),cx=new OfflineAudioContext(ch,len,sr),pl=new Player();pl.wire(cx);pl.setMix(S.parts);const bus=S.parts.map((p,i)=>pl.lane(p,pl.mix[i],pl.out));
+  const ev=P.notes.map(n=>({n,s:tickToSec(P,n.t),e:tickToSec(P,noteEnd(n))})).sort((a,b)=>a.s-b.s);let i=0;const put=to=>{for(;i<ev.length&&ev[i].s<to;i++){const{n,s,e}=ev[i];if(pl.mix[n.pi]>0)pl.voice(INST[S.parts[n.pi].inst].snd,n.m,s,Math.max(.03,e-s),n.v,bus[n.pi],voiceEx(P,n,s))}};
   /* 長い曲でも重くならないように、4 秒ごとに止めて次の音を足す */
   const step=4;if(cx.suspend){put(step*2);for(let t=step;t<len/sr-.05;t+=step)cx.suspend(t).then(()=>{if(signal&&signal.aborted)return;put(t+step*2);tick(t*sr/len);cx.resume()})}else put(Infinity);
-  const buf=await Promise.race([cx.startRendering(),new Promise((_,ng)=>signal&&signal.addEventListener("abort",()=>ng(new Error("stop")),{once:true}))]),d=buf.getChannelData(0);let m=0;for(const v of d)m=Math.max(m,Math.abs(v));if(m>.97)for(let j=0;j<d.length;j++)d[j]*=.97/m;return d;
+  const buf=await Promise.race([cx.startRendering(),new Promise((_,ng)=>signal&&signal.addEventListener("abort",()=>ng(new Error("stop")),{once:true}))]),D=Array.from({length:ch},(_,i)=>buf.getChannelData(i));let m=0;for(const d of D)for(const v of d)m=Math.max(m,Math.abs(v));if(m>.97)for(const d of D)for(let j=0;j<d.length;j++)d[j]*=.97/m;return D;
 }
-/* MP3（モノラル）。変換のライブラリは使うときだけ取りに行き、Worker で動かす */
+/* MP3。D は波形の並び。変換のライブラリは使うときだけ取りに行き、Worker で動かす */
 const LAME={url:"https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/dist/lamejs.iife.js",hash:"sha256-C+IC7BYqowQtXFxOYoitMmz/jOxzEsKJSgqRrS+a7aE="};let lame=null;
-async function encodeMp3(d,sr,kbps,{tick=()=>{},signal}={}){
+async function encodeMp3(D,sr,kbps,{tick=()=>{},signal}={}){
   if(!lame){const r=await fetch(LAME.url,{integrity:LAME.hash});if(!r.ok)throw new Error("lame");lame=await r.text()}
-  const code=lame+`;onmessage=e=>{const{d,sr,k}=e.data,E=new lamejs.Mp3Encoder(1,sr,k),N=1152*40;for(let i=0;i<d.length;i+=N){const n=Math.min(N,d.length-i),o=new Int16Array(n);for(let j=0;j<n;j++)o[j]=Math.max(-32768,Math.min(32767,Math.round(d[i+j]*32767)));const m=E.encodeBuffer(o);if(m.length)postMessage({d:new Uint8Array(m)});postMessage({p:Math.min(1,(i+N)/d.length)})}const m=E.flush();if(m.length)postMessage({d:new Uint8Array(m)});postMessage({end:1})}`,url=URL.createObjectURL(new Blob([code],{type:"text/javascript"})),w=new Worker(url),out=[];
-  try{return await new Promise((ok,ng)=>{signal&&signal.addEventListener("abort",()=>ng(new Error("stop")),{once:true});w.onerror=e=>ng(new Error(e.message));w.onmessage=({data:m})=>{if(m.d)out.push(m.d);else if(m.p)tick(m.p);else ok(new Blob(out,{type:"audio/mpeg"}))};w.postMessage({d,sr,k:kbps})})}finally{w.terminate();URL.revokeObjectURL(url)}}
-/* 波形 → WAV（16 ビット） */
-function wavOf(d,sr=48000){const b=new DataView(new ArrayBuffer(44+d.length*2)),s=(o,t)=>[...t].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));s(0,"RIFF");b.setUint32(4,36+d.length*2,true);s(8,"WAVEfmt ");b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,1,true);b.setUint32(24,sr,true);b.setUint32(28,sr*2,true);b.setUint16(32,2,true);b.setUint16(34,16,true);s(36,"data");b.setUint32(40,d.length*2,true);
-  for(let i=0;i<d.length;i++)b.setInt16(44+i*2,Math.round(clamp(d[i],-1,1)*32767),true);return b.buffer}
+  const code=lame+`;onmessage=e=>{const{D,sr,k}=e.data,L=D[0].length,E=new lamejs.Mp3Encoder(D.length,sr,k),N=1152*40;for(let i=0;i<L;i+=N){const n=Math.min(N,L-i),O=D.map(d=>{const o=new Int16Array(n);for(let j=0;j<n;j++)o[j]=Math.max(-32768,Math.min(32767,Math.round(d[i+j]*32767)));return o}),m=E.encodeBuffer(...O);if(m.length)postMessage({d:new Uint8Array(m)});postMessage({p:Math.min(1,(i+N)/L)})}const m=E.flush();if(m.length)postMessage({d:new Uint8Array(m)});postMessage({end:1})}`,url=URL.createObjectURL(new Blob([code],{type:"text/javascript"})),w=new Worker(url),out=[];
+  try{return await new Promise((ok,ng)=>{signal&&signal.addEventListener("abort",()=>ng(new Error("stop")),{once:true});w.onerror=e=>ng(new Error(e.message));w.onmessage=({data:m})=>{if(m.d)out.push(m.d);else if(m.p)tick(m.p);else ok(new Blob(out,{type:"audio/mpeg"}))};w.postMessage({D,sr,k:kbps})})}finally{w.terminate();URL.revokeObjectURL(url)}}
+/* 波形の並び → WAV（16 ビット） */
+function wavOf(D,sr=48000){const c=D.length,L=D[0].length,size=L*2*c,b=new DataView(new ArrayBuffer(44+size)),s=(o,t)=>[...t].forEach((c,i)=>b.setUint8(o+i,c.charCodeAt(0)));s(0,"RIFF");b.setUint32(4,36+size,true);s(8,"WAVEfmt ");b.setUint32(16,16,true);b.setUint16(20,1,true);b.setUint16(22,c,true);b.setUint32(24,sr,true);b.setUint32(28,sr*2*c,true);b.setUint16(32,2*c,true);b.setUint16(34,16,true);s(36,"data");b.setUint32(40,size,true);
+  for(let k=0;k<c;k++){const d=D[k];for(let i=0;i<L;i++)b.setInt16(44+(i*c+k)*2,Math.round(clamp(d[i],-1,1)*32767),true)}return b.buffer}

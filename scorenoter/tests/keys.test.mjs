@@ -22,13 +22,20 @@ test('日本語配列でも記号のキーが使える', () => {
 });
 test('同じキーに 2 つの操作がない。すべての操作に動きがある', () => {
   const src = fs.readFileSync(new URL('../src/90-main.js', import.meta.url), 'utf8'), acts = src.slice(src.indexOf('function makeActs'), src.indexOf('function runCmd'));
-  const known = c => /^(art|dyn|na):/.test(c) || /^(dur|tu|up|dn)\d+$/.test(c) || c.startsWith('mode') || new RegExp(`[{,\\s]${c}[:,}]`).test(acts);
+  const known = c => /^(art|dyn|na):/.test(c) || /^(dur|tu|up|dn)\d+$/.test(c) || c.startsWith('mode') || /^trem\d$/.test(c) || new RegExp(`[{,\\s]${c}[:,}]`).test(acts);
   for (const s in M.KEYMAPS) { const seen = {}; for (const c in M.KEYMAPS[s]) { assert.ok(known(c), s + ' ' + c); for (const k of M.keyList(s, c)) { if (!(s === 'sibelius' && c === 'brkLine')) assert.ok(!seen[k], `${s} ${k}: ${seen[k]} と ${c}`); seen[k] = c; } } }
   for (const m in M.KEYMODES) for (const c of M.KEYMODES[m]) assert.ok(known(c), c);
+  /* 「まだ使えません」のキーは残っていない */ assert.ok(!Object.values(M.KEYMAPS).some(m => Object.keys(m).some(c => c.startsWith('na:'))) && !Object.values(M.KEYMODES).flat().some(c => c.startsWith('na:')));
 });
 test('一覧の書き方', () => {
   assert.equal(M.keyFor('flat', 'art:stacc'), 'Ctrl+3 → 1'); assert.equal(M.keyFor('sibelius', 'dur4'), 'テンキー 4'); assert.equal(M.keyFor('flat', 'semiUp'), 'Shift+PageUp'); assert.equal(M.keyFor('flat', 'octUp'), 'Ctrl+↑'); assert.equal(M.keyFor('flat', 'clef'), ''); assert.equal(M.keyFor('flat', 'tie'), ',（カンマ）');
-  const rows = s => Object.fromEntries(M.keyRows(s).flatMap(([, L]) => L)); assert.equal(rows('flat')['音価（全・2 分・4 分・8 分・16 分・32 分）'], '1〜6'); assert.equal(rows('sibelius')['音価（全・2 分・4 分・8 分・16 分・32 分）'], 'テンキー 6・5・4・3・2・1'); assert.ok(!('声部 1・2' in rows('flat'))); assert.equal(rows('sibelius')['声部 1・2'], 'Alt+1・2');
+  const rows = s => Object.fromEntries(M.keyRows(s).flatMap(([, L]) => L)); assert.equal(rows('flat')['音価（全・2 分・4 分・8 分・16 分・32 分）'], '1〜6'); assert.equal(rows('sibelius')['音価（全・2 分・4 分・8 分・16 分・32 分）'], 'テンキー 6・5・4・3・2・1'); assert.ok(!('声部 1〜4' in rows('flat'))); assert.equal(rows('sibelius')['声部 1〜4'], 'Alt+1〜4'); assert.equal(rows('flat')['グリッサンド'], 'Ctrl+4 → 7'); assert.equal(rows('sibelius')['64 分音符'], 'F8 → テンキー 4'); assert.equal(rows('flat')['64 分音符'], '7');
+});
+test('第 7 回のキー：公式の一覧と同じ', () => {
+  for (const [a, c] of [[['7', 'Digit7'], 'dur64'], [['K', 'KeyK', 'cs'], 'rn'], [['b', 'KeyB', 'c'], 'fb'], [['R', 'KeyR', 's'], 'record']]) assert.equal(flat(...a), c); assert.deepEqual([5, 6, 7].map(n => M.keyCmd(ev(String(n), 'Digit' + n), 'flat', 'modeOrn')), ['art:iturn', 'trem', 'gliss']);
+  for (const [a, c] of [[['3', 'Digit3', 'a'], 'voice2'], [['4', 'Digit4', 'a'], 'voice3'], [['@', 'Digit2', 'cs'], 'crossDown'], [['#', 'Digit3', 'cs'], 'crossUp'], [['F', 'KeyF', 'cs'], 'record'], [['O', 'KeyO', 'cs'], 'recordSet'], [['P', 'KeyP', 'cs'], 'resetPos'], [['H', 'KeyH', 'csa'], 'hideEmpty'], [['F9', 'F9'], 'modeTrem'], [['F7', 'F7'], 'modeNote']]) assert.equal(sib(...a), c, a.join(' '));
+  const pad = (k, code, m) => M.keyCmd(ev(k, code), 'sibelius', m); assert.equal(pad('4', 'Numpad4', 'modeMore'), 'dur64'); assert.equal(pad('3', 'Numpad3', 'modeTrem'), 'trem3'); assert.equal(pad('Enter', 'NumpadEnter', 'modeTrem'), 'tremPair'); assert.equal(pad('9', 'Numpad9', 'modeTrem'), null); assert.equal(pad('3', 'Digit3', 'modeTrem'), 'up3');
+  /* TAB だけの段 */ const tab = (s, ...a) => M.keyCmd(ev(...a), s, 'modeNote', true); assert.equal(tab('flat', '7', 'Digit7'), 'fret:7'); assert.equal(tab('flat', '0', 'Numpad0'), 'fret:0'); assert.equal(tab('flat', '#', 'Digit3', 's'), 'dur4'); assert.equal(tab('flat', 'ArrowUp', 'ArrowUp'), 'strUp'); assert.equal(tab('flat', 'ArrowDown', 'ArrowDown', 'c'), 'moveStrDown'); assert.equal(tab('sibelius', '7', 'Digit7'), 'fret:7'); assert.equal(tab('sibelius', '4', 'Numpad4'), 'dur4'); assert.equal(tab('flat', 'c', 'KeyC'), 'note:C');
 });
 test('音程を足す・練習番号', () => {
   const S = M.newScore({ insts: ['piano'], key: 1, bars: 6 }), [a, b] = M.writeNotes(S, 0, 0, 0, 0, 'd4/4 e4+g4/4'), bar = () => show(M, S).split(' | ')[0];

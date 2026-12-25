@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { load, show, assertFull } from './load.mjs';
 
-const M = load(['20-model.js', '30-perform.js', '35-song.js'], 'newScore,writeNotes,attrs,evTicks,makeTuplet,demoScore,perform,PPQ,INST,buildIndex,addSpan,addPart,checkScore,insertMeasures,deleteMeasures,setTimeSig,setAlter,setLyric,midiOf,nearSig,scoreToSong,songToScore,songTempo,mergeSong,alignBars,clone');
+const M = load(['20-model.js', '30-perform.js', '35-song.js'], 'newScore,writeNotes,attrs,evTicks,makeTuplet,demoScore,perform,PPQ,INST,buildIndex,addSpan,addPart,checkScore,insertMeasures,deleteMeasures,setTimeSig,setAlter,setLyric,midiOf,nearSig,scoreToSong,songToScore,songTempo,mergeSong,alignBars,clone,setTempoAt');
 const J = x => JSON.parse(JSON.stringify(x)), near = (a, b, e = 1) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
 /* "60:0:1 …"（高さ:拍:長さ）から、曲の音符を作る */
 const song = (parts, o = {}) => ({ v: 1, name: '曲', bpm: 120, sig: [4, 4], key: 0, len: 1920 * 4, info: {}, parts: parts.map((p, i) => { const [prog, txt, name = 'P' + i] = p; return { id: 't' + i, name, prog, vol: .8, notes: txt.trim().split(/\s+/).filter(Boolean).map(x => { const [m, t, d] = x.split(':').map(Number); return ['', t * 480, d * 480 - 10, m, 90]; }) }; }), ...o });
-const linked = s => { const S = M.songToScore(s); S.link = { key: 'k', app: 'melodix', doc: 'd', docName: s.name, k: S.measures[0].key, base: s }; return M.checkScore(J(S)); };
+const linked = s => { const S = M.songToScore(s); S.link = { key: 'k', app: 'melodix', doc: 'd', docName: s.name, k: S.measures[0].key, tp: 1, base: s }; return M.checkScore(J(S)); };
 const E = (S, bar, i, pi = 0, si = 0) => S.measures[bar].st[S.parts[pi].id][si].v[0][i];
 const LINE = '72:0:1 74:1:1 76:2:1 77:3:1 79:4:2 76:6:2 74:8:1 72:9:1 71:10:1 74:11:1 72:12:4';
 
@@ -32,7 +32,7 @@ test('Melodix にない拍子は、小節の長さが合うものにする', () 
 });
 test('曲 → 楽譜：音符・調・テンポ・小節の数', () => {
   const S = M.songToScore(song([[73, LINE, '旋律'], [4, '60:0:4 64:0:4 48:0:4 60:4:4', '伴奏']], { key: -1, bpm: 92.4, len: 1920 * 5 })); assertFull(M, S);
-  assert.equal(S.parts.map(p => p.name + '/' + p.inst + '/' + p.src).join(), '旋律/flute/t0,伴奏/epiano/t1'); assert.equal(S.measures.length, 5); assert.equal(S.measures[0].key, -1); assert.equal(S.measures[0].tempo.bpm, 92); assert.equal(S.measures.map(m => m.src).join(), '0,1,2,3,4');
+  assert.equal(S.parts.map(p => p.name + '/' + p.inst + '/' + p.src).join(), '旋律/flute/t0,伴奏/epiano/t1'); assert.equal(S.measures.length, 5); assert.equal(S.measures[0].key, -1); assert.equal(S.measures[0].tempo.bpm, 92.4); assert.equal(S.measures.map(m => m.src).join(), '0,1,2,3,4');
   assert.equal(show(M, S, 0), 'c5/4 d5/4 e5/4 f5/4 | g5/2 e5/2 | d5/4 c5/4 b4/4 d5/4 | c5/1 | R'); assert.equal(show(M, S, 1, 0).split(' | ')[0], 'c4+e4/1'); assert.equal(show(M, S, 1, 1).split(' | ')[0], 'c3/1');
   assert.equal(M.songToScore(song([[80, '40:0:4 43:4:4']])).measures[0].st.p1[0].clef, 'F'); assert.equal(M.songToScore(song([[48, '36:0:4 72:0:4']])).parts[0].inst, 'organ');
 });
@@ -96,9 +96,22 @@ test('曲 → 楽譜：途中の拍子とテンポ、だんだん変わる所は
   /* 演奏の長さが、曲と同じになる */ const P = M.perform(S), sec = 4 * .5 + 4 * 60 / 90 + 6 * 60 * Math.LN2 / 60 + 3; near(P.secs, sec, .06);
   /* 端が合う休符にも付く。付点のテンポ */ const T = M.songToScore(song([[73, '72:12:3']], { info: { map: 1 }, sigs: [{ bar: 1, sig: [6, 8] }], tempos: [{ t: 1920, bpm: 90 }, { t: 1920 + 1440 * 2, bpm: 180, ramp: true }], len: 1920 + 1440 * 4 })); assert.equal(sigs(T), '4/4 6/8 6/8 6/8 6/8'); assert.equal(JSON.stringify([T.measures[1].tempo.bpm, T.measures[1].tempo.dots]), '[60,1]'); assert.equal(lines(T), 'accel 4-10 2'); assertFull(M, T);
 });
-test('曲 → 楽譜：小節の途中のテンポは、近い小節の頭に置いて数を返す', () => {
-  const s = song([[73, LINE]], { info: { map: 1 }, tempos: [{ t: 1920 + 480, bpm: 80 }, { t: 1920 * 3 - 240, bpm: 100 }, { t: 1920 * 3 + 1, bpm: 140 }] }), S = M.songToScore(s); assert.equal(bpms(S), '120 80 - 140'); assert.equal(M.songTempo(s, M.attrs(S)).off, 2);
+/* 小節の途中のテンポ：小節:位置（4 分音符 = 480）=速さ */ const mids = S => S.measures.flatMap((m, i) => (m.tps || []).map(x => `${i}:${Math.round(x.t / 7)}=${+(x.bpm * (x.dots ? 1.5 : 1)).toFixed(2)}`)).join(' ');
+test('曲 → 楽譜 → 曲：小節の途中のテンポと小数のテンポは、位置も値も変わらない', () => {
+  const s = song([[73, LINE]], { bpm: 92.37, info: { map: 1 }, tempos: [{ t: 1920 + 480, bpm: 80.25 }, { t: 1920 * 3 - 250, bpm: 100 }, { t: 1920 * 3 + 1, bpm: 140 }] }), S = M.checkScore(J(M.songToScore(s))); assert.equal(bpms(S), '92.37 - - 140'); assert.equal(mids(S), '1:480=80.25 2:1670=100');
+  const o = M.scoreToSong(S, { tempo: 'map' }); assert.equal(o.bpm, 92.37); assert.deepEqual(J(o.tempos), [{ t: 2400, bpm: 80.25 }, { t: 5510, bpm: 100 }, { t: 5760, bpm: 140 }]);
+  /* 6/8 では付点 4 分音符で書く。戻すと元の値 */ const C = song([[73, LINE]], { bpm: 100.01, sig: [6, 8], info: { map: 1 }, tempos: [{ t: 1000, bpm: 77.77 }] }), Q = M.scoreToSong(M.songToScore(C), { tempo: 'map' }); assert.equal(Q.bpm, 100.01); assert.deepEqual(J(Q.tempos), [{ t: 1000, bpm: 77.77 }]);
   /* 前の版の形（途中のものがない）は、今までどおり */ assert.equal(bpms(M.songToScore(song([[73, LINE]]))), '120 - - -');
+});
+test('途中のテンポ：Melodix で動かしたものは動き、楽譜で直したものは残る', () => {
+  const s = song([[73, LINE]], { bpm: 100.5, info: { map: 1 }, tempos: [{ t: 1920 + 480, bpm: 80.25 }, { t: 1920 * 2 + 720, bpm: 95 }] }), S = linked(s); assert.equal(mids(S), '1:480=80.25 2:720=95'); M.setTempoAt(S, 2, 720 * 7, { bpm: 60.5, d: 4, dots: 0, txt: 'Lento' }); const st = JSON.stringify(S.measures.map(m => m.st));
+  const n = J(s); n.bpm = 101.25; n.tempos[0].t += 240; n.tempos[1].bpm = 90; const r = M.mergeSong(S, n); assert.equal(S.measures[0].tempo.bpm, 101.25); assert.equal(mids(S), '1:720=80.25 2:720=60.5'); assert.equal(S.measures[2].tps[0].txt, 'Lento'); assert.ok(r.set.includes('途中のテンポ') && r.kept.includes('途中のテンポ')); assert.equal(JSON.stringify(S.measures.map(m => m.st)), st);
+  /* 拍子が変わっても、同じ位置に残る */ const T = linked(s); M.setTempoAt(T, 3, 480 * 7, { bpm: 50, d: 4, dots: 0, txt: '' }); const m = J(s); m.sigs = [{ bar: 1, sig: [3, 4] }]; const q = M.mergeSong(T, m); assert.ok(q); assertFull(M, T); const at = M.attrs(T); assert.equal(T.measures.flatMap((x, i) => (x.tps || []).map(z => Math.round((at[i].abs + z.t) / 7) + '=' + z.bpm)).concat(T.measures.flatMap((x, i) => i && x.tempo ? [Math.round(at[i].abs / 7) + '=' + x.tempo.bpm] : [])).sort().join(' '), '2400=80.25 4560=95 6240=50');
+});
+test('途中のテンポを小節の頭に動かしていたころの楽譜は、直して戻すと正しい位置と小数になる。ここで直した印は残る', () => {
+  const s = song([[73, LINE]], { bpm: 92.4, info: { map: 1 }, tempos: [{ t: 1920 + 480, bpm: 80.25 }, { t: 1920 * 3 - 240, bpm: 99.6 }] }), S = M.songToScore(s, { old: true }); assert.equal(bpms(S), '92 80 - 100'); S.link = { key: 'k', app: 'melodix', doc: 'd', docName: 'x', k: S.measures[0].key, base: s }; const T = M.checkScore(J(S)); T.measures[3].tempo.bpm = 66;
+  const n = J(s); n.parts[0].notes[0][3] = 60; const r = M.mergeSong(S, n); assert.equal(r.ch, 1); assert.equal(bpms(S), '92.4 - - -'); assert.equal(mids(S), '1:480=80.25 2:1680=99.6'); assert.equal(S.link.tp, 1); assert.deepEqual(J(r.kept), []);
+  M.mergeSong(T, J(n)); assert.equal(bpms(T), '92.4 - - 66'); assert.equal(mids(T).split(' ')[0], '1:480=80.25'); const again = JSON.stringify(T.measures); M.mergeSong(T, J(n)); assert.equal(JSON.stringify(T.measures), again);
 });
 test('楽譜 → 曲 → 楽譜で、途中のテンポ・拍子・rit. が戻る', () => {
   const S = M.newScore({ insts: ['flute'], bars: 6, bpm: 120 }), ids = M.writeNotes(S, 0, 0, 0, 0, 'c5/4 c5/4 c5/4 c5/4 | c5/4 c5/4 c5/4 c5/4 | c5/1 | c5/1'); M.addSpan(S, 'rit', ids.slice(4, 8)); S.measures[2].tempo = { bpm: 90, d: 4, dots: 0, txt: '' }; M.setTimeSig(S, 4, { n: 3, d: 4 });
@@ -137,8 +150,8 @@ test('前の版の Melodix から届いた曲には、途中のものを急に�
 test('でたらめに変えた曲を反映しても、壊れず、送り直した楽譜と同じになる', () => {
   /* SEED と FUZZ で、乱数と回数を変えられる */ let seed = +process.env.SEED || 7; const N = +process.env.FUZZ || 120, rnd = n => { seed = (seed * 1664525 + 1013904223) >>> 0; return Math.floor(seed / 4294967296 * n); }, SIG = [[4, 4], [3, 4], [2, 4], [6, 8], [5, 4]], beats = q => q[0] / q[1] * 1920;
   /* 曲を、小節の並び [{ sig, bpm, ramp, notes }] から作る */
-  const bar = sig => ({ sig, bpm: rnd(4) ? 0 : 60 + rnd(12) * 10, ramp: !rnd(3), notes: Array.from({ length: rnd(5) }, () => [rnd(beats(sig) / 240) * 240, 200 + rnd(4) * 200, 60 + rnd(20)]) }), make = L => { const o = { v: 1, name: 'x', bpm: 100, sig: L[0].sig, key: 0, info: { map: 1 }, parts: [{ id: 'a', name: 'a', prog: 73, vol: .8, notes: [] }], sigs: [], tempos: [] }; let t = 0, s = L[0].sig; L.forEach((b, i) => { if (i && b.bpm) o.tempos.push({ t, bpm: b.bpm, ...(b.ramp ? { ramp: true } : {}) }); if (b.sig !== s) { s = b.sig; o.sigs.push({ bar: i, sig: s }); } for (const [x, d, p] of b.notes) o.parts[0].notes.push(['', t + x, d, p, 90]); t += beats(b.sig); }); o.len = t; o.parts[0].notes.push(['', 0, 200, 72, 90]); if (!o.sigs.length) delete o.sigs; if (!o.tempos.length) delete o.tempos; return o; };
-  /* 同じ長さの音の書き方（付点かタイか）は見ずに、鳴る音で比べる。音の終わりは小節の区切りに合わせて寄せるので、区切りを組み直したとき（re）は始まりと高さだけを見る */ const face = (S, re) => JSON.stringify([sigs(S), bpms(S), lines(S).split(', ').sort(), M.perform(S).notes.map(n => [n.t, re ? 0 : Math.round(n.dur), n.m]).sort((a, b) => a[0] - b[0] || a[2] - b[2]), S.measures.map(m => m.src)]); let relaid = 0, none = 0;
+  const bar = sig => ({ sig, bpm: rnd(4) ? 0 : 60 + rnd(12) * 10 + rnd(4) / 4, ramp: !rnd(3), mid: rnd(4) ? null : { at: (1 + rnd(beats(sig) / 60 - 1)) * 60, bpm: 60 + rnd(6000) / 100, ramp: !rnd(4) }, notes: Array.from({ length: rnd(5) }, () => [rnd(beats(sig) / 240) * 240, 200 + rnd(4) * 200, 60 + rnd(20)]) }), make = L => { const o = { v: 1, name: 'x', bpm: 100, sig: L[0].sig, key: 0, info: { map: 1 }, parts: [{ id: 'a', name: 'a', prog: 73, vol: .8, notes: [] }], sigs: [], tempos: [] }; let t = 0, s = L[0].sig; L.forEach((b, i) => { if (i && b.bpm) o.tempos.push({ t, bpm: b.bpm, ...(b.ramp ? { ramp: true } : {}) }); if (b.mid && b.mid.at < beats(b.sig)) o.tempos.push({ t: t + b.mid.at, bpm: b.mid.bpm, ...(b.mid.ramp ? { ramp: true } : {}) }); if (b.sig !== s) { s = b.sig; o.sigs.push({ bar: i, sig: s }); } for (const [x, d, p] of b.notes) o.parts[0].notes.push(['', t + x, d, p, 90]); t += beats(b.sig); }); o.len = t; o.parts[0].notes.push(['', 0, 200, 72, 90]); if (!o.sigs.length) delete o.sigs; if (!o.tempos.length) delete o.tempos; return o; };
+  /* 同じ長さの音の書き方（付点かタイか）は見ずに、鳴る音で比べる。音の終わりは小節の区切りに合わせて寄せるので、区切りを組み直したとき（re）は始まりと高さだけを見る */ const face = (S, re) => JSON.stringify([sigs(S), bpms(S), mids(S), lines(S).split(', ').sort(), M.perform(S).notes.map(n => [n.t, re ? 0 : Math.round(n.dur), n.m]).sort((a, b) => a[0] - b[0] || a[2] - b[2]), S.measures.map(m => m.src)]); let relaid = 0, none = 0;
   for (let k = 0; k < N; k++) {
     const L = []; for (let i = 0, s = SIG[rnd(5)], n = 2 + rnd(7); i < n; i++) { if (!rnd(4)) s = SIG[rnd(5)]; L.push(bar(s)); } const a = make(L), S = linked(a);
     const U = [...L]; for (let j = 1 + rnd(3); j--;) { const i = rnd(U.length), op = rnd(6); if (op === 0) U.splice(i, 0, bar(U[i].sig)); else if (op === 1 && U.length > 1) U.splice(i, 1); else if (op === 2) U[i] = { ...U[i], notes: bar(U[i].sig).notes }; else if (op === 3) U[i] = { ...U[i], bpm: 60 + rnd(12) * 10, ramp: !rnd(2) }; else if (op === 4) { const s = SIG[rnd(5)]; for (let q = i; q < U.length; q++) U[q] = { ...U[q], sig: s, notes: U[q].notes.filter(x => x[0] < beats(s)) }; } else U[i] = { ...U[i], bpm: 0 }; }

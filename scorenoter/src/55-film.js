@@ -102,7 +102,7 @@ function filmFrame(cx,R,t,page){
 const filmFonts=async R=>{if(document.fonts)await Promise.all([document.fonts.ready,...R.lines.length?[document.fonts.load(`500 ${R.text.size}px "Zen Kaku Gothic New"`,R.lines.map(l=>l.s).join(""))]:[]]).catch(()=>{})};
 const sha=async b=>[...new Uint8Array(await crypto.subtle.digest("SHA-1",b))].slice(0,10).map(v=>v.toString(16).padStart(2,"0")).join("");
 /* 演奏の音を決めるもの。書き出した音は同じ楽譜でもわずかに変わるので、同じ音かどうかはこれで見分ける */
-const songSeed=(S,R)=>{const solo=S.parts.some(p=>p.solo);return JSON.stringify([1,R.P.notes.map(n=>[Math.round(tickToSec(R.P,n.t)*1000),Math.round(tickToSec(R.P,noteEnd(n))*1000),n.m,+n.v.toFixed(3),n.pi]),S.parts.map(p=>[INST[p.inst].snd,p.mute||solo&&!p.solo?0:p.vol]),R.music])};
+const songSeed=(S,R)=>{const solo=S.parts.some(p=>p.solo);return JSON.stringify([1,R.P.notes.map(n=>[Math.round(tickToSec(R.P,n.t)*1000),Math.round(tickToSec(R.P,noteEnd(n))*1000),n.m,+n.v.toFixed(3),n.pi]),S.parts.map(p=>[INST[p.inst].snd,p.mute||solo&&!p.solo?0:p.vol]),R.music,...(S.parts.some(p=>p.pan)||R.P.notes.some(n=>n.b||n.x)?[S.parts.map(p=>p.pan||0),R.P.notes.map(n=>[n.x||0,n.b||0])]:[])])};
 /* Moxion に渡す { scene, files }。画像は中身、音は songSeed から作った名前（pic）で見分ける */
 async function filmScene(S,opts,name,job){
   const R=filmPlan(S,opts);R.fam=S.layout.font;if(R.dur>FILM.max)throw Object.assign(new Error("long"),{userMsg:"Moxion のコンポジションは 10 分までです。楽譜を短くしてください"});
@@ -119,11 +119,11 @@ async function filmVideo(S,opts,name,job){
   const R=filmPlan(S,opts);R.fam=S.layout.font;await filmFonts(R);const{w,h}=R,clear=!!R.look.clear,sr=48000,V={width:w,height:h,bitrate:Math.round(w*h*FILM_FPS*.1)};
   let mp4=!clear,vc=null;if(clear){if(await MB.canEncodeVideo("vp9",{...V,alpha:"keep"}).catch(()=>false))vc="vp9";else throw no("このブラウザでは透過の動画を作れません。色は「白地に黒」か「黒地に白」にしてください")}
   else{vc=await MB.getFirstEncodableVideoCodec(["avc","hevc","av1"],V).catch(()=>null);if(!vc){mp4=false;vc=await MB.getFirstEncodableVideoCodec(["vp9","vp8"],V).catch(()=>null)}}if(!vc)throw no("このブラウザでは動画を作れません");
-  const ac=R.o.sound?await MB.getFirstEncodableAudioCodec(mp4?["aac","opus"]:["opus"],{numberOfChannels:1,sampleRate:sr,bitrate:128000}).catch(()=>null):null,pcm=ac?await renderSong(S,R.P,{sr,tail:FILM.tail/1000,signal:job.signal,tick:p=>job.tick(.2*p)}):null;
+  const ac=R.o.sound?await MB.getFirstEncodableAudioCodec(mp4?["aac","opus"]:["opus"],{numberOfChannels:2,sampleRate:sr,bitrate:160000}).catch(()=>null):null,pcm=ac?await renderSong(S,R.P,{sr,tail:FILM.tail/1000,signal:job.signal,tick:p=>job.tick(.2*p)}):null;
   const cv=new OffscreenCanvas(w,h),cx=cv.getContext("2d",{alpha:clear}),out=new MB.Output({format:mp4?new MB.Mp4OutputFormat({fastStart:"in-memory"}):new MB.WebMOutputFormat(),target:new MB.BufferTarget()}),n=Math.max(1,Math.round(R.dur/1000*FILM_FPS));let at=0,last=[-1,null];
   const page=i=>last[0]===i?last[1]:(last=[i,filmPage(R,i)])[1];
-  try{const vs=new MB.CanvasSource(cv,{codec:vc,bitrate:V.bitrate,keyFrameInterval:2,latencyMode:"quality",alpha:clear?"keep":"discard"}),as=pcm&&new MB.AudioBufferSource({codec:ac,bitrate:128000});out.addVideoTrack(vs,{frameRate:FILM_FPS});if(as)out.addAudioTrack(as);await out.start();
-    const push=async to=>{while(as&&at<pcm.length&&at/sr<to){const len=Math.min(sr,pcm.length-at),b=new AudioBuffer({numberOfChannels:1,length:len,sampleRate:sr});b.copyToChannel(pcm.subarray(at,at+len),0);at+=len;await as.add(b)}};
+  try{const vs=new MB.CanvasSource(cv,{codec:vc,bitrate:V.bitrate,keyFrameInterval:2,latencyMode:"quality",alpha:clear?"keep":"discard"}),as=pcm&&new MB.AudioBufferSource({codec:ac,bitrate:160000});out.addVideoTrack(vs,{frameRate:FILM_FPS});if(as)out.addAudioTrack(as);await out.start();
+    const push=async to=>{while(as&&at<pcm[0].length&&at/sr<to){const len=Math.min(sr,pcm[0].length-at),b=new AudioBuffer({numberOfChannels:pcm.length,length:len,sampleRate:sr});pcm.forEach((d,k)=>b.copyToChannel(d.subarray(at,at+len),k));at+=len;await as.add(b)}};
     for(let i=0;i<n;i++){if(job.signal.aborted)throw new Error("stop");filmFrame(cx,R,i/FILM_FPS*1000,page);await vs.add(i/FILM_FPS,1/FILM_FPS);await push(i/FILM_FPS+1.5);if(i%4===3){job.tick((pcm?.2:0)+(pcm?.8:1)*i/n);await new Promise(r=>setTimeout(r,0))}}
     await push(Infinity);await out.finalize();return{blob:new Blob([out.target.buffer],{type:mp4?"video/mp4":"video/webm"}),name:name+(mp4?".mp4":".webm"),music:R.music}}catch(e){try{await out.cancel()}catch(x){}throw e}
 }

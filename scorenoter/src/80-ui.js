@@ -72,12 +72,13 @@ function calc(s){s=s.replace(/[０-９．＋－＊／（）]/g,c=>String.fromCha
   const num=()=>{if(s[i]==="("){i++;const v=sum();if(s[i++]!==")")throw 0;return v}if(s[i]==="-"){i++;return-num()}const m=/^\d*\.?\d+|^\d+\.?/.exec(s.slice(i));if(!m)throw 0;i+=m[0].length;return+m[0]},mul=()=>{let v=num();while(s[i]==="*"||s[i]==="/"){const o=s[i++],w=num();v=o==="*"?v*w:v/w}return v},sum=()=>{let v=mul();while(s[i]==="+"||s[i]==="-"){const o=s[i++],w=mul();v=o==="+"?v+w:v-w}return v};
   try{const v=sum();return i===s.length&&isFinite(v)?v:null}catch(e){return null}}
 /* 数値の欄：項目名を左右にドラッグ、↑↓、四則計算。離したときに 1 回だけ fn を呼ぶ */
-function nf(label,val,{min=-1e6,max=1e6,step=1,unit,ph,fn}){
+/* step は丸める細かさ、inc は 1 回に動く幅 */
+function nf(label,val,{min=-1e6,max=1e6,step=1,inc=step,unit,ph,fn}){
   let cur=val==null?null:+val;const i=el("input",{value:cur==null?"":cur,placeholder:ph||null,"aria-label":label,inputmode:"decimal"}),l=el("label",null,label),box=el("div",{class:"nf"},l,i,unit?el("span",{class:"u"},unit):null);
   const rnd=v=>clamp(Math.round(v/step)*step,min,max),show=v=>i.value=+v.toFixed(3),set=v=>{v=rnd(v);show(v);if(v!==cur){cur=v;fn(+v.toFixed(3))}};
   i.addEventListener("focus",()=>i.select());i.addEventListener("change",()=>{const v=calc(i.value);if(v!=null)set(v);else i.value=cur==null?"":cur});
-  i.addEventListener("keydown",e=>{if(e.key==="Enter")i.blur();if(e.key==="ArrowUp"||e.key==="ArrowDown"){e.preventDefault();e.stopPropagation();set((calc(i.value)??cur??0)+(e.key==="ArrowUp"?1:-1)*step*(e.shiftKey?10:1))}});
-  l.addEventListener("pointerdown",e=>{e.preventDefault();l.setPointerCapture(e.pointerId);const x0=e.clientX,v0=cur||0;let v=v0,mv=false;const m=ev=>{const d=ev.clientX-x0;if(Math.abs(d)>2)mv=true;if(mv){v=rnd(v0+Math.round(d/3)*step*(ev.shiftKey?10:1));show(v)}},up=()=>{l.removeEventListener("pointermove",m);l.removeEventListener("pointerup",up);l.removeEventListener("pointercancel",up);mv?set(v):i.focus()};l.addEventListener("pointermove",m);l.addEventListener("pointerup",up);l.addEventListener("pointercancel",up)});return box}
+  i.addEventListener("keydown",e=>{if(e.key==="Enter")i.blur();if(e.key==="ArrowUp"||e.key==="ArrowDown"){e.preventDefault();e.stopPropagation();set((calc(i.value)??cur??0)+(e.key==="ArrowUp"?1:-1)*inc*(e.shiftKey?10:1))}});
+  l.addEventListener("pointerdown",e=>{e.preventDefault();l.setPointerCapture(e.pointerId);const x0=e.clientX,v0=cur||0;let v=v0,mv=false;const m=ev=>{const d=ev.clientX-x0;if(Math.abs(d)>2)mv=true;if(mv){v=rnd(v0+Math.round(d/3)*inc*(ev.shiftKey?10:1));show(v)}},up=()=>{l.removeEventListener("pointermove",m);l.removeEventListener("pointerup",up);l.removeEventListener("pointercancel",up);mv?set(v):i.focus()};l.addEventListener("pointermove",m);l.addEventListener("pointerup",up);l.addEventListener("pointercancel",up)});return box}
 /* スライダー：初期値から今の値までに色。fn(値, 離したか) */
 function slider(label,val,{min=0,max=100,step=1,def=0,fmt=v=>String(v),title,fn}){
   const r=el("input",{type:"range",min,max,step,value:val,"aria-label":label}),n=el("input",{class:"num","aria-label":label+"の値",inputmode:"decimal"}),l=el("label",{title:title||"ダブルクリックで初期値に戻す"},label),box=el("div",{class:"sl"},l,r,n),p=x=>(x-min)/(max-min)*100;
