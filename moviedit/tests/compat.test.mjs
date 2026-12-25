@@ -65,6 +65,16 @@ export const build4 = async () => {
   return CUR;
 };
 const TS4 = [.2, .9, 1.5, 2.3, 2.6, 3, 3.6, 4.4, 4.9, 6.5];
+// よそで作った WebM（時刻をミリ秒に丸めてある）を使った作品。印（webmFrames）のない作品は、1 つ前のコマが出るところも今までどおり
+export const build5 = async () => {
+  await T.fresh(); S.project.name = '互換 5';
+  const make = async (name, f, n, hue) => { const out = new MB.Output({ format: new MB.WebMOutputFormat(), target: new MB.BufferTarget() }), c = new OffscreenCanvas(320, 180), x = c.getContext('2d'), s = new MB.CanvasSource(c, { codec: 'vp8', bitrate: 1e6, keyFrameInterval: .5 }); out.addVideoTrack(s); await out.start(); for (let i = 0; i < n; i++) { x.fillStyle = `hsl(${hue + i * 47} 70% 50%)`; x.fillRect(0, 0, 320, 180); x.fillStyle = '#fff'; x.fillRect(i * 13 % 300, 60, 20, 60); await s.add(Math.round(i * 1000 / f) / 1000, 1 / f); } await out.finalize(); return T.add(new File([out.target.buffer], name + '.webm', { type: 'video/webm' })); };
+  const a = await make('a', 30, 90, 0), b = await make('b', 24, 72, 90), d = await make('d', 30000 / 1001, 90, 200);
+  for (const m of [a, b, d]) addClip(m, null, 'v1'); const [x, y, z] = clipsOn('v1'); x.out = 2.5; y.start = clipEnd(x); y.in = .5; y.out = 2.5; y.speed = .8; z.start = clipEnd(y); z.out = 2.5; putTransition('v1', x, y, 'crossfade', .6); putTransition('v1', y, z, 'wipeLeft', .4);
+  afterEdit(); S.sel = new Set([z.id]); await reverseClips(); addClip(a, 1 / 30, addTrack('video').id); const o = selClips()[0]; ensureMotion(o); o.transform.scale = 40; S.sel = new Set([o.id]); makeCompound('中'); addClip(await T.add(T.wav(T.tone(9, 330, .3), 'tone')), 0); afterEdit(); await readyStretch(); await flushSave();
+  return CUR;
+};
+const TS5 = [2, 5, 8, 17, 26, 47, 71, 74, 76, 80, 95, 107, 134, 149, 152, 170, 185, 203].map(k => k / 30);
 const TS = [0, .4, 1.5, 2.6, 3.7, 4.1, 4.9, 5.7, 6.2, 7.3, 8.5, 9.6];
 // 速さ：同じ絵を続けて描く時間・書き出し・タイムラインの描画
 const speedOf = async TS => {
@@ -112,5 +122,6 @@ export default {
   第1回の機能を使った作品が同じ見た目と音で開く: (R, open) => same(R, open, '__base2', build2, [0, 1, 2], false),
   モザイクにトランジションを付けた作品が同じ見た目で開く: (R, open) => same(R, open, '__base2', build3, [null], false, TS3),
   中が透ける複合クリップが同じ見た目で開く: (R, open) => same(R, open, '__base2', build4, [null], false, TS4),
+  よそで作ったWebMの作品が同じ見た目で開く: (R, open) => same(R, open, '__base4', build5, [null], false, TS5),
   censorHoldだけの作品が同じ見た目で開く: (R, open) => same(R, open, '__base3', build4, [null], false, TS4),
 };

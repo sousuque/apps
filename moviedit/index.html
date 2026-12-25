@@ -1172,6 +1172,7 @@ async function probeAV(m, rt) {
         rt.alpha = await vt.canBeTransparent().catch(() => false);
         rt.vtrack = vt;
         rt.edge = await edgeOf(vt, rt.firstTs);
+        rt.grid = await gridOf(input, vt);
         rt.sink = sinkOf(rt, { poolSize: 6 });
         const posterT = rt.firstTs + Math.min(1, (m.duration - rt.firstTs) / 3);
         const w = (await rt.sink.getCanvas(posterT)) || (await rt.sink.getCanvas(rt.firstTs));
@@ -1226,6 +1227,39 @@ function sinkOf(v, opt) {
   if (!v.edge) return k;
   const fix = r => { if (r) fixEdge(r.canvas, v.edge); return r; }, each = async function* (it) { for await (const r of it) yield fix(r); };
   return { getCanvas: async t => fix(await k.getCanvas(t)), canvases: (a, b) => each(k.canvases(a, b)), canvasesAtTimestamps: ts => each(k.canvasesAtTimestamps(ts)) };
+}
+
+/* WebM と MKV は、コマの時刻をミリ秒に丸めて書く（30 fps なら 0、33、67、100…）。切り上がったコマは、本当の時刻に読みに行くとまだ始まっていないので、1 つ前のコマが出る。
+   gridOf は、はじめの 240 コマから、丸める前の刻みを当てる。返すのは { tick: 丸めの単位, D: 1 コマの長さ, t0: はじめのコマの時刻 }。刻みのない動画（可変フレームレート）は D が 0、ほかの形式は null */
+const FRAME_RATES = [...Array.from({ length: 240 }, (_, i) => i + 1), 7.5, 12.5, ...[12, 15, 24, 30, 48, 60, 72, 90, 96, 120, 144, 240].map(f => f * 1000 / 1001)];
+async function gridOf(input, vt) {
+  try {
+    if (!(await input.getFormat() instanceof MB.MatroskaInputFormat)) return null;
+    const tick = 1 / await vt.getTimeResolution(), ts = [];
+    for await (const p of new MB.EncodedPacketSink(vt).packets(undefined, undefined, { metadataOnly: true })) { ts.push(p.timestamp); if (ts.length >= 240) break; }
+    ts.sort((a, b) => a - b);
+    const gaps = ts.slice(1).map((t, i) => t - ts[i]).sort((a, b) => a - b), gap = gaps[gaps.length >> 1];
+    let best = null;
+    for (const f of gap > 0 ? FRAME_RATES : []) {
+      const D = 1 / f;
+      if (Math.abs(D - gap) > tick * 1.01 + 1e-6) continue;
+      const e = ts.map(t => t - ts[0] - Math.round((t - ts[0]) / D) * D), lo = Math.min(...e), hi = Math.max(...e); // 刻みからのずれ。正しい刻みなら、開きは 1 目盛りに収まる
+      if (hi - lo > tick + 1e-6) continue;
+      const cost = Math.min(...[0, tick / 2].map(o => e.reduce((s, v) => s + (v + o) ** 2, 0))); // 四捨五入と切り捨てのどちらか、合うほうで比べる（短い動画では、近いフレームレートがいくつも残る）
+      if (!best || cost < best.cost) best = { tick, D, t0: ts[0] - clamp(0, -tick - lo, Math.max(-tick - lo, tick / 2 - hi)), cost };
+    }
+    return best || { tick, D: 0, t0: 0 };
+  } catch (e) { console.warn('コマの刻みを調べられませんでした', e); return null; }
+}
+/* 素材の時刻 s を、そのとき出るはずのコマの内側へ寄せる（動かすのは 2 目盛りまで）。v は mediaRt の 1 件か、そのプロキシ。コマを読む前に、必ず 1 回だけ通す。
+   project.webmFrames のある作品（2026-12-25 に直したあとの版で新しく作ったもの）だけで使う。以前の作品は、見た目を変えないために、今までどおりに読む */
+const gridOn = v => !!v?.grid && !!PROJ.webmFrames;
+function inFrame(v, s) {
+  if (!gridOn(v)) return s;
+  const { tick, D, t0 } = v.grid;
+  if (!D) return s + tick / 2 + 1e-6; // 刻みが分からないときは、四捨五入された分だけ待たない
+  const a = t0 + Math.floor((s - t0 + 1e-6) / D) * D, m = Math.min(tick * 2, D * .4);
+  return clamp(s, a + m, a + D - m);
 }
 
 async function makeStrip(m, rt) {
@@ -2606,7 +2640,7 @@ function refreshSeqStrip(id) {
       if (x.type === 'image' || !rt?.vtrack || !MB) return frameAt(x, s);
       const v = rt.px || rt;
       if (!sinks.has(x.id)) sinks.set(x.id, sinkOf(v, { poolSize: 0 }));
-      return ((await sinks.get(x.id).getCanvas(Math.max(s, v.firstTs))) || {}).canvas || null;
+      return ((await sinks.get(x.id).getCanvas(Math.max(inFrame(v, s), v.firstTs))) || {}).canvas || null;
     };
     for (let i = 0; i < n && m.duration > 0; i++) {
       const t = (i + 0.5) * m.duration / n, it = planItem(m, t, false, 'strip:' + id), imgs = await gather(it.sub, get);
@@ -2643,7 +2677,7 @@ async function loadProxy(m) {
     const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS }), vt = await input.getPrimaryVideoTrack();
     if (!vt || !await vt.canDecode()) throw new Error('プロキシを読めません');
     const alpha = await vt.canBeTransparent().catch(() => false), px = { url: URL.createObjectURL(file), vtrack: vt, firstTs: await vt.getFirstTimestamp(), alpha };
-    px.edge = await edgeOf(vt, px.firstTs); px.sink = sinkOf(px, { poolSize: 6 });
+    px.edge = await edgeOf(vt, px.firstTs); px.grid = rt.grid; px.sink = sinkOf(px, { poolSize: 6 });
     if (mediaRt.get(m.id) !== rt || m.proxy?.file !== key) { URL.revokeObjectURL(px.url); return; }
     rt.px = px;
     if (PROJ.view.proxy && !P.playing) { renderStill(); if (SM.id === m.id) renderSource(); }
@@ -2722,7 +2756,7 @@ async function makeProxy(m, job) {
     ws = await opfsWriter('media', name);
     out = new MB.Output({ format: mp4 ? new MB.Mp4OutputFormat({ fastStart: false }) : new MB.WebMOutputFormat(), target: new MB.StreamTarget(ws, { chunked: true }) });
     const codec = mp4 ? 'avc' : 'vp9', pic = frameSource(w, h, codec, { bitrate: rate, keyFrameInterval: 0.5, yuv: await needsYuv(codec), ms: !mp4, ...(rt.alpha ? { alpha: 'keep' } : {}) }), x = pic.x; // キーフレームを多くして、時間の移動を速くする
-    out.addVideoTrack(pic.src, pic.rate(m.fps > 0 ? Math.round(m.fps) : 30));
+    out.addVideoTrack(pic.src, gridOn(rt) ? {} : pic.rate(m.fps > 0 ? Math.round(m.fps) : 30)); // コマの刻みを調べた素材は、同じ時刻のまま書く（30 fps の刻みに合わせると、29.97 fps の長い動画でずれる）
     await out.start();
     let shown = 0;
     for await (const r of sinkOf(rt, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases()) {
@@ -2795,7 +2829,7 @@ async function frameAt(m, s, orig = false) { // orig は、プロキシを使わ
   if (m.seq) { const i = planItem(m, s, false, 'at:' + m.id); return paintNest(i, await gather(i.sub, x => frameAt(x.m, x.s, orig)), 1); }
   const v = (!orig && proxyOf(m)) || rt;
   if (v.sink) {
-    const w = (await v.sink.getCanvas(Math.max(s, v.firstTs))) || (await v.sink.getCanvas(v.firstTs));
+    const w = (await v.sink.getCanvas(Math.max(inFrame(v, s), v.firstTs))) || (await v.sink.getCanvas(v.firstTs));
     return w ? w.canvas : null;
   }
   if (!rt.scrubV) rt.scrubV = loadVideoEl(rt.url);
@@ -2823,6 +2857,7 @@ function planItem(m, s, live, key, rate = 1, depth = 0, c = null) {
   return i;
 }
 const leavesOf = plan => plan.items.flatMap(i => (i.sub ? leavesOf(i.sub) : [i])); // 中身を取ってくるもの（動画と画像）
+const cueTime = i => inFrame(proxyOf(i.m) || mediaRt.get(i.m.id), i.s); // <video> を合わせる時刻
 const isVidItem = i => i.m.type === 'video' && mediaRt.get(i.m.id)?.status === 'ready';
 // コマを順に集める。get(item) が取ってくる。stop() が真になったらやめて null を返す
 async function gather(plan, get, stop) {
@@ -2953,8 +2988,8 @@ function playBounds() {
 const loopOn = () => S.project.view.loop;
 
 // 動画を頭出しする。まだそろっていないものの約束を返す
-const cueVideos = list => list.filter(isVidItem).map(({ key, m, s }) => {
-  const v = videoFor(key, m);
+const cueVideos = list => list.filter(isVidItem).map(i => {
+  const v = videoFor(i.key, i.m), s = cueTime(i);
   if (Math.abs(v.currentTime - s) < 0.02 && v.readyState >= 3) return null;
   const p = waitEvent(v, 'seeked').catch(() => { });
   v.currentTime = s;
@@ -2965,8 +3000,8 @@ function syncVideos(list, rate) {
   const vids = list.filter(isVidItem), ids = new Set(vids.map(i => i.key)), speed = r => clamp(r, 0.0625, 16); // ブラウザが受け付ける範囲
   for (const id of [...P.started]) if (!ids.has(id)) P.started.delete(id);
   for (const [id, v] of vpool) if (!ids.has(id) && !v.paused) v.pause();
-  for (const { key, m, s, rate: r } of vids) {
-    const v = videoFor(key, m), base = rate * r;
+  for (const i of vids) {
+    const { key, m, rate: r } = i, s = cueTime(i), v = videoFor(key, m), base = rate * r;
     if (!P.started.has(key)) {
       P.started.add(key);
       if (Math.abs(v.currentTime - s) > 0.04) v.currentTime = s;
@@ -3071,10 +3106,11 @@ function tick(now) {
 // 各トラックの次のクリップを先に頭出ししておく（いま出ている複合クリップの中も）
 function preroll(t) { P.keep.clear(); prerollIn(t, '', 0); }
 function prerollIn(t, path, depth) {
-  const cue = ({ key, m, s }) => {
-    if (!isVidItem({ m })) return;
+  const cue = i => {
+    const { key, m } = i;
+    if (!isVidItem(i)) return;
     P.keep.add(key);
-    const v = videoFor(key, m);
+    const v = videoFor(key, m), s = cueTime(i);
     if (v.paused && !v.seeking && Math.abs(v.currentTime - s) > 0.04) v.currentTime = s;
   };
   for (const tr of vtracks()) {
@@ -6622,6 +6658,7 @@ function makeReader(m) {
     let it = null, cur = null, nxt = null;
     return {
       async get(ts) {
+        ts = inFrame(rt, ts);
         if (!it) it = sink.canvases(Math.max(rt.firstTs || 0, ts))[Symbol.asyncIterator]();
         while (true) {
           if (cur && ts < cur.timestamp + cur.duration - 1e-6) return cur.canvas;
@@ -7289,7 +7326,7 @@ async function makeReversed(m, a, b) {
     if (!o) throw new Error('音声を解析できていません');
     return new File([wavBlob(o)], `${base}（逆再生）.wav`, { type: 'audio/wav' });
   }
-  const f = clamp(Math.round((m.fps || fps()) * 100) / 100, 1, 60), n = Math.max(1, Math.round(len * f)), w = Math.max(2, Math.round(m.width / 2) * 2), h = Math.max(2, Math.round(m.height / 2) * 2);
+  const f = clamp(gridOn(rt) && rt.grid.D ? 1 / rt.grid.D : Math.round((m.fps || fps()) * 100) / 100, 1, 60), n = Math.max(1, Math.round(len * f)), w = Math.max(2, Math.round(m.width / 2) * 2), h = Math.max(2, Math.round(m.height / 2) * 2);
   const bitrate = Math.max(2e6, Math.round(16e6 * (w * h * f) / (1920 * 1080 * 30)));
   let fi = rt.alpha ? null : await detectFormat(w, h, bitrate);
   if (!fi) { await mbReady; if (MB && await MB.canEncodeVideo('vp9', { width: w, height: h, bitrate })) fi = { container: 'webm', vcodec: 'vp9', acodec: 'opus', ext: 'webm', mime: 'video/webm' }; }
@@ -7663,7 +7700,7 @@ function stabTable(st, aspect = 9 / 16) { // aspect は、素材の高さ ÷ 幅
   return out;
 }
 // 素材の時刻。逆再生の素材に替わっていたら、元の素材の時刻に直す。ほかの素材なら使わない
-function stabTime(c, s) { const st = c.stab; if (c.mediaId === st.media) return s; const r = mediaById(c.mediaId)?.rev; return r && r.from === st.media ? r.b - s - 4e-3 : null; } // 逆向きでは、コマの始まりが元のコマの終わりに当たるので、少し手前を見る
+function stabTime(c, s) { const st = c.stab; if (c.mediaId === st.media) { const v = mediaRt.get(st.media); return gridOn(v) ? inFrame(v, s) - 2e-3 : s; } const r = mediaById(c.mediaId)?.rev; return r && r.from === st.media ? r.b - s - 4e-3 : null; } // 逆向きでは、コマの始まりが元のコマの終わりに当たるので、少し手前を見る
 // 素材の時刻 s のコマの直し方 [横, 縦, 回転, 拡大]。拡大には、端を隠す分も入る
 function stabAt(c, s) {
   const u = c.stab && stabTime(c, s), T = u != null && stabTable(c.stab, aspectOf(c));
@@ -10187,7 +10224,7 @@ async function newProject() {
   if (CUR) await flushSave();
   resetEditor();
   for (const k of Object.keys(S.project)) delete S.project[k];
-  Object.assign(S.project, defaultProject(), { censorHold: true, censorSolid: true }); // 新しい作品だけの印。defaultProject に入れると、開いた以前の作品にも付いてしまう
+  Object.assign(S.project, defaultProject(), { censorHold: true, censorSolid: true, webmFrames: true }); // 新しい作品だけの印。defaultProject に入れると、開いた以前の作品にも付いてしまう
   S.settingsTouched = false;
   CUR = uid(); curCreated = Date.now(); lastSavedJson = ''; loadingProject = false;
   Keep?.enter(CUR, { fresh: true });
@@ -10201,7 +10238,7 @@ async function newProject() {
 const words = s => new Set(s.split(' '));
 const CK = {
   num: words('version start in out speed x y scale rotation opacity anchorX anchorY top right bottom left blur darken brightness contrast saturate hue temperature vignette vignetteSize grayscale sepia invert lutAmount volume fadeIn fadeOut pan gain size lineHeight letterSpacing width height dist pad radius w h fillOpacity strokeWidth strength feather duration time fps master a b was dur s v db marginBottom inPoint outPoint bpm r expand opacity seed amount rot split lines angle tol soft shade spill choke sharp sharpR smooth limit nr f q'),
-  bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy invert off censorHold censorSolid'),
+  bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy invert off censorHold censorSolid webmFrames'),
   id: words('id trackId mediaId linkId groupId fromClipId toClipId folder parent seq lut file beat clip line key score from media'),
   text: words('name content docName font'), color: words('color background fill stroke'), skip: words('opts doc sub data pack mime'),
   okId: /^[\w.:-]{1,100}$/, okText: /^[^<>"'&`\x00-\x1f]*$/, hex: /^#[0-9a-f]{3,8}$/i,
