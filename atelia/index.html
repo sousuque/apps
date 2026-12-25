@@ -4278,7 +4278,7 @@ function hitIn(n,p){
   }
   if(n.type==='adjust')return null;
   if(canWarp(n)&&warpShown(n)){
-    const wp=warpOf(n),H=homography(wp.dst,wp.src);if(!H)return null;
+    const wp=warpOf(n),H=(steadyWarp(n)?homographyMid:homography)(wp.dst,wp.src);if(!H)return null;
     const q=applyH(H,p);if(!(q.w>0))return null;p=q;
   }
   if(n.lmask&&S.maskEdit!==n.id&&maskAt(n,p)<.03)return null;
@@ -5504,7 +5504,7 @@ function clipPayload(){
   for(const[id,a]of Object.entries(S.doc.assets))if(a.type==='font'&&fams.has(a.family))assets[id]=a;
   /* 使っている色のインクも、一緒に写す */
   const hues=new Set;if(S.doc.inks)eachColor((o,k)=>hues.add(o[k].toLowerCase()),nodes);const inks=(S.doc.inks||[]).filter(k=>hues.has(k.color));for(const k of[...inks])if(k.of&&!inks.some(s=>s.id===k.of)){const s=spotOf(k);if(s)inks.push(s)}
-  return CLIP_PREFIX+JSON.stringify({v:1,doc:S.doc.id,nodes,assets,symbols,...(inks.length?{inks}:{}),...(S.doc.groupFade?{groupFade:true}:{})});
+  return CLIP_PREFIX+JSON.stringify({v:1,doc:S.doc.id,nodes,assets,symbols,...(inks.length?{inks}:{}),...(S.doc.groupFade?{groupFade:true}:{}),...(S.doc.warpSteady?{warpSteady:true}:{})});
 }
 function copySel(){const p=clipPayload();if(!p)return;S.clip=p;if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(p).catch(()=>{})}
 document.addEventListener('copy',e=>{if(!editorOn()||isTyping(e.target))return;const p=clipPayload();if(!p)return;e.clipboardData.setData('text/plain',p);e.preventDefault();S.clip=p});
@@ -5532,7 +5532,7 @@ function pasteNodes(data,inPlace){
   const nodes=cloneNodes(data.nodes||[]);if(!nodes.length)return;
   if(data.doc!==S.doc.id)pasteInks(cleanInks(data.inks),nodes);
   const moved=[...nodes];for(const[id,s]of Object.entries(data.symbols||{}))if(!S.doc.symbols[id]){S.doc.symbols[id]=s;moved.push(...s.children)}
-  matchFade(moved,!!data.groupFade);
+  matchFade(moved,!!data.groupFade);matchWarp(moved,!!data.warpSteady);
   let bad=false;walk(nodes,n=>{if(n.type==='symbol'&&!bad)bad=!canPlaceSymbol(n.symbol)});if(bad)return;
   const b=unionB(nodes.map(bounds));const vr=viewRect();
   let dx=0,dy=0;
@@ -5558,6 +5558,8 @@ function matchFade(nodes,from){
     if(to){for(const k of n.children)k.opacity=(k.opacity??1)*n.opacity;n.opacity=1}else n.fadeWhole=true;
   });
 }
+/* 遠近変形も同じ。新しい作品から以前の作品へは、置いた場所で消えないように印を付ける。まとめて直っている作品では、印は要らない */
+function matchWarp(nodes,from){const to=!!S.doc.warpSteady;walk(nodes,n=>{if(to)delete n.warpSteady;else if(from&&canWarp(n)&&warpOf(n))n.warpSteady=true})}
 async function pasteFromMenu(inPlace){
   try{
     if(navigator.clipboard&&navigator.clipboard.read){
@@ -7060,7 +7062,7 @@ function replaceImage(){
   pickImage(async f=>{try{const a=await loadImageAsset(f);S.doc.assets[a.id]=a;imgOf(a.id);n.asset=a.id;delete n.slot;coverImage(n);commit('画像を置き換え')}catch(err){toast(err.message,true)}});
 }
 function createDocObj({name,w,h,unit='px',dpi=72}){
-  return{format:'atelia',formatVersion:1,id:uid(),name:name||'無題',unit,dpi,created:Date.now(),modified:Date.now(),groupFade:true,guides:[],assets:{},
+  return{format:'atelia',formatVersion:1,id:uid(),name:name||'無題',unit,dpi,created:Date.now(),modified:Date.now(),groupFade:true,warpSteady:true,guides:[],assets:{},
     children:[mkNode('artboard',{name:tr('アートボード 1'),x:0,y:0,w:Math.max(1,Math.round(w)),h:Math.max(1,Math.round(h))})]};
 }
 function createDoc(o){loadDoc(createDocObj(o),{fresh:true})}
@@ -8382,6 +8384,15 @@ function invertH(H){
   return m[8]?m.map(v=>v/m[8]):null;
 }
 function applyH(H,p){const w=H[6]*p.x+H[7]*p.y+H[8];return{x:(H[0]*p.x+H[1]*p.y+H[2])/w,y:(H[3]*p.x+H[4]*p.y+H[5])/w,w}}
+/* homography は、作品の原点で w が 1 になるようにそろえる。原点が消失線の向こう側にあると、四隅の w がすべて負になり（消失線の上なら null）、
+   正しい形なのに「裏側」と見えてしまう。こちらは src の真ん中で w を 1 にするので、置いた場所によらず、へこんでいない四隅なら w は正になる */
+function homographyMid(src,dst){
+  const x=src.reduce((s,p)=>s+p.x,0)/4,y=src.reduce((s,p)=>s+p.y,0)/4,H=homography(src.map(p=>({x:p.x-x,y:p.y-y})),dst);
+  return H&&[H[0],H[1],H[2]-H[0]*x-H[1]*y,H[3],H[4],H[5]-H[3]*x-H[4]*y,H[6],H[7],H[8]-H[6]*x-H[7]*y];
+}
+/* 置いた場所によらずに描くか。doc.warpSteady の付いた作品（2026-12-25 から、新しく作る作品すべて）だけに効く。印のない以前の作品では、
+   消えていた画像が急に見えないように、今までどおりにする（ユーザーの決定）。n.warpSteady は、新しい作品から以前の作品に貼り付けたものの印 */
+const steadyWarp=n=>!!(S.doc&&S.doc.warpSteady)||!!n.warpSteady;
 /* 四隅がへこんだり交差したりしていないか */
 function convexQuad(q){
   let s=0;
@@ -8427,11 +8438,11 @@ function refitWarps(){
   walk(S.doc.children,n=>{
     if(n.type!=='group'||!n.persp)return;
     const pts=contentPts(n);if(!pts.length)return;
-    const H=homography(n.persp.src,n.persp.dst);if(!H)return;
+    const{src:s0,dst:d0}=n.persp,put=H=>{const d=H&&src.map(p=>applyH(H,p));return d&&d.every(p=>p.w>.05)?d:null};
     const src=frameRect(pts,srcAngle(n.persp.src)).pts;
     if(sameQuad(src,n.persp.src))return;
-    const dst=src.map(p=>applyH(H,p));
-    if(dst.every(p=>p.w>.05))n.persp={src,dst:dst.map(p=>({x:p.x,y:p.y}))};
+    const dst=put(homography(s0,d0))||steadyWarp(n)&&put(homographyMid(s0,d0));
+    if(dst)n.persp={src,dst:dst.map(p=>({x:p.x,y:p.y}))};
   });
 }
 const mapPersp=(n,f)=>{if(n.persp)n.persp={src:n.persp.src.map(f),dst:n.persp.dst.map(f)};mapMask(n,f)};
@@ -8509,11 +8520,10 @@ function warpMesh(img,u,v,q,W,H){
   return out;
 }
 function drawWarped(c,n,o){
-  const wp=warpOf(n),H=homography(wp.src,wp.dst);if(!H)return;
-  const ang=srcAngle(wp.src),pts=contentPts(n);if(!pts.length)return;
-  let R=frameRect(pts,ang,paintPad(n)+2);
-  if(R.pts.some(p=>applyH(H,p).w<.05))R=frameRect(pts,ang,0);
-  if(R.w<=0||R.h<=0||R.pts.some(p=>applyH(H,p).w<=.001))return;
+  const wp=warpOf(n),ang=srcAngle(wp.src),pts=contentPts(n);if(!pts.length)return;
+  const frame=H=>{if(!H)return null;let R=frameRect(pts,ang,paintPad(n)+2);if(R.pts.some(p=>applyH(H,p).w<.05))R=frameRect(pts,ang,0);return R.w<=0||R.h<=0||R.pts.some(p=>applyH(H,p).w<=.001)?null:R};
+  /* いつも homographyMid でもよいが、丸めの違いで作品どうしの見た目が変わらないように、前の計算で描けるものは前の計算で描く */
+  let H=homography(wp.src,wp.dst),R=frame(H);if(!R){if(!steadyWarp(n))return;H=homographyMid(wp.src,wp.dst);R=frame(H);if(!R)return}
   const M=c.getTransform();
   const q=R.pts.map(p=>{const h=applyH(H,p);return{x:(M.a*h.x+M.c*h.y+M.e)*h.w,y:(M.b*h.x+M.d*h.y+M.f)*h.w,w:h.w}});
   const dev=q.map(p=>({x:p.x/p.w,y:p.y/p.w}));
