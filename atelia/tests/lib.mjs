@@ -15,7 +15,7 @@ export const wait = ms => new Promise(r => setTimeout(r, ms));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json' };
 const old = new Map(), git = p => { if (!old.has(p)) old.set(p, execFileSync('git', ['show', `${BASE}:${p}`], { cwd: ROOT, maxBuffer: 1 << 28 })); return old.get(p); };
 // 中の関数と変数に触れるように、配るときだけ window.__e を足す
-const hook = html => html.replace(/\r\n/g, '\n').replace('\ninit();\nwindow.atelia=', '\nwindow.__e=s=>eval(s);\ninit();\nwindow.atelia=');
+const hook = html => html.replace(/\r\n/g, '\n').replace('\ninit();\nwindow.atelia=', '\nwindow.__e=s=>eval(s);\ninit();\nwindow.atelia=').replace('\nboot();\n</script>', '\nwindow.__e=s=>eval(s);\nboot();\n</script>');
 
 export async function serve() {
   // テストの途中で index.html を書き換えても結果が変わらないように、始めに読んでおく
@@ -31,7 +31,7 @@ export async function serve() {
       const f = path.join(ROOT, p);
       if (!f.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
       const own = p === '/atelia/index.html';
-      const d = base ? (own ? hook(git(p.slice(1)).toString('utf8')) : git(p.slice(1))) : own ? now : fs.readFileSync(f);
+      const d = base ? (own ? hook(git(p.slice(1)).toString('utf8')) : git(p.slice(1))) : own ? now : p === '/moxion/index.html' ? hook(fs.readFileSync(f, 'utf8')) : fs.readFileSync(f);
       send(d, TYPES[path.extname(f)] || 'application/octet-stream');
     } catch { res.writeHead(404); res.end('not found'); }
   });
@@ -43,6 +43,8 @@ const CHROME = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/
 const KEYS = { ' ': ['Space', 32], Enter: ['Enter', 13], Escape: ['Escape', 27], Tab: ['Tab', 9], Delete: ['Delete', 46], Backspace: ['Backspace', 8], ArrowLeft: ['ArrowLeft', 37], ArrowUp: ['ArrowUp', 38], ArrowRight: ['ArrowRight', 39], ArrowDown: ['ArrowDown', 40], Home: ['Home', 36], End: ['End', 35], F6: ['F6', 117], F8: ['F8', 119], ',': ['Comma', 188], '.': ['Period', 190], '/': ['Slash', 191], '=': ['Equal', 187], '-': ['Minus', 189], ';': ['Semicolon', 186], "'": ['Quote', 222], '\\': ['Backslash', 220], '[': ['BracketLeft', 219], ']': ['BracketRight', 221] };
 
 export async function start() {
+  // 途中で止めたときに残った、このテストの古い作業フォルダを片付ける（使用中のものは消えずに残る）
+  for (const d of fs.readdirSync(TMP)) if (/^chrome-\w{6}$/.test(d) && Date.now() - fs.statSync(path.join(TMP, d)).mtimeMs > 36e5) try { fs.rmSync(path.join(TMP, d), { recursive: true, force: true }); } catch { }
   const srv = await serve(), dir = fs.mkdtempSync(path.join(TMP, 'chrome-'));
   const proc = spawn(CHROME, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-component-update',
     '--window-size=1440,900', '--force-device-scale-factor=1', '--lang=ja',
@@ -78,7 +80,7 @@ export async function start() {
 // ページより先に動かすもの：案内を出さず、日本語にそろえ、保存先を選ぶ画面を使わず、書き出したファイルを __made に残す
 const PRE = lang => `(() => {
   if (window.top !== window) return;
-  try { localStorage.setItem('atelia.guide', '1'); if (!localStorage.getItem('atelia.lang')) localStorage.setItem('atelia.lang', '"${lang}"'); } catch {}
+  try { localStorage.setItem('atelia.guide', '1'); if (!sessionStorage.getItem('t')) { sessionStorage.setItem('t', '1'); localStorage.setItem('atelia.lang', '"${lang}"'); } } catch {}
   for (const k of ['showSaveFilePicker', 'showOpenFilePicker']) try { delete Window.prototype[k]; delete window[k]; } catch {}
   window.__made = [];
   const blobs = new Map(), mk = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;

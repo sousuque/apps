@@ -184,6 +184,7 @@ select option,select optgroup{background:var(--bg);color:var(--ink)}
 .ctable input:focus{outline:2px solid var(--acc);outline-offset:-2px}
 .pdet{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px 10px;padding:0 0 8px 30px}
 .pdet .nf.wide{grid-column:span 2}
+.pdet.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .sw{width:22px;height:22px;flex:none;position:relative;border:1px solid var(--line);background:repeating-conic-gradient(#c9ccd1 0 25%,#fff 0 50%) 0 0/8px 8px;cursor:pointer}
 .sw i{position:absolute;inset:0}
 .chk{display:flex;align-items:center;gap:8px;min-height:26px;cursor:pointer}
@@ -3335,10 +3336,10 @@ function cleanPaint(p){
 function nodeAssets(n,add){
   if(n.lmask&&n.lmask.asset)add(n.lmask.asset);
   if(n.type==='image')add(n.asset);
-  for(const p of n.fills||[])if(p.type==='image')add(p.asset);
-  for(const s of n.strokes||[])if(s.paint&&s.paint.type==='image')add(s.paint.asset);
-  for(const x of n.effects||[])if(x.paint&&x.paint.type==='image')add(x.paint.asset);
+  imagePaints(n,p=>add(p.asset));
 }
+/* 画像の塗りを順に訪ねる（塗り・線・効果） */
+function imagePaints(n,fn){for(const p of[...n.fills||[],...(n.strokes||[]).map(s=>s.paint),...(n.effects||[]).map(x=>x.paint)])if(p&&p.type==='image')fn(p)}
 function setDash(c,s){
   if(s.dash==='dash')c.setLineDash([s.width*3,s.width*2]);
   else if(s.dash==='dot'){c.setLineDash([0.001,s.width*2]);c.lineCap='round'}
@@ -6952,11 +6953,13 @@ async function receivePhoto(it){
   let a;try{a=await loadImageAsset(f)}catch(err){console.error(err);toast(T`${app}「${nm}」を読み込めませんでした`,true);return true}
   if(S.doc!==doc)return false;
   exitSymbol(true);finishTextEdit();endCrop();
-  const hit=[];walk([...doc.children,...Object.values(doc.symbols||{}).flatMap(s=>s.children)],n=>{const o=n.type==='image'&&doc.assets[n.asset];if(o&&(o.id===it.media||photoLink(o)?.key===it.media))hit.push([n,o])});
-  if(!hit.length){toast(T`${app}「${nm}」を差し替える写真が、この作品に見つかりませんでした`,true);return true}
-  if(hit.every(([,o])=>assetData(o)===a.data)){toast(T`${app}「${nm}」に、変わったところはありませんでした`);return true}
+  /* 写真そのものと、同じ写真を使った塗り */
+  const hit=[],tex=[],mine=id=>{const o=doc.assets[id];return o&&(o.id===it.media||photoLink(o)?.key===it.media)?o:null};
+  walk([...doc.children,...Object.values(doc.symbols||{}).flatMap(s=>s.children)],n=>{const o=n.type==='image'&&mine(n.asset);if(o)hit.push([n,o]);imagePaints(n,p=>{const q=mine(p.asset);if(q)tex.push([p,q])})});
+  if(!hit.length&&!tex.length){toast(T`${app}「${nm}」を差し替える写真が、この作品に見つかりませんでした`,true);return true}
+  if([...hit,...tex].every(([,o])=>assetData(o)===a.data)){toast(T`${app}「${nm}」に、変わったところはありませんでした`);return true}
   a.link={...it.from,key:it.media};doc.assets[a.id]=a;const im=imgOf(a.id);if(im.decode)await im.decode().catch(()=>{});if(S.doc!==doc)return false;
-  for(const[n,o]of hit)swapPhoto(n,o,a);
+  for(const[n,o]of hit)swapPhoto(n,o,a);for(const[p]of tex)p.asset=a.id;
   commit('写真の更新');toast(T`${app}「${nm}」の内容に差し替えました`);await saveSure();return true;
 }
 /* ホーム画面に、まだ受け取っていないものを出す */
@@ -7220,7 +7223,7 @@ function effectSection(ns){
   for(let i=list.length-1;i>=0;i--){
     const e=list[i];
     const set=(k,v,f,label='効果を変更')=>{ns.forEach(n=>{n.effects[i][k]=v});requestRender();if(f)commit(label,{merge:'fx'+i+k})};
-    const F=(label,key,o)=>numField(Object.assign({label,value:e[key],digits:1,key:'fx'+key+i,onChange:(v,f)=>set(key,v,f)},o)),P=(label,key,lo=0,hi=100)=>wide(numField({label,value:Math.round(e[key]*100),unit:'%',min:lo,max:hi,digits:0,key:'fx'+key+i,onChange:(v,f)=>set(key,v/100,f)}));
+    const F=(label,key,o)=>numField(Object.assign({label,value:e[key],digits:1,key:'fx'+key+i,onChange:(v,f)=>set(key,v,f)},o)),P=(label,key,lo=0,hi=100)=>numField({label,value:Math.round(e[key]*100),unit:'%',min:lo,max:hi,digits:0,key:'fx'+key+i,onChange:(v,f)=>set(key,v/100,f)});
     const ink=(ck,ak,label)=>{const p={type:'solid',color:e[ck],alpha:e[ak],visible:true},b=swatchEl(p);if(label){b.title=label;b.setAttribute('aria-label',label)}b.addEventListener('click',()=>openPicker(b,p,{gradient:false},(np,f)=>{ns.forEach(n=>{const t=n.effects[i];if(t){t[ck]=np.color;t[ak]=np.alpha}});paintSwatch(b,np);requestRender();if(f)commit('効果の色を変更',{merge:'fxc'+i+ck})}));return b};
     const over=FX_OVER(e.type),sw=over?swatchEl(e.paint):ink('color','alpha');
     if(over)sw.addEventListener('click',()=>openPicker(sw,{...e.paint,visible:true},{gradient:true,texture:true,box:ns[0]},(np,f)=>{const{visible,...q}=np;ns.forEach(n=>{if(n.effects[i])n.effects[i].paint=clone(q)});paintSwatch(sw,np);requestRender();if(f)commit('効果の色を変更',{merge:'fxc'+i})}));
@@ -7229,14 +7232,14 @@ function effectSection(ns){
       ibtn(e.visible?'eye':'eyeoff',e.visible?'非表示にする':'表示する',()=>{ns.forEach(n=>{n.effects[i].visible=!n.effects[i].visible});commit('効果の表示を切り替え')}),
       ibtn('minus','削除',()=>{ns.forEach(n=>n.effects.splice(i,1));commit('効果を削除')},null,'del')));
     const angle=()=>F('角度','angle',{unit:'°',min:-360,max:360,digits:0});
-    const rows=e.type==='extrude'?[wide(F('深さ','depth',{min:0,max:2000})),angle(),P('奥を暗く','shade'),P('不透明度','alpha')]
-      :e.type==='bevel'?[wide(F('サイズ','size',{min:.5,max:500})),F('ソフト','soft',{min:0,max:200}),P('深さ','amount',1,1000),angle(),wide(F('高度','altitude',{unit:'°',min:1,max:89,digits:0}))]
+    const rows=e.type==='extrude'?[F('深さ','depth',{min:0,max:2000}),angle(),P('奥を暗く','shade'),P('不透明度','alpha')]
+      :e.type==='bevel'?[F('サイズ','size',{min:.5,max:500}),F('ソフト','soft',{min:0,max:200}),P('深さ','amount',1,1000),angle(),F('高度','altitude',{unit:'°',min:1,max:89,digits:0})]
       :over?[P('不透明度','alpha')]
       :[FX_OFFSET(e.type)?numField({label:'X',value:e.x,digits:1,key:'fxx'+i,onChange:(v,f)=>set('x',v,f)}):null,
         FX_OFFSET(e.type)?numField({label:'Y',value:e.y,digits:1,key:'fxy'+i,onChange:(v,f)=>set('y',v,f)}):null,
         numField({label:'ぼかし',value:e.blur,min:0,digits:1,key:'fxb'+i,onChange:(v,f)=>set('blur',Math.max(0,v),f)}),
         wide(numField({label:'不透明度',value:Math.round(e.alpha*100),unit:'%',min:0,max:100,digits:0,key:'fxa'+i,onChange:(v,f)=>set('alpha',v/100,f)}))];
-    const det=el('div',{class:'pdet'},...rows);
+    const det=el('div',{class:'pdet'+(FX_DRAWN(e.type)||over?' two':'')},...rows);
     if(over){const b=labeled('描画モード',selectField(BLENDS,e.blend||'source-over',v=>{ns.forEach(n=>{n.effects[i].blend=v});commit('効果を変更')}));b.style.gridColumn='1/-1';det.append(b)}
     g.append(det);
   }
@@ -7528,9 +7531,9 @@ function svgImageHref(n,a){
 }
 /* 模様と画像の塗りを <pattern> にする。atelia で読み戻せるように、元の設定も残す */
 function texSvg(p,w,h,pid){
-  const meta=` data-atelia-paint="${xe(JSON.stringify({...p,asset:undefined}))}"${p.asset?` data-atelia-asset="${xe(p.asset)}"`:''}`,rect=(x,y,a,b)=>p.alpha2>0?`<rect data-ground="1" x="${nf_(x)}" y="${nf_(y)}" width="${nf_(a)}" height="${nf_(b)}" fill="${p.color2}"${p.alpha2<1?` fill-opacity="${nf_(p.alpha2)}"`:''}/>`:'';
+  const meta=` data-atelia-paint="${xe(JSON.stringify({...p,asset:undefined}))}"${p.asset?` data-atelia-asset="${xe(p.asset)}"`:''}`,rect=(x,y,a,b)=>p.alpha2>0?`<rect data-ground="1" x="${nf_(x)}" y="${nf_(y)}" width="${nf_(a)}" height="${nf_(b)}" fill="${xe(p.color2)}"${p.alpha2<1?` fill-opacity="${nf_(p.alpha2)}"`:''}/>`:'';
   if(p.type==='pattern'){
-    const S_=patShapes(p,w,h),body=S_.shapes.map(q=>`<path d="${q.d}"${q.one?` data-one="${q.one}"`:''} fill="${p.color}"${q.a*p.alpha<1?` fill-opacity="${nf_(q.a*p.alpha)}"`:''}/>`).join('');
+    const S_=patShapes(p,w,h),body=S_.shapes.map(q=>`<path d="${q.d}"${q.one?` data-one="${q.one}"`:''} fill="${xe(p.color)}"${q.a*p.alpha<1?` fill-opacity="${nf_(q.a*p.alpha)}"`:''}/>`).join('');
     if(S_.box){const d=Math.max(w,h)*.1;return{id:pid,def:`<pattern id="${pid}" patternUnits="userSpaceOnUse" x="${nf_(-d)}" y="${nf_(-d)}" width="${nf_(w+d*2)}" height="${nf_(h+d*2)}"${meta}><g transform="translate(${nf_(d)} ${nf_(d)})">${rect(-d,-d,w+d*2,h+d*2)}${body}</g></pattern>`}}
     return{id:pid,def:`<pattern id="${pid}" patternUnits="userSpaceOnUse" width="${nf_(S_.tw)}" height="${nf_(S_.th)}"${p.angle?` patternTransform="rotate(${nf_(p.angle)})"`:''}${meta}>${rect(0,0,S_.tw,S_.th)}${body}</pattern>`};
   }
@@ -9003,7 +9006,6 @@ function drawPselOverlay(c,w,h){
 
 /* ---------- 選択範囲の拡張・縮小と色域指定の計算 ----------
    引数だけで完結する関数。重いので Web Worker で動かす（使えないときは、その場で計算する） */
-const WORK={jobs:new Map(),n:0,w:null};
 function offload(fns,name,args){
   const local=()=>new Promise(r=>setTimeout(()=>r(fns.find(f=>f.name===name)(...args)),0));
   try{
@@ -10363,7 +10365,7 @@ function richPdf(n,G,out,deco,paint,bend){
   for(const g of out){let q=glyphSub(G,n.text,g);if(q){q=fix(q);all.push(...q);put(g.st,q)}}
   for(const P of deco)put(P.st,fix([{closed:true,pts:P.map(p=>mkAnc(p.x,p.y))}]));
   let s='';const d=all.length?subToD(all):'';
-  if(d)for(const st of n.strokes)if(st.visible)s+=`<path d="${d}" fill="none" stroke="${st.color}"${st.alpha<1?` stroke-opacity="${nf_(st.alpha)}"`:''} stroke-width="${nf_((st.align==='center'?1:2)*st.width)}" stroke-linejoin="round"${st.dash==='dash'?` stroke-dasharray="${nf_(st.width*3)} ${nf_(st.width*2)}"`:st.dash==='dot'?` stroke-dasharray="0.001 ${nf_(st.width*2)}" stroke-linecap="round"`:''}/>`;
+  if(d)for(const st of n.strokes)if(st.visible)s+=`<path d="${d}" fill="none" stroke="${xe(st.color)}"${st.alpha<1?` stroke-opacity="${nf_(st.alpha)}"`:''} stroke-width="${nf_((st.align==='center'?1:2)*st.width)}" stroke-linejoin="round"${st.dash==='dash'?` stroke-dasharray="${nf_(st.width*3)} ${nf_(st.width*2)}"`:st.dash==='dot'?` stroke-dasharray="0.001 ${nf_(st.width*2)}" stroke-linecap="round"`:''}/>`;
   eachFill(n,(f,top)=>{for(const[k,sub]of by){const c=top&&k?k.split('|'):null;if(c||f)s+=`<path d="${subToD(sub)}" ${c?paint({type:'solid',color:c[0],alpha:+c[1]},n.w,n.h):paint(f,n.w,n.h)}/>`}});
   return s;
 }
@@ -10403,7 +10405,7 @@ function pdfSVG(ab,scale,fonts,count,dry){
       for(const g of out){const q=glyphSub(G,t,g);if(q)sub.push(...q)}
       const d=sub.length?subToD(sub):'',bars=deco.length?subToD(deco.map(P=>({closed:true,pts:P.map(p=>mkAnc(p.x,p.y))}))):'';
       let s='';
-      if(d)for(const st of n.strokes)if(st.visible)s+=`<path d="${d}" fill="none" stroke="${st.color}"${st.alpha<1?` stroke-opacity="${nf_(st.alpha)}"`:''} stroke-width="${nf_((st.align==='center'?1:2)*st.width)}" stroke-linejoin="round"${st.dash==='dash'?` stroke-dasharray="${nf_(st.width*3)} ${nf_(st.width*2)}"`:st.dash==='dot'?` stroke-dasharray="0.001 ${nf_(st.width*2)}" stroke-linecap="round"`:''}/>`;
+      if(d)for(const st of n.strokes)if(st.visible)s+=`<path d="${d}" fill="none" stroke="${xe(st.color)}"${st.alpha<1?` stroke-opacity="${nf_(st.alpha)}"`:''} stroke-width="${nf_((st.align==='center'?1:2)*st.width)}" stroke-linejoin="round"${st.dash==='dash'?` stroke-dasharray="${nf_(st.width*3)} ${nf_(st.width*2)}"`:st.dash==='dot'?` stroke-dasharray="0.001 ${nf_(st.width*2)}" stroke-linecap="round"`:''}/>`;
       for(const f of n.fills)if(f.visible)for(const q of[d,bars])if(q)s+=`<path d="${q}" ${paint(f,n.w,n.h)}/>`;
       return s;
     }
@@ -14363,6 +14365,7 @@ function sizeVariant(src,W,H,name){
   /* 端の余白は、もとの割合をなるべく保つ */
   const room=(U,L)=>1-2*clamp(Math.min(U[0],L-U[1])/L,.02,.08),rx=room(ux,W0),ry=room(uy,H0);
   const k=clamp(Math.min(ux[1]>ux[0]?W*rx/(ux[1]-ux[0]):Infinity,uy[1]>uy[0]?H*ry/(uy[1]-uy[0]):Infinity),kmin,kmax);
+  ab.fills.forEach(p=>scalePaint(p,k));/* 背景の模様も、中身と同じ割合にする */
   /* 1 つの向きについて、まとまりごとの新しい位置を決める */
   const gap=Math.min(W0,H0)*.05,near=(a,b)=>a.x<=b.x+b.w+gap&&b.x<=a.x+a.w+gap&&a.y<=b.y+b.h+gap&&b.y<=a.y+a.h+gap;
   const place=(L,a,s,L0,L1,U,rm)=>{
