@@ -65,6 +65,16 @@ export default {
     const f = await save(p, 'fx-pad.pdf', async () => { const r = await buildVectorPDF({ ab: artboards()[0].id, scope: 'ab', scale: 2, q: 95 }); return K.b64(r.blob); }), png = pdfPng(f, 1); if (png) { const q = await p.ev(async u => K.diff(K.art(), await K.draw(u, 800, 600), 60), 'data:image/png;base64,' + readB64(png)); R.is('PDF も同じ', q.n < .5, q); }
     R.is('選んだものだけの書き出しにも、影が入る', await p.ev(() => { const b = exportBounds([artboards()[0].children[0]]); return b.x + b.w >= 220 && b.y + b.h >= 190; }));
   },
+  'フォントを埋め込んだ大きな SVG を、開く・配置する・貼り付ける': async (R, open) => {
+    const p = await ready(open), r = await p.ev(async () => {
+      const add = i => { const id = uid(); S.doc.assets[id] = { id, type: 'font', family: '大きな字 ' + i, mime: 'font/ttf', data: 'data:font/ttf;base64,' + 'QUJD'.repeat(9 * 262144) }; K.add('text', { x: 40, y: 40 + i * 120 }, { content: '埋め込み ' + i, size: 60, font: '大きな字 ' + i }); };
+      add(0); add(1); K.add('rect', { x: 500, y: 300, w: 120, h: 80, fills: [solid('#c33366')] }); const s = await K.svg(), out = { mb: Math.round(s.length / 1048576) }, look = L => { const t = []; walk(L, n => n.type === 'text' ? t.push(n.text.content) : n.type === 'rect' && n.fills[0].color === '#c33366' && t.push([n.x, n.y, n.w, n.h].map(Math.round).join())); return t; };
+      try { await newDocFromSvg(s, '読み戻し'); await K.ready(); out.open = look(S.doc.children); } catch (e) { out.open = String(e); }
+      await K.fresh(800, 600); try { await placeSvg(s, '配置'); out.place = look(S.doc.children).length; } catch (e) { out.place = String(e); }
+      await K.fresh(800, 600); pasteText(s); for (let i = 0; i < 100 && !artboards()[0].children.length; i++) await __wait(50); out.paste = look(S.doc.children).length; return out;
+    });
+    R.is('十分に大きい', r.mb >= 18, r.mb); R.eq('開く', r.open, ['埋め込み 0', '埋め込み 1', '500,300,120,80']); R.eq('配置', r.place, 3); R.eq('貼り付け', r.paste, 3);
+  },
   'どの種類のものを選んでも、設定の欄が出る': async (R, open) => {
     const p = await ready(open, { w: 1200, h: 900 }); await p.click('#toolbar [data-tool="table"]'); await p.drag(await at(p, 100, 100), await at(p, 500, 300)); await p.until(() => dlg.open); await p.ev(() => $$('.dlg-act .btn').pop().click()); await wait(300);
     R.is('表を作ると、色と列の欄が出る', await p.ev(() => K.sel().type === 'table' && /列の幅/.test($('#propsBody').textContent) && /1 行おきの地/.test($('#propsBody').textContent)));

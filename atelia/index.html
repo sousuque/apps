@@ -13351,10 +13351,22 @@ function boxUnder(M,x,y,w,h){
 }
 const SVG_INHERIT=['fill','fill-opacity','fill-rule','stroke','stroke-opacity','stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray','font-family','font-size','font-weight','font-style','letter-spacing','text-anchor','dominant-baseline','visibility','color','text-decoration','clip-rule','white-space'];
 const SVG_OWN=['display','opacity','mix-blend-mode','clip-path','mask','filter','stop-color','stop-opacity','marker-start','marker-end'];
+/* CSS から、@import・@font-face・@media などを外す。埋め込んだフォントは何 MB にもなり、正規表現では途中で止まるので、頭から順に見る。
+   かっこの入れ子が 2 段までのものだけを外す */
+function cssNoAt(css){
+  const at=/@[a-z-]+/gi;let out='',p=0,m;
+  while((m=at.exec(css))){
+    let i=at.lastIndex;while(i<css.length&&css[i]!==';'&&css[i]!=='{')i++;
+    let end=css[i]===';'?i+1:0;
+    if(css[i]==='{')for(let d=0;i<css.length;i++){const c=css.charCodeAt(i);if(c===123){if(++d>2)break}else if(c===125&&!--d){end=i+1;break}}
+    if(end){out+=css.slice(p,m.index);p=at.lastIndex=end}
+  }
+  return out+css.slice(p);
+}
 function svgSheet(doc){
   const rules=[];
   for(const st of doc.querySelectorAll('style')){
-    const css=st.textContent.replace(/\/\*[\s\S]*?\*\//g,'').replace(/@[a-z-]+[^;{]*(;|\{(?:[^{}]|\{[^{}]*\})*\})/gi,'');
+    const css=cssNoAt(st.textContent.replace(/\/\*[\s\S]*?\*\//g,''));
     for(const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)){
       const decl=cssDecl(m[2]);
       for(const sel of m[1].split(',')){const s=sel.trim();if(!s)continue;const sp=(s.match(/#[\w-]+/g)||[]).length*100+(s.match(/\.[\w-]+/g)||[]).length*10+(/^[a-z]/i.test(s)?1:0);rules.push({s,sp,i:rules.length,decl})}
