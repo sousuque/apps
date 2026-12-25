@@ -64,9 +64,14 @@ const look = async (doc, pdf) => { // 絵は、画素のハッシュと、比べ
   for (const [k, z] of [['fit', 0], ['zoom', 2]]) { if (z) { S.view = { z, x: -100 * z, y: -100 * z }; } else fitAll(); FXCACHE.clear(); invalidateRender(); render(false); for (let i = 0; i < 100 && FXRUN.size; i++) await __wait(50); render(false); r['画面 ' + k] = await sum(ctx.getImageData(0, 0, cv.width, cv.height).data); }
   for (const s of [1, 2]) { const c = await renderWarm(() => renderArtboardCanvas(ab, s, s === 2, null)); r[`PNG ${s} 倍`] = await hash(c); if (s === 1) r.png = c.toDataURL('image/webp', .9); }
   r.SVG = await renderWarm(() => exportSVG({ scope: 'ab' }, ab));
+  { const c = renderArtboardCanvas(ab, 1, false, null); r.far = K.diff(await renderWarm(() => renderArtboardCanvas(ab, 1, false, null)), await K.draw(URL.createObjectURL(new Blob([r.SVG], { type: 'image/svg+xml' })), c.width, c.height), 60).n; }
+  /* 回したものに効果があると、影の向きを直したぶん SVG の組み立てが変わる */
+  r.turn = false; walk(ab.children, n => { if (hasFx(n) && (n.rotation || n.flipX || n.flipY)) r.turn = true; });
   if (pdf) { const b = await buildVectorPDF({ ab: ab.id, scope: 'ab', scale: 2, q: 90 }); r.PDF = await sum(new TextEncoder().encode((new TextDecoder('latin1').decode(await b.blob.arrayBuffer())).replace(/\/CreationDate\(.*?\)/, '')).buffer); r.reasons = b.reasons; }
   return r;
 };
+// 第 3 回のあとで、SVG の文字の高さと、回したものの影の向きを、画面に合わせて直した。そこだけを外して比べる
+const plain = s => s.replace(/<(text|tspan) [^>]*>/g, t => t.replace(/ (y|dominant-baseline|data-atelia-mid)="[^"]*"/g, ''));
 export default {
   '以前の作品の見た目が変わらない': async (R, open) => {
     const a = await open('/__base/atelia/'); await kit(a);
@@ -74,7 +79,8 @@ export default {
     R.is('見本の作品を作れる', Object.keys(docs).length === 20, Object.keys(docs));
     for (const [name, doc] of Object.entries(docs)) {
       await a.front(); const x = await a.ev(look, doc, name === 'plain'); await b.front(); const y = await b.ev(look, doc, name === 'plain');
-      for (const k of Object.keys(x)) if (k !== 'png') R.is(`${name}：${k} が同じ`, JSON.stringify(x[k]) === JSON.stringify(y[k]), k === 'SVG' && x[k] !== y[k] ? (() => { let i = 0; while (x[k][i] === y[k][i]) i++; return [x[k].slice(i - 60, i + 120), y[k].slice(i - 60, i + 120)]; })() : [x[k], y[k]].map(v => String(v).slice(0, 60)));
+      R.is(`${name}：SVG は、前より画面に近いか同じ`, y.far <= x.far + .02, [x.far, y.far]); x.SVG = plain(x.SVG); y.SVG = plain(y.SVG);
+      for (const k of Object.keys(x)) if (k !== 'png' && k !== 'far' && !(k === 'SVG' && x.turn)) R.is(`${name}：${k} が同じ`, JSON.stringify(x[k]) === JSON.stringify(y[k]), k === 'SVG' && x[k] !== y[k] ? (() => { let i = 0; while (x[k][i] === y[k][i]) i++; return [x[k].slice(i - 60, i + 120), y[k].slice(i - 60, i + 120)]; })() : [x[k], y[k]].map(v => String(v).slice(0, 60)));
       if (process.env.SHOW) { const fs = await import('node:fs'), { OUT } = await import('../lib.mjs'); fs.writeFileSync(`${OUT}/compat-${name}.webp`, Buffer.from(x.png.split(',')[1], 'base64')); }
     }
   },

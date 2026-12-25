@@ -321,7 +321,8 @@ dialog h2{font-size:15px;font-weight:500;letter-spacing:.12em;margin-bottom:20px
 .toast{padding:10px 22px;background:var(--ink);color:var(--bg);font-size:14px;line-height:1.6;letter-spacing:.06em;animation:tin .5s var(--ease) both;max-width:calc(100vw - 32px)}
 .toast.err{background:var(--warn)}
 @keyframes tin{from{opacity:0;transform:translateY(20px)}}
-@media(max-width:1023px){#editor{grid-template-columns:52px minmax(0,1fr)}#panels{position:fixed;right:0;top:76px;bottom:26px;width:min(320px,88vw);z-index:20;transform:translateX(100%);visibility:hidden;transition:transform .4s var(--ease),visibility 0s .4s}#editor.drawer #panels{transform:none;visibility:visible;transition:transform .4s var(--ease)}#panelResize{display:none}.tool{width:44px;height:44px}.drawer-btn{display:inline-grid!important}#docName{width:9em}}
+@media(max-width:1023px){#editor{grid-template-columns:52px minmax(0,1fr)}#panels{position:fixed;right:0;top:76px;bottom:26px;width:min(320px,88vw);z-index:20;transform:translateX(100%);visibility:hidden;transition:transform .4s var(--ease),visibility 0s .4s}#editor.drawer #panels{transform:none;visibility:visible;transition:transform .4s var(--ease)}#panelResize{display:none}.tool{width:44px;height:44px}.drawer-btn{display:inline-grid!important}#menus{flex:1 1 0;min-width:96px}.mb-r{flex:0 1 auto;gap:10px;padding-left:10px}#docName{flex:0 1 7.5em;min-width:3em;text-overflow:ellipsis}#saveState,.alk-bar{flex:none}}
+@media(max-width:480px){#menus{min-width:72px}.mb-r{gap:6px;padding-left:6px}#docName{flex-basis:6em}#menubar .alk-bar{margin:0}}
 @media(pointer:coarse){.ibtn{width:40px;height:40px}.tool{width:44px;height:44px}.mi{min-height:40px}.mb{padding:8px 10px}.chk{min-height:40px}.btn.sm{min-height:40px}.pop .chip,#assetsBody .chip{min-height:36px}.lr{height:40px}.lr .ibtn{width:36px;height:36px;opacity:.7}.lmk{width:32px;height:32px}.sw{width:32px;height:32px}#statusbar .ibtn{width:26px;height:26px}#ctxbar .btn.sm{min-height:30px}#panels .link,.pop .link{padding:8px 0}}
 /* 操作ガイド: 対象をアクセント色の線で囲み、横に説明を置く。暗幕と影は使わない */
 #guideRing{position:fixed;z-index:40;border:2px solid var(--acc);pointer-events:none}
@@ -2164,6 +2165,8 @@ const I18N=EN?{
 "マスクの編集中：隠す・見せるを切り替え":"While editing a mask: switch hide / reveal",
 "マスクを使う・使わない":"Turn a mask on / off",
 "レイヤーの見本を Shift + クリック":"Shift + click its thumbnail in Layers",
+"未保存":"Unsaved",
+"保存済み":"Saved",
 }:{};
 function tr(s){
   if(!EN||typeof s!=='string')return s;
@@ -2555,6 +2558,8 @@ function downOf(st){
   if(v==null){mctx.save();mctx.font=fontStr({...st,size:100});mctx.textBaseline='alphabetic';const a=mctx.measureText('H').actualBoundingBoxAscent;mctx.textBaseline='middle';v=(a-mctx.measureText('H').actualBoundingBoxAscent)/100;mctx.restore();DOWN.set(k,v)}
   return v*st.size;
 }
+/* SVG の文字に、行の中央から文字の並ぶ線までの距離を残す（読み戻すときに使う） */
+const midAttr=d=>` data-atelia-mid="${nf_(d)}"`;
 const kernPx=st=>st.kern*st.size/1000;
 /* 区間ごとに測って足した幅 */
 function spanWidth(t,S_,a,b){
@@ -2909,8 +2914,8 @@ function vGlyphPlaces(n,down){
 /* SVG は 1 文字ずつ位置を指定して書き出し、atelia で読み戻せるように元の設定も残す */
 function vTextSvg(n,defs,id,base,paint){
   if(isRich(n.text)||n.exact){const st=runStyle(n.text,{}),L=layoutText(n);return glyphSvg(n,L.glyphs.map(g=>({...g,st:g.st||st,dy:g.dy+downOf(g.st||st)})),vBars(n,L).map(b=>b.st?b:{...b,st}),defs,id,paint)}
-  const t=n.text,L=layoutText(n),b=base.replace(/ letter-spacing="[^"]*"/,'').replace(' dominant-baseline="central"','');
-  const glyphs=attrs=>L.glyphs.map(g=>`<text ${b} text-anchor="middle" dominant-baseline="central" transform="translate(${nf_(g.x)} ${nf_(g.y)})${g.a?' rotate(90)':''}${g.sx!==1?` scale(${nf_(g.sx)} 1)`:''}" x="${nf_(g.dx)}" y="${nf_(g.dy)}" ${attrs}>${xe(g.ch)}</text>`).join('');
+  const t=n.text,L=layoutText(n),b=base.replace(/ letter-spacing="[^"]*"/,''),dn=downOf(t);
+  const glyphs=attrs=>L.glyphs.map(g=>`<text ${b} text-anchor="middle" transform="translate(${nf_(g.x)} ${nf_(g.y)})${g.a?' rotate(90)':''}${g.sx!==1?` scale(${nf_(g.sx)} 1)`:''}" x="${nf_(g.dx)}" y="${nf_(g.dy+dn)}" ${attrs}>${xe(g.ch)}</text>`).join('');
   let out='';
   for(const s of n.strokes)if(s.visible){
     const ink=(c,a)=>`fill="none" stroke="${c}"${a<1?` stroke-opacity="${nf_(a)}"`:''} stroke-width="${nf_((s.align==='center'?1:2)*s.width)}" stroke-linejoin="round"`;
@@ -3095,6 +3100,10 @@ function onFontsChanged(){clearTimeout(fontsT);fontsT=setTimeout(()=>{DOWN.clear
 /* ---------- 履歴（取り消し） ---------- */
 const HIST_MAX=100;
 function snapshot(){const d=S.doc;return JSON.stringify({name:d.name,unit:d.unit,dpi:d.dpi,guides:d.guides,children:mainChildren(),symbols:d.symbols,bleed:d.bleed,safe:d.safe})}
+/* 操作を始める前の選択。取り消したときに、そのとき選んでいたものへ戻す */
+let SELN=[];
+function noteSel(){if(S.doc&&!drag&&!S.editing)SELN=[...S.sel]}
+for(const k of['pointerdown','keydown'])addEventListener(k,noteSel,true);
 function commit(label,opt={}){
   if(!S.doc)return;
   cleanupGroups();reindex();syncConnectors();syncSymbols();refitWarps();invalidateRender();if(S.warp&&!N(S.warp.id))S.warp=null;
@@ -3103,7 +3112,7 @@ function commit(label,opt={}){
   const now=Date.now();
   if(opt.merge&&top&&top.merge===opt.merge&&now-top.t<1500&&S.hi===S.hist.length-1){top.data=snap;top.sel=[...S.sel];top.t=now;top.px=pxUsed()}
   else{
-    S.hist.splice(S.hi+1);
+    if(top)top.sel=SELN;S.hist.splice(S.hi+1);
     S.hist.push({label,data:snap,sel:[...S.sel],t:now,merge:opt.merge||null,px:pxUsed()});
     if(S.hist.length>HIST_MAX)S.hist.shift();
     S.hi=S.hist.length-1;
@@ -3111,7 +3120,7 @@ function commit(label,opt={}){
   if(S.editing&&N(S.editing)){S.editNew=false;S.editOrig=N(S.editing).text.content;S.editSteps=(S.editSteps||0)+1}
   settlePixels();markDirty();renderAll();
 }
-function resetHistory(label='開く'){S.hist=[{label,data:snapshot(),sel:[],t:Date.now(),px:pxUsed()}];S.hi=0}
+function resetHistory(label='開く'){SELN=[];S.hist=[{label,data:snapshot(),sel:[],t:Date.now(),px:pxUsed()}];S.hi=0}
 const pxUsed=()=>PXA.size?[...docAssetIds(S.doc)].filter(id=>PXA.has(id)):[];
 function restore(i){
   const h=S.hist[i];if(!h)return;
@@ -4139,7 +4148,7 @@ function downSelect(e,sp,dp){
 }
 function startMove(dp,e,clicked){
   const ids=S.sel.filter(id=>{const n=N(id);return n&&!n.locked&&!ancLocked(n)&&n.type!=='adjust'});
-  if(!ids.length)return;
+  if(!ids.length)return;noteSel();/* 押して選んだものも、取り消したときに戻す */
   drag={mode:'move',start:dp,ids,clicked:clicked?clicked.id:null,alt:e.altKey,moved:false};
 }
 function collectPos(ids){
@@ -5671,7 +5680,7 @@ function ibtn(name,label,on,pressed,cls){
   b.addEventListener('click',on);return b;
 }
 function swatchEl(p){const b=el('button',{class:'sw',type:'button','aria-label':'色を選ぶ'},el('i'));paintSwatch(b,p);return b}
-function paintSwatch(b,p){b.firstChild.style.background=paintCss(p);if(p.type==='image'){const im=imgOf(p.asset);if(im&&!im.complete)im.addEventListener('load',()=>{b.firstChild.style.background=paintCss(p)},{once:true})}}
+function paintSwatch(b,p){b.firstChild.style.background=paintCss(p);if(p&&p.type==='image'){const im=imgOf(p.asset);if(im&&!im.complete)im.addEventListener('load',()=>{b.firstChild.style.background=paintCss(p)},{once:true})}}
 
 /* ---------- Properties ---------- */
 let propsRaf=0;
@@ -6413,7 +6422,12 @@ async function flushSave(){
   for(let i=0;i<200&&S.saving;i++)await new Promise(r=>setTimeout(r,50));
   if(S.doc&&S.dirty)await autosave();
 }
-function updateSaveState(){const e=$('#saveState');if(e)e.textContent=S.saving?'保存中…':S.dirty?'未保存の変更あり':'自動保存済み'}
+/* 狭い画面では短い文にして、作品名と一緒に収める */
+const NARROW=matchMedia('(max-width:1023px)');NARROW.addEventListener('change',()=>updateSaveState());
+function updateSaveState(){
+  const e=$('#saveState');if(!e)return;const long=S.saving?'保存中…':S.dirty?'未保存の変更あり':'自動保存済み';
+  e.textContent=!NARROW.matches||S.saving?long:S.dirty?'未保存':'保存済み';e.title=NARROW.matches?long:'';
+}
 function updateDocName(){if(!S.doc)return;const i=$('#docName');if(document.activeElement!==i)i.value=S.doc.name;document.title=`${S.doc.name} — atelia`}
 
 /* ---------- ZIP（.atelia） ---------- */
@@ -7152,11 +7166,14 @@ function bevelPixels(d,out,w,h,r,soft,amt,ang,alt,hi,ha,lo,la){
   for(let i=0;i<N;i++){const v=m[i],a=A[i];if(!a||!v)continue;const c=v>0?hi:lo,j=i*4;out[j]=c.r;out[j+1]=c.g;out[j+2]=c.b;out[j+3]=Math.min(1,Math.abs(v)*1.35)*(v>0?ha:la)*a*255}
 }
 /* 効果だけを絵にし、本体はそのまま残した SVG。PDF と、SVG のフィルターで表せない効果に使う */
-function effectsSvg(n,road,nodeSvg,scale){
-  const b=bounds(n),pad=paintPad(n)+2,x=b.x-pad,y=b.y-pad,w=b.w+pad*2,h=b.h+pad*2,s=maxScale(w,h,scale),k=fxCanvas(0,Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s))),c=k.getContext('2d');
-  c.imageSmoothingQuality='high';c.scale(k.width/w,k.height/h);c.translate(-x,-y);
-  const blend=n.blend&&n.blend!=='source-over'?` style="mix-blend-mode:${n.blend}"`:'',img=(cv,a='')=>`<image href="${cv.toDataURL('image/png')}" x="${nf_(x)}" y="${nf_(y)}" width="${nf_(w)}" height="${nf_(h)}" preserveAspectRatio="none"${a}/>`;
-  const layers=fxLayers(c,n,{editor:false},c.getTransform(),k.width/w,0,0,k.width,k.height),at=layers.findIndex(l=>l.body),over=layers[at].over||[];
+function effectsSvg(n,road,nodeSvg,scale,T){
+  /* T は、回したシンボルの中にあるときの、作品への変形。絵は作品の向きで描き、逆向きに回して置く */
+  let b=bounds(n),pad=paintPad(n)+2;if(T){const p=pad;b=ptsBounds([[b.x-p,b.y-p],[b.x+b.w+p,b.y-p],[b.x+b.w+p,b.y+b.h+p],[b.x-p,b.y+b.h+p]].map(([x,y])=>({x:T[0]*x+T[2]*y,y:T[1]*x+T[3]*y})));pad=pad*Math.hypot(T[0],T[1])*.5}
+  const x=b.x-pad,y=b.y-pad,w=b.w+pad*2,h=b.h+pad*2,s=maxScale(w,h,scale),k=fxCanvas(0,Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s))),c=k.getContext('2d');
+  c.imageSmoothingQuality='high';c.scale(k.width/w,k.height/h);c.translate(-x,-y);if(T)c.transform(...T,0,0);
+  const M=c.getTransform(),back=T?` transform="matrix(${mInv([...T,0,0]).map(v=>+v.toFixed(6)).join(' ')})"`:'';
+  const blend=n.blend&&n.blend!=='source-over'?` style="mix-blend-mode:${n.blend}"`:'',img=(cv,a='')=>`<image href="${cv.toDataURL('image/png')}" x="${nf_(x)}" y="${nf_(y)}" width="${nf_(w)}" height="${nf_(h)}" preserveAspectRatio="none"${back}${a}/>`;
+  const layers=fxLayers(c,n,{editor:false},M,Math.hypot(M.a,M.b),0,0,k.width,k.height),at=layers.findIndex(l=>l.body),over=layers[at].over||[];
   const join=list=>{if(!list.length)return'';const j=fxCanvas(0,k.width,k.height),jc=j.getContext('2d');for(const l of list){jc.globalAlpha=l.alpha??1;jc.drawImage(l.img,0,0)}return img(j)};
   /* 描画モードのあるオーバーレイは下の色と混ざるので、本体ごと絵にする */
   const body=over.some(o=>o.e.blend&&o.e.blend!=='source-over')?img(layers[at].img):nodeSvg(Object.assign({},n,{effects:[],opacity:1,blend:'source-over',...(n.type==='text'?{exact:true}:{})}),road)+join(over.map(o=>({img:o.img,alpha:o.e.alpha})));
@@ -7475,21 +7492,29 @@ function buildSVG(items,box,opt={}){
     if(opt.text)return opt.text(n,paint);
     if(isBent(n)){SVG_WARN.bend=true;return bentSvg(n)}
     if(n.sub?t.runs:(isRich(t)||n.exact)&&!t.vertical)return richSvg(n,defs,id,paint,inkAttr);
-    const base=`font-family="${xe(cssFamily(t.font))}" font-size="${nf_(t.size)}" font-weight="${t.weight}"${t.italic?' font-style="italic"':''}${sp?` letter-spacing="${nf_(sp)}"`:''} dominant-baseline="central" xml:space="preserve"`;
+    const base=`font-family="${xe(cssFamily(t.font))}" font-size="${nf_(t.size)}" font-weight="${t.weight}"${t.italic?' font-style="italic"':''}${sp?` letter-spacing="${nf_(sp)}"`:''} xml:space="preserve"`;
     if(n.sub)return pathTextSvg(n,defs,id('tp'),base,paint,inkAttr);
     if(t.vertical)return vTextSvg(n,defs,id,base,paint);
-    const spans=L.lines.map((s,i)=>s?`<tspan x="${nf_(ax*(n.w-L.widths[i]))}" y="${nf_(i*L.lh+L.lh/2)}">${xe(s)}</tspan>`:'').join('');
+    /* dominant-baseline の中央は、画面の中央と少し違い、読めないソフトもある。画面と同じになるように、測った位置に文字の並ぶ線を置く */
+    const dn=downOf(t),mid=midAttr(dn),spans=L.lines.map((s,i)=>s?`<tspan x="${nf_(ax*(n.w-L.widths[i]))}" y="${nf_(i*L.lh+L.lh/2+dn)}">${xe(s)}</tspan>`:'').join('');
     let out='';
-    for(const s of n.strokes)if(s.visible)out+=`<text ${base} fill="none" ${inkAttr(s,n)} stroke-width="${nf_((s.align==='center'?1:2)*s.width)}" stroke-linejoin="round"${dash(s)}>${spans}</text>`;
+    for(const s of n.strokes)if(s.visible)out+=`<text ${base}${mid} fill="none" ${inkAttr(s,n)} stroke-width="${nf_((s.align==='center'?1:2)*s.width)}" stroke-linejoin="round"${dash(s)}>${spans}</text>`;
     const deco=[t.underline?'underline':'',t.strike?'line-through':''].join(' ').trim();
-    for(const f of n.fills)if(f.visible)out+=`<text ${base} ${paint(f,n.w,n.h)}${deco?` text-decoration="${deco}"`:''}>${spans}</text>`;
+    for(const f of n.fills)if(f.visible)out+=`<text ${base}${mid} ${paint(f,n.w,n.h)}${deco?` text-decoration="${deco}"`:''}>${spans}</text>`;
     return out;
   };
+  /* 影の落ちる向きは、オブジェクトを回しても変わらない。SYM は、書き出しているシンボルの中から作品への変形（向きと比率だけ）。まっすぐなら null */
+  let SYM=null;const symIds=new Map();
+  const fxOff=e=>{
+    if(!FX_OFFSET(e.type))return[0,0];if(!SYM)return[e.x,e.y];
+    const s=Math.hypot(SYM[0],SYM[1]),k=SYM[0]*SYM[3]-SYM[1]*SYM[2]||1e-12;return[(SYM[3]*e.x-SYM[2]*e.y)*s/k,(SYM[0]*e.y-SYM[1]*e.x)*s/k];
+  };
+  const symFx=sym=>sym.children.some(function f(k){return(k.effects||[]).some(e=>e.visible&&(FX_OFFSET(e.type)||FX_DRAWN(e.type)))||(k.children||[]).some(f)||k.type==='symbol'&&!!symOf(k)&&symFx(symOf(k))});
   const filterFor=(n,doc)=>{
     const fx=(n.effects||[]).filter(e=>e.visible);if(!fx.length)return '';
-    const fid=id('f'),P=nf_(paintPad(n)+4),prim=[],outer=[],inner=[];
+    const fid=id('f'),P=nf_(paintPad(n)+4+(SYM?Math.max(...fx.map(e=>Math.hypot(...fxOff(e)))):0)),prim=[],outer=[],inner=[];
     fx.forEach((e,i)=>{
-      const sd=nf_(e.blur/2),dx=FX_OFFSET(e.type)?nf_(e.x):0,dy=FX_OFFSET(e.type)?nf_(e.y):0;
+      const sd=nf_(e.blur/2),[dx,dy]=fxOff(e).map(nf_);
       if(!FX_INNER(e.type)){
         prim.push(`<feGaussianBlur in="SourceAlpha" stdDeviation="${sd}" result="b${i}"/><feOffset in="b${i}" dx="${dx}" dy="${dy}" result="o${i}"/><feFlood flood-color="${e.color}" flood-opacity="${nf_(e.alpha)}" result="c${i}"/><feComposite in="c${i}" in2="o${i}" operator="in" result="s${i}"/>`);
         outer.push(`s${i}`);
@@ -7506,11 +7531,11 @@ function buildSVG(items,box,opt={}){
   const casing=n=>n.visible&&hasRoad(n)&&!['text','connector','image'].includes(n.type)?`<g transform="${tf(n)}"${n.opacity<1?` opacity="${nf_(n.opacity)}"`:''}>${n.strokes.filter(s=>s.visible&&s.style==='road').map(s=>mapLayers(s,'casing').map(l=>n.type==='line'?`<line x1="0" y1="0" x2="${nf_(n.w)}" y2="0" ${mapAttrs(s,l)}/>`:geom(n,mapAttrs(s,l))).join('')).join('')}</g>`:'';
   const nodeSvg=(n,road)=>{
     if(!n.visible)return '';
-    if(opt.node){const r=opt.node(n,road,nodeSvg);if(r!=null)return r}
+    if(opt.node){const r=opt.node(n,road,nodeSvg,SYM);if(r!=null)return r}
     const nm=` data-name="${xe(n.name||'')}"`;
     if(canWarp(n)&&warpOf(n)){SVG_WARN.warp=true;return warpedSvg(n)}
     if(n.type==='adjust'){SVG_WARN.adjust=true;return ''}
-    if((n.effects||[]).some(e=>e.visible&&FX_DRAWN(e.type))){SVG_WARN.fx=true;return effectsSvg(n,road,nodeSvg,2)}
+    if((n.effects||[]).some(e=>e.visible&&FX_DRAWN(e.type))){SVG_WARN.fx=true;return effectsSvg(n,road,nodeSvg,2,SYM)}
     if(hasLMask(n)){
       const mid=id('m'),D=maskDoc(n),q=(x,y)=>{const p=D.transformPoint(new DOMPoint(x,y));return`${nf_(p.x)} ${nf_(p.y)}`},a=S.doc.assets[n.lmask.asset];
       if(a)defs.push(`<mask id="${mid}" mask-type="alpha" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000" data-atelia-lmask="${n.lmask.out?1:0}">${n.lmask.out?`<path fill-rule="evenodd" d="M-99999 -99999H99999V99999H-99999ZM${q(0,0)}L${q(1,0)}L${q(1,1)}L${q(0,1)}Z" fill="#000"/>`:''}<image href="${assetData(a)}" width="1" height="1" preserveAspectRatio="none" transform="matrix(${[D.a,D.b,D.c,D.d,D.e,D.f].map(v=>+v.toFixed(4)).join(' ')})"/></mask>`);
@@ -7526,8 +7551,13 @@ function buildSVG(items,box,opt={}){
     let inner='';
     if(n.type==='symbol'){
       const sym=symOf(n);if(!sym)return '';
-      if(!symDone.has(sym.id)){symDone.add(sym.id);const body=sym.children.map(k=>nodeSvg(k)).join('');defs.push(`<symbol id="sym-${sym.id}" viewBox="${nf_(sym.x)} ${nf_(sym.y)} ${nf_(sym.w)} ${nf_(sym.h)}" preserveAspectRatio="none" overflow="visible">${body}</symbol>`)}
-      inner=`<use href="#sym-${sym.id}" xlink:href="#sym-${sym.id}" width="${nf_(n.w)}" height="${nf_(n.h)}"/>`;
+      /* 中に影があるシンボルは、置いた向きや比率ごとに分けて書き出す */
+      const up=SYM,[a,b,c,d]=linOf(n),kx=n.w/sym.w,ky=n.h/sym.h,T=mMul([...(up||[1,0,0,1]),0,0],[a*kx,b*kx,c*ky,d*ky,0,0]).slice(0,4),far=Math.hypot(T[0],T[1])*1e-4;
+      const turn=(Math.abs(T[1])>far||Math.abs(T[2])>far||T[0]<0||Math.abs(T[0]-T[3])>far)&&symFx(sym),key=turn?sym.id+' '+T.map(nf_).join(' '):sym.id;
+      if(turn&&!symIds.has(key))symIds.set(key,`sym-${sym.id}-${symIds.size+1}`);
+      const sid=turn?symIds.get(key):'sym-'+sym.id;
+      if(!symDone.has(key)){symDone.add(key);SYM=turn?T:null;const body=sym.children.map(k=>nodeSvg(k)).join('');SYM=up;defs.push(`<symbol id="${sid}"${turn?` data-atelia-symbol="${sym.id}"`:''} viewBox="${nf_(sym.x)} ${nf_(sym.y)} ${nf_(sym.w)} ${nf_(sym.h)}" preserveAspectRatio="none" overflow="visible">${body}</symbol>`)}
+      inner=`<use href="#${sid}" xlink:href="#${sid}" width="${nf_(n.w)}" height="${nf_(n.h)}"/>`;
     }else if(n.type==='chart'){fonts.add(PRIM_FONT);inner=primsSvg(chartPrims(n))}
     else if(n.type==='table'){fonts.add(n.table.font);inner=primsSvg(tablePrims(n))}
     else if(n.type==='text')inner=textSvg(n);
@@ -7537,6 +7567,8 @@ function buildSVG(items,box,opt={}){
       defs.push(`<clipPath id="${cid}">${geom(n,'')}</clipPath>`);
       inner=n.fills.filter(f=>f.visible).map(f=>geom(n,paint(f,n.w,n.h))).join('')+(a?`<image href="${svgImageHref(n,a)}" x="${nf_(n.ix)}" y="${nf_(n.iy)}" width="${nf_(n.iw)}" height="${nf_(n.ih)}" preserveAspectRatio="none" clip-path="url(#${cid})"/>`:'')+n.strokes.filter(s=>s.visible).map(s=>strokeEl(n,s)).join('');
     }else inner=n.fills.filter(f=>f.visible).map(f=>geom(n,paint(f,n.w,n.h))).join('')+n.strokes.filter(s=>s.visible).map(s=>s.style?mapLayers(s,road).map(l=>geom(n,mapAttrs(s,l))).join(''):strokeEl(n,s)).join('')+(n.label?labelSvg(n):'');
+    /* 回したものに効果があるときは、回す前の座標で効果をかける */
+    if(hasFx(n)&&(n.rotation||n.flipX||n.flipY||isSkewed(n)))return `<g${nm}${common(n,true)}><g transform="${tf(n)}">${inner}</g></g>`;
     return `<g${nm} transform="${tf(n)}"${common(n)}>${inner}</g>`;
   };
   let body='';
@@ -10416,7 +10448,7 @@ function pdfSVG(ab,scale,fonts,count,dry){
   };
   const opt={
     artboard:ab,solidStrokes:true,
-    node(n,road,nodeSvg){
+    node(n,road,nodeSvg,T){
       if(!n.visible)return'';
       if(warpOf(n)&&canWarp(n)){count('warp');return raster(n)}
       if(hasConic(n)){count('conic');return raster(n)}
@@ -10424,7 +10456,7 @@ function pdfSVG(ab,scale,fonts,count,dry){
       if(n.type==='text'&&n.strokes.some(s=>s.visible&&s.paint)){count('stroke');return raster(n)}
       /* 塗りの色が場所で変わる文字は、色も一緒に曲げるので絵にする */
       if(isBent(n)&&!hasFx(n)&&n.fills.some(f=>f.visible&&f.type!=='solid')){count('bend');return raster(n)}
-      if(hasFx(n)){count('effect');return effectsSvg(n,road,nodeSvg,scale)}
+      if(hasFx(n)){count('effect');return effectsSvg(n,road,nodeSvg,scale,T)}
       return null;
     },
     text(n,paint){
@@ -12702,10 +12734,10 @@ function svgTextNode(X,str,st,M){
   return{n,D,fsU};
 }
 /* (x,y) を基準の点にして置く */
-function placeSvgText(r,M,x,y,st){
+function placeSvgText(r,M,x,y,st,mid){
   const{n,D}=r,wU=n.w*(n.stretch||1)/D.sx,k={left:0,center:.5,right:1}[n.text.align];
   const central=/central|middle/.test(st['dominant-baseline']||'');
-  const c=mPt(M,x-wU*k+wU/2,central?y:y-r.fsU*.35);
+  const c=mPt(M,x-wU*k+wU/2,central?y:y-(isFinite(mid)?mid:r.fsU*.35));
   Object.assign(n,{x:c.x-n.w/2,y:c.y-n.h/2,...xfOf(D)});
 }
 function svgText(X,e,st,M){
@@ -12729,7 +12761,7 @@ function svgText(X,e,st,M){
   for(const ch of chunks){
     const str=ch.str.replace(/^ +| +$/g,'');if(!str)continue;
     const r=svgTextNode(X,str,ch.st,M);if(!r)continue;
-    placeSvgText(r,M,ch.x,ch.y,ch.st);
+    placeSvgText(r,M,ch.x,ch.y,ch.st,parseFloat(e.getAttribute('data-atelia-mid')));
     svgPaints(X,r.n,ch.st,M,{x:ch.x,y:ch.y-r.fsU,w:r.n.w/r.D.sx,h:r.fsU});
     r.n.strokes.forEach(s=>{s.align='center';s.join='round'});r.n.name=str.slice(0,20);
     out.push(r.n);
@@ -12815,14 +12847,17 @@ async function svgMask(X,id,M,node){
 }
 async function svgSymbol(X,id){
   if(X.symIds.has(id))return X.symbols[X.symIds.get(id)];
-  const e=byId(X,id);if(!e||X.busy.has(id))return null;X.busy.add(id);
+  const e=byId(X,id);if(!e||X.busy.has(id))return null;
+  /* atelia が向きごとに分けて書き出したものは、同じシンボルに戻す */
+  const own=e.getAttribute('data-atelia-symbol')||id.replace(/^sym-/,''),same='='+own;if(X.symIds.has(same)){X.symIds.set(id,X.symIds.get(same));return X.symbols[X.symIds.get(same)]}
+  X.busy.add(id);
   const vb=(e.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number),has=vb.length===4&&vb[2]>0&&vb[3]>0;
   const kids=await svgChildren(X,e,svgStyle(X,e,X.rootStyle),M_ID);X.busy.delete(id);
   if(!kids.length)return null;
   const box=has?{x:vb[0],y:vb[1],w:vb[2],h:vb[3]}:contentBox(kids);
   const title=[...e.children].find(c=>c.localName==='title');
   const sym={id:uid(),name:e.getAttribute('data-name')||title?.textContent||id,...box,children:kids,viewBox:has};
-  X.symbols[sym.id]=sym;X.symIds.set(id,sym.id);return sym;
+  X.symbols[sym.id]=sym;X.symIds.set(id,sym.id);if(id.startsWith('sym-'))X.symIds.set(same,sym.id);return sym;
 }
 async function svgUse(X,e,st,M){
   const id=hrefId(e),t=id&&byId(X,id);if(!t)return null;
@@ -13120,10 +13155,9 @@ function pathTextSvg(n,defs,pid,base,paint,inkAttr){
   const data=` data-d="${seg(n.sub.slice(0,1))}" data-start="${nf_(t.start||0)}" data-offset="${nf_(t.offset||0)}" data-flip="${t.flip?1:0}" data-align="${t.align}"`;
   const inner=`<textPath href="#${pid}" xlink:href="#${pid}" startOffset="${nf_(start)}"${data}><tspan${t.offset?` dy="${nf_(-t.offset)}"`:''}>${xe(t.content.replace(/\n/g,' '))}</tspan></textPath>`;
   let out='';
-  const b=base.replace(' dominant-baseline="central"','');
-  for(const s of n.strokes)if(s.visible)out+=`<text ${b} fill="none" ${inkAttr(s,n)} stroke-width="${nf_((s.align==='center'?1:2)*s.width)}" stroke-linejoin="round">${inner}</text>`;
+  for(const s of n.strokes)if(s.visible)out+=`<text ${base} fill="none" ${inkAttr(s,n)} stroke-width="${nf_((s.align==='center'?1:2)*s.width)}" stroke-linejoin="round">${inner}</text>`;
   const deco=[t.underline?'underline':'',t.strike?'line-through':''].join(' ').trim();
-  for(const f of n.fills)if(f.visible)out+=`<text ${b} ${paint(f,n.w,n.h)}${deco?` text-decoration="${deco}"`:''}>${inner}</text>`;
+  for(const f of n.fills)if(f.visible)out+=`<text ${base} ${paint(f,n.w,n.h)}${deco?` text-decoration="${deco}"`:''}>${inner}</text>`;
   return out;
 }
 function svgTextPath(X,e,tp,st,M){
@@ -13838,7 +13872,7 @@ function labelSvg(n){
   const flip=n.flipX||n.flipY?` transform="translate(${nf_(n.w/2)} ${nf_(n.h/2)}) scale(${n.flipX?-1:1} ${n.flipY?-1:1}) translate(${nf_(-n.w/2)} ${nf_(-n.h/2)})"`:'';
   return `<g${flip}>${textLines(n,L.lines,L.x,i=>L.y+L.lh*(i+.5))}</g>`;
 }
-const textLines=(n,lines,x,y)=>lines.map((l,i)=>`<text x="${nf_(x)}" y="${nf_(y(i))}" font-family="${xe(cssFamily('Zen Kaku Gothic New'))}" font-size="${nf_(labelSize(n))}" font-weight="${n.badge?700:500}" fill="${labelColor(n)}" text-anchor="middle" dominant-baseline="central">${xe(l)}</text>`).join('');
+const textLines=(n,lines,x,y)=>lines.map((l,i)=>`<text x="${nf_(x)}" y="${nf_(y(i)+downOf(labelText(n)))}"${midAttr(downOf(labelText(n)))} font-family="${xe(cssFamily('Zen Kaku Gothic New'))}" font-size="${nf_(labelSize(n))}" font-weight="${n.badge?700:500}" fill="${labelColor(n)}" text-anchor="middle">${xe(l)}</text>`).join('');
 function connectorSvg(n){
   let out='';
   const head=(type,s)=>{
@@ -14051,8 +14085,9 @@ function drawPrims(c,list){
   }
 }
 function primsSvg(list){
+  const down=p=>downOf({font:p.font||PRIM_FONT,size:p.size,weight:p.weight,italic:false});
   return list.map(p=>p.d?`<path d="${p.d}" fill="${p.fill||'none'}"${p.stroke?` stroke="${p.stroke}" stroke-width="${nf_(p.sw)}" stroke-linejoin="round"`:''}${p.alpha!=null?` opacity="${p.alpha}"`:''}/>`
-    :`<text x="${nf_(p.x)}" y="${nf_(p.y)}" font-family="${xe(cssFamily(p.font||PRIM_FONT))}"${p.font&&p.font!==PRIM_FONT?` data-font="${xe(p.font)}"`:''} font-size="${nf_(p.size)}" font-weight="${p.weight}" fill="${p.color}" text-anchor="${{left:'start',center:'middle',right:'end'}[p.align]}" dominant-baseline="central">${xe(p.t)}</text>`).join('');
+    :`<text x="${nf_(p.x)}" y="${nf_(p.y+down(p))}"${midAttr(down(p))} font-family="${xe(cssFamily(p.font||PRIM_FONT))}"${p.font&&p.font!==PRIM_FONT?` data-font="${xe(p.font)}"`:''} font-size="${nf_(p.size)}" font-weight="${p.weight}" fill="${p.color}" text-anchor="${{left:'start',center:'middle',right:'end'}[p.align]}">${xe(p.t)}</text>`).join('');
 }
 /* 普通の図形と文字にする */
 function primsGroup(n,list){
