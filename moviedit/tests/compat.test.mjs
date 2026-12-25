@@ -1,7 +1,7 @@
 // 以前の版（lib.mjs の BASES）で作ったプロジェクトを今の版で開き、絵と音を画素・標本ごとに比べる
 import { kit } from './lib.mjs';
 const READY = () => CUR && !loadingProject && S.project.media.length && S.project.media.every(m => mediaRt.get(m.id)?.status === 'ready' && mediaRt.get(m.id).audio !== 'loading');
-// 1e73fd3 にあった機能をひととおり使った作品
+// 1e73fd3 にあった機能をひととおり使った作品。動画は 320×180 で、ソフトウェアで読まれる。ハードウェアで読まれる大きさ（640×360 など）にするなら、縦横を 16 の倍数にする（そうでない動画の端の緑の線は 2026-12-25 に直したので、以前と違う。edge.test.mjs が確かめる）
 export const build = async () => {
   await T.fresh(); S.project.name = '互換';
   const v = await T.add(await T.video({ name: 'a', hue: 20, sec: 4 })), tall = await T.add(await T.video({ name: 'tall', hue: 200, sec: 3, w: 180, h: 320, step: .3 })), al = await T.add(await T.video({ name: 'alpha', hue: 300, sec: 3, alpha: true, sound: false })), im = await T.add(await T.image('#c08040', 'img', 500, 200)), tn = await T.add(T.wav(T.tone(9, 330, .3), 'tone'));

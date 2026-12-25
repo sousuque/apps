@@ -1170,13 +1170,14 @@ async function probeAV(m, rt) {
         rt.input = input;
         rt.firstTs = await vt.getFirstTimestamp();
         rt.alpha = await vt.canBeTransparent().catch(() => false);
-        rt.sink = new MB.CanvasSink(vt, { poolSize: 6, alpha: rt.alpha });
         rt.vtrack = vt;
+        rt.edge = await edgeOf(vt, rt.firstTs);
+        rt.sink = sinkOf(rt, { poolSize: 6 });
         const posterT = rt.firstTs + Math.min(1, (m.duration - rt.firstTs) / 3);
         const w = (await rt.sink.getCanvas(posterT)) || (await rt.sink.getCanvas(rt.firstTs));
         if (w) { rt.thumbBmp = await createImageBitmap(w.canvas); rt.thumbURL = thumbDataURL(rt.thumbBmp, rt.alpha); }
         rt.strip = rt.thumbBmp ? [{ t: posterT, bmp: rt.thumbBmp }] : [];
-        makeStrip(m, rt, vt).then(() => drawStrips()).catch(e => console.warn('サムネイル列の作成に失敗', e));
+        makeStrip(m, rt).then(() => drawStrips()).catch(e => console.warn('サムネイル列の作成に失敗', e));
         return;
       }
       if (!vt && at) {
@@ -1193,11 +1194,45 @@ async function probeAV(m, rt) {
   await probeWithElement(m, rt);
 }
 
-async function makeStrip(m, rt, vt) {
+/* ハードウェアのデコーダーは、縦横を 16 の倍数に広げた絵を返すことがある（1080 行なら 1088 行）。はみ出した所の色が、見える絵の端の 1 行ににじんで緑の線になる。
+   にじむ辺（下と右。回して表示する動画では、その分だけずれる）を調べておき、すぐ内側の行を写して消す。
+   edgeOf が返すのは { 辺: その向きの元の画素数 } か null。ソフトウェアのデコーダーの絵（I420 など）は、余りがあってもにじまないので触らない */
+const SIDES = ['bottom', 'left', 'top', 'right'];
+async function edgeOf(vt, t) {
+  try {
+    const s = await new MB.VideoSampleSink(vt).getSample(t);
+    if (!s) return null;
+    const f = s.toVideoFrame(), v = f.visibleRect, q = (s.rotation || 0) / 90, o = {};
+    if (v && !/^I4/.test(f.format || '')) {
+      if (f.codedHeight > v.y + v.height) o[SIDES[q % 4]] = v.height;
+      if (f.codedWidth > v.x + v.width) o[SIDES[(3 + q) % 4]] = v.width;
+    }
+    f.close(); s.close();
+    return Object.keys(o).length ? o : null;
+  } catch (e) { console.warn('動画の端を調べられませんでした', e); return null; }
+}
+function fixEdge(c, edge) {
+  const x = c.getContext('2d'), w = c.width, h = c.height;
+  for (const k in edge) {
+    const tall = k === 'bottom' || k === 'top', n = Math.max(1, Math.ceil((tall ? h : w) / edge[k] - .01)), far = k === 'bottom' || k === 'right', len = tall ? h : w, to = far ? len - n : 0, from = far ? len - n - 1 : n;
+    if (from < 0 || from >= len) continue;
+    if (tall) { x.clearRect(0, to, w, n); x.drawImage(c, 0, from, w, 1, 0, to, w, n); } else { x.clearRect(to, 0, n, h); x.drawImage(c, from, 0, 1, h, to, 0, n, h); }
+  }
+  return c;
+}
+// 動画のコマを読む。素材の動画は、必ずこれを通す（v は mediaRt の 1 件か、そのプロキシ）
+function sinkOf(v, opt) {
+  const k = new MB.CanvasSink(v.vtrack, { alpha: v.alpha, ...opt });
+  if (!v.edge) return k;
+  const fix = r => { if (r) fixEdge(r.canvas, v.edge); return r; }, each = async function* (it) { for await (const r of it) yield fix(r); };
+  return { getCanvas: async t => fix(await k.getCanvas(t)), canvases: (a, b) => each(k.canvases(a, b)), canvasesAtTimestamps: ts => each(k.canvasesAtTimestamps(ts)) };
+}
+
+async function makeStrip(m, rt) {
   const span = Math.max(0.001, m.duration - rt.firstTs);
   const n = clamp(Math.ceil(span), 1, 60);
   const times = Array.from({ length: n }, (_, i) => rt.firstTs + (i + 0.5) * span / n);
-  const sink = new MB.CanvasSink(vt, { height: 96, alpha: rt.alpha });
+  const sink = sinkOf(rt, { height: 96 });
   const out = [];
   let i = 0;
   for await (const w of sink.canvasesAtTimestamps(times)) {
@@ -2570,7 +2605,7 @@ function refreshSeqStrip(id) {
       const rt = mediaRt.get(x.id);
       if (x.type === 'image' || !rt?.vtrack || !MB) return frameAt(x, s);
       const v = rt.px || rt;
-      if (!sinks.has(x.id)) sinks.set(x.id, new MB.CanvasSink(v.vtrack, { poolSize: 0, alpha: v.alpha }));
+      if (!sinks.has(x.id)) sinks.set(x.id, sinkOf(v, { poolSize: 0 }));
       return ((await sinks.get(x.id).getCanvas(Math.max(s, v.firstTs))) || {}).canvas || null;
     };
     for (let i = 0; i < n && m.duration > 0; i++) {
@@ -2607,7 +2642,8 @@ async function loadProxy(m) {
     if (!file || !MB) throw new Error('プロキシがありません');
     const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS }), vt = await input.getPrimaryVideoTrack();
     if (!vt || !await vt.canDecode()) throw new Error('プロキシを読めません');
-    const alpha = await vt.canBeTransparent().catch(() => false), px = { url: URL.createObjectURL(file), vtrack: vt, firstTs: await vt.getFirstTimestamp(), alpha, sink: new MB.CanvasSink(vt, { poolSize: 6, alpha }) };
+    const alpha = await vt.canBeTransparent().catch(() => false), px = { url: URL.createObjectURL(file), vtrack: vt, firstTs: await vt.getFirstTimestamp(), alpha };
+    px.edge = await edgeOf(vt, px.firstTs); px.sink = sinkOf(px, { poolSize: 6 });
     if (mediaRt.get(m.id) !== rt || m.proxy?.file !== key) { URL.revokeObjectURL(px.url); return; }
     rt.px = px;
     if (PROJ.view.proxy && !P.playing) { renderStill(); if (SM.id === m.id) renderSource(); }
@@ -2689,7 +2725,7 @@ async function makeProxy(m, job) {
     out.addVideoTrack(pic.src, pic.rate(m.fps > 0 ? Math.round(m.fps) : 30));
     await out.start();
     let shown = 0;
-    for await (const r of new MB.CanvasSink(rt.vtrack, { width: w, height: h, fit: 'fill', poolSize: 2, alpha: rt.alpha }).canvases()) {
+    for await (const r of sinkOf(rt, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases()) {
       while (live() && (P.playing || SM.playing || EXJ || REC)) await new Promise(res => setTimeout(res, 200)); // 再生と書き出しのじゃまをしない
       if (!live()) return false;
       if (r.timestamp + r.duration <= 0) continue;
@@ -2946,7 +2982,16 @@ function syncVideos(list, rate) {
   }
 }
 // 再生中のコマ。動画はいまの絵をそのまま使う
-const liveFrame = i => { if (i.m.type === 'image') return mediaRt.get(i.m.id)?.bitmap || null; const v = vpool.get(i.key); return v && v.readyState >= 2 ? v : null; };
+const liveFrame = i => {
+  if (i.m.type === 'image') return mediaRt.get(i.m.id)?.bitmap || null;
+  const v = vpool.get(i.key), edge = (proxyOf(i.m) || mediaRt.get(i.m.id))?.edge;
+  if (!v || v.readyState < 2) return null;
+  if (!edge) return v;
+  const c = v.still || (v.still = document.createElement('canvas')), w = v.videoWidth, h = v.videoHeight; // 端の緑の線を消すために、写してから使う
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const x = c.getContext('2d'); x.globalCompositeOperation = 'copy'; x.drawImage(v, 0, 0, w, h); x.globalCompositeOperation = 'source-over';
+  return fixEdge(c, edge);
+};
 
 function play(rate = 1, range = null) {
   if (SM.on) showMonitor('program');
@@ -6573,7 +6618,7 @@ function makeReader(m) {
   if (!rt || rt.status !== 'ready') return { get: async () => null, close() { } };
   if (m.type === 'image') return { get: async () => rt.bitmap, close() { } };
   if (rt.vtrack && MB) {
-    const sink = new MB.CanvasSink(rt.vtrack, { poolSize: 0, alpha: rt.alpha });
+    const sink = sinkOf(rt, { poolSize: 0 });
     let it = null, cur = null, nxt = null;
     return {
       async get(ts) {
@@ -7262,7 +7307,7 @@ async function makeReversed(m, a, b) {
     const chunk = Math.max(1, Math.min(Math.round(f), Math.floor(6e8 / (m.width * m.height * 4))));
     for (let hi = n, i = 0; hi > 0; hi -= chunk) {
       const lo = Math.max(0, hi - chunk), ts = Array.from({ length: hi - lo }, (_, k) => a + (lo + k + 0.5) / f), got = [];
-      if (rt.vtrack) { const sink = new MB.CanvasSink(rt.vtrack, { poolSize: 0, alpha: rt.alpha }); for await (const r of sink.canvasesAtTimestamps(ts.map(t => Math.max(t, rt.firstTs || 0)))) got.push(r?.canvas || got[got.length - 1] || null); }
+      if (rt.vtrack) { const sink = sinkOf(rt, { poolSize: 0 }); for await (const r of sink.canvasesAtTimestamps(ts.map(t => Math.max(t, rt.firstTs || 0)))) got.push(r?.canvas || got[got.length - 1] || null); }
       else for (const t of ts) { const s = await frameAt(m, t, true); got.push(s && await createImageBitmap(s)); }
       for (let k = got.length - 1; k >= 0; k--, i++) {
         if (EXJ.cancel) throw new Error('canceled');
@@ -7632,7 +7677,7 @@ const canStab = c => !isAudioClip(c) && isMedia(c) && mediaById(c.mediaId)?.type
 // 素材 m の a〜b 秒のコマを、幅 320 の白黒の絵にして順に fn へ渡す
 async function eachGray(m, a, b, fn) {
   const rt = mediaRt.get(m.id), k = Math.min(1, 320 / Math.max(m.width, m.height)), w = Math.max(32, Math.round(m.width * k)), h = Math.max(32, Math.round(m.height * k)), x = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
-  if (!m.seq && rt.vtrack && MB) { for await (const r of new MB.CanvasSink(rt.vtrack, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases(Math.max(rt.firstTs || 0, a), b)) { x.drawImage(r.canvas, 0, 0, w, h); await fn(grayOf(x), r.timestamp); } return; }
+  if (!m.seq && rt.vtrack && MB) { for await (const r of sinkOf(rt, { width: w, height: h, fit: 'fill', poolSize: 2, alpha: false }).canvases(Math.max(rt.firstTs || 0, a), b)) { x.drawImage(r.canvas, 0, 0, w, h); await fn(grayOf(x), r.timestamp); } return; }
   const f = clamp(m.fps || fps(), 1, 60);
   for (let i = Math.floor(a * f); i / f < b; i++) { const src = await frameAt(m, (i + .1) / f, true); if (src) { x.drawImage(src, 0, 0, w, h); await fn(grayOf(x), i / f); } }
 }
