@@ -310,6 +310,10 @@ test("音程：検出の直し（分ける・つなぐ・1 オクターブ）", 
   const j = C.pcJoin({ ...l, t: l.p }, { ...r, t: r.p }); near(j.p, 60, .01); assert.equal(j.c.length, 100); near(j.t, j.p); assert.equal(j.b, 2);
   /* 1 オクターブ低く検出したものを直すと、周期の取り方が変わって正しく動く */ const x = voiceOf(1, () => 60), n = C.pitchTrack(x, SRP).notes[0], low = { ...n, p: n.p - 12, t: n.p - 12 }, up = { ...low, p: low.p + 12, t: 62 }; near(C.pitchTrack(fixed(x, [up]), SRP).notes[0].p, 62, .04);
 });
+test("音程：フレーズごとに別々に作っても、まとめて作ったのと同じ", () => {
+  const x = voiceOf(2.2, t => (t > .95 && t < 1.15 ? null : t < .5 ? 60.4 : t < 1 ? 62.3 : 65.3)), n = C.pitchTrack(x, SRP).notes, m = n.map(q => ({ ...q, t: Math.round(q.p) })), g = C.pcRuns(m); assert.equal(n.length, 3); assert.deepEqual(g.map(r => r.length), [2, 1]); assert.deepEqual(C.pcRuns(n), []); assert.deepEqual(C.pcRuns([m[0], n[1], n[2]]).map(r => r.length), [2]);
+  assert.deepEqual(g.flatMap(r => C.repitch([x], SRP, r, true)), C.repitch([x], SRP, m, true));
+});
 test("音程：伸縮と一緒に使える", () => {
   const x = voiceOf(1, () => 60.4), n = C.pitchTrack(x, SRP).notes, y = C.stretch([fixed(x, n.map(q => ({ ...q, t: 60 })))], SRP, 1.5)[0], r = C.pitchTrack(y, SRP).notes; near(y.length, SRP * 1.5, 2); near(r[0].p, 60, .05); near(r[0].b, 1.5, .06);
 });

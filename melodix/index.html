@@ -676,7 +676,7 @@ function pitchTrack(x,sr){
   return{notes,bad:loud?+Math.min(1,poor/loud).toFixed(3):1}}
 /* 直したノートのところだけを作り直す（TD-PSOLA）。1 周期ずつ切り出し、間隔を変えて重ね直す。keep なら切り出した形をそのまま使い（声の質が変わらない）、そうでなければ形も同じだけ縮める（楽器の音がそのまま上下する）。戻り値：[{ at: 標本の位置, d: [左, 右] }] */
 function repitch(chs,sr,notes,keep){
-  const n=chs[0].length,L=notes.filter(q=>q.b>q.a).sort((a,b)=>a.a-b.a),out=[],HOP=.01;if(!L.length)return out;const x=chs.length>1?Float32Array.from(chs[0],(v,i)=>(v+chs[1][i])/2):chs[0];
+  const n=chs[0].length,L=notes.filter(q=>q.b>q.a).sort((a,b)=>a.a-b.a),out=[],HOP=.01;if(!L.length)return out;let x=chs[0];if(chs.length>1){const a=chs[0],b=chs[1];x=new Float32Array(n);for(let i=0;i<n;i++)x[i]=(a[i]+b[i])/2}
   const bend=(q,t)=>{if(!q.c.length)return 0;const i=clamp((t-q.a)/HOP-.5,0,q.c.length-1),k=Math.floor(i);return(q.c[k]+((q.c[k+1]??q.c[k])-q.c[k])*(i-k))/100},move=(q,t)=>q.t-q.p+(q.k/100-1)*bend(q,t);
   const at4=(s,p)=>{const i=Math.floor(p),f=p-i;if(i<1||i+2>=n)return s[clamp(i,0,n-1)]||0;const b=s[i];if(!f)return b;const a=s[i-1],c=s[i+1],d=s[i+2];return b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)))};
   for(let g=0;g<L.length;){let h=g+1;while(h<L.length&&L[h].a-L[h-1].b<.015)h++;const N=L.slice(g,h);g=h;if(!N.some(q=>q.t!==q.p||q.k!==100))continue;
@@ -685,7 +685,9 @@ function repitch(chs,sr,notes,keep){
     const shift=t=>{const i=who(t),q=N[i],mix=(p,r,B)=>{const w=Math.min(.025,(p.b-p.a)/2,(r.b-r.a)/2),u=clamp((t-B+w)/(2*w),0,1),s=u*u*(3-2*u);return move(p,t)*(1-s)+move(r,t)*s};if(i&&t-q.a<.025)return mix(N[i-1],q,q.a);if(i<N.length-1&&N[i+1].a-t<.025)return mix(q,N[i+1],N[i+1].a);return move(q,t)};
     /* 1 周期ごとの印。前の周期と、いちばん形の似た所に付ける */
     const a0=Math.max(2,Math.round(N[0].a*sr)),b0=Math.min(n-3,Math.round(N[N.length-1].b*sr)),M=[];let T=sr/f0(a0/sr),m=a0;for(let i=a0;i<Math.min(b0,a0+T);i++)if(Math.abs(x[i])>Math.abs(x[m]))m=i;
-    while(m<=b0){M.push(m);T=sr/f0(m/sr);const H=Math.round(T*.5),r=Math.max(2,Math.round(T*.12)),st=H>120?2:1;let best=-Infinity,k=Math.round(T);for(let d=Math.round(T)-r;d<=Math.round(T)+r;d++){let s=0,e=1e-9;for(let j=-H;j<=H;j+=st){const p=x[m+j]||0,q=x[m+d+j]||0;s+=p*q;e+=q*q}const v=s/Math.sqrt(e)-Math.abs(d-T)/T*1e-3;if(v>best){best=v;k=d}}m+=Math.max(2,k)}
+    while(m<=b0){M.push(m);T=sr/f0(m/sr);const H=Math.round(T*.5),r=Math.max(2,Math.round(T*.12)),T1=Math.round(T);let best=-Infinity,k=T1;if(m-H<0||m+T1+r+H>=n){m+=T1;continue}
+      /* 粗く探してから、いちばん似た所のまわりだけを詰める */
+      const see=(a,b,step,st)=>{for(let d=a;d<=b;d+=step){let s=0,e=1e-9;for(let j=m-H,q=j+d,z=m+H;j<=z;j+=st,q+=st){const w=x[q];s+=x[j]*w;e+=w*w}const v=s/Math.sqrt(e)-Math.abs(d-T)/T*1e-3*Math.sqrt(1/st);if(v>best){best=v;k=d}}},c1=Math.max(1,Math.round(T/60)),s1=Math.max(1,Math.round(T/40));see(T1-r,T1+r,c1,s1);if(c1>1||s1>1){const q=k;best=-Infinity;see(q-c1,q+c1,1,H>160?2:1)}m+=Math.max(2,k)}
     if(M.length<4)continue;const z=M.length-1,gap=i=>i<0?M[1]-M[0]:i>=z?M[z]-M[z-1]:M[i+1]-M[i],from=Math.max(0,M[0]-gap(0)-2),to=Math.min(n,M[z]+gap(z)*2+2),d=chs.map(()=>new Float32Array(to-from)),ws=new Float32Array(to-from);let ns=M[0],i=0,last=ns;
     while(ns<=M[z]+.5){while(i<z&&Math.abs(M[i+1]-ns)<=Math.abs(M[i]-ns))i++;const s=shift(ns/sr),r=2**(s/12),same=Math.abs(s)<1e-4;if(same&&Math.abs(ns-M[i])<.02*gap(i))ns=M[i];const rho=keep?1:r,hl=gap(i-1)/rho,hr=gap(i)/rho;
       for(let u=Math.max(from,Math.ceil(ns-hl)),e=Math.min(to-1,Math.floor(ns+hr));u<=e;u++){const v=u-ns,w=.5+.5*Math.cos(Math.PI*v/(v<0?hl:hr)),p=M[i]+v*rho;ws[u-from]+=w;for(let c=0;c<chs.length;c++)d[c][u-from]+=w*at4(chs[c],p)}
@@ -694,6 +696,8 @@ function repitch(chs,sr,notes,keep){
     for(let u=0;u<ws.length;u++){const inn=u+from>=M[0]&&u+from<=last,w=ws[u];for(let c=0;c<chs.length;c++)d[c][u]=inn?d[c][u]/Math.max(.35,w):w>1?d[c][u]/w:d[c][u]+chs[c][u+from]*(1-w)}
     out.push({at:from,d})}
   return out}
+/* 続いているノートのまとまりのうち、直したところがあるもの。repitch は、まとまりごとに別々に作る */
+function pcRuns(notes){const L=notes.filter(q=>q.b>q.a).sort((a,b)=>a.a-b.a),out=[];for(const q of L){const g=out[out.length-1];if(g&&q.a-g[g.length-1].b<.015)g.push(q);else out.push([q])}return out.filter(g=>g.some(pcMoved))}
 /* ノートの分割・つなぎ・検出の直し。どれも新しいノートを返す */
 const pcMean=c=>{const e=Math.floor(c.length*.15),L=c.slice(e,c.length-e).sort((a,b)=>a-b),k=Math.floor(L.length*.1),M=L.slice(k,L.length-k);return M.length?M.reduce((a,b)=>a+b,0)/M.length:0};
 /* 真ん中の高さを取り直す。直した分（t − p）は保つ */
@@ -1119,7 +1123,7 @@ function voicing(root,type,prev){const pc=CH[type].map(x=>(root+x)%12),c=prev?pr
   let best=null,bd=1e9;for(let inv=0;inv<pc.length;inv++)for(const base of[36,48,60]){let last=base+pc[inv];const v=[last];for(let i=1;i<pc.length;i++){let n=base+pc[(inv+i)%pc.length];while(n<=last)n+=12;v.push(n);last=n}const m=v.reduce((a,b)=>a+b,0)/v.length,dd=Math.abs(m-c);if(dd<bd){bd=dd;best=v}}return best}
 function progNotes(def,root,bar){const o=[];let prev=null;def[1].forEach(([r,ty],i)=>{const v=voicing(root+r,ty,prev);prev=v;for(const p of v)o.push({id:uid(),p,t:i*bar,d:bar-20,v:84})});return o}
 
-return{secAt,tickAt,bpmAt,tempoSteps,varies,sigMap,barOf,barNo,barCeil,snapAt,floorAt,beatsIn,posTick,AUTOS,autoDef,autoAt,autoSteps,nodesOf,sendKey,reaches,tidyBuses,removeBus,upstream,routes,stemRoutes,stemList,heard,setStretch,resync,stretch,PPQ,clamp,uid,clone,fitFade,barTicks,beatTicks,secToTick,tickToSec,posText,timeText,snapTo,snapFloor,GRIDS,NOTE,noteName,isBlack,SCALES,inScale,midiHz,dbGain,gainDb,posDb,dbPos,dbText,PADS,PADNAME,padOf,KITS,drumWave,clipLen,clipEnd,songEnd,swingAt,expandClip,splitClip,trimLeft,quantize,compile,tempoFit,fitTempo,keyOfFifths,fifthsOf,volDb,pairNotes,mergeScore,scoreOf,calc,parseMidi,writeMidi,encodeWav,muxOpus,crc32,zipParts,unzip,crcBlob,PHOP,pcMoved,pcOn,pitchTrack,repitch,pcFresh,pcSplit,pcJoin,parseSf2,modValue,sfVoice,oggRate,RHYTHMS,rhythmNotes,PROGS,progNotes,voicing};
+return{secAt,tickAt,bpmAt,tempoSteps,varies,sigMap,barOf,barNo,barCeil,snapAt,floorAt,beatsIn,posTick,AUTOS,autoDef,autoAt,autoSteps,nodesOf,sendKey,reaches,tidyBuses,removeBus,upstream,routes,stemRoutes,stemList,heard,setStretch,resync,stretch,PPQ,clamp,uid,clone,fitFade,barTicks,beatTicks,secToTick,tickToSec,posText,timeText,snapTo,snapFloor,GRIDS,NOTE,noteName,isBlack,SCALES,inScale,midiHz,dbGain,gainDb,posDb,dbPos,dbText,PADS,PADNAME,padOf,KITS,drumWave,clipLen,clipEnd,songEnd,swingAt,expandClip,splitClip,trimLeft,quantize,compile,tempoFit,fitTempo,keyOfFifths,fifthsOf,volDb,pairNotes,mergeScore,scoreOf,calc,parseMidi,writeMidi,encodeWav,muxOpus,crc32,zipParts,unzip,crcBlob,PHOP,pcMoved,pcOn,pitchTrack,repitch,pcRuns,pcFresh,pcSplit,pcJoin,parseSf2,modValue,sfVoice,oggRate,RHYTHMS,rhythmNotes,PROGS,progNotes,voicing};
 })();
 </script>
 <script id="engine">
@@ -1205,14 +1209,20 @@ let strW=null,strN=0;const strJ=new Map(),strHas=[];
 function heavy(op,m,move=[]){strW??=(()=>{const w=new Worker(URL.createObjectURL(new Blob([`const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),src=new Map();${Core.stretch};${Core.pitchTrack};${Core.repitch};const ops={
 stretch:({ch,sr,R})=>{const o=stretch(ch,sr,R);return[o,o.map(x=>x.buffer)]},
 track:({ch,sr})=>[pitchTrack(ch,sr),[]],
-fix:({key,ch,gone,notes,keep})=>{for(const k of gone)src.delete(k);if(ch)src.set(key,ch);const s=src.get(key),o=repitch(s.ch,s.sr,notes,keep);return[o,o.flatMap(g=>g.d.map(x=>x.buffer))]}};
+fix:({key,ch,gone,runs,keep})=>{for(const k of gone)src.delete(k);if(ch)src.set(key,ch);const s=src.get(key),o=runs.map(g=>repitch(s.ch,s.sr,g,keep));return[o,o.flat().flatMap(g=>g.d.map(x=>x.buffer))]}};
 onmessage=e=>{const{id,op}=e.data;try{const[o,t]=ops[op](e.data);postMessage({id,o},t)}catch(x){postMessage({id,err:String(x&&x.stack||x)})}}`],{type:"text/javascript"})));w.onmessage=({data:{id,o,err}})=>{const j=strJ.get(id);strJ.delete(id);err?j.ng(new Error(err)):j.ok(o)};return w})();
   const id=++strN;return new Promise((ok,ng)=>{strJ.set(id,{ok,ng});strW.postMessage({id,op,...m},move)})}
 const chansOf=buf=>Array.from({length:buf.numberOfChannels},(_,i)=>buf.getChannelData(i).slice());
 function stretchIn(buf,R){const ch=chansOf(buf);return heavy("stretch",{ch,sr:buf.sampleRate,R},ch.map(x=>x.buffer)).then(o=>{const b=new AudioBuffer({numberOfChannels:o.length,length:o[0].length,sampleRate:buf.sampleRate});o.forEach((x,i)=>b.copyToChannel(x,i));return b})}
-/* 元の音を写し、直した所だけを書き換える */
-function fixIn(buf,key,pc){const i=strHas.indexOf(key),gone=[];let ch=null;if(i>=0)strHas.splice(i,1);else{ch={ch:chansOf(buf),sr:buf.sampleRate};while(strHas.length>1)gone.push(strHas.shift())}strHas.push(key);
-  return heavy("fix",{key,ch,gone,notes:pc.notes,keep:pc.keep!==false},ch?ch.ch.map(x=>x.buffer):[]).then(o=>{const b=new AudioBuffer({numberOfChannels:buf.numberOfChannels,length:buf.length,sampleRate:buf.sampleRate});for(let c=0;c<buf.numberOfChannels;c++){b.copyToChannel(buf.getChannelData(c),c);for(const g of o)b.copyToChannel(g.d[c],c,g.at)}return b})}
+/* 元の音を写し、直した所だけを書き換える。前と変わっていないフレーズは、作り直さずに使い回す */
+const RUNS=new Map();
+async function fixIn(buf,key,pc){
+  const keep=pc.keep!==false,runs=Core.pcRuns(pc.notes).map(g=>({g,k:key+keep+JSON.stringify(g.map(q=>[q.a,q.b,q.p,q.t,q.k,q.c]))})),miss=runs.filter(r=>!RUNS.has(r.k));
+  if(miss.length){const i=strHas.indexOf(key),gone=[];let ch=null;if(i>=0)strHas.splice(i,1);else{ch={ch:chansOf(buf),sr:buf.sampleRate};while(strHas.length>1)gone.push(strHas.shift())}strHas.push(key);
+    const o=await heavy("fix",{key,ch,gone,runs:miss.map(r=>r.g),keep},ch?ch.ch.map(x=>x.buffer):[]);miss.forEach((r,j)=>RUNS.set(r.k,o[j]))}
+  const b=new AudioBuffer({numberOfChannels:buf.numberOfChannels,length:buf.length,sampleRate:buf.sampleRate});for(let c=0;c<buf.numberOfChannels;c++){b.copyToChannel(buf.getChannelData(c),c);for(const r of runs)for(const g of RUNS.get(r.k)||[])b.copyToChannel(g.d[c],c,g.at)}
+  /* 覚えておくのは 200 MB まで。今使ったものは残す */
+  let sum=0;const now=new Set(runs.map(r=>r.k)),size=L=>L.reduce((s,g)=>s+g.d.reduce((a,x)=>a+x.length*4,0),0);for(const L of RUNS.values())sum+=size(L);for(const[k,L]of RUNS){if(sum<2e8)break;if(!now.has(k)){RUNS.delete(k);sum-=size(L)}}return b}
 /* 音声の a 秒から b 秒までの高さを調べる。戻り値は Core.pitchTrack と同じ（時刻は音声の頭から） */
 function pitchIn(buf,a=0,b=buf.duration){const sr=buf.sampleRate,s=Math.max(0,Math.floor(a*sr)),e=Math.min(buf.length,Math.ceil(b*sr)),x=buf.getChannelData(0).slice(s,Math.max(s,e));if(buf.numberOfChannels>1){const r=buf.getChannelData(1);for(let i=0;i<x.length;i++)x[i]=(x[i]+r[s+i])/2}
   return heavy("track",{ch:x,sr},[x.buffer]).then(r=>({...r,notes:r.notes.map(q=>({...q,a:+(q.a+s/sr).toFixed(3),b:+(q.b+s/sr).toFixed(3)}))}))}
