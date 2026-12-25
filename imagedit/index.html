@@ -296,9 +296,9 @@ body.editing{overflow:auto}
 <li><span>WebP</span><small>.webp</small></li>
 <li><span>PENTAX の RAW</span><small>.pef — K-5 / K-1 Mark II</small></li>
 <li><span>Canon の RAW</span><small>.cr2 — EOS 6D</small></li>
-<li><span>Canon の CR3</span><small>.cr3 — EOS M50 ほか</small></li>
+<li><span>Canon の CR3</span><small>.cr3 — EOS M50、EOS R ほか</small></li>
 </ul>
-<p class="note">CR3 は RAW から現像し、カメラが中に入れた JPEG にも切り替えられます。C-RAW（小さく圧縮した RAW）と、色の変換表にない機種の CR3 は、JPEG を開きます。表にない機種の RAW は、色の変換表がないため色が正しく出ないことがあります。</p>
+<p class="note">CR3 は RAW から現像し、カメラが中に入れた JPEG にも切り替えられます。C-RAW（小さく圧縮した RAW）も現像します。新しい記録方式の C-RAW と、色の変換表にない機種の CR3 は、JPEG を開きます。表にない機種の RAW は、色の変換表がないため色が正しく出ないことがあります。</p>
 </div></section>
 <section class="sec"><h2>Keys</h2><div>
 <ul class="rows keys">
@@ -812,7 +812,7 @@ function finishRaw({ raw, W, H, cropX, cropY, cropW, cropH, black, wb, cfa, bps,
 }
 
 /* ---------- CR3 の RAW の本体（CRX 圧縮） ----------
-   可逆のものだけ。2×2 の色を 4 つの面に分け、横に 1〜2 枚のタイルにしてある。1 つの面は JPEG-LS（ITU T.87）に似ていて、
+   ここは可逆のもの（C-RAW は、下の decodeCraw）。2×2 の色を 4 つの面に分け、横に 1〜2 枚のタイルにしてある。1 つの面は JPEG-LS（ITU T.87）に似ていて、
    左・上・左上からの予測（MED）、同じ値の続き、ゴロム・ライス符号で書いてある。
    大きさや見出しの並びは https://github.com/lclevy/canon_cr3 の説明による */
 const CRX_RUN = Uint8Array.of(0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,5,5,6,6,7,7,8,9,10,11,12,13,14,15);
@@ -866,7 +866,7 @@ function crxPlane(u8,p,end,w,h,out,o,stride,mid){
 }
 function decodeCrx(u8, t) {
   const dv = new DataView(u8.buffer), c = t.cmp, W = dv.getUint32(c + 8), H = dv.getUint32(c + 12), TW = dv.getUint32(c + 16), bps = u8[c + 24], planes = u8[c + 25] >> 4, lay = u8[c + 25] & 15;
-  if (u8[c + 26] & 15) throw new Error("C-RAW（小さく圧縮した RAW）");
+  if (u8[c + 26] & 15) return decodeCraw(u8, t);
   if (u8[c + 26] >> 4 || planes !== 4 || bps < 10 || bps > 14 || W & 1 || H & 1 || TW & 1 || !TW || W * H > 2e8 || dv.getUint32(c + 20) < H) throw new Error("この形の RAW");
   // 見出し（FF01 タイル・FF02 面・FF03 帯）を読み、面ごとの場所を並べる
   const raw = new Uint16Array(W * H), head = dv.getUint32(c + 28), end = t.off + t.size;
@@ -886,6 +886,109 @@ function decodeCrx(u8, t) {
     p += 4 + len;
   }
   if (done !== W * 2) throw new Error("足りない所のある RAW");
+  return { raw, W, H, bps, lay };
+}
+/* ---------- C-RAW（ウェーブレットを使う、非可逆の CRX） ----------
+   面ごとに、JPEG 2000 と同じ 5/3 のウェーブレットを重ねてある。帯は、いちばん粗い絵（段の数が 3 なら 1/8）、続いて粗い段から、横・縦・ななめの細かさ。
+   粗い絵は可逆のものと同じ符号（crxPlane）、細かさは 0 の続きをまとめる符号（crxBand）で、量子化の幅で割った値が入っている */
+const CRX_Q = Uint8Array.of(40,45,51,57,64,72), crxStep = q => { const s = (q / 6 | 0) - 6, v = CRX_Q[q % 6]; return s < 0 ? v >> -s : v << s; };
+// 細かさの帯を 1 つ読み、mul 倍して、out の 1 つおきの行と列に書く。返すのは、読み終えた場所（だめなら -1）
+function crxBand(u8,p,end,w,h,out,o,stride,mul){
+  let buf=0,n=0,k=0,run=0,up=new Int32Array(w+2),cur=new Int32Array(w+2);const ks=new Uint8Array(w+2);   // ks は、上の行の同じ所での k
+  for(let y=0;y<h;y++){
+    const t=up;up=cur;cur=t;let a=0;if(p>end+8)return-1;
+    for(let x=0;x<w;){
+      let nz=0;
+      if(x<w-1&&!(a|up[x+1]|up[x+2])){
+        // 0 の続き。長さの書き方は crxPlane と同じ
+        if(n<1){buf=(u8[p]<<24|u8[p+1]<<16|u8[p+2]<<8);p+=3;n=24}
+        let one=buf<0;buf<<=1;n--;
+        if(one){
+          const left=w-x;let r=1;
+          for(;;){
+            if(n<1){buf=(u8[p]<<24|u8[p+1]<<16|u8[p+2]<<8);p+=3;n=24}
+            one=buf<0;buf<<=1;n--;if(!one)break;
+            r+=1<<CRX_RUN[run];if(r>left){r=left;break}
+            if(run<31)run++;if(r===left)break;
+          }
+          if(r<left){
+            const j=CRX_RUN[run];if(run>0)run--;
+            if(j){while(n<=24){buf|=u8[p++]<<(24-n);n+=8}r+=buf>>>(32-j);buf<<=j;n-=j}
+            if(r>left)return-1;
+          }
+          for(const e=x+r;x<e;x++){cur[x+1]=0;ks[x]=0}
+          if(x>=w)break;
+        }
+        nz=1;   // 続きが切れた所の値は 0 ではないので、1 つ詰めて書いてある
+      }
+      while(n<=24){buf|=u8[p++]<<(24-n);n+=8}
+      let z=Math.clz32(buf),v;
+      if(z<n){buf=buf<<z<<1;n-=z+1}
+      else{z=0;for(;;){const q=Math.clz32(buf);if(q<n){z+=q;buf=buf<<q<<1;n-=q+1;break}z+=n;buf=n=0;if(p>end+8)return-1;while(n<=24){buf|=u8[p++]<<(24-n);n+=8}}}
+      if(z>=41){while(n<=24){buf|=u8[p++]<<(24-n);n+=8}v=buf>>>11;buf<<=21;n-=21}
+      else if(k){if(n<k)while(n<=24){buf|=u8[p++]<<(24-n);n+=8}v=z<<k|buf>>>(32-k);buf<<=k;n-=k}
+      else v=z;
+      const q=v>>>k;if(v<(1<<k>>1))k--;else if(q>2)k+=q>5?2:1;
+      if(x<w-1&&ks[x+1]-k>1)k++;
+      if(k>15)k=15;ks[x]=k;
+      v+=nz;a=cur[++x]=v>>>1^-(v&1);
+    }
+    for(let x=1,q=o+y*stride;x<=w;x++,q+=2)out[q]=cur[x]*mul;
+  }
+  return p-(n>>3);
+}
+/* 1 段ぶん戻す。a は 1 行が S 個で、絵の (x, y) を (y+1)*S+x+1 に置く。偶数の所に粗い値、奇数の所に細かさが入っている。
+   端は折り返す。l・r は、左・右に続きのタイルがあるか（あるときは、続きの値がはみ出して入っている） */
+function crxWave(a,S,w,h,l,r){
+  const R=r?w|1:w-1;
+  for(let y=0;y<h;y++){
+    const o=(y+1)*S+1;if(!l)a[o-1]=a[o+1];if(!r&&!(R&1))a[o+R+1]=a[o+R-1];
+    for(let x=o,e=o+R;x<=e;x+=2)a[x]-=a[x-1]+a[x+1]+2>>2;
+    if(!r&&R&1)a[o+R+1]=a[o+R-1];
+    for(let x=o+1,e=o+w;x<e;x+=2)a[x]+=a[x-1]+a[x+1]>>1;
+  }
+  const row=y=>(y<0?-y:y>=h?2*h-2-y:y)*S+S+1;
+  for(let y=0;y<=h;y+=2){
+    if(y<h)for(let i=row(y),e=i+w,u=row(y-1),d=row(y+1);i<e;i++,u++,d++)a[i]-=a[u]+a[d]+2>>2;
+    if(y)for(let i=row(y-1),e=i+w,u=row(y-2),d=row(y);y-1<h&&i<e;i++,u++,d++)a[i]+=a[u]+a[d]>>1;
+  }
+}
+function decodeCraw(u8, t) {
+  const dv = new DataView(u8.buffer), c = t.cmp, W = dv.getUint32(c + 8), H = dv.getUint32(c + 12), TW = dv.getUint32(c + 16), bps = u8[c + 24], lay = u8[c + 25] & 15, lev = u8[c + 26] & 15;
+  if (dv.getUint16(c + 4) !== 0x100) throw new Error("新しい記録方式の C-RAW");
+  if (u8[c + 26] >> 4 || lev > 3 || u8[c + 25] >> 4 !== 4 || bps < 10 || bps > 14 || W & 1 || H & 1 || TW & 1 || TW < 64 || H < 64 || W * H > 2e8 || dv.getUint32(c + 20) < H) throw new Error("この形の C-RAW");
+  const raw = new Uint16Array(W * H), head = t.off + dv.getUint32(c + 28), end = t.off + t.size, nt = Math.ceil(W / TW), h = H >> 1, mid = 1 << (bps - 1), max = mid * 2 - 1;
+  const bad = m => { throw new Error((m || "展開できない") + " C-RAW"); };
+  let p = t.off, data = head;
+  // 見出しを 1 つ読む。tag は下の桁（1 タイル・2 面・3 帯）
+  const next = tag => { if (p + 12 > head || head > end || dv.getUint16(p) !== 0xff00 + tag || dv.getUint16(p + 2) !== 8) bad("見出しの違う"); p += 12; return [dv.getUint32(p - 8), dv.getUint32(p - 4)]; };
+  let bufs = null, was = 0;
+  for (let i = 0; i < nt; i++) {
+    const w = Math.min(TW, W - i * TW) >> 1, l = i > 0, r = i < nt - 1, from = data; if (w < 32) bad("この形の");
+    // 段ごとの大きさ。右に続きのタイルがあると、その分だけ多く入っている（粗い側は、次の段で奇数になるようにそろえてある）
+    const L = []; for (let k = 0, a = w, b = h; k < lev; k++) { const R = r ? a | 1 : a - 1, lw = (R >> 1) + 1 | (r && k < lev - 1 ? 1 : 0); L.push({ w: a, h: b, S: a + 4, lw, hw: (R + 1 >> 1) + l, lh: b + 1 >> 1, hh: b >> 1 }); a = lw; b = b + 1 >> 1; }
+    if (w !== was) { bufs = L.map(q => new Int32Array(q.S * (q.h + 2))); was = w; }   // はじめのタイルがいちばん広い
+    const D = L[lev - 1], low = new Uint16Array(D.lw * D.lh * 2), [size] = next(1);
+    for (let plane = 0; plane < 4; plane++) {
+      const [, f] = next(2); if (f >>> 28 !== plane || !(f & 0x8000000) || f >>> 25 & 3) bad("見出しの違う");
+      for (let b = 0; b <= lev * 3; b++) {
+        const [n, g] = next(3), k = b ? lev - 1 - Math.floor((b - 1) / 3) : lev - 1, q = L[k], a = bufs[k], kind = b ? (b - 1) % 3 : 3, mul = crxStep(g >>> 19 & 255);   // kind は 0 横・1 縦・2 ななめ・3 粗い絵
+        if (g >>> 28 !== b || g & 0x8000000 || data + n > end) bad("見出しの違う");
+        const bw = kind & 1 ? q.lw : q.hw, bh = kind === 0 || kind === 3 ? q.lh : q.hh, o = (kind === 0 || kind === 3 ? 1 : 2) * q.S + (kind & 1 ? 1 : l ? 0 : 2), used = n - (g & 0x7ffff);
+        const z = kind === 3 ? crxPlane(u8, data, data + used, bw, bh, low, 0, bw * 2, 32768) : crxBand(u8, data, data + used, bw, bh, a, o, q.S * 2, mul);
+        if (z !== data + used) bad();   // 記録の長さとちょうど合わなければ、正しく読めていない
+        if (kind === 3) for (let y = 0, s = 0; y < bh; y++) for (let x = 0, d = o + y * 2 * q.S; x < bw; x++, d += 2, s += 2) a[d] = (low[s] - 32768) * mul;
+        data += n;
+        if (kind === 2) {
+          crxWave(a, q.S, q.w, q.h, l, r);
+          if (k) { const u = L[k - 1], d = bufs[k - 1]; for (let y = 0; y < q.h; y++) for (let x = 0, s = (y + 1) * q.S + 1, j = (2 * y + 1) * u.S + 1; x < q.w; x++, s++, j += 2) d[j] = a[s]; }
+        }
+      }
+      const at = plane ^ lay, q = L[0], a = bufs[0];
+      for (let y = 0; y < h; y++) for (let x = 0, s = (y + 1) * q.S + 1, d = (y * 2 + (at >> 1)) * W + i * TW + (at & 1); x < w; x++, s++, d += 2) { const v = a[s] + mid; raw[d] = v < 0 ? 0 : v > max ? max : v; }
+    }
+    if (data !== from + size) bad("見出しの違う");
+  }
   return { raw, W, H, bps, lay };
 }
 // 撮影したときのホワイトバランス。CTMD の中のメーカーノート（0x4001）にある。置き場所は、記録の版で違う
@@ -1019,7 +1122,7 @@ self.onmessage = function (e) {
 /* =========================================================
    Imagedit — 写真編集（単一 HTML）
    ・読み込み：JPEG / PNG / WebP（ブラウザで展開）、PEF / CR2（Worker で展開）
-   ・CR3 は、中の JPEG を取り出して開く
+   ・CR3 は、RAW の本体を Worker で展開する。できないときは、中の JPEG を取り出して開く
    ・処理：WebGL2。元画像は保持したまま、パラメータから毎回描き直す（非破壊）
    ・表示：縮小プレビュー（proxy）＋拡大時は見えている範囲だけ原寸で処理
    ・書き出し：原寸をタイルに分けて処理し、2D キャンバスに組み立てる
@@ -1767,7 +1870,7 @@ async function openFile(file, opt) {
     await loadSource(src);
     await restoreEdits(file, opt);
     if (S === src && src.cr3 === "raw") await cr3Keep(S.root, "raw");
-    if (src.cr3) toast(src.cr3 === "raw" ? "CR3 を RAW から現像しました" : src.why ? src.why + "は現像できないため、カメラの JPEG を開きました" : "CR3 の中の、カメラの JPEG を開きました");
+    if (src.cr3) toast(src.cr3 === "raw" ? "CR3 を RAW から現像しました" : src.why ? whyOf(src.why) + "は現像できないため、カメラの JPEG を開きました" : "CR3 の中の、カメラの JPEG を開きました");
   } catch (err) {
     console.error(err);
     setBusy(null);
@@ -1798,7 +1901,7 @@ async function cr3Switch(base) {
   try {
     const src = await decodeFile(file, base);
     if (S !== s0) return;
-    if (src.cr3 !== base) { S.why = src.why; drawCr3(); setBusy(null); toast(src.why + "は現像できません", true); return; }
+    if (src.cr3 !== base) { S.why = src.why; drawCr3(); setBusy(null); toast(whyOf(src.why) + "は現像できません", true); return; }
     const a = defaults(S.kind), b = defaults(src.kind);
     for (const { key: k } of await siblings()) {
       const rec = await idbGet("edits", k); if (!rec || !rec.hist) continue;
@@ -1812,9 +1915,10 @@ async function cr3Switch(base) {
     toast(base === "raw" ? "RAW からの現像に切り替えました" : "カメラの JPEG に切り替えました");
   } catch (err) { console.error(err); setBusy(null); toast(err.message || "写真を開けませんでした。", true); }
 }
+const whyOf = s => s + (/[\w)]$/.test(s) ? " " : "");   // 英数字のあとは、1 文字あける
 function drawCr3() {
   const c = S && S.cr3; $("#cr3Row").hidden = !c; if (!c) return;
-  $("#cr3Now").textContent = c === "raw" ? "RAW から現像" : S.why ? S.why + "のため、カメラの JPEG" : "カメラの JPEG";
+  $("#cr3Now").textContent = c === "raw" ? "RAW から現像" : S.why ? whyOf(S.why) + "のため、カメラの JPEG" : "カメラの JPEG";
   $("#cr3Btn").hidden = !!S.why; $("#cr3Btn").textContent = c === "raw" ? "カメラの JPEG にする" : "RAW から現像する";
 }
 $("#cr3Btn").addEventListener("click", () => cr3Switch(S.cr3 === "raw" ? "jpeg" : "raw"));

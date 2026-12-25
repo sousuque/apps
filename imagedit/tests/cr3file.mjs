@@ -41,6 +41,66 @@ export function encodePlane(at, w, h) {
   return Uint8Array.from(out);
 }
 
+/* ---------- C-RAW（ウェーブレットと量子化） ---------- */
+// 細かさの帯（多くが 0）を符号にする。0 が続く所は長さだけを書き、続きが切れた所の値は 0 ではないので 1 つ詰める
+export function encodeBand(at, w, h) {
+  const out = []; let acc = 0, n = 0, k = 0, s = 0, above = Array(w + 1).fill(0);
+  const bit = b => { acc = acc << 1 | b; if (++n === 8) { out.push(acc); acc = n = 0; } }, bits = (v, c) => { for (let i = c - 1; i >= 0; i--) bit(Math.floor(v / 2 ** i) % 2); };
+  for (let y = 0; y < h; y++) {
+    const val = x => (x < 0 || x >= w ? 0 : at(x, y)), up = x => (y && x < w ? at(x, y - 1) : 0), ks = Array(w + 1).fill(0);
+    for (let x = 0; x < w; x++) {
+      let cut = 0;
+      if (x < w - 1 && !val(x - 1) && !up(x) && !up(x + 1)) {
+        let r = 0; while (x + r < w && !val(x + r)) r++;
+        if (!r) bit(0);
+        else {
+          const left = w - x; bit(1); let sum = 1, full = sum === left;
+          while (!full) { const step = 2 ** RUN[s]; if (r === left || r - sum >= step) { bit(1); sum += step; if (sum > left) break; if (s < 31) s++; full = sum === left; } else { bit(0); bits(r - sum, RUN[s]); if (s) s--; break; } }
+          x += r; if (x >= w) break;
+        }
+        cut = 1;
+      }
+      const d = val(x), v = (d < 0 ? -2 * d - 1 : 2 * d) - cut, q = Math.floor(v / 2 ** k);
+      if (q >= 41) { for (let i = 0; i < 41; i++) bit(0); bit(1); bits(v, 21); } else { for (let i = 0; i < q; i++) bit(0); bit(1); bits(v % 2 ** k, k); }
+      k += (q > 2 ? 1 : 0) + (q > 5 ? 1 : 0) - (v < Math.floor(2 ** k / 2) ? 1 : 0);
+      if (x < w - 1 && above[x + 1] - k > 1) k++;
+      ks[x] = k = Math.min(15, k);
+    }
+    above = ks;
+  }
+  while (n) bit(0);
+  return Uint8Array.from(out);
+}
+// 1 列ぶんを、粗い値と細かさに分ける（JPEG 2000 の可逆の 5/3）。[lo, hi) が値のある範囲で、外は折り返す。lo は負でもよい
+function split(v, lo, hi) {
+  const x = i => { while (i < lo || i >= hi) i = i < lo ? 2 * lo - i : 2 * (hi - 1) - i; return i; };
+  const H = i => { i = x(i); return v(i) - Math.floor((v(x(i - 1)) + v(x(i + 1))) / 2); };   // i は奇数の場所
+  return { low: n => v(x(2 * n)) + Math.floor((H(x(2 * n) - 1) + H(x(2 * n) + 1) + 2) / 4), high: n => H(2 * n + 1) };
+}
+const grid = (x0, x1, y0, y1, f) => { const w = x1 - x0, a = new Int32Array(w * (y1 - y0)); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) a[(y - y0) * w + x - x0] = f(x, y); return { x0, x1, y0, y1, at: (x, y) => a[(y - y0) * w + Math.max(x0, Math.min(x1 - 1, x)) - x0] }; };
+// カメラが使っていた量子化の番号（EOS R の実物の値）。粗い絵、段 3、段 2、段 1 の順。4 が 1 倍
+export const CRAW_Q = [4, 4, 4, 4, 16, 16, 22, 26, 26, 32];
+export const stepOf = q => Math.floor([40, 45, 51, 57, 64, 72][q % 6] * 2 ** (Math.floor(q / 6) - 6));
+/* 1 つのタイルの 1 つの面 → 帯の並び [{ data, q }]。at(x, y) は面ぜんたい（幅 W・高さ H）の値、タイルは [x0, x0 + w)。
+   となりのタイルの分も使って分けるので、継ぎ目で値が合う */
+export function crawBands(at, W, H, x0, w, levels, qs) {
+  let g = grid(-x0, W - x0, 0, H, (x, y) => at(x + x0, y)), n = w; const right = x0 + w < W, left = x0 > 0, out = [];
+  for (let k = 0; k < levels; k++) {
+    // たて → よこ の順に分ける（戻すときは、よこ → たて）
+    const cols = [], col = x => cols[x - g.x0] ||= split(y => g.at(x, y), g.y0, g.y1), hl = Math.ceil(g.y1 / 2), hh = Math.floor(g.y1 / 2);
+    for (let x = g.x0; x < g.x1; x++) col(x);
+    const V = [grid(g.x0, g.x1, 0, hl, (x, y) => col(x).low(y)), grid(g.x0, g.x1, 0, hh, (x, y) => col(x).high(y))];
+    const part = (v, high) => { const rows = [], f = y => rows[y] ||= split(x => v.at(x, y), v.x0, v.x1), a = high ? Math.ceil((g.x0 - 1) / 2) : Math.ceil(g.x0 / 2), b = high ? Math.floor(g.x1 / 2) : Math.ceil(g.x1 / 2); return grid(a, b, 0, v.y1, (x, y) => (high ? f(y).high(x) : f(y).low(x))); };
+    // 右にタイルが続くときは、右端を戻すのに要る分まで入れる。粗い側は、次の段で奇数になるようにそろえる
+    let nl = right ? Math.floor(n / 2) + 1 : Math.ceil(n / 2); if (right && k < levels - 1 && nl % 2 === 0) nl++;
+    const nh = right ? Math.floor((n + 1) / 2) + (n % 2 ? 0 : 1) : Math.floor(n / 2), h0 = left ? -1 : 0, bands = [];
+    for (const [v, high] of [[0, 1], [1, 0], [1, 1]]) bands.push([part(V[v], high), high ? h0 : 0, high ? nh : nl, v ? hh : hl]);
+    out.unshift(...bands); g = part(V[0], 0); n = nl;
+    if (k === levels - 1) out.unshift([g, 0, nl, hl]);
+  }
+  return out.map(([b, a, e, h], i) => { const q = qs[i], st = stepOf(q), f = (x, y) => { const v = b.at(x + a, y); return Math.sign(v) * Math.floor(Math.abs(v) / st + (st > 1 ? .5 : 0)); }; return { q, data: (i ? encodeBand : encodePlane)(f, e - a, h), size: [e - a, h] }; });
+}
+
 const te = new TextEncoder(), cat = a => { const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
 const be = (n, v) => { const o = new Uint8Array(n); for (let i = n - 1, x = v; i >= 0; i--, x = Math.floor(x / 256)) o[i] = x % 256; return o; };
 const box = (t, ...a) => { const d = cat(a); return cat([be(4, d.length + 8), te.encode(t), d]); }, hex = s => Uint8Array.from(s.match(/../g), x => parseInt(x, 16));
@@ -59,20 +119,21 @@ function tiff(ents) {
 }
 
 /* raw(x, y)：センサーの値（0〜16383、RGGB）。W × H は遮光部も入れた大きさ、crop は [左, 上, 右, 下]。
-   jpeg：カメラの JPEG。levels を 0 でなくすると、C-RAW のふりをする */
-export function makeCr3({ W, H, tile = W, crop = [0, 0, W - 1, H - 1], raw, jpeg, model = "Canon EOS M50", wb = [2000, 1024, 1024, 1600, 5200], orientation = 1, levels = 0, version = 16, wbAt = 71, layout = 0 }) {
+   jpeg：カメラの JPEG。levels を 0 でなくすると、C-RAW（ウェーブレットの段の数）。qs は帯ごとの量子化の番号
+   codec・enc：記録方式の番号だけを、対応していないものに変える */
+export function makeCr3({ W, H, tile = W, crop = [0, 0, W - 1, H - 1], raw, jpeg, model = "Canon EOS M50", wb = [2000, 1024, 1024, 1600, 5200], orientation = 1, levels = 0, qs = CRAW_Q, codec = 0x100, enc = 0, version = 16, wbAt = 71, layout = 0 }) {
   const parts = [], heads = [], nt = Math.ceil(W / tile);
   for (let t = 0; t < nt; t++) {
-    const w = Math.min(tile, W - t * tile) >> 1, bands = [];
-    for (let p = 0; p < 4; p++) { const q = p ^ layout, d = encodePlane((x, y) => raw(t * tile + x * 2 + (q & 1), y * 2 + (q >> 1)) - 8192, w, H >> 1), pad = (8 - d.length % 8) % 8; bands.push([d, pad]); }
-    const sum = bands.reduce((s, [d, pad]) => s + d.length + pad, 0);
-    heads.push(hex("ff010008"), be(4, sum), be(4, t * 65536));
-    bands.forEach(([d, pad], p) => { const n = d.length + pad; heads.push(hex("ff020008"), be(4, n), be(4, (p << 28 >>> 0) + 0x8000000), hex("ff030008"), be(4, n), be(4, 0x200000 + pad)); parts.push(d, new Uint8Array(pad)); });
+    const w = Math.min(tile, W - t * tile) >> 1, x0 = t * tile / 2, planes = [];
+    for (let p = 0; p < 4; p++) { const q = p ^ layout, at = (x, y) => raw(x * 2 + (q & 1), y * 2 + (q >> 1)) - 8192; planes.push(levels ? crawBands(at, W >> 1, H >> 1, x0, w, levels, qs) : [{ q: 4, data: encodePlane((x, y) => at(x + x0, y), w, H >> 1) }]); }
+    for (const p of planes) { for (const b of p) { b.pad = (8 - b.data.length % 8) % 8; b.n = b.data.length + b.pad; } p.n = p.reduce((s, b) => s + b.n, 0); }
+    heads.push(hex("ff010008"), be(4, planes.reduce((s, p) => s + p.n, 0)), be(4, t * 65536));
+    planes.forEach((bands, p) => { heads.push(hex("ff020008"), be(4, bands.n), be(4, p * 2 ** 28 + 0x8000000)); bands.forEach((b, i) => { heads.push(hex("ff030008"), be(4, b.n), be(4, i * 2 ** 28 + b.q * 2 ** 19 + b.pad)); parts.push(b.data, new Uint8Array(b.pad)); }); });
   }
   const headLen = heads.reduce((s, x) => s + x.length, 0) + 4, rawData = cat([...heads, new Uint8Array(4), ...parts]);
   const color = Array(400).fill(0); color[0] = version; wb.forEach((v, i) => { color[wbAt + i] = v; });
   const mn = tiff([[0x4001, 3, color]]), rec = cat([leb(12 + 8 + mn.length), Uint8Array.of(8, 0), hex("01010001ffff"), leb(8 + mn.length), hex("7c920000"), mn]);
-  const cmp = cat([be(2, 0xffff), be(2, 0x30), be(2, 0x100), be(2, 0), be(4, W), be(4, H), be(4, tile), be(4, H), Uint8Array.of(14, 0x40 | layout, levels, nt > 1 ? 0x80 : 0), be(4, headLen), new Uint8Array(20)]);
+  const cmp = cat([be(2, 0xffff), be(2, 0x30), be(2, codec), be(2, 0), be(4, W), be(4, H), be(4, tile), be(4, H), Uint8Array.of(14, 0x40 | layout, enc << 4 | levels, nt > 1 ? 0x80 : 0), be(4, headLen), new Uint8Array(20)]);
   const iad = cat([0, 0, W, H, 1, 2, 1, 0, ...crop, 0, 0, Math.max(0, crop[0] - 1), H - 1, crop[0], 0, W - 1, Math.max(0, crop[1] - 1), ...crop].map(v => be(2, v)));
   const trak = (entry, n, off) => box("trak", box("mdia", box("minf", box("stbl", box("stsd", be(4, 0), be(4, 1), entry), box("stsz", be(4, 0), be(4, n), be(4, 1)), box("co64", be(4, 0), be(4, 1), be(8, off))))));
   const id = tiff([[0x10f, 2, "Canon"], [0x110, 2, model], [0x112, 3, [orientation]]]), ex = tiff([[0x829a, 5, [[1, 100]]], [0x829d, 5, [[56, 10]]], [0x8827, 3, [400]], [0x9003, 2, "2026:12:24 10:00:00"], [0x920a, 5, [[35, 1]]]]);
