@@ -2107,6 +2107,7 @@ const state=(s,err)=>{const e=$('#sstate');e.textContent=s;e.classList.toggle('e
 function snapThumb(){if(!PV.last)return null;try{const b=PV.last,k=Math.min(1,360/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.max(1,b.width*k);c.height=Math.max(1,b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/webp',.8)}catch(e){return null}}
 /* 閉じるときは IndexedDB への書き込みが間に合わないことがある。同じ中身をその場で控え、次に開いたときに戻す */
 function leave(){if(!S.p||Keep?.away||!(Save.dirty||Save.fly))return;S.drag=false;Save.now();if(Save.fly)LS.set('pending',Save.fly)}
+let Ready=Promise.resolve(); // recover が済むまで待つもの。保存してある作品は、これを待ってから読む
 async function recover(){const r=LS.get('pending',null);if(!r||!r.id)return;try{const q=await DB.get('projects',r.id);if(!q||q.updated<=r.updated)await DB.put('projects',r);localStorage.removeItem('moxion.pending')}catch(e){}}
 addEventListener('visibilitychange',()=>{if(document.hidden)leave()});addEventListener('pagehide',leave);
 
@@ -2114,8 +2115,10 @@ function newProject(o={}){const c=newComp(o);return{app:'moxion',format:1,id:uid
 /* fresh は、まだ保存していない新しい作品 */
 async function openProject(p,label='作品を開く',fresh=label!=='作品を開く'){stop();clearRT();CA.clear();PV.last=null;S.p=p;S.cid=p.active&&p.comps.some(c=>c.id===p.active)?p.active:p.comps[0].id;S.f=0;S.sel.clear();S.ksel.clear();S.psel.clear();S.open.clear();S.edit=null;S.gh=S.tk=null;S.pen=null;S.trans=false;S.rev++;H.list=[];H.i=-1;inspKey=headKey='';TL.fit=true;TL.graph=false;Handle=null;
   $('#home').hidden=true;$('#ed').hidden=false;document.body.style.overflow=innerWidth>720?'hidden':'';scrollTo(0,0);$('#dname').value=p.name;title();Keep?.enter(p.id,{fresh});setTool('select');applyLayout();const busy=h('div',{class:'busy',style:'z-index:5'},'読み込み中…');const bt=setTimeout(()=>WK.append(busy),400);
-  const bad=[];for(const a of p.assets){try{const o=RT.get(a.id),r=o||a.blob?null:await DB.get('assets',a.id),b=o?.blob||a.blob||r?.blob,mu=okMusic(o?.music||a.music||r?.music);delete a.blob;delete a.music;if(!b)throw new Error('none');await loadAsset(a,b);if(mu)RT.get(a.id).music=mu}catch(e){bad.push(a.name)}}
-  clearTimeout(bt);busy.remove();H.list=[{label,d:ser()}];H.i=0;state('保存済み');fitView();refresh();mark('prev');allFonts();$('#tlgm')?.sync();$('#v-trans')?.setAttribute('aria-pressed','false');if(bad.length)toast(`素材が見つかりません：${bad.slice(0,3).join('、')}${bad.length>3?' ほか':''}`,true);setTimeout(()=>{if(S.p===p)tour()},600);Link?.drain()}
+  /* 読み込んでいる間に、別の作品か起動画面へ移ったら、そこでやめる（移った先を、読み込みの済んだものとして扱わない） */
+  const gone=()=>{if(S.p===p)return false;clearTimeout(bt);busy.remove();return true};
+  const bad=[];for(const a of p.assets){if(gone())return;try{const o=RT.get(a.id),r=o||a.blob?null:await DB.get('assets',a.id),b=o?.blob||a.blob||r?.blob,mu=okMusic(o?.music||a.music||r?.music);delete a.blob;delete a.music;if(!b)throw new Error('none');await loadAsset(a,b);if(mu)RT.get(a.id).music=mu}catch(e){bad.push(a.name)}}
+  if(gone())return;clearTimeout(bt);busy.remove();H.list=[{label,d:ser()}];H.i=0;state('保存済み');fitView();refresh();mark('prev');allFonts();$('#tlgm')?.sync();$('#v-trans')?.setAttribute('aria-pressed','false');if(bad.length)toast(`素材が見つかりません：${bad.slice(0,3).join('、')}${bad.length>3?' ほか':''}`,true);setTimeout(()=>{if(S.p===p)tour()},600);Link?.drain()}
 const title=()=>{document.title=S.p?S.p.name+' — Moxion':'Moxion'};
 async function goHome(){stop();await Save.now();Keep?.leave();S.p=null;clearRT();CA.clear();closePop();endTour();$('#ed').hidden=true;$('#home').hidden=false;document.body.style.overflow='';title();renderRecent()}
 $('#goHome').addEventListener('click',goHome);
@@ -2175,7 +2178,7 @@ const startKeep=()=>Keep?.init({app:'moxion',toast,
   /* 素材の読み込みは待たない */
   async reload(id){const r=await DB.get('projects',id);if(!r)return false;Save.dirty=false;await Promise.race([openProject(checkProject(JSON.parse(r.data))),new Promise(q=>setTimeout(q,1500))])},
   async restore({doc,title,data},copy){const p=checkProject(JSON.parse(data));p.updated=Date.now();if(copy){p.id=uid();p.name=title+' のコピー'}else p.id=doc;if(S.p)await Save.now();await openProject(p,'版を開く');Save.dirty=true;await Save.now();Save.soon()},
-  swept:sweep,taken(){Link?.drain()}});
+  swept:()=>Ready.then(sweep),taken(){Link?.drain()}});
 
 /* ---------- 12 書き出し ---------- */
 let EXJ=null;
@@ -2302,7 +2305,7 @@ async function editSource(a){stop();const{app,doc,sub,opts,key}=a.link,n=linkNam
 /* 選んだレイヤーの素材か、レイヤーごと届いたコンポジション */
 const linkedSel=()=>{const s=selected(),l=s.find(x=>linkName(asset(x.asset))),look=s.flatMap(x=>x.fx).filter(e=>e.type==='lut').map(e=>asset(e.o.src)).find(linkName);return l?asset(l.asset):look?look:linkName(comp())&&(!s.length||s.some(x=>x.src))?comp():null};
 /* 届いた素材を受け取る。false を返すと、届いたまま残る */
-async function receiveItem(it){if(it.scene)return receiveScene(it);const pid=S.p.id,look=it.lut?Link.lut(it.lut):null,f=it.lut?look&&new File([look.data],look.name,{type:'application/x-lut'}):it.file,kind=it.lut?look&&'lut':kindOf(f),n=Link.NAMES[it.from.app]||'',find=()=>it.kind==='update'?S.p.assets.find(a=>a.link?.key===it.media):null,key=find()?.link.key||uid(),m={id:uid(),kind,name:f?.name,mime:f?.type,size:f?.size,link:{...it.from,key}};
+async function receiveItem(it){if(!S.p||H.i<0)return false;if(it.scene)return receiveScene(it);const pid=S.p.id,look=it.lut?Link.lut(it.lut):null,f=it.lut?look&&new File([look.data],look.name,{type:'application/x-lut'}):it.file,kind=it.lut?look&&'lut':kindOf(f),n=Link.NAMES[it.from.app]||'',find=()=>it.kind==='update'?S.p.assets.find(a=>a.link?.key===it.media):null,key=find()?.link.key||uid(),m={id:uid(),kind,name:f?.name,mime:f?.type,size:f?.size,link:{...it.from,key}};
   try{if(!kind)throw new Error('kind');await loadAsset(m,f)}catch(e){console.error(e);toast(`${n}「${it.from.docName}」を読み込めませんでした`,true);return true}
   const r=RT.get(m.id);r.music=okMusic(it.music);await DB.put('assets',{id:m.id,blob:f,t:Date.now(),music:r.music}).catch(()=>{Save.bad=true;state('保存されません',true)});
   if(S.p?.id!==pid){if(RT.get(m.id)===r){closeRT(r);RT.delete(m.id)}return false}
@@ -2436,7 +2439,8 @@ const startLink=()=>{if(!Link)return;Link.init({app:'moxion',slot:'#goExport',to
   receive:receiveItem,changed(){if(!S.p)drawInbox()},
   check:()=>EXJ?'書き出しが終わるまでお待ちください':S.p.comps.some(c=>c.layers.length)?'':'先にレイヤーを追加してください',
   async save(){Save.dirty=true;await Save.now()},
-  async open(it){if(S.p?.id!==it.doc){const r=await DB.get('projects',it.doc);if(!r)return false;if(S.p)await Save.now();await openProject(checkProject(JSON.parse(r.data)))}if(S.p.comps.some(c=>c.id===it.sub))openComp(it.sub);return true},
+  /* 待っている間に利用者が同じ作品を開いていたら、読んでおいた古い内容で開き直さない */
+  async open(it){await Ready;if(S.p?.id!==it.doc){if(S.p)await Save.now();const r=await DB.get('projects',it.doc);if(!r)return false;if(S.p?.id!==it.doc)await openProject(checkProject(JSON.parse(r.data)))}if(S.p?.id===it.doc&&S.p.comps.some(c=>c.id===it.sub))openComp(it.sub);return true},
   async options(last){const c=comp(),cd=await codecs(even(c.w),even(c.h),kbps(c.w,c.h,c.fps,'high')),part=c.work[0]>0||c.work[1]<c.dur;
     return[{k:'trans',label:'背景',v:last.trans??true,list:[[true,'透過（テロップ・ロゴ）',cd.alpha?'':'このブラウザでは透過の動画を作れません'],[false,'背景つき']]},...(part?[{k:'range',label:'範囲',v:'work',list:[['all','全体'],['work','ワークエリア']]}]:[])]},
   async render(q,job){stop();const c=S.p.comps.find(x=>x.id===q.sub)||comp(),trans=q.opts.trans===true;if(!c.layers.length)throw Link.fail('コンポジションにレイヤーがありません');
@@ -2445,7 +2449,7 @@ const startLink=()=>{if(!Link)return;Link.init({app:'moxion',slot:'#goExport',to
     try{await allFonts();const blob=await runExport(c,o,j);return{blob,sub:c.id,name:(S.p.comps.length>1?fileName(S.p.name+'-'+c.name):o.name)+'.'+FORMATS[o.fmt].ext}}finally{EXJ=null;mark('prev')}}});
   /* 書き出し中などで受け取れなかったものは、この画面に戻ったときに受け取る */
   addEventListener('focus',()=>Link.drain());
-  const u=new URL(location.href),id=u.searchParams.get('project');if(id){u.searchParams.delete('project');history.replaceState(null,'',u);DB.get('projects',id).then(r=>{if(r&&!S.p)openProject(checkProject(JSON.parse(r.data)))}).catch(()=>{})}};
+  const u=new URL(location.href),id=u.searchParams.get('project');if(id){u.searchParams.delete('project');history.replaceState(null,'',u);Ready.then(()=>DB.get('projects',id)).then(r=>{if(r&&!S.p)openProject(checkProject(JSON.parse(r.data)))}).catch(()=>{})}};
 
 /* ---------- 13 起動 ---------- */
 /* 見本：文字・図形・マスク・マット・エフェクト・緩急をひと通り使う 6 秒 */
@@ -2484,7 +2488,8 @@ function boot(){
   $('#nGo').addEventListener('click',()=>{const a=calc(w.value),b=calc(hh.value),f=+$('#nF').value,d=parseDur($('#nD').value,f);if(!(a>=16&&a<=4096&&b>=16&&b<=4096)){toast('大きさは 16〜4096 px で入れてください');return}if(!d){toast('長さを秒で入れてください');return}openProject(newProject({w:Math.round(a),h:Math.round(b),fps:f,dur:d}),'新規作成').then(()=>Save.soon())});
   $('#nSample').addEventListener('click',()=>openProject(sample(),'見本を開く').then(()=>Save.soon()));$('#nOpen').addEventListener('click',()=>pickFiles('.moxion,image/*,video/*,audio/*,.svg,.mov',false));
   $('#hkeys').append(...['play','t_select','t_text','t_pen','s_pos','onlyKeys','split','undo','export'].map(i=>h('tr',{},h('td',{},CMD[i][0].replace('…','')),h('td',{},keyText(CMD[i][1])))));
-  recover().then(()=>{startKeep();startLink();return renderRecent()}).then(sweep);idleLoop()}
+  /* 閉じる前の内容を戻し終わるのを待たずに作品を作れるので、keep.js と applink.js の用意は先に済ませる */
+  Ready=recover();startKeep();startLink();Ready.then(renderRecent).then(sweep);idleLoop()}
 boot();
 </script>
 </body>
