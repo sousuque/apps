@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<!-- このファイルは src/ から tools/build.mjs で作る。直接書き換えない -->
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data: blob:; img-src blob: data:; connect-src blob: data:; base-uri 'none'; form-action 'none'">
+<title>ScanScore</title>
+<meta name="description" content="スキャンした楽譜の PDF や画像を読み取り、MusicXML・MXL・MIDI の楽譜データにするアプリ。">
+<meta name="theme-color" content="#ecedef">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cstyle%3Eg%7Bstroke:%231f4d5c;fill:none%7D@media(prefers-color-scheme:dark)%7Bg%7Bstroke:%238ec5d3%7D%7D%3C/style%3E%3Cg stroke-width='2'%3E%3Cpath d='M4 10V4h6M22 4h6v6M28 22v6h-6M10 28H4v-6M19 20V8'/%3E%3Cellipse cx='15' cy='20' rx='4' ry='3'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap">
+<style>
+/*APP_GUIDE_CSS*/
+/*APP_CSS*/
+</style>
+</head>
+<body>
+<!--ICONS-->
+<div id="home">
+<nav class="w top"><b>ScanScore</b><div><button class="theme" type="button" data-theme-toggle>テーマ：自動</button></div></nav>
+<header class="w hero"><h1>ScanScore</h1><span class="bar" aria-hidden="true"></span></header>
+<main class="w">
+<section class="sec"><h2>Open</h2><div>
+<p class="intro">スキャンした楽譜の PDF や画像を読み取り、楽譜データにする。読み取りはすべてこの端末の中で行い、楽譜はどこにも送りません。</p>
+<div class="drop" id="hDrop">楽譜の PDF・画像をここにドロップ<button class="btn pri" type="button" id="hOpen">ファイルを選ぶ</button></div>
+<p class="hint">PDF、PNG、JPEG、WebP、GIF、BMP、AVIF を開けます。複数の画像は、名前の順に 1 つの楽譜にまとめます。保存した作品（.scanscore）も開けます。</p>
+<div class="row" style="margin-top:20px"><button class="btn" type="button" id="hDemo">見本で試す</button></div>
+</div></section>
+<section class="sec"><h2>Recent</h2><div><div id="hRecent"></div><p class="hint" id="hUsage"></p></div></section>
+<section class="sec"><h2>Tips</h2><div>
+<table class="kt"><tbody>
+<tr><td>読み取りやすい楽譜</td><td>印刷された五線譜。300 dpi、白黒かグレーでまっすぐに</td></tr>
+<tr><td>スマートフォンの写真</td><td>明るい所で真上から。紙の曲がりは少しなら直します</td></tr>
+<tr><td>読み取るもの</td><td>音符・休符・連符・臨時記号・調号・拍子・音部記号・タイ・スラー・くり返し・奏法の一部</td></tr>
+<tr><td>読み取らないもの</td><td>手書きの楽譜、タブ譜、歌詞・コードネームなどの文字、強弱、8va、1・2 番かっこ（あとから付けられます）</td></tr>
+<tr><td>書き出す形式</td><td>MusicXML（.musicxml）、MXL（.mxl）、MIDI（.mid・.midi）</td></tr>
+</tbody></table>
+</div></section>
+<section class="sec"><h2>Keys</h2><div id="hKeys"></div></section>
+</main>
+<footer class="w foot-site">© 2026 Sousuqué　楽譜の記号は Bravura（SIL Open Font License 1.1）、PDF の表示は PDF.js（Apache License 2.0）を使っています。</footer>
+</div>
+
+<div id="ed" class="ed" hidden>
+<header class="abar"><button class="brand" type="button" id="eHome" title="起動画面に戻る">ScanScore</button><input class="dname" id="eName" aria-label="作品名" spellcheck="false"><span class="sstate" id="eState">保存済み</span><nav class="menus" aria-label="メニュー"><button class="mb" type="button" aria-haspopup="true" aria-expanded="false" data-menu="file">ファイル</button><button class="mb" type="button" aria-haspopup="true" aria-expanded="false" data-menu="edit">編集</button><button class="mb" type="button" aria-haspopup="true" aria-expanded="false" data-menu="view">表示</button><button class="mb" type="button" aria-haspopup="true" aria-expanded="false" data-menu="help">ヘルプ</button></nav><span class="sp"></span><button class="theme" type="button" data-theme-toggle>テーマ：自動</button><button class="ib only-n" type="button" id="ePanel" aria-label="設定を開く" title="設定を開く"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button><button class="btn pri" type="button" id="eExport" title="書き出す（Ctrl+E）">書き出す</button></header>
+<div class="obar" id="obar">
+<div class="chips" id="tools" role="group" aria-label="道具"><button class="chip" type="button" data-tool="sel" title="選択（V）">選択</button><button class="chip" type="button" data-tool="note" title="音符を足す（N）">音符</button><button class="chip" type="button" data-tool="rest" title="休符を足す（R）">休符</button><button class="chip" type="button" data-tool="bar" title="小節線を足す・外す（B）">小節線</button></div>
+<i class="vs"></i>
+<div class="chips" id="modes" role="group" aria-label="見え方"><button class="chip" type="button" data-mode="scan" title="元の画像だけ（1 回押すごとに切り替え：Tab）">原本</button><button class="chip" type="button" data-mode="over" title="元の画像に、読み取った音符を重ねる">重ねる</button><button class="chip" type="button" data-mode="read" title="読み取った楽譜だけ">読み取り</button></div>
+<span class="tip" id="tip"></span><span class="sp"></span>
+<div class="tr"><button class="ib" type="button" id="pPrev" aria-label="前の小節" title="前の小節（Ctrl+←）"><svg class="i" aria-hidden="true"><use href="#i-stepb"/></svg></button><button class="ib" type="button" id="pPlay" aria-label="再生" title="再生（Space）"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></button><button class="ib" type="button" id="pNext" aria-label="次の小節" title="次の小節（Ctrl+→）"><svg class="i" aria-hidden="true"><use href="#i-stepf"/></svg></button><span id="pPos" class="pos"></span></div>
+</div>
+<div class="work" id="work" tabindex="0" role="application" aria-label="楽譜"><canvas id="cv"></canvas><div class="busy" id="busy" hidden><div class="bz"><p id="bzT">読み取っています</p><div class="exbar"><i id="bzB" style="width:0"></i></div><p class="hint" id="bzN"></p><button class="btn sm" type="button" id="bzStop">止める</button></div></div></div>
+<div class="split" id="split"></div>
+<aside class="panel" id="panel" aria-label="設定"><div class="phd"><h2 id="pT">Score<small>楽譜</small></h2><div class="r" id="pR"></div></div><div class="pbody" id="pB"></div></aside>
+<footer class="sbar"><span class="zm"><button class="ib sm" type="button" id="zOut" aria-label="縮小" title="縮小（Ctrl+-）"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span id="zV">100%</span><button class="ib sm" type="button" id="zIn" aria-label="拡大" title="拡大（Ctrl++）"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></span><span class="zm"><button class="ib sm" type="button" id="gPrev" aria-label="前のページ" title="前のページ（PageUp）"><svg class="i" aria-hidden="true"><use href="#i-stepb"/></svg></button><span id="gV">1 / 1</span><button class="ib sm" type="button" id="gNext" aria-label="次のページ" title="次のページ（PageDown）"><svg class="i" aria-hidden="true"><use href="#i-stepf"/></svg></button></span><span id="sInfo" aria-live="polite"></span></footer>
+</div>
+
+<div class="dropov" id="dropov" hidden>ドロップして楽譜を読み込む</div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<input type="file" id="fOpen" multiple hidden accept=".pdf,application/pdf,image/*,.scanscore">
+<dialog id="dlg" aria-labelledby="dlgT"></dialog>
+<script id="engine">
+"use strict";
+/*ENGINE_JS*/
+</script>
+<script type="application/json" id="pdfjs">/*PDFJS*/</script>
+<script>
+"use strict";
+/*APP_JS*/
+</script>
+</body>
+</html>

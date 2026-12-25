@@ -1,0 +1,15 @@
+/* ファイルを読んで、ページごとの明るさの画像にする */
+async function gunzip(b64){const s=new Blob([b64bytes(b64)]).stream().pipeThrough(new DecompressionStream('gzip'));return new Uint8Array(await new Response(s).arrayBuffer())}
+let PDFJS=null;
+function pdfjs(){return PDFJS||(PDFJS=(async()=>{const T=JSON.parse($('#pdfjs').textContent),url=async k=>URL.createObjectURL(new Blob([await gunzip(T[k])],{type:'text/javascript'}));const P=await import(await url('main'));P.GlobalWorkerOptions.workerSrc=await url('worker');
+  const Bin=class{async fetch({kind,filename}){const k={'jbig2.wasm':'jbig2','openjpeg.wasm':'openjpeg'}[filename];if(kind!=='wasmUrl'||!k)throw new Error('none '+filename);return gunzip(T[k])}};return{P,Bin}})().catch(e=>{PDFJS=null;throw e}))}
+class Say extends Error{}
+async function openPDF(bytes,ask){const{P,Bin}=await pdfjs();let pw,tries=0;for(;;){try{return await P.getDocument({data:bytes.slice(),password:pw,BinaryDataFactory:Bin,useWorkerFetch:false,wasmUrl:'x/',verbosity:0,isEvalSupported:false,enableXfa:false}).promise}catch(e){if(e&&e.name==='PasswordException'&&tries++<5){pw=await ask(tries>1);if(pw==null)throw new Say('')}else if(e&&e.name==='PasswordException')throw new Say('PDF を開けませんでした（パスワードが違います）');else throw new Say('PDF を開けませんでした（壊れているか、PDF ではないようです）')}}}
+/** PDF の 1 ページを、A4 で 200 dpi ほどの大きさに描く */
+async function pdfPage(pdf,n){const p=await pdf.getPage(n),v=p.getViewport({scale:1}),sc=clamp(2340/Math.max(v.width,v.height),1,6),w=p.getViewport({scale:sc}),c=document.createElement('canvas');c.width=Math.ceil(w.width);c.height=Math.ceil(w.height);const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await p.render({canvas:c,canvasContext:x,viewport:w}).promise;p.cleanup();const d=x.getImageData(0,0,c.width,c.height);c.width=0;return{g:toGray(d.data),W:d.width,H:d.height}}
+async function imagePage(file){let b;try{b=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){throw new Say(/hei[cf]/i.test(file.type+file.name)?'HEIC の写真は開けませんでした（JPEG で保存し直してください）':`「${file.name}」を開けませんでした（対応していない形式か、壊れています）`)}
+  const f=Math.min(1,Math.sqrt(12e6/(b.width*b.height))),c=document.createElement('canvas');c.width=Math.round(b.width*f);c.height=Math.round(b.height*f);const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(b,0,0,c.width,c.height);b.close();const d=x.getImageData(0,0,c.width,c.height);c.width=0;return{g:toGray(d.data),W:d.width,H:d.height}}
+const isPDF=async f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf'||new TextDecoder('latin1').decode(await f.slice(0,5).arrayBuffer())==='%PDF-';
+/** 明るさの画像 → 保存用の画像ファイル */
+function grayCanvas(g,W,H){const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d'),d=x.createImageData(W,H);for(let i=0,j=0;i<g.length;i++,j+=4){d.data[j]=d.data[j+1]=d.data[j+2]=g[i];d.data[j+3]=255}x.putImageData(d,0,0);return c}
+async function grayBlob(g,W,H){const c=grayCanvas(g,W,H);let b=await new Promise(r=>c.toBlob(r,'image/webp',.82));if(!b||b.type!=='image/webp')b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));c.width=0;return b}

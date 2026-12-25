@@ -1,0 +1,6 @@
+import fs from 'fs';import {pathToFileURL} from 'url';import {makeMEI,vOpts,rng} from './gen.mjs';import {makeStrips,CLS,H} from './strips.mjs';
+const [,,D,name,seed0,want]=process.argv,rich=+process.argv[6]||0;console.log=console.warn=()=>{};const {default:mod}=await import(pathToFileURL(D+'/verovio-module.mjs'));const {VerovioToolkit}=await import(pathToFileURL(D+'/verovio.mjs'));
+const tk=new VerovioToolkit(await mod());tk.setOptions({logLevel:'off'});let n=0,off=0,soff=0;const fi=fs.openSync(`work/${name}.img`,'w'),fs2=fs.openSync(`work/${name}.seg`,'w'),idx=[];
+for(let i=0;n<+want;i++){const r=rng(+seed0+i*7919);const o=vOpts(r);o.font=r.c(['Leipzig','Bravura']);o.dynamSingleGlyphs=true;try{tk.setOptions(o);if(rich){o.pageWidth=r.i(1000,1900);o.breaks='auto'}const m=makeMEI(r,{rich});if(!tk.loadData(m.mei))continue;const s=tk.renderToSVG(r.i(1,Math.min(2,tk.getPageCount())));
+  for(const x of makeStrips(s,r)){if(x.cent.length<6||r.p(.15))continue;fs.writeSync(fi,x.img);fs.writeSync(fs2,x.seg);idx.push([x.W,off,soff,x.cent.map(c=>[c[0],+c[1].toFixed(2),+c[2].toFixed(2)])]);off+=x.img.length;soff+=x.seg.length;n++}}catch(e){process.stderr.write('ERR '+String(e.stack).slice(0,300)+'\n')}}
+fs.writeFileSync(`work/${name}.json`,JSON.stringify({cls:CLS,H,idx}));process.stderr.write(`${name} ${n} ${(off/1e6)|0}MB\n`);
