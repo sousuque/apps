@@ -8,8 +8,8 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// 見た目を比べる相手。/__base/ が、第 3 回の機能を足す前の版（2026-12-24）、/__base3/ が、第 4 回の機能を足す前の版（2026-12-25）
-export const BASE = '1e73fd3', BASE3 = 'd28df03';
+// 見た目を比べる相手。/__base/ が、第 3 回の機能を足す前の版（2026-12-24）、/__base3/ が、第 4 回の機能を足す前の版（2026-12-25）、/__base4/ が、グループの不透明度と遠近変形を直す前の版（2026-12-25）
+export const BASE = '1e73fd3', BASE3 = 'd28df03', BASE4 = '7b57ed6';
 export const TMP = path.join(os.tmpdir(), 'atelia-test'), OUT = path.join(TMP, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 export const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -26,7 +26,7 @@ export async function serve() {
     const send = (d, type) => { res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(d); };
     try {
       if (p === '/blank') return send('<!DOCTYPE html><title>blank</title>', TYPES['.html']);
-      const m = /^\/__(base3?)(?=\/)/.exec(p), base = m && `${m[1] === 'base3' ? BASE3 : BASE}:`;
+      const m = /^\/__(base[34]?)(?=\/)/.exec(p), base = m && `${m[1] === 'base4' ? BASE4 : m[1] === 'base3' ? BASE3 : BASE}:`;
       if (m) p = p.slice(m[0].length);
       if (p.endsWith('/')) p += 'index.html';
       const f = path.join(ROOT, p);

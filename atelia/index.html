@@ -2037,6 +2037,7 @@ const I18N=EN?{
 "変形した文字のグラデーション":"Gradients on warped text",
 "遠近変形した部分":"Perspective areas",
 "変形した文字":"Warped text",
+"描画モードの入った、薄くしたグループ":"faded groups with blend modes",
 "立体やベベルなどの効果":"Effects such as extrusion and bevel",
 "書き出しました。画像にしたもの: {}":"Exported. Rasterized: {}",
 "立体（押し出し）":"Extrude",
@@ -3783,6 +3784,7 @@ function drawNode(c,n,o){
   if(o.nomask!==n.id&&hasLMask(n)){drawLMasked(c,n,o);return}
   if(n.type==='group'&&n.mask&&n.children.length){if(n.children.length>1)drawMasked(c,n,o);return}
   if(n.type==='group'){
+    if(fadesWhole(o,n)){const a=c.globalAlpha*(raw?1:n.opacity);if(a<1){if(a>0)drawFaded(c,n,o,a);return}}
     c.save();if(!raw)c.globalAlpha*=n.opacity;
     let inner=o.road==='inner'?{...o,road:null}:o;
     if(n.children.some(hasRoad)){for(const k of n.children)drawRoadCasing(c,k,o);inner={...o,road:'inner'}}
@@ -3805,6 +3807,49 @@ function drawNode(c,n,o){
     if(n.label)drawLabel(c,n);
   }
   c.restore();
+}
+/* ---------- グループの不透明度 ----------
+   doc.groupFade の付いた作品（2026-12-25 から、新しく作る作品すべて）では、グループを濃さ 1 で重ねた結果を、まとめて薄くする。
+   印のない以前の作品では、今までどおり中の 1 つずつを薄くする。以前の作品の見た目を変えないため、印はあとから付けない。
+   n.fadeWhole は、新しい作品から以前の作品に貼り付けたグループの印（そのグループだけを、まとめて薄くする）。
+   o.fade は、作品として開く前のものを描くときに、どちらにするかを直接決めるとき */
+const fadesWhole=(o,n)=>(o&&o.fade!=null?o.fade:!!(S.doc&&S.doc.groupFade))||!!(n&&n.fadeWhole);
+/* 自分だけで重なりを終えてから置くもの（中の描画モードが、下のものに効かない） */
+const closedGroup=n=>hasLMask(n)||!!n.mask||hasFx(n)||canWarp(n)&&!!warpOf(n);
+/* 下にあるものの色で、見え方が変わるか（描画モードと調整レイヤー） */
+const seesUnder=n=>{if(n.visible===false)return false;if(n.type==='adjust'||n.blend&&n.blend!=='source-over')return true;if(n.type==='symbol'){const s=symOf(n);return!!s&&!closedGroup(n)&&s.children.some(seesUnder)}return n.type==='group'&&!closedGroup(n)&&n.children.some(seesUnder)};
+/* 線・影・とがった角まで入れた、描かれる範囲の余白 */
+function spillPad(n){
+  let p=paintPad(n);if(n.children)return Math.max(p,...n.children.map(k=>spillPad(k)+fxPad(n)));
+  if(n.type==='symbol'){const s=symOf(n);return s?Math.max(p,...s.children.map(k=>spillPad(k)*Math.max(n.w/s.w,n.h/s.h)+fxPad(n))):0}
+  if(!['text','connector','line'].includes(n.type))for(const s of n.strokes||[])if(s.visible&&(s.join||'miter')==='miter')p=Math.max(p,s.width*(s.align==='inside'?0:s.align==='outside'?2:1)*(['rect','image','ellipse'].includes(n.type)&&!isSkewed(n)?.75:5)+fxPad(n));
+  return p;
+}
+const spillBox=n=>{const b=bounds(n),p=spillPad(n)+2;return{x:b.x-p,y:b.y-p,w:b.w+p*2,h:b.h+p*2}};
+/* 中のものどうしが、線や影まで入れて重なるか */
+const kidsTouch=L=>{const B=L.filter(k=>k.visible!==false&&k.type!=='adjust').map(spillBox);return B.some((a,i)=>B.slice(i+1).some(b=>rectsHit(a,b)))};
+/* グループを、まとめて a の濃さで重ねる。中に描画モードや調整レイヤーがあれば、下の絵の写しの上に濃さ 1 で重ねて、下の絵と a : 1−a で混ぜる */
+function drawFaded(c,n,o,a){
+  const under=n.children.some(seesUnder),{M,x0,y0,W,H}=devRect(c,bounds(n),spillPad(n)+2);if(W<=0||H<=0)return;
+  for(const[ty,th]of under?[[0,H]]:bands(W,H)){
+    const y=y0+ty,L=fxCanvas(0,W,th),l=L.getContext('2d');if(under)l.drawImage(c.canvas,-x0,-y);
+    l.setTransform(M.a,M.b,M.c,M.d,M.e-x0,M.f-y);l.imageSmoothingEnabled=true;l.imageSmoothingQuality='high';drawNode(l,n,{...o,raw:n.id});
+    c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=a;
+    if(under){c.globalCompositeOperation='destination-out';c.fillStyle='#000';c.fillRect(x0,y,W,th);c.globalCompositeOperation='lighter'}
+    c.drawImage(L,x0,y);c.restore();
+  }
+}
+/* list を下から描き、id のものの手前で止まる。中にそのものがあるグループは、中に入って続ける */
+function drawUpTo(c,list,id,o){
+  const has=n=>n.id===id||!!n.children&&n.children.some(has);
+  for(const k of list){if(k.id===id)return true;if(k.type==='group'&&!closedGroup(k)&&has(k))return drawUpTo(c,k.children,id,o);drawNode(c,k,o)}return false;
+}
+/* 下の絵に混ざる所を、下の絵ごと絵にする（濃さ 1 で重ねたもの）。これを a の濃さで置くと、画面と同じになる。
+   back は { list: 下にあるもの, ab: 背景を描くアートボードか null, clip: 出してよい範囲か null }。戻り値は { canvas, x, y, w, h } か null */
+function fadedPicture(n,back,scale){
+  let{x,y,w,h}=spillBox(n);if(back.clip){const q=back.clip,x1=Math.min(x+w,q.x+q.w),y1=Math.min(y+h,q.y+q.h);x=Math.max(x,q.x);y=Math.max(y,q.y);w=x1-x;h=y1-y}if(!(w>0&&h>0))return null;
+  const s=maxScale(w,h,scale),k=fxCanvas(0,Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s))),c=k.getContext('2d'),o={editor:false};c.imageSmoothingQuality='high';c.scale(k.width/w,k.height/h);c.translate(-x,-y);
+  if(back.ab)drawArtboardBg(c,back.ab,o);drawUpTo(c,back.list,n.id,o);drawNode(c,Object.assign({},n,{opacity:1}),o);return{canvas:k,x,y,w,h};
 }
 /* 裁ち落とし（紙の外へ足す幅）とセーフエリア（紙の内側へ空ける幅）。決めていなければ、印刷の作品は 3 mm ずつ、ほかは 0 と短い辺の 5% */
 const bleedOf=(d=S.doc)=>d.bleed??(d.unit!=='px'?toPx(3,'mm',d.dpi):0);
@@ -5459,7 +5504,7 @@ function clipPayload(){
   for(const[id,a]of Object.entries(S.doc.assets))if(a.type==='font'&&fams.has(a.family))assets[id]=a;
   /* 使っている色のインクも、一緒に写す */
   const hues=new Set;if(S.doc.inks)eachColor((o,k)=>hues.add(o[k].toLowerCase()),nodes);const inks=(S.doc.inks||[]).filter(k=>hues.has(k.color));for(const k of[...inks])if(k.of&&!inks.some(s=>s.id===k.of)){const s=spotOf(k);if(s)inks.push(s)}
-  return CLIP_PREFIX+JSON.stringify({v:1,doc:S.doc.id,nodes,assets,symbols,...(inks.length?{inks}:{})});
+  return CLIP_PREFIX+JSON.stringify({v:1,doc:S.doc.id,nodes,assets,symbols,...(inks.length?{inks}:{}),...(S.doc.groupFade?{groupFade:true}:{})});
 }
 function copySel(){const p=clipPayload();if(!p)return;S.clip=p;if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(p).catch(()=>{})}
 document.addEventListener('copy',e=>{if(!editorOn()||isTyping(e.target))return;const p=clipPayload();if(!p)return;e.clipboardData.setData('text/plain',p);e.preventDefault();S.clip=p});
@@ -5486,7 +5531,8 @@ function pasteNodes(data,inPlace){
   for(const[id,a]of Object.entries(data.assets||{}))if(!S.doc.assets[id]){S.doc.assets[id]=a;if(a.type==='font')registerFont(a)}
   const nodes=cloneNodes(data.nodes||[]);if(!nodes.length)return;
   if(data.doc!==S.doc.id)pasteInks(cleanInks(data.inks),nodes);
-  for(const[id,s]of Object.entries(data.symbols||{}))if(!S.doc.symbols[id])S.doc.symbols[id]=s;
+  const moved=[...nodes];for(const[id,s]of Object.entries(data.symbols||{}))if(!S.doc.symbols[id]){S.doc.symbols[id]=s;moved.push(...s.children)}
+  matchFade(moved,!!data.groupFade);
   let bad=false;walk(nodes,n=>{if(n.type==='symbol'&&!bad)bad=!canPlaceSymbol(n.symbol)});if(bad)return;
   const b=unionB(nodes.map(bounds));const vr=viewRect();
   let dx=0,dy=0;
@@ -5499,6 +5545,18 @@ function pasteNodes(data,inPlace){
     const ab=selAb||artboardAt(bcenter(bounds(n)));(ab?ab.children:S.doc.children).push(n);
   }
   reindex();select(nodes.map(n=>n.id));commit('ペースト');
+}
+/* グループの薄くし方が違う作品から来たものを、見た目が変わらないように直す（from は、元の作品がまとめて薄くするか）。
+   まとめて薄くする作品へは、不透明度を中の 1 つずつに配る。以前の作品へは、そのグループだけに n.fadeWhole の印を付ける。
+   見た目の変わらないグループは、そのままにする */
+function matchFade(nodes,from){
+  const to=fadesWhole();
+  const layered=k=>['symbol','chart','table','connector','group'].includes(k.type)||!!k.label||!hasFx(k)&&!hasLMask(k)&&[...k.fills||[],...k.strokes||[]].filter(p=>p.visible).length>(k.type==='image'?0:1);
+  walk(nodes,n=>{
+    if(n.type!=='group')return;const whole=from||!!n.fadeWhole;if(to)delete n.fadeWhole;if(whole===(to||!!n.fadeWhole)||closedGroup(n)||!((n.opacity??1)<1))return;
+    const L=n.children.filter(k=>k.visible!==false);if(!kidsTouch(L)&&!L.some(layered))return;
+    if(to){for(const k of n.children)k.opacity=(k.opacity??1)*n.opacity;n.opacity=1}else n.fadeWhole=true;
+  });
 }
 async function pasteFromMenu(inPlace){
   try{
@@ -7002,7 +7060,7 @@ function replaceImage(){
   pickImage(async f=>{try{const a=await loadImageAsset(f);S.doc.assets[a.id]=a;imgOf(a.id);n.asset=a.id;delete n.slot;coverImage(n);commit('画像を置き換え')}catch(err){toast(err.message,true)}});
 }
 function createDocObj({name,w,h,unit='px',dpi=72}){
-  return{format:'atelia',formatVersion:1,id:uid(),name:name||'無題',unit,dpi,created:Date.now(),modified:Date.now(),guides:[],assets:{},
+  return{format:'atelia',formatVersion:1,id:uid(),name:name||'無題',unit,dpi,created:Date.now(),modified:Date.now(),groupFade:true,guides:[],assets:{},
     children:[mkNode('artboard',{name:tr('アートボード 1'),x:0,y:0,w:Math.max(1,Math.round(w)),h:Math.max(1,Math.round(h))})]};
 }
 function createDoc(o){loadDoc(createDocObj(o),{fresh:true})}
@@ -7222,10 +7280,10 @@ async function doExport(st){
       for(const ab of all?artboards():[N(st.ab)||artboards()[0]]){const r=await buildPsd(ab);for(const k in r.reasons)why[k]=(why[k]||0)+r.reasons[k];if(!all){download(r.blob,(artboards().length>1?`${base}-${safeName(ab.name)}`:base)+'.psd');break}let nm=safeName(ab.name);while(names.has(nm))nm+='_';names.add(nm);files.push({name:nm+'.psd',data:new Uint8Array(await r.blob.arrayBuffer())})}
       if(all)download(zipStore(files),base+'.zip');const w=psdWhyText(why);toast(w?T`PSD を書き出しました（画像のレイヤーにした箇所: ${w}）`:'PSD を書き出しました');return;
     }
-    if(st.fmt==='svg'){SVG_WARN.adjust=SVG_WARN.warp=SVG_WARN.bend=SVG_WARN.fx=false;const svgBlob=async ab=>new Blob([await renderWarm(()=>exportSVG(st,ab))],{type:'image/svg+xml'});
+    if(st.fmt==='svg'){SVG_WARN.adjust=SVG_WARN.warp=SVG_WARN.bend=SVG_WARN.fx=SVG_WARN.fade=false;const svgBlob=async ab=>new Blob([await renderWarm(()=>exportSVG(st,ab))],{type:'image/svg+xml'});
       if(st.scope==='all'){const files=[],names=new Set();for(const ab of artboards()){let nm=safeName(ab.name);while(names.has(nm))nm+='_';names.add(nm);files.push({name:nm+'.svg',data:new Uint8Array(await (await svgBlob(ab)).arrayBuffer())})}download(zipStore(files),base+'.zip')}
       else{const ab=N(st.ab)||artboards()[0];download(await svgBlob(ab),(st.scope==='sel'?base:(artboards().length>1?`${base}-${safeName(ab.name)}`:base))+'.svg')}
-      if(SVG_WARN.adjust)toast('調整レイヤーは SVG では表せないため、含めずに書き出しました',true);else{const w=[SVG_WARN.warp&&'遠近変形した部分',SVG_WARN.bend&&'変形した文字',SVG_WARN.fx&&'立体やベベルなどの効果'].filter(Boolean).map(tr);toast(w.length?T`書き出しました。画像にしたもの: ${w.join(tr('、'))}`:'書き出しました')}SVG_WARN.adjust=SVG_WARN.warp=SVG_WARN.bend=SVG_WARN.fx=false;return}
+      if(SVG_WARN.adjust)toast('調整レイヤーは SVG では表せないため、含めずに書き出しました',true);else{const w=[SVG_WARN.warp&&'遠近変形した部分',SVG_WARN.bend&&'変形した文字',SVG_WARN.fx&&'立体やベベルなどの効果',SVG_WARN.fade&&'描画モードの入った、薄くしたグループ'].filter(Boolean).map(tr);toast(w.length?T`書き出しました。画像にしたもの: ${w.join(tr('、'))}`:'書き出しました')}SVG_WARN.adjust=SVG_WARN.warp=SVG_WARN.bend=SVG_WARN.fx=SVG_WARN.fade=false;return}
     if(st.scope==='all'){
       const files=[],names=new Set();
       for(const ab of artboards()){const b=await toBlob(await renderWarm(()=>exportCanvas(st,ab)));let nm=safeName(ab.name);while(names.has(nm))nm+='_';names.add(nm);files.push({name:`${nm}.${ext(b)}`,data:new Uint8Array(await b.arrayBuffer())})}
@@ -7342,7 +7400,7 @@ function moxionPlan(ab,dropFx,dry){
   const put=(n,L0,op,parent,A,span=whole)=>{const{at,...T_}=timing(n,L0,A,span),L=at?{...L0,x:at.x,y:at.y,...T_}:{...L0,...T_},{alpha=1,...r}=L;layers.push({id:n.id,name:nameOf(n),blend:MX_BLEND[n.blend]||'normal',op:Math.round(op*alpha*1e4)/100,parent,...r,x:(r.x-ab.x)*k-(parent?parent.x:0),y:(r.y-ab.y)*k-(parent?parent.y:0),parent:parent?parent.id:null})};
   const nameOf=layerName;
   /* 画像にする。あとで拡大しても荒れにくいよう 2 倍で描く */
-  const raster=(n,op,parent,A,span)=>{const b=exportBounds([n]),q=maxScale(b.w,b.h,k*2),c=document.createElement('canvas');if(go){if(n.type==='symbol'?symOf(n)?.children.some(moves):n.children?.some(moves))lost.inner++}
+  const raster=(n,op,parent,A,span,b=exportBounds([n]))=>{const q=maxScale(b.w,b.h,k*2),c=document.createElement('canvas');if(go){if(n.type==='symbol'?symOf(n)?.children.some(moves):n.children?.some(moves))lost.inner++}
     if(!dry){c.width=Math.max(1,Math.round(b.w*q));c.height=Math.max(1,Math.round(b.h*q));const x=c.getContext('2d');x.imageSmoothingQuality='high';x.scale(c.width/b.w,c.height/b.h);x.translate(-b.x,-b.y);drawNode(x,Object.assign({},n,{opacity:1,blend:'source-over'}),o)}
     put(n,{kind:'image',canvas:c,w:b.w*k,h:b.h*k,x:b.x+b.w/2,y:b.y+b.h/2,rot:0,flip:[false,false]},op,parent,A,span)};
   /* グループの動きのうち、ヌルに付ける分（大きさ・角度・位置）と、中の 1 つずつに配る分（濃さと、少しの移動）に分ける。分けられなければ null */
@@ -7358,6 +7416,10 @@ function moxionPlan(ab,dropFx,dry){
     if(n.type==='group'){
       if(!n.children.some(c=>c.visible))return;
       if(n.mask||warpOf(n)||hasFx(n)&&!dropFx||hasAdjust(n)||n.children.some(hasRoad)){raster(n,op,parent,A,span);return}
+      /* まとめて薄くするグループは、重なりがなければ中に配る（同じ結果になる）。重なっていれば 1 枚の画像にし、下のものに混ざるときは下の色ごと絵にする */
+      if(n.opacity<1&&fadesWhole(null,n)&&kidsTouch(n.children)){
+        const p=n.children.some(seesUnder)&&!dry&&fadedPicture(n,{list:ab.children,ab,clip:ab},k*2);if(p){if(go&&n.children.some(moves))lost.inner++;put({...n,blend:'source-over'},{kind:'image',canvas:p.canvas,w:p.w*k,h:p.h*k,x:p.x+p.w/2,y:p.y+p.h/2,rot:0,flip:[false,false]},op,parent,A,span)}else raster(n,op,parent,A,span,spillBox(n));return;
+      }
       const sh=A?share(n,A):null;if(A&&!sh){raster(n,op,parent,A,span);return}
       if(!sh?.own&&n.children.filter(c=>c.visible).length<2){[...n.children].reverse().forEach(c=>visit(c,op,parent,sh&&sh.up,span));return}
       const b=bounds(n),x=(b.x+b.w/2-ab.x)*k,y=(b.y+b.h/2-ab.y)*k,{t,mo}=go?timing(n,{kind:'null'},sh&&sh.own,whole):{};
@@ -7986,6 +8048,16 @@ function buildSVG(items,box,opt={}){
   };
   /* 影の落ちる向きは、オブジェクトを回しても変わらない。SYM は、書き出しているシンボルの中から作品への変形（向きと比率だけ）。まっすぐなら null */
   let SYM=null;const symIds=new Map();
+  /* いま書いているものの下に何があるか。中だけで重なるもの（マスク・効果・シンボル）に入ると、その中だけになる */
+  let BACK={list:items,ab:opt.artboard&&!opt.transparent?opt.artboard:null,clip:opt.artboard&&opt.artboard.clip!==false?box:null};
+  const within=(list,fn)=>{const keep=BACK;BACK={list,ab:null,clip:null};try{return fn()}finally{BACK=keep}};
+  /* 薄くしたグループ。SVG の <g opacity> は、中だけで重ねてから薄くする。中の描画モードが下のものに効くときは、
+     重なっていなければ中の 1 つずつを薄くし（同じ結果になる）、重なっていれば下の色ごと絵にする。PDF は、そのまま書ける */
+  const fadedSvg=(n,nm)=>{
+    const L=n.children.filter(k=>k.visible!==false&&k.type!=='adjust');
+    if(!L.some(hasRoad)&&!kidsTouch(L))return`<g${nm}>${L.map(k=>nodeSvg(Object.assign({},k,{opacity:(k.opacity??1)*n.opacity}))).join('')}</g>`;
+    SVG_WARN.fade=true;const p=fadedPicture(n,BACK,2);return p?`<image${nm} href="${p.canvas.toDataURL('image/png')}" x="${nf_(p.x)}" y="${nf_(p.y)}" width="${nf_(p.w)}" height="${nf_(p.h)}" preserveAspectRatio="none" opacity="${nf_(n.opacity)}"/>`:'';
+  };
   const fxOff=e=>{
     if(!FX_OFFSET(e.type))return[0,0];if(!SYM)return[e.x,e.y];
     const s=Math.hypot(SYM[0],SYM[1]),k=SYM[0]*SYM[3]-SYM[1]*SYM[2]||1e-12;return[(SYM[3]*e.x-SYM[2]*e.y)*s/k,(SYM[0]*e.y-SYM[1]*e.x)*s/k];
@@ -8016,18 +8088,22 @@ function buildSVG(items,box,opt={}){
     const nm=` data-name="${xe(n.name||'')}"`;
     if(canWarp(n)&&warpOf(n)){SVG_WARN.warp=true;return warpedSvg(n)}
     if(n.type==='adjust'){SVG_WARN.adjust=true;return ''}
-    if((n.effects||[]).some(e=>e.visible&&FX_DRAWN(e.type))){SVG_WARN.fx=true;return effectsSvg(n,road,nodeSvg,2,SYM)}
+    if((n.effects||[]).some(e=>e.visible&&FX_DRAWN(e.type))){SVG_WARN.fx=true;return n.children?within(n.children,()=>effectsSvg(n,road,nodeSvg,2,SYM)):effectsSvg(n,road,nodeSvg,2,SYM)}
     if(hasLMask(n)){
       const mid=id('m'),D=maskDoc(n),q=(x,y)=>{const p=D.transformPoint(new DOMPoint(x,y));return`${nf_(p.x)} ${nf_(p.y)}`},a=S.doc.assets[n.lmask.asset];
       if(a)defs.push(`<mask id="${mid}" mask-type="alpha" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000" data-atelia-lmask="${n.lmask.out?1:0}">${n.lmask.out?`<path fill-rule="evenodd" d="M-99999 -99999H99999V99999H-99999ZM${q(0,0)}L${q(1,0)}L${q(1,1)}L${q(0,1)}Z" fill="#000"/>`:''}<image href="${assetData(a)}" width="1" height="1" preserveAspectRatio="none" transform="matrix(${[D.a,D.b,D.c,D.d,D.e,D.f].map(v=>+v.toFixed(4)).join(' ')})"/></mask>`);
-      return`<g data-name="${xe(n.name||'')}"${common(n,true)}><g${a?` mask="url(#${mid})"`:''}>${nodeSvg(Object.assign({},n,{lmask:null,opacity:1,blend:'source-over',effects:[]}),road)}</g></g>`;
+      return`<g data-name="${xe(n.name||'')}"${common(n,true)}><g${a?` mask="url(#${mid})"`:''}>${n.children?within(n.children,()=>nodeSvg(Object.assign({},n,{lmask:null,opacity:1,blend:'source-over',effects:[]}),road)):nodeSvg(Object.assign({},n,{lmask:null,opacity:1,blend:'source-over',effects:[]}),road)}</g></g>`;
     }
     if(n.type==='group'&&n.mask&&n.children.length){
       const mid=id('m');
       defs.push(`<mask id="${mid}" mask-type="alpha" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000">${nodeSvg(Object.assign({},n.children[0],{visible:true}))}</mask>`);
-      return `<g${nm}${common(n)}><g mask="url(#${mid})">${n.children.slice(1).map(k=>nodeSvg(k)).join('')}</g></g>`;
+      return `<g${nm}${common(n)}><g mask="url(#${mid})">${within(n.children.slice(1),()=>n.children.slice(1).map(k=>nodeSvg(k)).join(''))}</g></g>`;
     }
-    if(n.type==='group'){const merge=n.children.some(hasRoad);return `<g${nm}${common(n)}>${merge?n.children.map(casing).join(''):''}${n.children.map(k=>nodeSvg(k,merge?'inner':null)).join('')}</g>`}
+    if(n.type==='group'){
+      const fade=n.opacity<1&&!hasFx(n)&&fadesWhole(null,n)&&n.children.some(seesUnder);if(fade&&!opt.through)return fadedSvg(n,nm);
+      const merge=n.children.some(hasRoad),write=()=>`<g${nm}${common(n)}${fade?' data-through="1"':''}>${merge?n.children.map(casing).join(''):''}${n.children.map(k=>nodeSvg(k,merge?'inner':null)).join('')}</g>`;
+      return hasFx(n)?within(n.children,write):write();
+    }
     if(n.type==='connector')return n.pts?`<g${nm}${common(n)}>${connectorSvg(n)}</g>`:'';
     let inner='';
     if(n.type==='symbol'){
@@ -8037,7 +8113,7 @@ function buildSVG(items,box,opt={}){
       const turn=(Math.abs(T[1])>far||Math.abs(T[2])>far||T[0]<0||Math.abs(T[0]-T[3])>far)&&symFx(sym),key=turn?sym.id+' '+T.map(nf_).join(' '):sym.id;
       if(turn&&!symIds.has(key))symIds.set(key,`sym-${sym.id}-${symIds.size+1}`);
       const sid=turn?symIds.get(key):'sym-'+sym.id;
-      if(!symDone.has(key)){symDone.add(key);SYM=turn?T:null;const body=sym.children.map(k=>nodeSvg(k)).join('');SYM=up;defs.push(`<symbol id="${sid}"${turn?` data-atelia-symbol="${sym.id}"`:''} viewBox="${nf_(sym.x)} ${nf_(sym.y)} ${nf_(sym.w)} ${nf_(sym.h)}" preserveAspectRatio="none" overflow="visible">${body}</symbol>`)}
+      if(!symDone.has(key)){symDone.add(key);SYM=turn?T:null;const body=within(sym.children,()=>sym.children.map(k=>nodeSvg(k)).join(''));SYM=up;defs.push(`<symbol id="${sid}"${turn?` data-atelia-symbol="${sym.id}"`:''} viewBox="${nf_(sym.x)} ${nf_(sym.y)} ${nf_(sym.w)} ${nf_(sym.h)}" preserveAspectRatio="none" overflow="visible">${body}</symbol>`)}
       inner=`<use href="#${sid}" xlink:href="#${sid}" width="${nf_(n.w)}" height="${nf_(n.h)}"/>`;
     }else if(n.type==='chart'){fonts.add(PRIM_FONT);inner=primsSvg(chartPrims(n))}
     else if(n.type==='table'){fonts.add(n.table.font);inner=primsSvg(tablePrims(n))}
@@ -11002,7 +11078,7 @@ async function svgToPdfPage(P,res,svgText,{k,x0,y0,media:[wPt,hPt]},fonts,q,ink,
   const base=[k,0,0,-k,x0-vx*k,y0+(vy+vh)*k];
   /* M は、いまの座標からページの座標への行列。透明のグループの大きさを決めるのに使う */
   const bbox=M=>{const I=mInv(M),p=[[0,0],[wPt,0],[wPt,hPt],[0,hPt]].map(([x,y])=>mPt(I,x,y)),b=ptsBounds(p);return`[${pn(b.x-1)} ${pn(b.y-1)} ${pn(b.x+b.w+1)} ${pn(b.y+b.h+1)}]`};
-  const form=async(M,body,cs=ink.group)=>P.deflated(`/Type/XObject/Subtype/Form/BBox${bbox(M)}/Group<</S/Transparency/CS/${cs}/I true>>/Resources ${res.id} 0 R`,body);
+  const form=async(M,body,cs=ink.group,alone=true)=>P.deflated(`/Type/XObject/Subtype/Form/BBox${bbox(M)}/Group<</S/Transparency/CS/${cs}/I ${alone}>>/Resources ${res.id} 0 R`,body);
   const alpha=(ca,CA=ca)=>res.gs(`/ca ${pn(ca)}/CA ${pn(CA)}`);
   const stopsOf=g=>{
     const s=[...g.children].map(t=>({at:clamp(parseFloat(t.getAttribute('offset'))||0,0,1),c:t.getAttribute('stop-color')||'#000000',a:parseFloat(t.getAttribute('stop-opacity')??'1')}));
@@ -11144,7 +11220,8 @@ async function svgToPdfPage(P,res,svgText,{k,x0,y0,media:[wPt,hPt]},fonts,q,ink,
       out+=`/${res.gs(`/SMask<</Type/Mask/S/${type}/G ${G} 0 R>>`)} gs\n`;
     }
     if(mask||bm||op<1){
-      const X=res.xobj(await form(M2,body));
+      /* data-through は、中の描画モードが下のものにも効くグループ */
+      const X=res.xobj(await form(M2,body,ink.group,!e.hasAttribute('data-through')));
       if(bm)out+=`/${res.gs(`/BM/${bm}`)} gs\n`;
       if(op<1)out+=`/${alpha(op)} gs\n`;
       out+=`/${X} Do\n`;
@@ -11218,7 +11295,7 @@ function pdfSVG(ab,scale,fonts,count,dry,bleed=0,glyphs=null){
   /* 画像にしたものは、特色で刷れない */
   const spotIn=n=>{if(!(S.doc.inks||[]).some(k=>k.spot))return;eachColor((o,k)=>{if(!hit&&spotOf(inkOf(o[k])))hit=true},[n]);if(hit)count('spot');hit=false};let hit=false;
   const opt={
-    artboard:ab,solidStrokes:true,
+    artboard:ab,solidStrokes:true,through:true,
     node(n,road,nodeSvg,T){
       if(!n.visible)return'';
       if(warpOf(n)&&canWarp(n)){count('warp');return raster(n)}
@@ -14181,6 +14258,7 @@ const psdSoft=l=>!!l.mask&&((l.mask.vdensity??1)<1||(l.mask.vfeather||0)>0)&&l.c
 function alphaToCanvas(a,w,h){const d=new Uint8ClampedArray(w*h*4);for(let i=0;i<a.length;i++)d[i*4+3]=a[i];return rgbaCanvas(d,w,h)}
 /* 全体を作る。戻り値は { doc, notes: Map(理由 → 名前の集まり) } */
 async function psdToDoc(D,name,opt={}){
+  const whole=opt.fade!==false;/* グループをまとめて薄くする作品に入れるか */
   const notes=new Map(),note=(k,n)=>{if(!notes.has(k))notes.set(k,new Set);notes.get(k).add(n||'')},assets={},W=D.w,H=D.h,tick=opt.tick||(()=>{});
   if(D.depth>8)note('deep');if(D.mode===4)note('cmyk');if(D.mode===9)note('lab');
   let dpi=72;if(D.res.has(1005))try{const r=new PsdBin(D.res.get(1005));dpi=clamp(Math.round(r.u32()/65536*10)/10,36,2400)||72}catch{}
@@ -14251,16 +14329,16 @@ async function psdToDoc(D,name,opt={}){
           /* 切り抜きだけのグループは、入れ子を増やさずに、そのままマスクグループにする */
           /* 「通過」のグループの中の調整と描画モードは、下のものにも効く。マスクと不透明度を中のものに配って、同じ見た目にする */
           const back=l.blend==='pass'&&ch.some(psdBack),own=back?await psdMaskOf(D,l,assets,soft):null;
-          if(back&&(P||own||n.opacity<1)&&!(P&&own)&&!n.effects.length&&!ch.some(c=>c.lmask||c.type==='group'&&psdBack(c))){
+          if(back&&(P||own||n.opacity<1&&!whole)&&!(P&&own)&&!n.effects.length&&!ch.some(c=>c.lmask||c.type==='group'&&psdBack(c))){
             let m=own;if(P){const s=psdShape(P,W,H,l.name);if(s){s.fills=[solid('#000000')];const q=Math.min(1,4096/Math.max(W,H)),c=fxCanvas(0,Math.max(1,Math.round(W*q)),Math.max(1,Math.round(H*q))),x=c.getContext('2d');x.scale(c.width/W,c.height/H);drawNode(x,s,{editor:false});const a=canvasPng(c,tr('マスク'));assets[a.id]=a;m={asset:a.id,out:0,on:true,M:new DOMMatrix([W,0,0,H,0,0])}}}
-            for(const c of ch){c.opacity*=n.opacity;if(m)putPsdMask(c,m)}
-            if(ch.length>1)note('pass',l.name);n.opacity=1;out.push(n);run={n};continue;
+            for(const c of ch){if(!whole)c.opacity*=n.opacity;if(m)putPsdMask(c,m)}
+            if(ch.length>1)note('pass',l.name);if(!whole)n.opacity=1;out.push(n);run={n};continue;
           }
-          if(back&&(P||own||n.opacity<1||n.effects.length))note('pass',l.name);
+          if(back&&(P||own||n.opacity<1&&!whole||n.effects.length))note('pass',l.name);
           if(P){const s=n.effects.length?null:psdShape(P,W,H,tr('マスク'));if(s){s.fills=[solid('#000000')];if(P.comps.length===1&&l.blocks.has('vogk'))psdLive(s,l.blocks.get('vogk'));n.mask=true;n.children.unshift(s)}else n=vecClip(l,n,P)}
           if(own)putPsdMask(n,own);else if(!back)await psdMask(D,l,n,assets,soft);
           /* 「通過」でないグループは、中だけで重ねてから置く。すべてを見せるマスクを付けると、atelia でも同じになる */
-          if((l.blend!=='pass'||!back)&&!n.lmask&&!n.mask&&!n.effects.length&&(n.blend!=='source-over'||n.opacity<1&&kidsOverlap(ch)||ch.some(c=>c.blend&&c.blend!=='source-over'||c.type==='adjust'))){const c=fxCanvas(0,2,2);c.getContext('2d').fillRect(0,0,2,2);const a=canvasPng(c,tr('マスク'));assets[a.id]=a;n.lmask={asset:a.id,m:[W,0,0,H,0,0],out:1,on:true}}
+          if((l.blend!=='pass'||!back)&&!n.lmask&&!n.mask&&!n.effects.length&&(n.blend!=='source-over'||!whole&&n.opacity<1&&kidsOverlap(ch)||ch.some(c=>c.blend&&c.blend!=='source-over'||c.type==='adjust'))){const c=fxCanvas(0,2,2);c.getContext('2d').fillRect(0,0,2,2);const a=canvasPng(c,tr('マスク'));assets[a.id]=a;n.lmask={asset:a.id,m:[W,0,0,H,0,0],out:1,on:true}}
         }else n=await leaf(l);
       }catch(e){console.warn(e);note('lost',l.name);n=null}
       /* 下のレイヤーでクリッピングしているもの */
@@ -14460,8 +14538,10 @@ async function buildPsd(ab,tick=()=>{}){
       const fx=psdFxOut(n,null,null,true);if(fx===false){raster(n,null,false);return}
       const clip=n.mask&&n.children.length,k=clip?n.children[0]:null,vec=clip&&maskShape(k),iso=!!(clip||fx||hasLMask(n));
       if(clip&&!vec&&n.lmask){raster(n,'mask');return}
-      rec({name:'</Layer group>'},null,[['lsct',Uint8Array.of(0,0,0,3)]]);      /* atelia のグループの不透明度は、中の 1 つずつに掛かる。重なるものがあるときは、中に配って同じ見た目にする */
-      const spread=!iso&&(n.opacity??1)<1&&(n.children.some(c=>c.visible!==false&&psdBack(c))||kidsOverlap(n.children));
+      rec({name:'</Layer group>'},null,[['lsct',Uint8Array.of(0,0,0,3)]]);
+      /* 以前の作品（groupFade のないもの）のグループの不透明度は、中の 1 つずつに掛かる。重なるものがあるときは、中に配って同じ見た目にする。
+         新しい作品は、「通過」のグループの不透明度と同じ */
+      const spread=!iso&&!fadesWhole(null,n)&&(n.opacity??1)<1&&(n.children.some(c=>c.visible!==false&&psdBack(c))||kidsOverlap(n.children));
       for(const c of clip?n.children.slice(1):n.children)await emit(c,spread?n.opacity:1);if(!iso)n=Object.assign({},n,{blend:'source-over',...(spread?{opacity:1}:{})});
       const g=new PsdOut();g.u32(1).tag('8BIM').tag(iso?PSD_OUT_BLEND[n.blend]||'norm':'pass');const B=[['lsct',g.bytes()]];if(fx)B.push([fx.key,fx.data]);let m=maskOf(n);
       if(vec)B.push(['vmsk',psdPathOut(psdSubOf(k),k.type==='path'?pathRule(k):'nonzero',ox,oy,W,H)],...psdLiveOut(k,ox,oy));
@@ -14513,11 +14593,11 @@ async function buildPsd(ab,tick=()=>{}){
 }
 const psdWhyText=r=>Object.entries(r).map(([k,v])=>`${tr(PSD_WHY[k])} ${v}`).join(tr('、'));
 /* PSD のファイル → { doc, notes }。大きさを先に確かめ、開けないときは理由を出す */
-async function psdFile(f){
+async function psdFile(f,opt){
   if(f.size>1.5e9)throw new Error('1.5 GB を超えるファイルは開けません');toast('PSD を読み込んでいます…');await new Promise(r=>setTimeout(r,30));
   const D=readPsd(new Uint8Array(await f.arrayBuffer()));if(D.mode===7)throw new Error('マルチチャンネルの PSD は開けません。Photoshop で RGB か CMYK に変えてください');
   let px=0;for(const l of D.layers){const{w,h}=psdSize(l);px+=w*h}if(px>2e9)throw new Error('レイヤーの画像が大きすぎて開けません。Photoshop でレイヤーをまとめるか、縮小してください');
-  return psdToDoc(D,(f.name||'PSD').replace(/\.[^.]+$/,''));
+  return psdToDoc(D,(f.name||'PSD').replace(/\.[^.]+$/,''),opt);
 }
 /* 開いたあとの知らせ */
 async function importNotice(title,notes,names,more){
@@ -14528,7 +14608,7 @@ async function openPsd(f){
   const r=await psdFile(f);if(S.doc){exitSymbol(true);await flushSave()}loadDoc(r.doc,{fresh:true});importNotice('PSD を開きました',r.notes,PSD_NOTES);
 }
 async function placePsd(f,at){
-  if(!S.doc)return;const r=await psdFile(f);placeNodes(r.doc,(f.name||'PSD').replace(/\.[^.]+$/,''),at,'PSD を配置');importNotice('PSD を配置しました',r.notes,PSD_NOTES);
+  if(!S.doc)return;const r=await psdFile(f,{fade:fadesWhole()});placeNodes(r.doc,(f.name||'PSD').replace(/\.[^.]+$/,''),at,'PSD を配置');importNotice('PSD を配置しました',r.notes,PSD_NOTES);
 }
 /* 別の作品の 1 枚目を、1 つのグループにして置く */
 function placeNodes(doc,name,at,label){
@@ -14724,7 +14804,7 @@ function cffCids(b){
 /* すべてを見せるレイヤーマスク。グループの中だけで重ねてから置くため */
 function softBox(g,assets,x,y,w,h){const c=fxCanvas(0,2,2);c.getContext('2d').fillRect(0,0,2,2);const a=canvasPng(c,tr('マスク'));assets[a.id]=a;g.lmask={asset:a.id,m:[w,0,0,h,x,y],out:1,on:true}}
 async function setImage(a){const im=await loadImg(a.data);IMG.set(a.id,im);return im}
-async function pdfToDoc(bytes,name){
+async function pdfToDoc(bytes,name,fade=true){
   const D=await PdfDoc.open(bytes),notes=new Map(),note=(k,n)=>{if(!notes.has(k))notes.set(k,new Set);if(n)notes.get(k).add(n)},assets={},inks=[],G=v=>D.get(v),nm=v=>v instanceof PdfName?v.n:'',isS=v=>v instanceof PdfStream;
   let steps=0;const made=[];
   const dict=v=>v instanceof PdfStream?v.d:v&&typeof v==='object'?v:{},arr=async v=>{const a=await G(v);if(!Array.isArray(a))return null;const o=[];for(const x of a)o.push(await G(x));return o};
@@ -14895,13 +14975,13 @@ async function pdfToDoc(bytes,name){
       const d=p.d,X=Math.abs(await G(d.XStep))||1,Y=Math.abs(await G(d.YStep))||1,B={x:n.x,y:n.y,w:n.w,h:n.h},box=await arr(d.BBox)||[0,0,X,Y],root={children:[]},q=newState(PM,root);if(await G(d.PaintType)===2&&c.v&&c.cs?.under){const h=hexOf(c.cs.under,c.v);q.fill={...q.fill,hex:h};q.line={...q.line,hex:h}}
       await run(await D.data(p),d.Resources||res,q,depth+1,{...page,rect:{x:-1e9,y:-1e9,w:0,h:0}});const kids=tidy(root.children),I=mInv(PM),r=ptsBounds([[B.x,B.y],[B.x+B.w,B.y],[B.x+B.w,B.y+B.h],[B.x,B.y+B.h]].map(([u,v])=>mPt(I,u,v))),i0=Math.floor((r.x-box[2])/X),i1=Math.ceil((r.x+r.w-box[0])/X),j0=Math.floor((r.y-box[3])/Y),j1=Math.ceil((r.y+r.h-box[1])/Y);if(!kids.length)return null;
       const cnt=(i1-i0+1)*(j1-j0+1);if(cnt*kids.length>20000){note('mesh');return null}note('fill');const s=Math.min(2,2048/Math.max(B.w,B.h,1)),k=fxCanvas(0,Math.max(1,Math.ceil(B.w*s)),Math.max(1,Math.ceil(B.h*s))),x=k.getContext('2d');x.globalAlpha=a;
-      for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){x.setTransform(k.width/B.w,0,0,k.height/B.h,(-B.x+PM[0]*i*X+PM[2]*j*Y)*k.width/B.w,(-B.y+PM[1]*i*X+PM[3]*j*Y)*k.height/B.h);for(const m of kids)drawNode(x,m,{editor:false})}
+      for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){x.setTransform(k.width/B.w,0,0,k.height/B.h,(-B.x+PM[0]*i*X+PM[2]*j*Y)*k.width/B.w,(-B.y+PM[1]*i*X+PM[3]*j*Y)*k.height/B.h);for(const m of kids)drawNode(x,m,{editor:false,fade})}
       return picture(k,B);
     }
     /* マスク（SMask）→ 見える量の絵 */
     const softMask=(d,M)=>{let made=null;return async()=>{
       if(made)return made;const g=await G(d.G);if(!isS(g))return null;const root={children:[]},R=page.rect,q=newState(mMul(M,await arr(g.d.Matrix)||[1,0,0,1,0,0]),root);await run(await D.data(g),g.d.Resources||res,q,depth+1,page);const kids=tidy(root.children),s=Math.min(2,2048/Math.max(R.w,R.h)),W=Math.max(1,Math.round(R.w*s)),H=Math.max(1,Math.round(R.h*s)),c=fxCanvas(0,W,H),x=c.getContext('2d',{willReadFrequently:true}),lum=nm(await G(d.S))!=='Alpha';
-      if(lum){x.fillStyle='#000';x.fillRect(0,0,W,H)}x.setTransform(W/R.w,0,0,H/R.h,-R.x*W/R.w,-R.y*H/R.h);for(const n of kids)drawNode(x,n,{editor:false});const I=x.getImageData(0,0,W,H),z=I.data;for(let i=0;i<z.length;i+=4){if(lum)z[i+3]=Math.round(z[i]*.3+z[i+1]*.59+z[i+2]*.11);z[i]=z[i+1]=z[i+2]=0}x.setTransform(1,0,0,1,0,0);x.putImageData(I,0,0);const a=canvasPng(c,tr('マスク'));assets[a.id]=a;await setImage(a);return made={id:a.id,m:[R.w,0,0,R.h,R.x,R.y]};
+      if(lum){x.fillStyle='#000';x.fillRect(0,0,W,H)}x.setTransform(W/R.w,0,0,H/R.h,-R.x*W/R.w,-R.y*H/R.h);for(const n of kids)drawNode(x,n,{editor:false,fade});const I=x.getImageData(0,0,W,H),z=I.data;for(let i=0;i<z.length;i+=4){if(lum)z[i+3]=Math.round(z[i]*.3+z[i+1]*.59+z[i+2]*.11);z[i]=z[i+1]=z[i+2]=0}x.setTransform(1,0,0,1,0,0);x.putImageData(I,0,0);const a=canvasPng(c,tr('マスク'));assets[a.id]=a;await setImage(a);return made={id:a.id,m:[R.w,0,0,R.h,R.x,R.y]};
     }};
     async function form(o,name){
       const d=o.d,g=await G(d.Group),M=mMul(st.M,await arr(d.Matrix)||[1,0,0,1,0,0]),bb=await arr(d.BBox),solo=g&&(st.ca<1||st.bm!=='source-over'||st.sm),keep=st,inner={...st,M,...(solo?{ca:1,CA:1,bm:'source-over',sm:null}:{})};let grp=null;if(solo){grp=mkNode('group',{name:tr('グループ'),children:[]});inner.box=grp}
@@ -15003,9 +15083,9 @@ async function pdfToDoc(bytes,name){
 }
 const T_page=n=>T`ページ ${n}`;
 const isPdfFile=f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf'&&!/\.ai$/i.test(f.name);
-async function pdfFile(f){if(f.size>6e8)throw new Error('600 MB を超えるファイルは開けません');toast('読み込んでいます…');await new Promise(r=>setTimeout(r,30));return pdfToDoc(new Uint8Array(await f.arrayBuffer()),(f.name||'PDF').replace(/\.[^.]+$/,''))}
+async function pdfFile(f,fade){if(f.size>6e8)throw new Error('600 MB を超えるファイルは開けません');toast('読み込んでいます…');await new Promise(r=>setTimeout(r,30));return pdfToDoc(new Uint8Array(await f.arrayBuffer()),(f.name||'PDF').replace(/\.[^.]+$/,''),fade)}
 async function openPdf(f){const r=await pdfFile(f);if(S.doc){exitSymbol(true);await flushSave()}loadDoc(r.doc,{fresh:true});importNotice('PDF を開きました',r.notes,PDF_NOTES)}
-async function placePdf(f,at){if(!S.doc)return;const r=await pdfFile(f);pasteInksOf(r.doc);placeNodes(r.doc,(f.name||'PDF').replace(/\.[^.]+$/,''),at,'PDF を配置');importNotice('PDF を配置しました',r.notes,PDF_NOTES)}
+async function placePdf(f,at){if(!S.doc)return;const r=await pdfFile(f,fadesWhole());pasteInksOf(r.doc);placeNodes(r.doc,(f.name||'PDF').replace(/\.[^.]+$/,''),at,'PDF を配置');importNotice('PDF を配置しました',r.notes,PDF_NOTES)}
 /* 読み込んだ作品のインクを、開いている作品に足す */
 function pasteInksOf(doc){pasteInks(cleanInks(doc.inks),doc.children)}
 /* =========================================================

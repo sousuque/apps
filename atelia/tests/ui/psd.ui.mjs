@@ -25,7 +25,7 @@ const dropFile = (p, sel, name, b, x = 0, y = 0) => p.ev((sel, name, b, x, y) =>
 
 export default {
   '文字・図形・グループ・マスク・効果が、読み直しても編集できる形で残る': async (R, open) => {
-    const p = await ready(open, { w: 900, h: 700, d: { dpi: 150 } });
+    const p = await ready(open, { w: 900, h: 700, d: { dpi: 150 } }); await p.ev(() => { delete S.doc.groupFade; }); // グループの不透明度を中に配るのは、以前の作品（新しい作品は fade.ui.mjs）
     await p.ev(async () => {
       const lin = (a, b, g = 0) => ({ type: 'linear', angle: g, visible: true, stops: [{ pos: 0, color: a, alpha: 1 }, { pos: 1, color: b, alpha: 1 }] });
       K.add('rect', { name: '角丸', x: 20, y: 20, w: 120, h: 80, radius: [20, 0, 30, 0], fills: [solid('#1f6fd1')], strokes: [mkStroke('#0b2a55', 6, { align: 'outside' })] });
