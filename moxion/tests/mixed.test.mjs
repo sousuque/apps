@@ -39,7 +39,7 @@ export default {
     const p = await ready(open); await p.ev(build); const F = [0, 30, 60, 89];
     const shot = () => p.ev(async F => { const o = []; for (const f of F) o.push(T.sum(await T.pix(f))); return o; }, F), a = await shot(), j = await p.ev(() => JSON.stringify(S.p.comps));
     await p.ev(async () => { S.sel = new Set(comp().layers.map(l => l.id)); run('dup'); run('del'); }); R.eq('複製して消すと同じ絵', await shot(), a);
-    /* マットの相手は分けない。相手も一緒に分割すると、後ろ半分が前半分の相手を見たままになる（以前の版からの動き） */ await p.ev(() => { S.sel = new Set(comp().layers.filter(l => !comp().layers.some(x => x.matte?.src === l.id)).map(l => l.id)); S.f = 45; split(); }); R.eq('分割しても同じ絵', await shot(), a);
+    await p.ev(() => { S.sel = new Set(comp().layers.map(l => l.id)); S.f = 45; split(); }); R.eq('分割しても同じ絵', await shot(), a);
     await p.ev(() => { for (let i = 0; i < 3; i++) undo(-1); }); R.eq('取り消すと同じ中身', await p.ev(() => JSON.stringify(S.p.comps)), j); await p.ev(() => { for (let i = 0; i < 3; i++) undo(1); }); R.eq('やり直しても同じ絵', await shot(), a);
     await p.ev(() => { for (let i = 0; i < 3; i++) undo(-1); }); await p.ev(() => { S.sel = new Set(comp().layers.map(l => l.id)); copy(true); paste(); }); R.eq('切り取って貼っても同じ絵', await shot(), a);
     await reopen(p); R.eq('開き直しても同じ絵', await shot(), a);

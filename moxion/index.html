@@ -1167,14 +1167,19 @@ async function loadAsset(m,blob){const r={blob,ep:++mediaEpoch};
   if(m.kind==='lut'){const d=await blob.arrayBuffer(),n=Math.round(Math.cbrt(d.byteLength/6));if(!(n>=2&&n<=65&&n**3*6===d.byteLength))throw new Error('lut');r.lut={size:n,data:new Uint16Array(d)};r.thumb=lutThumb(r.lut);RT.set(m.id,r);return r}
   if(m.kind==='image'){const x=await loadImage(blob,m.name);r.bmp=x.bmp;m.w=x.w;m.h=x.h;r.thumb=thumbOf(x.bmp,x.w,x.h)}
   else{await mbReady;if(!MB)throw new Error('nolib');const input=r.input=new MB.Input({source:new MB.BlobSource(blob),formats:MB.ALL_FORMATS}),vt=await input.getPrimaryVideoTrack();let at=await input.getPrimaryAudioTrack();if(at&&!(await at.canDecode()))at=null;
-    if(m.kind==='video'&&vt){if(!(await vt.canDecode()))throw new Error('codec');r.vt=vt;r.first=await vt.getFirstTimestamp();r.alpha=await vt.canBeTransparent().catch(()=>false);m.w=await vt.getDisplayWidth();m.h=await vt.getDisplayHeight();m.dur=await vt.computeDuration();
-      const s=new MB.CanvasSink(vt,{poolSize:0,alpha:r.alpha}),w=await s.getCanvas(r.first+Math.min(1,m.dur/3))||await s.getCanvas(r.first);if(w)r.thumb=thumbOf(w.canvas,m.w,m.h)}
+    if(m.kind==='video'&&vt){if(!(await vt.canDecode()))throw new Error('codec');r.vt=vt;r.first=await vt.getFirstTimestamp();r.alpha=await vt.canBeTransparent().catch(()=>false);m.w=await vt.getDisplayWidth();m.h=await vt.getDisplayHeight();m.dur=await vt.computeDuration();r.edge=await edgeOf(vt,r.first,m.w,m.h).catch(()=>null);
+      const s=new MB.CanvasSink(vt,{poolSize:0,alpha:r.alpha}),w=await s.getCanvas(r.first+Math.min(1,m.dur/3))||await s.getCanvas(r.first);if(w)r.thumb=thumbOf(r.edge?fixEdge(w.canvas,r.edge):w.canvas,m.w,m.h)}
     else{if(!at)throw new Error('codec');m.kind='audio'}
     if(at){r.abuf=await decodeAudio(at);r.peaks=peaksOf(r.abuf);if(m.kind==='audio')m.dur=r.abuf.duration}m.audio=!!at}
   const old=RT.get(m.id);RT.set(m.id,r);if(old)closeRT(old);for(const[k,v]of readers)if(v.aid===m.id)closeReader(k);return r}
 function closeRT(r){try{r.input&&r.input.dispose()}catch(e){}r.bmp&&r.bmp.close()}
 function clearRT(){WARP.clear();for(const k of[...readers.keys()])closeReader(k);RT.forEach(closeRT);RT.clear()}
 
+/* ハードウェアのデコーダーは、縦横を 16 の倍数に広げた絵を返すことがある（1080 行なら 1088 行）。はみ出した所の色が、見える絵の端の 1 行ににじんで緑の線になる。
+   にじむ辺（下と右。回して表示する動画では、その分だけずれる）を調べておき、すぐ内側の行を写して消す。返すのは { 辺: 太さ } か null */
+const SIDES=['bottom','left','top','right'];
+async function edgeOf(vt,t,w,hh){const s=await new MB.VideoSampleSink(vt).getSample(t);if(!s)return null;try{const f=s.toVideoFrame(),v=f.visibleRect,q=(s.rotation||0)/90,W=q%2?hh:w,H=q%2?w:hh,o={};if(v&&f.codedHeight>v.y+v.height)o[SIDES[q%4]]=Math.max(1,Math.ceil(H/v.height-.01));if(v&&f.codedWidth>v.x+v.width)o[SIDES[(3+q)%4]]=Math.max(1,Math.ceil(W/v.width-.01));f.close();return Object.keys(o).length?o:null}finally{s.close()}}
+function fixEdge(c,o){const x=c.getContext('2d'),w=c.width,h=c.height;for(const k in o){const n=o[k];if(k==='bottom')x.drawImage(c,0,h-n-1,w,1,0,h-n,w,n);else if(k==='top')x.drawImage(c,0,n,w,1,0,0,w,n);else if(k==='right')x.drawImage(c,w-n-1,0,1,h,w-n,0,n,h);else x.drawImage(c,n,0,1,h,0,0,n,h)}return c}
 /* 動画のコマを時刻で読む。前へ進むときは続きから読み、戻るときだけ読み直す */
 const readers=new Map;
 class Reader{constructor(aid){this.aid=aid;this.r=RT.get(aid);this.sink=new MB.CanvasSink(this.r.vt,{poolSize:4,alpha:this.r.alpha})}
@@ -1191,7 +1196,7 @@ class Reader{constructor(aid){this.aid=aid;this.r=RT.get(aid);this.sink=new MB.C
 function closeReader(id){const r=readers.get(id);if(r){readers.delete(id);r.close()}}
 /* このコマを描くのに要る動画 */
 function needs(c,f,pre='',deep=0){const out=[],seen=new Set,add=l=>{if(seen.has(l.id)||f<l.in||f>=l.out)return;if(l.type==='comp'){const cc=compOf(l),ff=cc?innerF(l,f,c,cc):-1;seen.add(l.id);if(ff>=0&&deep<20)out.push(...needs(cc,ff,pre+l.id+'/',deep+1))}else if(l.type==='video'&&RT.get(l.asset)?.vt){seen.add(l.id);out.push([l,srcT(l,f,c),pre+l.id])}};for(const l of active(c,f)){add(l);const m=l.matte&&layer(l.matte.src,c);if(m)add(m)}return out}
-async function fetchMedia(list,set=readers){const m=new Map;for(const[l,t,k]of list){let r=set.get(k);if(!r||r.r!==RT.get(l.asset)){r&&r.close();r=new Reader(l.asset);set.set(k,r)}const v=await r.at(t+1e-3);if(v)m.set(k,v)}return m}
+async function fetchMedia(list,set=readers){const m=new Map;for(const[l,t,k]of list){let r=set.get(k);if(!r||r.r!==RT.get(l.asset)){r&&r.close();r=new Reader(l.asset);set.set(k,r)}const v=await r.at(t+1e-3);if(v)m.set(k,r.r.edge?fixEdge(v,r.r.edge):v)}return m}
 /* 動画を待つ描画は 1 つずつ */
 let chain=Promise.resolve();const locked=fn=>{const p=chain.then(fn,fn);chain=p.catch(()=>{});return p};
 
@@ -2011,7 +2016,7 @@ function paste(){if(!CLIP){toast('先にレイヤーかキーをコピーして�
   const L=CLIP.layers.filter(l=>!l.asset||asset(l.asset));insertCopies(L,comp().layers.findIndex(l=>S.sel.has(l.id)));commit('貼り付け')}
 function delSel(){if(S.edit&&S.vsel.size){delVerts();return}if(S.ksel.size){for(const[k,x]of S.ksel){const l=layer(x.lid),p=l&&getProp(l,x.pid);if(p&&p.k&&!l.lock)delKey(p,k,S.f-l.start)}S.ksel.clear();commit('キーを削除');return}const s=selected().filter(l=>!l.lock);if(!s.length)return;dropLayers(new Set(s.map(l=>l.id)));S.sel.clear();S.edit=null;commit(s.length>1?`${s.length} 個のレイヤーを削除`:s[0].name+'を削除')}
 const each=(fn,label,f=()=>true)=>{const s=selected().filter(l=>!l.lock&&f(l));if(!s.length){toast('先にレイヤーを選んでください');return}s.forEach(fn);commit(label)};
-function split(){const s=selected().filter(l=>!l.lock&&S.f>l.in&&S.f<l.out);if(!s.length){toast('再生位置に重なるレイヤーを選んでください');return}const c=comp(),nw=[];for(const l of s){const b=freshIds(clone(l));b.in=S.f;l.out=S.f;c.layers.splice(c.layers.indexOf(l),0,b);nw.push(b.id)}S.sel=new Set(nw);commit('分割')}
+function split(){const s=selected().filter(l=>!l.lock&&S.f>l.in&&S.f<l.out);if(!s.length){toast('再生位置に重なるレイヤーを選んでください');return}const c=comp(),nw=[],half=new Map;for(const l of s){const b=freshIds(clone(l));b.in=S.f;l.out=S.f;c.layers.splice(c.layers.indexOf(l),0,b);nw.push(b.id);half.set(l.id,b)}/* マットの相手も一緒に分けたら、後ろ半分どうしをつなぐ */for(const b of half.values()){const m=b.matte&&half.get(b.matte.src);if(m)b.matte.src=m.id}S.sel=new Set(nw);commit('分割')}
 function trim(side){each(l=>{const mx=mediaMax(l);if(side==='in')l.in=clamp(S.f,mx?l.start:-1e6,l.out-1);else l.out=clamp(S.f,l.in+1,mx?l.start+mx:1e6)},'トリム')}
 const shift=(d)=>l=>{l.start+=d;l.in+=d;l.out+=d};
 function order(d){const c=comp(),L=c.layers,s=L.filter(l=>S.sel.has(l.id));if(!s.length)return;const a=d<0?s:[...s].reverse();for(const l of a){const i=L.indexOf(l),j=i+d;if(j<0||j>=L.length||S.sel.has(L[j].id))continue;L.splice(i,1);L.splice(j,0,l)}commit(d<0?'前面へ':'背面へ')}

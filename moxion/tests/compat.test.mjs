@@ -1,11 +1,11 @@
 // 以前の版（lib.mjs の BASES）で作った作品を今の版で開き、絵と音を画素・標本ごとに比べる
 import { kit, ready } from './lib.mjs';
 const OPENED = () => S.p && H.i >= 0 && S.p.assets.every(a => RT.get(a.id));
-// 以前の版にあった機能をひととおり使った作品
+// 以前の版にあった機能をひととおり使った作品。動画の高さは 16 の倍数にする（そうでない動画の端の緑の線は 2026-12-25 に直したので、以前と違う。edge.test.mjs が確かめる）
 export const build = async () => {
   await T.fresh({ w: 640, h: 360, dur: 120 }); S.p.name = '互換';
   const K = (...a) => ({ v: a[0][1], k: a.map(([t, v, x = {}]) => ({ t, v, o: x.o || [1 / 3, 1 / 3], i: x.i || [2 / 3, 2 / 3], h: x.h || 0, ...(x.so ? { so: x.so } : {}), ...(x.si ? { si: x.si } : {}) })) });
-  const v = await T.add(await T.video({ sec: 3, hue: 20 })), al = await T.add(await T.video({ sec: 3, hue: 200, alpha: true, sound: false, name: 'al' })), im = await T.add(await T.image('#c08040', 'img')), tn = await T.add(T.wav(T.tone(4, 330, .3), 'tone'));
+  const v = await T.add(await T.video({ sec: 3, hue: 20, h: 192 })), al = await T.add(await T.video({ sec: 3, hue: 200, alpha: true, sound: false, name: 'al' })), im = await T.add(await T.image('#c08040', 'img')), tn = await T.add(T.wav(T.tone(4, 330, .3), 'tone'));
   { const n = 9, d = new Uint16Array(n ** 3 * 3); let i = 0; for (let B = 0; B < n; B++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) { d[i++] = g / 8 * 65535; d[i++] = r / 8 * 65535; d[i++] = B / 8 * 65535; } const f = new File([d], '色', { type: 'application/x-lut' }), m = { id: uid(), kind: 'lut', name: '色' }; await loadAsset(m, f); await DB.put('assets', { id: m.id, blob: f, t: Date.now() }); S.p.assets.push(m); var look = m.id; }
   const c = comp(), add = (t, o) => { const l = newLayer(t, o, c); c.layers.unshift(l); return l; }, fx = (t, q = {}) => { const e = newFx(t); for (const k in q) e.p[k] ? e.p[k] = q[k].v ? q[k] : P(...[].concat(q[k])) : e.o[k] = q[k]; return e; };
   c.bg = [30, 40, 60]; c.shut = 240;
