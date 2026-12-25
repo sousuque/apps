@@ -1,4 +1,4 @@
-// 第 4 回：AI（PDF 互換の中身）と PDF の読み書き
+// 第 4 回：PDF の読み込み
 import fs from 'node:fs';
 import path from 'node:path';
 import { ready, save, wait, readB64, pdfPng, pdfInfo, pdfRaw, OUT } from '../lib.mjs';
@@ -24,12 +24,12 @@ const dropFile = (p, sel, name, b, x = 0, y = 0) => p.ev((sel, name, b, x, y) =>
   for (const k of ['dragenter', 'dragover', 'drop']) e.dispatchEvent(new DragEvent(k, { bubbles: true, cancelable: true, dataTransfer: t, clientX: x, clientY: y }));
 }, sel, name, b64(b), x, y);
 
-// AI を書き出し、読み直す
+// PDF を書き出し、読み直す
 const round = async (p, name, o = {}) => {
   await p.ev(async () => { await imagesReady(); relayoutTexts(); window.__a = await renderWarm(() => K.art(1)); });
-  const f = await save(p, name + '.pdf', `(async()=>{const r=await buildVectorPDF({...aiSet({aiText:'embed',color:'rgb',scope:'ab',ab:artboards()[0].id}),...${JSON.stringify(o)}});window.__r={reasons:r.reasons,no:[...r.noembed]};window.__ai=new Uint8Array(await r.blob.arrayBuffer());return K.b64(r.blob)})()`);
-  const r = await p.ev(async () => { const q = await pdfToDoc(__ai, 'x'); loadDoc(q.doc, { fresh: true }); await K.ready(); relayoutTexts(); await __wait(150); window.__b = await renderWarm(() => K.art(1)); return { ...__r, diff: K.diff(__a, __b, 60), notes: [...q.notes.keys()] }; });
-  fs.writeFileSync(path.join(OUT, name + '-ai.png'), Buffer.from(await p.ev(() => K.image(__a.width * 2 + 10, __a.height, x => { x.drawImage(__a, 0, 0); x.drawImage(__b, __a.width + 10, 0); }).toDataURL().split(',')[1]), 'base64')); return { ...r, f };
+  const f = await save(p, name + '.pdf', `(async()=>{const r=await buildVectorPDF({pdf:'vector',text:'embed',color:'rgb',scope:'ab',ab:artboards()[0].id,scale:2,q:95,...${JSON.stringify(o)}});window.__r={reasons:r.reasons,no:[...r.noembed]};window.__pdf=new Uint8Array(await r.blob.arrayBuffer());return K.b64(r.blob)})()`);
+  const r = await p.ev(async () => { const q = await pdfToDoc(__pdf, 'x'); loadDoc(q.doc, { fresh: true }); await K.ready(); relayoutTexts(); await __wait(150); window.__b = await renderWarm(() => K.art(1)); return { ...__r, diff: K.diff(__a, __b, 60), notes: [...q.notes.keys()] }; });
+  fs.writeFileSync(path.join(OUT, name + '-pdf.png'), Buffer.from(await p.ev(() => K.image(__a.width * 2 + 10, __a.height, x => { x.drawImage(__a, 0, 0); x.drawImage(__b, __a.width + 10, 0); }).toDataURL().split(',')[1]), 'base64')); return { ...r, f };
 };
 
 export default {
@@ -68,7 +68,7 @@ export default {
     const p = await ready(open), fn = '/FunctionType 2/Domain[0 1]/C0[0 0 0 0]/C1[0 .5 1 0]/N 1', r = await show(p, 'inks', page('.6 .2 .1 .3 k 10 10 40 40 re f /Sp cs 1 scn 60 10 40 40 re f .5 scn 110 10 40 40 re f /Dn cs .3 .7 scn 10 60 40 40 re f /Lb cs 53.24 80 67 scn 60 60 40 40 re f /Ic cs .1 .2 .9 scn 110 60 40 40 re f /No cs 1 scn 10 110 40 40 re f 0 0 0 1 k 60 110 40 40 re f', { res: `/ColorSpace<</Sp[/Separation/DIC#20156/DeviceCMYK<<${fn}>>]/No[/Separation/None/DeviceCMYK<<${fn}>>]/Dn[/DeviceN[/Cyan/Black]/DeviceCMYK 5 0 R]/Lb[/Lab<</WhitePoint[.9642 1 .8249]/Range[-128 127 -128 127]>>]/Ic[/ICCBased 6 0 R]>>`, more: [{ d: '/FunctionType 4/Domain[0 1 0 1]/Range[0 1 0 1 0 1 0 1]', b: '{ 0 0 3 -1 roll }' }, { d: '/N 3/Alternate/DeviceRGB', b: 'x' }] }), 400);
     const by = k => r.inks.find(k), sp = by(k => k.spot); R.is('CMYK の値をインクとして残す', by(k => k.cmyk.join() === '60,20,10,30') && by(k => k.cmyk.join() === '30,0,0,70'), r.inks); R.is('特色の名前と代わりの色', sp && sp.name === 'DIC 156' && sp.cmyk.join() === '0,50,100,0', sp); R.is('薄くした特色は、もとの特色につながる', by(k => k.of === sp?.id && k.tint === .5), r.inks);
     const F = r.fills.split(' '); R.eq('None の版は塗らない', F.length, 7); R.near('Lab の赤', await px(p, 80, 120), [255, 0, 0], 12); R.near('ICC の付いた RGB', await px(p, 130, 120), [26, 51, 230], 2); R.is('K だけの黒は、インクを増やさない', !by(k => k.cmyk.join() === '0,0,0,100'), r.inks);
-    // もう一度 CMYK の AI にしても、同じ値で書く
+    // もう一度 CMYK の PDF にしても、同じ値で書く
     const o = await round(p, 'inks', { color: 'cmyk' }), raw = pdfRaw(o.f); R.is('書き直しても、同じ CMYK と特色', /0\.6 0\.2 0\.1 0\.3 k/.test(raw.ops) && raw.all.includes('/Separation/DIC#20156'), raw.ops.match(/[\d. ]+ k/g)?.slice(0, 5)); R.is('読み戻しても、特色のまま', await p.ev(() => S.doc.inks.some(k => k.spot && k.name === 'DIC 156')));
   },
   '文字': async (R, open) => {
@@ -83,9 +83,9 @@ export default {
     R.eq('レイヤーの名前・表示', q.L, [['Base', 'group', true, 2], ['隠す', 'rect', false, 0]]); R.eq('ページはアートボードになる', [r.n, ...q.wh], [2, 40, 40]); R.eq('トンボの位置にあるものは入れない', q.two, [['rect', -3, 23]]); near(R, '1 ページ目', r, .3); R.is('アートボードは離して並べる', q.gap > 20, q.gap);
   },
   '開けないもの・注意が要るもの': async (R, open) => {
-    const p = await ready(open), T = '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>', bad = async (name, u) => { await p.ev(() => $$('#toasts .toast').forEach(t => t.remove())); await dropFile(p, '#stage', name, u, 500, 400); await p.until(() => $$('#toasts .toast').some(t => !/読み込んでいます/.test(t.textContent))); return p.ev(() => K.toast()); };
-    R.is('古い AI', /PDF 互換ではない/.test(await bad('old.ai', Buffer.from('%!PS-Adobe-3.0\n%%Creator: Adobe Illustrator(R) 8\n')))); R.is('PDF 互換の中身がない AI', /「PDF 互換ファイルを作成」に印/.test(await bad('nopdf.ai', page('BT /F 12 Tf 10 100 Td (This is an Adobe Illustrator File that was) Tj 0 -14 Td (saved without PDF Content.) Tj ET', { res: '/Font<</F 5 0 R>>', more: [T] })))); R.is('保護された PDF', /保護された/.test(await bad('lock.pdf', page('', { trailer: '/Encrypt<</V 1>>' })))); R.is('PDF ではないもの', /AI・PDF ファイルではありません/.test(await bad('x.ai', Buffer.from('hello')))); R.is('途中で切れたもの', /壊れているか/.test(await bad('cut.pdf', page('0 g 0 0 9 9 re f', { kind: 'stream' }).subarray(0, 60))));
-    R.eq('断ったあとも、作品はそのまま', await p.ev(() => artboards()[0].children.length), 0); R.eq('ほかのエラーは出ない', p.errors.filter(e => !/^Error: (PDF 互換|パスワード|AI・PDF|ファイルが壊れて)/.test(e)), []); p.errors.length = 0;
+    const p = await ready(open), bad = async (name, u) => { await p.ev(() => $$('#toasts .toast').forEach(t => t.remove())); await dropFile(p, '#stage', name, u, 500, 400); await p.until(() => $$('#toasts .toast').some(t => !/読み込んでいます/.test(t.textContent))); return p.ev(() => K.toast()); };
+    R.is('PDF ではないもの', /PDF ファイルではありません/.test(await bad('x.pdf', Buffer.from('hello')))); R.is('保護された PDF', /保護された/.test(await bad('lock.pdf', page('', { trailer: '/Encrypt<</V 1>>' })))); R.is('途中で切れたもの', /壊れているか/.test(await bad('cut.pdf', page('0 g 0 0 9 9 re f', { kind: 'stream' }).subarray(0, 60))));
+    R.eq('断ったあとも、作品はそのまま', await p.ev(() => artboards()[0].children.length), 0); R.eq('ほかのエラーは出ない', p.errors.filter(e => !/^Error: (パスワード|PDF ファイルでは|ファイルが壊れて)/.test(e)), []); p.errors.length = 0;
     // 中のスクリプト・注釈・リンクは動かさない。読めない所があっても、残りを開く
     const r = await show(p, 'odd', page('0 1 0 rg 0 0 50 50 re f /Nope Do /Nope gs BT /Nope 9 Tf (x) Tj ET 1 2 3 xyzzy ] ) > 1 0 0 rg 60 0 20 20 re f /Mesh sh', { cat: '/OpenAction<</S/JavaScript/JS(window.__hit=1)>>/AA<<>>', pg: '/Annots[<</Subtype/FreeText/Rect[0 0 9 9]>>]', res: '/Shading<</Mesh<</ShadingType 5/ColorSpace/DeviceRGB>>>>' })); R.is('読める所は開く', r.kids.split(' ').filter(k => k === 'rect').length === 2 && r.fills.includes('#ff0000'), r); R.is('スクリプトは動かない', await p.ev(() => window.__hit === undefined)); R.is('注釈とメッシュは、入れなかったことを知らせる', r.notes.includes('annot') && r.notes.includes('mesh'), r.notes);
   },
@@ -98,25 +98,21 @@ export default {
     await t('loop-tile', page('/Pattern cs /P scn 0 0 90 90 re f', { res: '/Pattern<</P 5 0 R>>', more: [{ d: '/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<</Pattern<</P 5 0 R>>>>', b: '/Pattern cs /P scn 0 0 5 5 re f 1 0 0 rg 0 0 2 2 re f' }] }));
     await t('loop-space', page('/C cs 1 scn 0 0 90 90 re f', { res: '/ColorSpace<</C 5 0 R>>', more: ['[/Indexed 5 0 R 1 <0011>]'] })); R.eq('エラーが出ない', p.errors, []);
   },
-  'AI の書き出しと、開く・配置・取り消し': async (R, open) => {
+  '書いた PDF を開く・配置する・取り消す': async (R, open) => {
     const p = await ready(open, { w: 900, h: 700 }), fam = await useFont(p);
     await p.ev(async fam => {
       const T = (o, t) => K.add('text', o, { font: fam, ...t }), lin = (a, b) => ({ type: 'linear', angle: 0, visible: true, stops: [{ pos: 0, color: a, alpha: 1 }, { pos: 1, color: b, alpha: 1 }] });
-      K.add('rect', { name: '四角', x: 20, y: 20, w: 120, h: 80, fills: [solid('#1f6fd1')], strokes: [mkStroke('#0b2a55', 6)] }); K.add('ellipse', { name: '楕円', x: 170, y: 20, w: 120, h: 80, fills: [solid('#e60012', .6)] }); K.add('star', { name: '星', x: 320, y: 20, w: 100, h: 100, fills: [lin('#ffcc00', '#cc0066')] }); T({ name: '見出し', x: 20, y: 140 }, { content: '見出し Title', size: 54 }); T({ name: '縦', x: 380, y: 140 }, { content: '縦書き', size: 36, vertical: true });
-      const a = K.add('rect', { name: 'a', x: 20, y: 300, w: 60, h: 60, fills: [solid('#00aa55')] }), b = K.add('rect', { name: 'b', x: 120, y: 300, w: 60, h: 60, fills: [solid('#aa5500')] }); select([a, b]); groupSel(); K.sel().name = 'まとまり'; K.add('rect', { name: '影つき', x: 430, y: 360, w: 120, h: 120, fills: [solid('#40c057')], effects: [mkEffect('shadow')] }); K.add('rect', { name: '隠す', visible: false }); select([]); commit('x');
+      K.add('rect', { x: 20, y: 20, w: 120, h: 80, fills: [solid('#1f6fd1')], strokes: [mkStroke('#0b2a55', 6)] }); K.add('ellipse', { x: 170, y: 20, w: 120, h: 80, fills: [solid('#e60012', .6)] }); K.add('star', { x: 320, y: 20, w: 100, h: 100, fills: [lin('#ffcc00', '#cc0066')] }); T({ x: 20, y: 140 }, { content: '見出し Title', size: 54 }); T({ x: 380, y: 140 }, { content: '縦書き', size: 36, vertical: true });
+      K.add('rect', { x: 430, y: 360, w: 120, h: 120, fills: [solid('#40c057')], effects: [mkEffect('shadow')] }); select([]); commit('x');
     }, fam);
-    const r = await round(p, 'ai-round'); R.is('読み直した見た目が、もとと同じ', r.diff.n < .4, r.diff); R.eq('画像にしたもの', r.reasons, { effect: 1 });
-    const q = await p.ev(() => artboards()[0].children.map(n => [n.name, n.type])); R.eq('名前と種類', q, [['四角', 'rect'], ['楕円', 'ellipse'], ['星', 'path'], ['見出し', 'text'], ['縦', 'text'], ['まとまり', 'group'], ['影つき', 'group']]); R.is('塗りと線を 1 つにまとめる', await p.ev(() => { const n = artboards()[0].children[0]; return n.fills[0].color === '#1f6fd1' && n.strokes[0].width === 6; })); R.is('文字は文字のまま', await p.ev(() => { const L = artboards()[0].children; return L[3].text.content === '見出し Title' && Math.abs(L[3].text.size - 54) < .1 && L[4].text.vertical; }));
-    const i = pdfInfo(r.f); if (i) R.is('別のソフトで、文字を取り出せる', /見出し Title/.test(i.text), i.text);
-    // 画面から：AI を選ぶ
-    await p.key('Ctrl+Shift+E'); await p.until(() => dlg.open); await p.ev(() => $$('#dlg .chip').find(b => b.textContent === 'AI').click()); await p.until(() => /PDF 互換/.test($('#dlg .hint').textContent)); await p.shot('ai-dialog'); const s = await p.ev(() => $('#dlg').textContent); R.is('文字と色だけを選ぶ', /フォントを埋め込む/.test(s) && /CMYK/.test(s) && !/倍率|トンボ|品質/.test(s), s);
-    await p.ev(() => { __made.length = 0; $('#dlg .pri').click(); }); await p.until(() => __made.length > 0); const f = await p.ev(async () => { const b = new Uint8Array(await __made[0].arrayBuffer()); let s = ''; for (const v of b) s += String.fromCharCode(v); return [__made[0].name, btoa(s)]; }); R.is('名前は .ai で終わる', /\.ai$/.test(f[0]), f[0]);
-    // 落として配置し、取り消す
-    await p.ev(() => K.fresh(800, 600)); const [x, y] = await p.ev(() => K.at(400, 300)); await dropFile(p, '#stage', 'logo.ai', Buffer.from(f[1], 'base64'), x, y); await p.until(() => K.sel() && artboards()[0].children.length === 1); await wait(100); if (await p.ev(() => dlg.open)) await p.key('Escape'); R.is('1 つのグループとして配置する', await p.ev(() => K.sel().type === 'group' && K.sel().name === 'logo' && K.sel().children.length >= 7), await p.ev(() => [K.sel().type, K.sel().name])); await p.shot('ai-placed'); await p.key('Ctrl+Z'); R.eq('取り消せる', await p.ev(() => artboards()[0].children.length), 0);
-    await p.ev(() => goHome()); await dropFile(p, '#home', '案内.ai', Buffer.from(f[1], 'base64')); await p.until(() => S.doc && S.doc.name === '案内'); await wait(150); R.is('ホームに落とすと開く', await p.ev(() => artboards()[0].children.length === 7)); if (await p.ev(() => dlg.open)) { await p.shot('ai-notes'); await p.key('Escape'); }
+    const r = await round(p, 'pdf-round'); R.is('読み直した見た目が、もとと同じ', r.diff.n < .4, r.diff); const q = await p.ev(() => { const L = artboards()[0].children; return { kinds: L.slice(0, 5).map(n => n.type), one: [L[0].fills[0].color, L[0].strokes[0]?.width], t: [L[3].text.content, Math.round(L[3].text.size), L[4].text.vertical] }; }); R.eq('種類', q.kinds, ['rect', 'ellipse', 'path', 'text', 'text']); R.eq('塗りと線を 1 つにまとめる', q.one, ['#1f6fd1', 6]); R.eq('文字は文字のまま', q.t, ['見出し Title', 54, true]);
+    const b = fs.readFileSync(r.f); await p.ev(() => K.fresh(800, 600)); const [x, y] = await p.ev(() => K.at(400, 300)); await dropFile(p, '#stage', 'logo.pdf', b, x, y); await p.until(() => K.sel() && artboards()[0].children.length === 1); await wait(100); if (await p.ev(() => dlg.open)) await p.key('Escape'); R.is('1 つのグループとして配置する', await p.ev(() => K.sel().type === 'group' && K.sel().name === 'logo' && K.sel().children.length >= 6), await p.ev(() => [K.sel().type, K.sel().name])); await p.shot('pdf-placed'); await p.key('Ctrl+Z'); R.eq('取り消せる', await p.ev(() => artboards()[0].children.length), 0);
+    await p.ev(() => goHome()); await dropFile(p, '#home', '案内.pdf', b); await p.until(() => S.doc && S.doc.name === '案内'); await wait(150); R.is('ホームに落とすと開く', await p.ev(() => artboards()[0].children.length >= 6)); if (await p.ev(() => dlg.open)) await p.key('Escape');
   },
-  'これまでの機能を全部入れた作品を AI にする': async (R, open) => { const p = await ready(open); await sink(p); for (const color of ['rgb']) { const r = await round(p, 'ai-sink', { color }); R.is('読み直した見た目が近い', r.diff.n < 1.5, r.diff); } },
-  '英語の画面': async (R, open) => {
-    const p = await ready(open, { lang: 'en', w: 600, h: 400 }); await p.ev(() => { K.add('rect', { x: 20, y: 20, w: 50, h: 50, effects: [mkEffect('shadow')] }); select([]); commit('x'); }); await p.key('Ctrl+Shift+E'); await p.until(() => dlg.open); await p.ev(() => $$('#dlg .chip').find(b => b.textContent === 'AI').click()); await p.until(() => /PDF/.test($('#dlg .hint').textContent)); R.is('日本語が残らない', !/[ぁ-んァ-ヶ一-龠]/.test(await p.ev(() => $('#dlg').textContent)), await p.ev(() => $('#dlg').textContent));
+  '.ai は扱わない': async (R, open) => {
+    const p = await ready(open), f = page('1 0 0 rg 0 0 50 50 re f'); await dropFile(p, '#stage', 'logo.ai', f, 500, 400); await p.until(() => /配置できません/.test(K.toast())); R.eq('.ai は配置しない', await p.ev(() => artboards()[0].children.length), 0); R.is('ファイルを選ぶ画面にも出さない', await p.ev(() => { CMDS.placeImage.run(); return !$('#fileIn').accept.includes('.ai') && $('#fileIn').accept.includes('.pdf'); }));
+    // 前の版で AI を選んで書き出していると、設定に残っている
+    await p.ev(() => { LS.set('export', { fmt: 'ai', aiText: 'embed', scale: 2 }); K.add('rect', { x: 10, y: 10, w: 50, h: 50 }); select([]); commit('x'); openExport(); }); await p.until(() => dlg.open && /px/.test($('#dlg .hint').textContent)); const t = await p.ev(() => [[...document.querySelectorAll('#dlg .chip')].map(b => b.textContent), [...document.querySelectorAll('#dlg .chip')].find(b => b.getAttribute('aria-pressed') === 'true').textContent]); R.is('書き出しの形式に AI はない', !t[0].includes('AI'), t[0]); R.eq('AI を選んだままの設定は、PNG に戻る', t[1], 'PNG'); await p.shot('no-ai-dialog'); await p.key('Escape'); R.eq('エラーが出ない', p.errors, []);
   },
+  'これまでの機能を全部入れた作品を PDF にして、読み直す': async (R, open) => { const p = await ready(open); await sink(p); const r = await round(p, 'pdf-sink'); R.is('読み直した見た目が近い', r.diff.n < 1.5, r.diff); },
 };

@@ -1,4 +1,4 @@
-// 公開された仕様（ISO 32000）のとおりに、確かめるための小さな PDF・AI を組み立てる（atelia の書き出しとは別に書いたもの）
+// 公開された仕様（ISO 32000）のとおりに、確かめるための小さな PDF を組み立てる（atelia の書き出しとは別に書いたもの）
 import zlib from 'node:zlib';
 
 const B = x => typeof x === 'string' ? Buffer.from(x, 'latin1') : Buffer.from(x);

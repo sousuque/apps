@@ -1,4 +1,4 @@
-// PDF・AI の読み取りの単体テスト。目次・圧縮・関数・文字の対応と、壊れたファイル
+// PDF の読み取りの単体テスト。目次・圧縮・関数・文字の対応と、壊れたファイル
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from './util.mjs';
@@ -35,7 +35,7 @@ test('文字の対応表と、字の名前', () => {
   assert.deepEqual(['space', 'eacute', 'uni3042', 'u20BB7', 'A.alt', 'xyz'].map(M.glyphChar), [' ', 'é', 'あ', '𠮷', 'A', '']);
 });
 test('開けないものは、理由を返す', async () => {
-  const no = (b, re) => assert.rejects(() => M.PdfDoc.open(u8(b)), re); await no(Buffer.from('%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: Adobe Illustrator(R) 8.0\n'), /PDF 互換ではない/); await no(Buffer.from('hello'), /AI・PDF ファイルではありません/); await no(page('', { trailer: '/Encrypt<</Filter/Standard/V 1>>' }), /保護された/); await no(Buffer.from('%PDF-1.4\nnothing here'), /壊れている/);
+  const no = (b, re) => assert.rejects(() => M.PdfDoc.open(u8(b)), re); await no(Buffer.from('%!PS-Adobe-3.0 EPSF-3.0\n'), /PDF ファイルではありません/); await no(Buffer.from('hello'), /PDF ファイルではありません/); await no(page('', { trailer: '/Encrypt<</Filter/Standard/V 1>>' }), /保護された/); await no(Buffer.from('%PDF-1.4\nnothing here'), /壊れている/);
 });
 test('途中で切れたファイルと、でたらめに変えたファイルで、止まらずに理由を返す', async () => {
   let seed = 11, ok = 0, ng = 0; const rnd = n => (seed = seed * 48271 % 2147483647) % n;
