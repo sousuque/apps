@@ -1858,7 +1858,7 @@ const I18N=EN?{
 "Moxion の「{}」に、変更を反映しました。":"Applied the changes to “{}” in Moxion.",
 "できました。Moxion で「{}」を開くと、変更が反映されます。":"Done. Open “{}” in Moxion to apply the changes.",
 "影や光彩の付いたもの":"Items with shadows or glows",
-"見た目のまま（画像にする）":"Keep the look (rasterize)",
+"見た目のまま（渡せない効果は画像にする）":"Keep the look (rasterize unsupported effects)",
 "影を外して文字や図形のまま":"Drop effects, keep as text and shapes",
 "アートボードが大きすぎます":"The artboard is too large",
 "背景":"Background",
@@ -6773,20 +6773,42 @@ async function doExport(st){
    アートボードの中身を、Moxion のテキスト・シェイプ・画像・ヌルに分ける。同じ見た目にできないものは画像にする。
    返す layers は手前から順。座標はアートボードの左上が原点で、k 倍したもの */
 const MX_BLEND={multiply:'multiply',screen:'screen',overlay:'overlay',darken:'darken',lighten:'lighten','color-dodge':'dodge','color-burn':'burn','hard-light':'hard','soft-light':'soft',difference:'diff',exclusion:'excl',hue:'hue',saturation:'sat',color:'color',luminosity:'lum'};
-const MX_MAX=4096;
+const MX_MAX=4096,MX_STOPS=12;
+const sortStops=p=>[...p.stops].sort((a,b)=>a.pos-b.pos);
+/* グラデーションを、Moxion の持ち方にする：始まりと終わりを、Moxion での外接枠に対する割合（%）で表す。
+   w・h は塗る形の大きさ、o は Moxion の原点になる所、B は原点から見た外接枠 [x, y, 幅, 高さ]（どれも縮める前の px） */
+function mxGrad(p,w,h,o,B){
+  const at=(x,y)=>[(x-o[0]-B[0])/(B[2]||1)*100,(y-o[1]-B[1])/(B[3]||1)*100],cx=w/2,cy=h/2,st=sortStops(p);if(st.length<2)st.push({...st[0],pos:1});
+  const stops=st.flatMap(s=>{const c=hexToRgb(s.color);return[clamp(s.pos,0,1)*100,c.r,c.g,c.b,(s.alpha??1)*100]});
+  if(p.type==='radial')return{kind:'rad',stops,from:at(cx,cy),to:at(cx+Math.max(1,Math.hypot(w,h)/2),cy)};
+  const a=(p.angle||0)*D2R,cs=Math.cos(a),sn=Math.sin(a),L=(Math.abs(w*cs)+Math.abs(h*sn))/2;return{kind:'lin',stops,from:at(cx-cs*L,cy-sn*L),to:at(cx+cs*L,cy+sn*L)};
+}
+/* パス（頂点ごとに [x, y, 入x, 入y, 出x, 出y]）の外接枠 */
+function mxBox(v,closed){
+  let x0=1/0,y0=1/0,x1=-1/0,y1=-1/0;const n=v.length/6,cb=(a,b,c,d,s)=>{const q=1-s;return q*q*q*a+3*q*q*s*b+3*q*s*s*c+s*s*s*d};
+  for(let i=0;i<n-(closed?0:1);i++){const a=i*6,b=((i+1)%n)*6;for(let k=0;k<=24;k++){const x=cb(v[a],v[a]+v[a+4],v[b]+v[b+2],v[b],k/24),y=cb(v[a+1],v[a+1]+v[a+5],v[b+1]+v[b+3],v[b+1],k/24);x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}}
+  return[x0,y0,Math.max(1e-3,x1-x0),Math.max(1e-3,y1-y0)];
+}
+/* 影が 1 つだけなら、Moxion のドロップシャドウにする。効果がなければ []、ほかの効果があれば null。
+   atelia の影は回転しても同じ向きに落ち、Moxion の影はレイヤーと一緒に回るので、向きを直す */
+function mxShadow(n,k){
+  const F=(n.effects||[]).filter(e=>e.visible);if(!F.length)return[];const e=F[0];if(F.length>1||e.type!=='shadow'||n.blend&&n.blend!=='source-over')return null;
+  const a=-(n.rotation||0)*D2R,x=(e.x*Math.cos(a)-e.y*Math.sin(a))*(n.flipX?-1:1),y=(e.x*Math.sin(a)+e.y*Math.cos(a))*(n.flipY?-1:1),c=hexToRgb(e.color),dist=Math.hypot(x,y)*k,soft=Math.max(0,e.blur)*k;
+  return dist>1000||soft>300?null:[{type:'shadow',color:[c.r,c.g,c.b],op:e.alpha*100,dir:Math.atan2(x,-y)/D2R,dist,soft}];
+}
 const hasAdjust=n=>n.type==='adjust'&&n.visible||!!n.children&&n.children.some(hasAdjust);
 /* 文字の上下の基準の差。atelia は middle、Moxion は書体の上下の中央で置く */
 function middleGap(t){
   mctx.save();mctx.font=fontStr(t);mctx.textBaseline='alphabetic';const a=mctx.measureText('A');mctx.textBaseline='middle';const b=mctx.measureText('A');mctx.restore();
   return a.actualBoundingBoxAscent-b.actualBoundingBoxAscent-(a.fontBoundingBoxAscent-a.fontBoundingBoxDescent)/2;
 }
-/* 1 色の塗りと、実線 1 本までなら {fill, stroke, alpha}。それ以外は null */
+/* 1 色か線形・円形のグラデーションの塗りと、実線 1 本までなら {fill, grad, stroke, alpha}。それ以外は null。グラデーションのときの fill は、はじめの色 */
 function plainPaint(n){
   const F=(n.fills||[]).filter(p=>p.visible),L=(n.strokes||[]).filter(p=>p.visible),st=L[0];
-  if(F.length>1||L.length>1||F[0]&&F[0].type!=='solid')return null;
+  const g=F[0]&&(F[0].type==='linear'||F[0].type==='radial')?F[0]:null;if(F.length>1||L.length>1||F[0]&&F[0].type!=='solid'&&!(g&&g.stops.length&&g.stops.length<=MX_STOPS))return null;
   if(st&&(st.paint||(st.type||'solid')!=='solid'||st.style||(st.dash||'solid')!=='solid'||hasVar(n,st)||(st.start||'none')!=='none'||(st.end||'none')!=='none'))return null;
-  const fa=F[0]?F[0].alpha??1:1,sa=st?st.alpha??1:1;if(F[0]&&st&&(fa<1||sa<1))return null;
-  return{fill:F[0]?F[0].color:null,stroke:st||null,alpha:F[0]?fa:sa};
+  const fa=F[0]&&!g?F[0].alpha??1:1,sa=st?st.alpha??1:1;if(F[0]&&st&&(fa<1||sa<1))return null;
+  return{fill:g?sortStops(g)[0].color:F[0]?F[0].color:null,grad:g,stroke:st||null,alpha:F[0]?fa:sa};
 }
 /* 文字・図形のまま渡せる形にする。渡せなければ null */
 function vectorLayer(n,k){
@@ -6794,12 +6816,14 @@ function vectorLayer(n,k){
   const p=plainPaint(n);if(!p)return null;const st=p.stroke,rgb=h=>{const c=hexToRgb(h);return[c.r,c.g,c.b]},col=()=>({fill:p.fill?rgb(p.fill):null,stroke:st?rgb(st.color):null});
   const out=(lx,ly,o)=>{const q=toDoc(n,lx,ly);return Object.assign({x:q.x,y:q.y,rot:n.rotation||0,flip:[!!n.flipX,!!n.flipY],alpha:p.alpha},o)};
   if(n.type==='text'){
-    const t=n.text;if(n.sub||isRich(t)||t.warp||t.vertical||t.underline||t.strike||!p.fill||Object.values(S.doc.assets).some(a=>a.type==='font'&&a.family===t.font))return null;
-    const L=layoutText(n),sp=t.size*t.tracking/1000,ax={left:0,center:.5,right:1}[t.align]||0;
-    return out(ax*(n.w-sp),L.lines.length*L.lh/2+middleGap(t),{kind:'text',text:Object.assign({s:L.lines.join('\n'),font:t.font,weight:t.weight,italic:!!t.italic,align:t.align||'left',size:t.size*k,track:t.tracking,lead:t.lineHeight*100,sw:st?st.width*(st.align==='center'?.5:1)*k:0,web:WEBFONTS[t.font]||null},col())});
+    const t=n.text;if(n.sub||isRich(t)||t.warp||t.underline||t.strike||!p.fill||Object.values(S.doc.assets).some(a=>a.type==='font'&&a.family===t.font))return null;
+    /* 折り返す文字は、元の文と折り返す長さで渡す。折り返す所の決まりは、Moxion も同じ */
+    const L=layoutText(n),sp=t.size*t.tracking/1000,ax={left:0,center:.5,right:1}[t.align]||0,V=!!t.vertical,wrap=t.autoW?0:Math.max(V?n.h:n.w,t.size*.6);
+    const o=V?[L.w/2,ax*L.h]:[ax*(n.w-sp),L.lines.length*L.lh/2+middleGap(t)],len=wrap||Math.max(1,...(V?L.cols.map(c=>c.len):L.widths.map(w=>w-sp))),B=V?[-L.w/2,-ax*len,L.w,len]:[-ax*len,-L.lines.length*L.lh/2,len,L.lines.length*L.lh];
+    return out(...o,{kind:'text',text:Object.assign({s:t.content,font:t.font,weight:t.weight,italic:!!t.italic,align:t.align||'left',size:t.size*k,track:t.tracking,lead:t.lineHeight*100,sw:st?st.width*(st.align==='center'?.5:1)*k:0,web:WEBFONTS[t.font]||null},V?{vert:true,tcy:tcyOf(t)}:{},wrap?{wrap:wrap*k+.002}:{},col(),p.grad?{grad:mxGrad(p.grad,n.w,n.h,o,B)}:{})});
   }
   const sw=st?st.width:0,al=st?st.align||'center':'center',join=st?st.join||'miter':'miter';
-  const box=(kind,o)=>out(n.w/2,n.h/2,{kind:'shape',shape:Object.assign({kind,sw:sw*k,join,cap:st?st.cap||'butt':'butt'},col(),o)});
+  const box=(kind,o)=>out(n.w/2,n.h/2,{kind:'shape',shape:Object.assign({kind,sw:sw*k,join,cap:st?st.cap||'butt':'butt'},col(),o,p.grad?{grad:mxGrad(p.grad,n.w,n.h,[n.w/2,n.h/2],(o.path?mxBox(o.path,o.closed):[-o.w/2,-o.h/2,o.w,o.h]).map(v=>v/k))}:{})});
   if(n.type==='rect'){
     const r=(n.radius||[0,0,0,0]).map(v=>Math.max(0,Math.min(v||0,n.w/2,n.h/2)));
     if(r.every(v=>v===r[0])){
@@ -6851,9 +6875,13 @@ function moxionPlan(ab,dropFx){
       [...n.children].reverse().forEach(c=>visit(c,op,{id:n.id,x,y}));return;
     }
     if(n.type==='text'&&!n.text.content.trim())return;
-    if(!hasFx(n)||dropFx){
-      if(plainImage(n)){put(n,{kind:'image',asset:n.asset,w:n.w*k,h:n.h*k,x:n.x+n.w/2,y:n.y+n.h/2,rot:n.rotation||0,flip:[!!n.flipX,!!n.flipY]},op,parent);return}
-      const v=vectorLayer(n,k);if(v){put(n,v,op,parent);return}
+    const fx=dropFx?[]:mxShadow(n,k);
+    if(fx){
+      const sh=fx.length?{fx}:{},im=plainImage(n);
+      /* 縦横で伸び方の違う画像では、影の形が合わない */
+      if(im&&(!fx.length||im.w>0&&im.h>0&&Math.abs(n.w/im.w*im.h/n.h-1)<.01)){put(n,{kind:'image',asset:n.asset,w:n.w*k,h:n.h*k,x:n.x+n.w/2,y:n.y+n.h/2,rot:n.rotation||0,flip:[!!n.flipX,!!n.flipY],...sh},op,parent);return}
+      /* 透ける塗りでは、影が塗りの下に見える。Moxion では不透明度が影にもかかるので、画像にする */
+      const v=vectorLayer(n,k);if(v&&!(fx.length&&v.alpha<1)){put(n,{...v,...sh},op,parent);return}
     }
     if(['rect','ellipse','polygon','star','path','line'].includes(n.type)&&!n.label&&![...n.fills,...n.strokes].some(p=>p.visible))return;
     raster(n,op,parent);
@@ -6861,7 +6889,9 @@ function moxionPlan(ab,dropFx){
   /* 調整レイヤーは下のすべてに効くので、そこから下（背景も）は 1 枚の画像にする */
   const A=ab.children,at=A.findLastIndex(n=>n.type==='adjust'&&n.visible),F=ab.fills.filter(p=>p.visible),solidBg=F.length===1&&F[0].type==='solid'&&(F[0].alpha??1)===1;
   for(let i=A.length-1;i>at;i--)visit(A[i],1,null);
-  if(at>=0||F.length&&!solidBg){const c=renderArtboardCanvas(Object.assign({},ab,{children:A.slice(0,at+1)}),k,false,null);layers.push({id:ab.id+':bg',name:tr('背景'),kind:'image',canvas:c,blend:'normal',op:100,x:ab.w*k/2,y:ab.h*k/2,w:ab.w*k,h:ab.h*k,rot:0,flip:[false,false],parent:null})}
+  const bgGrad=at<0&&F.length===1&&(F[0].type==='linear'||F[0].type==='radial')&&F[0].stops.length&&F[0].stops.length<=MX_STOPS?F[0]:null;
+  if(bgGrad){const c=hexToRgb(sortStops(bgGrad)[0].color);layers.push({id:ab.id+':bg',name:tr('背景'),kind:'shape',shape:{kind:'rect',w:ab.w*k,h:ab.h*k,round:0,fill:[c.r,c.g,c.b],stroke:null,sw:0,join:'miter',cap:'butt',grad:mxGrad(bgGrad,ab.w,ab.h,[ab.w/2,ab.h/2],[-ab.w/2,-ab.h/2,ab.w,ab.h])},blend:'normal',op:100,x:ab.w*k/2,y:ab.h*k/2,rot:0,flip:[false,false],parent:null})}
+  else if(at>=0||F.length&&!solidBg){const c=renderArtboardCanvas(Object.assign({},ab,{children:A.slice(0,at+1)}),k,false,null);layers.push({id:ab.id+':bg',name:tr('背景'),kind:'image',canvas:c,blend:'normal',op:100,x:ab.w*k/2,y:ab.h*k/2,w:ab.w*k,h:ab.h*k,rot:0,flip:[false,false],parent:null})}
   const bg=solidBg?hexToRgb(F[0].color):{r:255,g:255,b:255};
   return{name:artboards().length>1?ab.name:S.doc.name,w:Math.max(16,Math.round(ab.w*k)),h:Math.max(16,Math.round(ab.h*k)),bg:[bg.r,bg.g,bg.b],layers};
 }
@@ -6988,7 +7018,7 @@ function startLink(){
     async open(it){if(S.doc?.id===it.doc)return true;const r=await dbGet(it.doc);if(!r)return false;await flushSave();loadDoc(r.doc);return true},
     scene:to=>to==='moxion',
     options:(last,to)=>{const abs=artboards(),cab=currentArtboard()||abs[0],pick=abs.length>1?[{k:'ab',label:'アートボード',v:cab.id,list:abs.map(a=>[a.id,a.name])}]:[];
-      if(to==='moxion'){let fx=false;walk(abs,n=>{if(n.type!=='artboard'&&hasFx(n))fx=true});return[...pick,...(fx?[{k:'fx',label:'影や光彩の付いたもの',v:last.fx??'keep',list:[['keep','見た目のまま（画像にする）'],['drop','影を外して文字や図形のまま']]}]:[])]}
+      if(to==='moxion'){let fx=false;walk(abs,n=>{if(n.type!=='artboard'&&hasFx(n))fx=true});return[...pick,...(fx?[{k:'fx',label:'影や光彩の付いたもの',v:last.fx??'keep',list:[['keep','見た目のまま（渡せない効果は画像にする）'],['drop','影を外して文字や図形のまま']]}]:[])]}
       return[...pick,
       {k:'transparent',label:'背景',v:last.transparent??false,list:[[false,'背景つき'],[true,'透明']]},
       {k:'scale',label:'倍率',v:last.scale??1,list:[[1,'1 倍'],[2,'2 倍']]}]},

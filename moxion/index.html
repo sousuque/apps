@@ -2320,12 +2320,19 @@ const sceneT=(d,c)=>{const F=x=>Math.round(x/1000*c.fps),a=F(d.t[0]);return[a,Ma
 /* 届いたキー [[時刻, 値, 次まで止めるか]…] を、始まりが s フレームのレイヤーのキーにする。止めるキーは、次のキーの 1 フレーム前までに置く */
 function sceneKeys(L,c,s){const F=L.map(k=>Math.round(k[0]/1000*c.fps)-s),out=[];L.forEach(([,v,stop],i)=>{const t=stop&&i+1<L.length?Math.min(F[i],F[i+1]-1):F[i],p=out[out.length-1];if(p&&t<=p.t){if(stop)p.h=1;else if(p.h){p.v=v.map(x=>round(x));p.h=0}return}out.push({t,v:v.map(x=>round(x)),o:[...LIN_O],i:[...LIN_I],h:stop?1:0})});return out}
 const sceneTr=(d,a)=>({ap:a?[a.w/2,a.h/2]:[0,0],pos:[d.x,d.y],scale:[d.flip[0]?-1:1,d.flip[1]?-1:1].map((v,i)=>v*(a?[d.w/a.w,d.h/a.h][i]:1)*100),rot:[d.rot],op:[d.op]});
+/* 届いたグラデーション { kind, stops:[位置 %, R, G, B, 不透明度 %…], from:[x %, y %], to } を、塗りの項目にする。形がおかしければ使わない */
+const sceneGrad=x=>{const g=x?.grad;return g&&Object.hasOwn(GDEF,g.kind)&&okGrad(g.stops)&&okN(2)(g.from)&&okN(2)(g.to)?{fk:g.kind,gc:P(...g.stops.map(v=>round(v,2))),gs:P(...g.from.map(v=>round(v,2))),ge:P(...g.to.map(v=>round(v,2)))}:{}};
+/* 届いた影。長さは、画像を拡大・縮小している分を割り戻す。src の印は、直して戻ってきたときに見分けるため */
+function sceneFx(d,a){const k=a&&d.w>0?a.w/d.w:1;return(Array.isArray(d.fx)?d.fx:[]).filter(q=>q&&q.type==='shadow'&&okN(3)(q.color)&&[q.op,q.dir,q.dist,q.soft].every(Number.isFinite)).slice(0,1).map(q=>{const e=newFx('shadow');e.src=true;const v={color:q.color,op:[q.op],dir:[q.dir],dist:[q.dist*k],soft:[q.soft*k]};for(const n in v)e.p[n]=P(...lim(v[n],FX.shadow.p[n]));return e})}
+/* 影だけが atelia で変わったとき。Moxion で消した影は戻さず、キーか式のある項目は触らない */
+function mergeFx(l,n,b,R){const own=l.fx.filter(e=>e.src),N=n.fx,B=b.fx;if(N.length&&!B.length){l.fx.unshift(...N);return}if(!own.length)return;if(!N.length){if(own.some(e=>Object.values(e.p).some(p=>p.k||p.x)))R.kept++;else l.fx=l.fx.filter(e=>!e.src);return}
+  for(const k in N[0].p){if(sameV(N[0].p[k],B[0].p[k]))continue;const p=own[0].p[k];if(p.k||p.x)R.kept++;else p.v=N[0].p[k].v}}
 function sceneLayer(d,c,A){const a=d.kind==='image'?A.get(d.pic):null,t=sceneTr(d,a),r=v=>P(...v.map(x=>round(x))),o={name:d.name,blend:d.blend in BLEND_ID?d.blend:'normal',tr:{ap:r(t.ap),pos:r(t.pos),scale:r(t.scale),rot:r(t.rot),op:r(t.op)},src:{id:d.id,d}};
-  if(d.kind==='text'){const x=d.text;o.text={s:x.s,font:x.font,weight:x.weight,italic:x.italic,align:x.align,size:P(round(x.size)),track:P(round(x.track)),lead:P(round(x.lead)),fillOn:!!x.fill,fill:P(...(x.fill||[255,255,255])),strokeOn:!!x.stroke&&x.sw>0,stroke:P(...(x.stroke||[0,0,0])),sw:P(round(x.sw||8)),...(x.web?{web:{font:x.font,w:x.web}}:{})}}
-  if(d.kind==='shape'){const x=d.shape;o.shape={kind:x.kind,closed:x.closed!==false,fillOn:!!x.fill,fill:P(...(x.fill||[217,180,138])),strokeOn:!!x.stroke&&x.sw>0,stroke:P(...(x.stroke||[255,255,255])),sw:P(round(x.sw||8)),join:x.join,cap:x.cap,...(x.rule?{rule:x.rule}:{}),...(x.kind==='path'?{path:P(...x.path.map(v=>round(v)))}:{size:P(round(x.w),round(x.h)),...(x.kind==='rect'?{round:P(round(x.round))}:{})})}}
+  if(d.kind==='text'){const x=d.text;o.text={s:x.s,font:x.font,weight:x.weight,italic:x.italic,align:x.align,size:P(round(x.size)),track:P(round(x.track)),lead:P(round(x.lead)),fillOn:!!x.fill,fill:P(...(x.fill||[255,255,255])),...sceneGrad(x),...(x.vert?{vert:true,...([0,3].includes(x.tcy)?{tcy:x.tcy}:{})}:{}),...(x.wrap>0?{wrapOn:true,bw:P(round(x.wrap))}:{}),strokeOn:!!x.stroke&&x.sw>0,stroke:P(...(x.stroke||[0,0,0])),sw:P(round(x.sw||8)),...(x.web?{web:{font:x.font,w:x.web}}:{})}}
+  if(d.kind==='shape'){const x=d.shape;o.shape={kind:x.kind,closed:x.closed!==false,fillOn:!!x.fill,fill:P(...(x.fill||[217,180,138])),...sceneGrad(x),strokeOn:!!x.stroke&&x.sw>0,stroke:P(...(x.stroke||[255,255,255])),sw:P(round(x.sw||8)),join:x.join,cap:x.cap,...(x.rule?{rule:x.rule}:{}),...(x.kind==='path'?{path:P(...x.path.map(v=>round(v)))}:{size:P(round(x.w),round(x.h)),...(x.kind==='rect'?{round:P(round(x.round))}:{})})}}
   if(d.t)[o.in,o.out]=sceneT(d,c),o.start=o.in;for(const k in d.keys||{})if(TR[k]){const K=sceneKeys(d.keys[k],c,o.start||0);o.tr[k]={v:K[0].v,k:K}}
   if(d.kind==='audio'){const m=A.get(d.pic);o.asset=m.id;o.audio={vol:P(0)};o.out=Math.min(o.out,o.start+Math.max(1,Math.floor(m.dur*c.fps+1e-6)))}
-  if(a)o.asset=a.id;return newLayer(d.kind,o,c)}
+  if(a)o.asset=a.id;if(d.fx)o.fx=sceneFx(d,a);return newLayer(d.kind,o,c)}
 /* 項目の値を、キーと「曲に合わせた動き」の元の値も含めて直す */
 function shiftProp(l,pid,fn){const p=getProp(l,pid),f=v=>fn(v).map(x=>round(x));p.v=f(p.v);p.k?.forEach(k=>{k.v=f(k.v)});for(const b of l.beat||[])if(b.act!=='glow'&&ACTS[b.act]?.pid(l)===pid){b.orig.v=f(b.orig.v);b.orig.k?.forEach(k=>{k.v=f(k.v)})}}
 const sameV=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -2351,12 +2358,13 @@ function mergeLayer(l,d,c,A,old,W={redo:[],keep:new Set}){const again=x=>{if(!W.
   if(!sameV(t0.ap.v,t1.ap.v))l.tr.ap=l.tr.ap.x?{...n.tr.ap,x:l.tr.ap.x}:n.tr.ap;
   if(o.kind!==d.kind||o.kind==='shape'&&o.shape.kind!==d.shape.kind){l.type=n.type;for(const k of['text','shape','asset'])if(n[k])l[k]=n[k];else delete l[k]}
   else if(d.pic)l.asset=n.asset;
-  else{const X=l[d.kind],N=n[d.kind],B=b[d.kind];if(N)for(const k of new Set([...Object.keys(N),...Object.keys(B)])){if(sameV(N[k],B[k]))continue;if(N[k]?.v&&X[k]?.k)R.kept++;else if(k in N)X[k]=X[k]?.x&&N[k]?.v?{...N[k],x:X[k].x}:N[k];else delete X[k]}}
+  else{const X=l[d.kind],N=n[d.kind],B=b[d.kind];if(N)for(const k of new Set([...Object.keys(N),...Object.keys(B)])){if(sameV(N[k],B[k]))continue;if((N[k]||B[k])?.v&&X[k]?.k)R.kept++;else if(k in N)X[k]=X[k]?.x&&N[k]?.v?{...N[k],x:X[k].x}:N[k];else delete X[k]}}
+  if(!sameV(o.fx,d.fx)||d.pic&&(o.w!==d.w||o.pic!==d.pic))mergeFx(l,n,b,R);
   l.src={id:d.id,d};return R}
 /* 曲に合わせた動きのキーを、付けたあとで手で直してあるか。曲が見つからず確かめられないときも、直してあるとみなす */
 const beatEdited=(l,c,b)=>{const x=clone(l),k=y=>JSON.stringify(getProp(y,ACTS[b.act].pid(y))?.k);return!redoBeat(x,c,b)||k(x)!==k(l)};
 /* Moxion で動きや効果を付けたレイヤーか。はじめから付いてきたキーは数えない */
-const animated=l=>!!(l.beat||l.fx.length||l.masks.length||listProps(l).some(q=>q.p.x||q.p.k&&!(q.pid.startsWith('tr.')&&l.src?.d.keys?.[q.pid.slice(3)])));
+const animated=l=>!!(l.beat||l.fx.some(e=>!e.src)||l.masks.length||listProps(l).some(q=>q.p.x||q.p.k&&!(q.pid.startsWith('tr.')&&l.src?.d.keys?.[q.pid.slice(3)])));
 /* 仲間（歌詞の行どうし、譜面の画面どうし）が増えたとき：近くの仲間 s を写し、見た目と付けた動きを引き継いで中身だけを替える */
 function likeLayer(s,d,c,A,old,W){const x=freshIds(clone(s));for(const b of[...(x.beat||[])]){W.redo.push([x,b]);unbeat(x,b.act,c.fps)}mergeLayer(x,d,c,A,old);return Object.assign(x,{name:d.name,on:true,solo:false,lock:false})}
 async function receiveScene(it){const pid=S.p.id,Q=it.scene,n=Link.NAMES[it.from.app]||'',find=()=>it.kind==='update'?[comp(),...S.p.comps].find(c=>c.link?.key===it.media):null,key=find()?.link.key||uid(),A=new Map,fresh=[];
