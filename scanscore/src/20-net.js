@@ -42,7 +42,7 @@ const sig=v=>1/(1+Math.exp(-v)),GROUP=(()=>{const g={};['hb hh hw grace','sharp 
 function decode(r,W,th=.3){
   const{w,h,out}=r,lt=Math.log(th/(1-th)),L=[],seg=new Uint8Array(4*w*h);
   for(let i=0,n=w*h;i<n;i++)for(let k=0;k<4;k++){const v=out[i*NO+NK+k];seg[k*n+i]=v<-6?0:v>6?255:sig(v)*255}
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=(y*w+x)*NO;for(let k=0;k<NK;k++){const v=out[o+k];if(v<lt)continue;let top=1;for(let j=-1;j<2&&top;j++)for(let i=-1;i<2;i++){if(!i&&!j||x+i<0||y+j<0||x+i>=w||y+j>=h)continue;const u=out[o+(j*w+i)*NO+k];if(u>v||(u===v&&(j<0||j===0&&i<0))){top=0;break}}if(!top)continue;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=(y*w+x)*NO;for(let k=0;k<NK;k++){const v=out[o+k];if(v<(GROUP[k]===2?-1.7:GROUP[k]===4?-1.15:lt))continue;/* 途中の小さな音部記号は、薄くても拾っておき、あとで高さから確かめる */let top=1;for(let j=-1;j<2&&top;j++)for(let i=-1;i<2;i++){if(!i&&!j||x+i<0||y+j<0||x+i>=w||y+j>=h)continue;const u=out[o+(j*w+i)*NO+k];if(u>v||(u===v&&(j<0||j===0&&i<0))){top=0;break}}if(!top)continue;
     const P=(i,j)=>x+i<0||y+j<0||x+i>=w||y+j>=h?0:sig(out[o+(j*w+i)*NO+k]);const c=sig(v),a=P(-1,0),b=P(1,0),e=P(0,-1),f=P(0,1),q=(m,n)=>m+n>0?clampN((n-m)/(m+n+c*.6),-.5,.5):0;L.push({k:CLS[k],g:GROUP[k],p:c,x:(x+.5+q(a,b))*2,y:(y+.5+q(e,f))*2})}}
   /* 同じ仲間が同じ場所にあれば、確かなほうだけ残す。次の候補は alt に覚える */
   L.sort((a,b)=>b.p-a.p);const O=[];for(const s of L){const R=s.g===0?[4.2,2.6]:s.g===5?[3,3]:s.g===2?[12,16]:s.g===3?[7,5]:s.g===4||s.g===7||s.g===8?[6,9]:s.g===1?[4.5,6]:[5,6];const d=O.find(o=>o.g===s.g&&Math.abs(o.x-s.x)<R[0]&&Math.abs(o.y-s.y)<R[1]);if(d){if(!d.alt&&d.k!==s.k)d.alt=[s.k,s.p]}else O.push(s)}

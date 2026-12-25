@@ -12,7 +12,7 @@ function toMusicXML(doc){
   if(doc.title)o.push(`<work><work-title>${xe(doc.title)}</work-title></work>`);
   o.push(`<identification>${doc.composer?`<creator type="composer">${xe(doc.composer)}</creator>`:''}<encoding><software>ScanScore</software><encoding-date>${new Date().toISOString().slice(0,10)}</encoding-date><supports element="accidental" type="yes"/><supports element="beam" type="yes"/><supports element="stem" type="yes"/></encoding></identification>`);
   o.push('<part-list>');doc.parts.forEach((p,i)=>o.push(`<score-part id="P${i+1}"><part-name>${xe(p.name)}</part-name><score-instrument id="P${i+1}-I1"><instrument-name>${xe(p.name)}</instrument-name></score-instrument><midi-instrument id="P${i+1}-I1"><midi-channel>${chanOf(i)+1}</midi-channel><midi-program>${(p.prog||0)+1}</midi-program></midi-instrument></score-part>`));o.push('</part-list>');
-  doc.parts.forEach((p,pi)=>{o.push(`<part id="P${pi+1}">`);let ck=null,cc=[],n0=doc.ms.length&&doc.ms[0].len<doc.ms[0].cap?0:1;const nr=p.rows.length;
+  doc.parts.forEach((p,pi)=>{o.push(`<part id="P${pi+1}">`);let ck=null,cc=[],oct={},n0=doc.ms.length&&doc.ms[0].len<doc.ms[0].cap?0:1;const nr=p.rows.length;
     doc.ms.forEach((m,mi)=>{const st=stateAt(doc,mi),imp=m.len!==m.cap;o.push(`<measure number="${mi+n0}"${imp?' implicit="yes"':''}>`);
       const key=st.key[p.rows[0]]??st.key.find(k=>k!=null)??0,A=[];if(!mi)A.push(`<divisions>${div}</divisions>`);if(key!==ck){A.push(`<key><fifths>${key}</fifths></key>`);ck=key}
       if(m.ts)A.push(`<time${m.ts.sym?` symbol="${m.ts.sym}"`:''}><beats>${m.ts.n}</beats><beat-type>${m.ts.d}</beat-type></time>`);if(!mi&&nr>1)A.push(`<staves>${nr}</staves>`);
@@ -30,6 +30,7 @@ function toMusicXML(doc){
           const beams=beamTags(L);let tuOpen=null;
           L.forEach((e,i)=>{if(e.on>pos+.5)pad(pos,e.on);
             if(vk===0)while(ci<mids.length&&mids[ci].x<e.x){o.push(`<attributes>${clefX(mids[ci].c,ri)}</attributes>`);cc[ri]=mids[ci].c;ci++}
+            if(vk===0&&e.k==='n'&&(e.oc||0)!==(oct[r]||0)){const sh=t=>o.push(`<direction><direction-type><octave-shift type="${t}" size="8" number="${ri+1}"/></direction-type>${staff}</direction>`);if(oct[r])sh('stop');if(e.oc)sh(e.oc>0?'down':'up');oct[r]=e.oc||0}
             /* 前打音は、すぐ右の音の前に置く */
             if(e.k==='n')for(const q of gr.filter(q=>!q.done&&q.x<e.x&&q.x>(L[i-1]?L[i-1].x:-1e9)))if(q.k==='n'){q.done=1;q.h.forEach((h,k)=>o.push(noteX(h,`<grace${e.k==='n'?' slash="yes"':''}/>`+(k?'<chord/>':''),`<voice>${voice}</voice><type>${XTYPE[q.d]||'eighth'}</type>${h.a?`<accidental>${XAC[h.a]}</accidental>`:''}${staff}`)))}
             const du=e.mr?m.len:evDur(e),type=e.mr?'':`<type>${XTYPE[e.d]}</type>${'<dot/>'.repeat(e.dots||0)}`,tm=e.tu?`<time-modification><actual-notes>${e.tu[0]}</actual-notes><normal-notes>${e.tu[1]}</normal-notes></time-modification>`:'';
@@ -42,7 +43,8 @@ function toMusicXML(doc){
             pos=e.on+du});
           if(pos<m.len-.5)pad(pos,m.len);
           if(vk===0)while(ci<mids.length){o.push(`<attributes>${clefX(mids[ci].c,ri)}</attributes>`);cc[ri]=mids[ci].c;ci++}});
-        for(const q of E)delete q.done});
+        for(const q of E)delete q.done;
+        if(mi===doc.ms.length-1&&oct[r])o.push(`<direction><direction-type><octave-shift type="stop" size="8" number="${ri+1}"/></direction-type>${staff}</direction>`)});
       if(m.br||v1){const bs={final:'light-heavy',dbl:'light-light',E:'light-heavy'}[m.br];if(bs||v1)o.push(`<barline location="right">${bs?`<bar-style>${bs}</bar-style>`:''}${v1?`<ending number="${m.vol}" type="${m.br==='E'||m.br==='final'?'stop':'discontinue'}"/>`:''}${m.br==='E'?'<repeat direction="backward"/>':''}</barline>`)}
       o.push('</measure>')});o.push('</part>')});
   o.push('</score-partwise>');return o.join('\n')}

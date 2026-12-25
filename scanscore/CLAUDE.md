@@ -19,6 +19,7 @@
 
 - 流れ: `gen.mjs`（ランダムな MEI）→ Verovio で SVG → `strips.mjs`（帯の画像と正解）→ `train.py`（PyTorch、CPU で 1〜2 時間）→ `export.py`。
 - Verovio（npm の `verovio`）はリポジトリに入れない。`node mkdata.mjs (verovio の dist) (名前) (種) (帯の数) [1=記号を多めに]` でデータを作り、`python train.py 分 出力.pt 初めの重み.pt 学習率 データ名,…` で学習する。どちらも `work/` のあるフォルダーで動かす。
+- 読み取りを変えたら `node tools/train/eval.mjs (verovio の dist) 8000 4` で精度を比べる（2026-12-26 の時点で、音の高さ 98.7%・拍 97.0%）。でたらめな曲なので、実際の楽譜より難しい。
 - 記号の種類（`CLS`）の並びは `strips.mjs` と `src/20-net.js` で同じにする。ネットの形を変えたら `net.py`・`export.py`・`runNet` の 3 つを合わせる。
 
 ## 公開先

@@ -5,13 +5,15 @@ function mapRows(n,clefs,rows,typ){if(n===rows)return clefs.map((_,i)=>i);if(n>r
   const D=Array.from({length:n+1},()=>new Array(rows+1).fill(-1e9)),B=[];for(let j=0;j<=rows;j++)D[0][j]=0;for(let i=1;i<=n;i++){B[i]=[];for(let j=1;j<=rows;j++){const m=D[i-1][j-1]+(clefs[i-1]===typ[j-1]?2:clefs[i-1]?0:1);if(m>=D[i][j-1]){D[i][j]=m;B[i][j]=1}else{D[i][j]=D[i][j-1];B[i][j]=0}}}
   const R=[];let i=n,j=rows;while(i>0){if(B[i][j]){R[--i]=j-1;j--}else j--}return R}
 
-const evOut=(e,row)=>({id:newId(),row,x:e.x,k:e.k,d:e.d,dots:e.dots||0,h:e.h.map(h=>({p:h.pr,a:null,t:0,q:+h.p.toFixed(2),o:h})),sd:e.sd,...(e.k==='r'?{y0:Math.round(posOf(e.y)+(e.d===1?.5:e.d===2?-.5:0))}:{}),bm:e.bm||0,g:e.g?1:0,ar:e.ar||null,p:e.p,dp:e.dp,lone:e.lone||0,src:e});
+const evOut=(e,row)=>({id:newId(),row,x:e.x,k:e.k,d:e.d,dots:e.dots||0,h:e.h.map(h=>({p:h.pr,a:null,t:0,q:+h.p.toFixed(2),o:h})),sd:e.sd,...(e.k==='r'?{y0:Math.round(posOf(e.y)+(e.d===1?.5:e.d===2?-.5:0))}:{}),bm:e.bm||0,g:e.g?1:0,oc:e.oc||0,ar:e.ar||null,p:e.p,dp:e.dp,lone:e.lone||0,fp:e.fl?+e.fl.p.toFixed(2):null,src:e});
 
 function buildDoc(pages){
   const all=[];pages.forEach((p,pi)=>p.systems.forEach(s=>all.push({pi,s})));
   const doc={v:DOC_V,title:'',composer:'',tempo:100,rows:0,parts:[],sys:[],ms:[]};if(!all.length)return doc;
   const cnt={};for(const{s}of all)cnt[s.n]=(cnt[s.n]||0)+1;const rows=Math.max(...all.map(a=>a.s.n));doc.rows=rows;
   const typ=Array.from({length:rows},(_,r)=>{const c={};for(const{s}of all)if(s.n===rows&&s.head[r].clef)c[s.head[r].clef]=(c[s.head[r].clef]||0)+1;return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]||(rows===2&&r===1?'F':'G')});
+  /* ト音記号の下の小さな 8 は見落としやすいので、同じ行の 3 割以上で見えたら、その行はすべて 8 付きとみなす */
+  {const M=all.map(({s})=>mapRows(s.n,s.head.map(h=>h.clef),rows,typ));for(let r=0;r<rows;r++){const L=[];all.forEach(({s},k)=>s.head.forEach((h,i)=>{if(M[k][i]===r&&(h.clef==='G'||h.clef==='G8'))L.push(h)}));const n=L.filter(h=>h.clef==='G8').length;if(n)for(const h of L)h.clef=n>=L.length*.3?'G8':'G'}}
   /* 調号は、段ごとの読みと、段から段への続き具合を合わせて決める */
   let prevClef=typ.slice();const raw=[],maps=all.map(({s})=>mapRows(s.n,s.head.map(h=>h.clef),rows,typ)),score=all.map(({s},k)=>{const T={};s.head.forEach((h,i)=>{const c=h.clef||prevClef[maps[k][i]]||typ[maps[k][i]];h.c=c;const r=keyFrom(h.keyL,c);h.k=r;T[r.k]=(T[r.k]||0)+Math.max(.8,r.score);prevClef[maps[k][i]]=c});return T}),keys=[];
   {const K=[...Array(15)].map((_,i)=>i-7),B=[];let P=K.map(k=>score[0][k]||0);for(let i=1;i<all.length;i++){const ends=new Set();const L=all[i-1].s.ms;L.forEach(m=>m.keys.forEach((q,j)=>{if(q)ends.add(q.nat?0:keyFrom(q.L.filter(a=>a.k!=='nat'),all[i-1].s.head[j].c).k)}));const b=[],N=K.map((k,x)=>{let m=-1e9,at=0;P.forEach((v,y)=>{const c=v-(x===y?0:ends.has(k)?.3:2.6);if(c>m){m=c;at=y}});b.push(at);return m+(score[i][k]||0)});B.push(b);P=N}
@@ -31,7 +33,9 @@ function buildDoc(pages){
       if(!M.drop)doc.ms.push(M)});
     /* 臨時記号を、音符に渡す */
     s.R.forEach((q,i)=>{const hs=new Map();for(const m of doc.ms)if(m.sys===si)for(const e of m.ev)if(e.st===i)for(const h of e.h)hs.set(h.o,h);
-      for(const a of q.acc){if(!a.to||s.head[i].keyL.includes(a))continue;if(a.p<.34)continue;const h=hs.get(a.to);if(h&&(!h.a||a.p>h.ap)){h.a=a.k;h.ap=a.p}}});
+      /* 調号として数えなかった分は、音符の臨時記号 */
+      const kl=[...s.head[i].keyL].sort((a,b)=>a.x-b.x),nk=kl.length&&(key>0?kl[0].k==='sharp':key<0?kl[0].k==='flat':0)?Math.abs(key):0,ks=new Set(kl.slice(0,nk));
+      for(const a of q.acc){if(!a.to||ks.has(a))continue;if(a.p<.34)continue;const h=hs.get(a.to);if(h&&(!h.a||a.p>h.ap)){h.a=a.k;h.ap=a.p}}});
   }
   linkArcs(doc,raw);
   /* パート：小節線が 2 段だけつながっていれば、ピアノの大譜表とみなす */
@@ -67,7 +71,7 @@ function solveOne(doc,i){const m=doc.ms[i],s=m.sys!=null&&doc.sys[m.sys]?doc.sys
   const op={trip:doc.trip,compound:ts.d>=8&&ts.n%3===0,first:i===0||i===doc.ms.length-1||m.br==='E'||i>0&&doc.ms[i-1].br==='E'};/* 弱起と、その分だけ短い小節 */
   /* 五線のあいだの休符は、上下どちらの段に入れると拍が合うかで決める */
   const am=m.ev.filter(e=>e.row2!=null&&!e.fix);if(am.length){const f=e=>{[e.row,e.row2]=[e.row2,e.row];[e.y0,e.y2]=[e.y2,e.y0]},t=()=>solveBar(m.ev.map(e=>({...e})),m.cap,s,m.tup||[],op).cost,a=t();am.forEach(f);if(t()>=a-.01)am.forEach(f)}
-  const r=solveBar(m.ev,m.cap,s,m.tup||[],op);
+  const r=solveBar(m.ev,m.cap,s,m.tup||[],op);m.ev=m.ev.filter(e=>!e.gone);
   m.len=op.first&&r.len&&r.len<m.cap&&!(r.why||[]).includes('len')?r.len:Math.max(m.cap,r.len);m.cost=+r.cost.toFixed(2);m.why=r.why||[];m.warn=m.why.length?1:0}
 function tsAt(doc,i){for(let k=i;k>=0;k--)if(doc.ms[k].ts)return doc.ms[k].ts;return{n:4,d:4}}
 
@@ -82,6 +86,6 @@ const midiOf=(step,alter)=>12*(Math.floor(step/7)+1)+SEMI[((step%7)+7)%7]+alter;
 function resolve(doc){let at=0;const notes=[];const tie=new Map();
   doc.ms.forEach((m,i)=>{m.at=at;const{clef,key}=stateAt(doc,i),mem=new Map(),E=[...m.ev].sort((a,b)=>(a.g||b.g?a.x-b.x:a.on-b.on)||a.x-b.x);
     for(const e of E){if(e.k!=='n')continue;let c=clef[e.row];for(const q of m.clefs)if(q.row===e.row&&q.x<e.x)c=q.c;c=c||'G';
-      for(const h of e.h){h.step=h.p+CLEF[c].b;const k=e.row+'.'+h.step;let al;const from=tie.get(k);if(h.a)al=ALT[h.a];else if(from&&!mem.has(k)&&from.m<i)al=from.al;else al=mem.has(k)?mem.get(k):keyAlter(key[e.row],h.step);if(h.a||!(from&&from.m<i))if(h.a)mem.set(k,al);h.al=al;h.midi=midiOf(h.step,al);
+      for(const h of e.h){h.step=h.p+CLEF[c].b+7*(e.oc||0);const k=e.row+'.'+h.step;let al;const from=tie.get(k);if(h.a)al=ALT[h.a];else if(from&&!mem.has(k)&&from.m<i)al=from.al;else al=mem.has(k)?mem.get(k):keyAlter(key[e.row],h.step);if(h.a||!(from&&from.m<i))if(h.a)mem.set(k,al);h.al=al;h.midi=midiOf(h.step,al);
         if(e.g)continue;const s=at+e.on,d=evDur(e);let n=from&&from.midi===h.midi&&Math.abs(from.end-s)<TQ/8?from.n:null;if(from)tie.delete(k);if(n){n.dur+=d;h.ti=1}else{h.ti=0;n={row:e.row,v:e.v||0,on:s,dur:d,midi:h.midi,m:i,e,h};notes.push(n)}if(h.t)tie.set(k,{n,end:s+d,midi:h.midi,al,m:i})}}
     at+=m.len||m.cap||WHOLE});doc.total=at;return notes.sort((a,b)=>a.on-b.on||a.midi-b.midi)}
