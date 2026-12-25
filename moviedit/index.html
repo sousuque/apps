@@ -1262,6 +1262,13 @@ function inFrame(v, s) {
   return clamp(s, a + m, a + D - m);
 }
 
+/* WebM・MKV でない素材（MP4 など）のプロキシを読むときの刻み。プロキシの時刻も、書くときに少し丸められる（MP4 は 1/57600 秒に四捨五入、透過のある素材の WebM はミリ秒に切り捨て）。
+   project.proxyTimes のある作品（webmFrames より少しあとの版で新しく作ったもの）だけで使う */
+async function proxyGrid(input, vt) {
+  const g = await gridOf(input, vt);
+  return g?.D ? g : { tick: g ? 0 : 1 / await vt.getTimeResolution() + 2e-6, D: 0, t0: 0 };
+}
+
 async function makeStrip(m, rt) {
   const span = Math.max(0.001, m.duration - rt.firstTs);
   const n = clamp(Math.ceil(span), 1, 60);
@@ -2677,7 +2684,7 @@ async function loadProxy(m) {
     const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS }), vt = await input.getPrimaryVideoTrack();
     if (!vt || !await vt.canDecode()) throw new Error('プロキシを読めません');
     const alpha = await vt.canBeTransparent().catch(() => false), px = { url: URL.createObjectURL(file), vtrack: vt, firstTs: await vt.getFirstTimestamp(), alpha };
-    px.edge = await edgeOf(vt, px.firstTs); px.grid = rt.grid; px.sink = sinkOf(px, { poolSize: 6 });
+    px.edge = await edgeOf(vt, px.firstTs); px.grid = rt.grid || (PROJ.proxyTimes ? await proxyGrid(input, vt) : null); px.sink = sinkOf(px, { poolSize: 6 });
     if (mediaRt.get(m.id) !== rt || m.proxy?.file !== key) { URL.revokeObjectURL(px.url); return; }
     rt.px = px;
     if (PROJ.view.proxy && !P.playing) { renderStill(); if (SM.id === m.id) renderSource(); }
@@ -2756,7 +2763,7 @@ async function makeProxy(m, job) {
     ws = await opfsWriter('media', name);
     out = new MB.Output({ format: mp4 ? new MB.Mp4OutputFormat({ fastStart: false }) : new MB.WebMOutputFormat(), target: new MB.StreamTarget(ws, { chunked: true }) });
     const codec = mp4 ? 'avc' : 'vp9', pic = frameSource(w, h, codec, { bitrate: rate, keyFrameInterval: 0.5, yuv: await needsYuv(codec), ms: !mp4, ...(rt.alpha ? { alpha: 'keep' } : {}) }), x = pic.x; // キーフレームを多くして、時間の移動を速くする
-    out.addVideoTrack(pic.src, gridOn(rt) ? {} : pic.rate(m.fps > 0 ? Math.round(m.fps) : 30)); // コマの刻みを調べた素材は、同じ時刻のまま書く（30 fps の刻みに合わせると、29.97 fps の長い動画でずれる）
+    out.addVideoTrack(pic.src, gridOn(rt) || PROJ.proxyTimes ? {} : pic.rate(m.fps > 0 ? Math.round(m.fps) : 30)); // 素材と同じ時刻のまま書く（整数の fps の刻みに合わせると、29.97 fps や可変フレームレートの動画でずれる。以前の作品は、見た目を変えないために、今までどおり）
     await out.start();
     let shown = 0;
     for await (const r of sinkOf(rt, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvases()) {
@@ -10224,7 +10231,7 @@ async function newProject() {
   if (CUR) await flushSave();
   resetEditor();
   for (const k of Object.keys(S.project)) delete S.project[k];
-  Object.assign(S.project, defaultProject(), { censorHold: true, censorSolid: true, webmFrames: true }); // 新しい作品だけの印。defaultProject に入れると、開いた以前の作品にも付いてしまう
+  Object.assign(S.project, defaultProject(), { censorHold: true, censorSolid: true, webmFrames: true, proxyTimes: true }); // 新しい作品だけの印。defaultProject に入れると、開いた以前の作品にも付いてしまう
   S.settingsTouched = false;
   CUR = uid(); curCreated = Date.now(); lastSavedJson = ''; loadingProject = false;
   Keep?.enter(CUR, { fresh: true });
@@ -10238,7 +10245,7 @@ async function newProject() {
 const words = s => new Set(s.split(' '));
 const CK = {
   num: words('version start in out speed x y scale rotation opacity anchorX anchorY top right bottom left blur darken brightness contrast saturate hue temperature vignette vignetteSize grayscale sepia invert lutAmount volume fadeIn fadeOut pan gain size lineHeight letterSpacing width height dist pad radius w h fillOpacity strokeWidth strength feather duration time fps master a b was dur s v db marginBottom inPoint outPoint bpm r expand opacity seed amount rot split lines angle tol soft shade spill choke sharp sharpR smooth limit nr f q'),
-  bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy invert off censorHold censorSolid webmFrames'),
+  bool: words('hidden muted solo locked disabled reverse flipH flipV bold italic on hasAudio loop safeArea grid proxy invert off censorHold censorSolid webmFrames proxyTimes'),
   id: words('id trackId mediaId linkId groupId fromClipId toClipId folder parent seq lut file beat clip line key score from media'),
   text: words('name content docName font'), color: words('color background fill stroke'), skip: words('opts doc sub data pack mime'),
   okId: /^[\w.:-]{1,100}$/, okText: /^[^<>"'&`\x00-\x1f]*$/, hex: /^#[0-9a-f]{3,8}$/i,

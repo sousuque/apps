@@ -1,17 +1,17 @@
 // よそで作った WebM のコマ。時刻が 1 ミリ秒に丸めてあるので、そのまま比べると、切り上がったコマが 1 つ遅れて出る（project.webmFrames のある作品で直した）
 import { ready, reopen } from './lib.mjs';
 // ページに置く道具。make は、時刻 at(i) のコマを n 個並べた WebM（番号の読める絵）。書く時刻は how で丸める。want は、丸める前の時刻で数えた、時刻 t に出るはずのコマ
-const tools = () => {
-  T.make = async ({ f = 30, n = 60, at = i => i / f, how = 'round', name = 'w', head = 0, w = 320, h = 180 } = {}) => {
-    const out = new MB.Output({ format: new MB.WebMOutputFormat(), target: new MB.BufferTarget() }), c = new OffscreenCanvas(w, h), x = c.getContext('2d'), src = new MB.CanvasSource(c, { codec: 'vp8', bitrate: 1e6, keyFrameInterval: .5, latencyMode: 'quality' });
-    out.addVideoTrack(src); await out.start();
-    const ms = i => Math[how]((at(i) + head) * 1000 + (how === 'floor' ? 1e-6 : 0)) / 1000;
+export const tools = () => {
+  T.make = async ({ f = 30, n = 60, at = i => i / f, how = 'round', name = 'w', head = 0, w = 320, h = 180, mp4 = false, rate } = {}) => { // mp4 なら、時刻を丸めずに MP4 にする（rate を渡すと、その刻みで書く）
+    const out = new MB.Output({ format: mp4 ? new MB.Mp4OutputFormat({ fastStart: 'in-memory' }) : new MB.WebMOutputFormat(), target: new MB.BufferTarget() }), c = new OffscreenCanvas(w, h), x = c.getContext('2d'), src = new MB.CanvasSource(c, { codec: mp4 ? 'avc' : 'vp8', bitrate: 1e6, keyFrameInterval: .5, latencyMode: 'quality' });
+    out.addVideoTrack(src, rate ? { frameRate: rate } : {}); await out.start();
+    const ms = i => mp4 ? at(i) + head : Math[how]((at(i) + head) * 1000 + (how === 'floor' ? 1e-6 : 0)) / 1000;
     for (let i = 0; i < n; i++) {
       x.fillStyle = '#404040'; x.fillRect(0, 0, w, h);
       for (let b = 0; b < 12; b++) { x.fillStyle = i >> b & 1 ? '#fff' : '#000'; x.fillRect(b % 4 * w / 5, Math.floor(b / 4) * h / 3, w / 5, h / 3); }
       await src.add(ms(i), ms(i + 1) - ms(i));
     }
-    await out.finalize(); return new File([out.target.buffer], name + '.webm', { type: 'video/webm' });
+    await out.finalize(); return new File([out.target.buffer], name + (mp4 ? '.mp4' : '.webm'), { type: mp4 ? 'video/mp4' : 'video/webm' });
   };
   T.want = (at, n) => t => { let k = 0; while (k + 1 < n && at(k + 1) <= t + 1e-6) k++; return k; };
   // got と want の違うところを [何番目, 出たコマ, 出るはずのコマ] で返す

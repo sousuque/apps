@@ -7,8 +7,8 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// 見た目と音を比べる相手。/__base/ が第 1 回の機能を足す前の版、/__base2/ が第 2 回の前の版（どちらも 2026-12-24）、/__base3/ が censorHold だけの版、/__base4/ が WebM のコマを直す前の版（どちらも 2026-12-25）
-export const BASES = { __base: '1e73fd3', __base2: 'b538457', __base3: 'b24faa0', __base4: '2636920' };
+// 見た目と音を比べる相手。/__base/ が第 1 回の機能を足す前の版、/__base2/ が第 2 回の前の版（どちらも 2026-12-24）、/__base3/ が censorHold だけの版、/__base4/ が WebM のコマを直す前の版（どちらも 2026-12-25）、/__base5/ がプロキシの時刻を直す前の版（webmFrames だけ。2026-12-25）
+export const BASES = { __base: '1e73fd3', __base2: 'b538457', __base3: 'b24faa0', __base4: '2636920', __base5: '82821d5' };
 export const TMP = path.join(os.tmpdir(), 'moviedit-test'), MB = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs';
 export const OUT = path.join(TMP, 'out');
 fs.mkdirSync(OUT, { recursive: true });
