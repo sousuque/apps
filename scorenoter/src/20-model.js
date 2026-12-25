@@ -484,4 +484,4 @@ function fixEvent(e,bad){
   if(e.tr!==undefined&&!(e.n&&[1,2,3,4].includes(e.tr)))delete e.tr;if(!e.tr)delete e.tp;if(e.xs&&!e.n)delete e.xs;
   for(const k of["rn","fb"])if(e[k]!==undefined){e[k]=String(e[k]).slice(0,60);if(!e[k].trim())delete e[k]}
   if(e.adj!==undefined){const a=e.adj;delete e.adj;if(a&&typeof a==="object")for(const k in ADJ)if(k==="n")setAdj(e,k,a.x||0,a.y||0);else if(k==="st")setAdj(e,k,0,a.st||0);else if(Array.isArray(a[k]))setAdj(e,k,a[k][0],a[k][1])}
-  if(Array.isArray(e.n))for(const n of e.n){if(n.hm!==undefined&&n.hm!=="n"&&n.hm!=="a")delete n.hm;if(n.bd!==undefined){const a=n.bd&&+n.bd.a;if(a>=.5&&a<=6)n.bd={a:Math.round(a*2)/2,...(n.bd.r?{r:1}:{}),...(n.bd.p?{p:1}:{})};else delete n.bd}}}
+  if(Array.isArray(e.n))for(const n of e.n){/* 高さが数でないか、とんでもなく外れていると、加線を書き続けて止まってしまう */if(!n||!Number.isInteger(n.p)||n.p<-7||n.p>90)bad();if(n.hm!==undefined&&n.hm!=="n"&&n.hm!=="a")delete n.hm;if(n.bd!==undefined){const a=n.bd&&+n.bd.a;if(a>=.5&&a<=6)n.bd={a:Math.round(a*2)/2,...(n.bd.r?{r:1}:{}),...(n.bd.p?{p:1}:{})};else delete n.bd}}}

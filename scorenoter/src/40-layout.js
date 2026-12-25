@@ -72,7 +72,7 @@ const TG=1.45,staffH=f=>f.tab||f.str?((f.tab||f.str).length-1)*TG:4;
 const fretTxt=(n,f)=>n.x?"X":n.hm==="n"?`<${f}>`:String(f);
 /* TAB の段：上の五線の音から、弦とフレットの数字だけを作る */
 function prepTab(S,ix,mi,f,pos){const nums=[],cols=[];S.measures[mi].st[f.part.id][f.si].v.forEach((L,vi)=>{if(!L)return;let t=0;for(const e of L){const dur=evTicks(e,ix.at[mi].cap);if(e.n){const o=ix.map.get(e.id),pv=ix.seq[o.k][o.i-1],list=[];e.n.forEach((n,i)=>{const q=pos.get(n),tied=pv&&pv.e.n&&pv.e.n.some(z=>z.t&&midiOf(z)===midiOf(n));if(q&&!tied)list.push({n:i,s:q[0],txt:fretTxt(n,q[1])})});
-      const gr=(e.gr||[]).map((g,k)=>({n:-1-k,q:pos.get(g)})).filter(g=>g.q).map(g=>({n:g.n,s:g.q[0],txt:String(g.q[1])}));if(list.length||gr.length){nums.push({id:e.id,e,t:tk(t),mi,list,gr});cols.push({t:tk(t),L:gr.length*1.3,R:1.4+techR(e),cs:[]})}}t+=dur}});
+      const gr=(e.gr||[]).map((g,k)=>({n:-1-k,q:pos.get(g)})).filter(g=>g.q).map(g=>({n:g.n,s:g.q[0],txt:String(g.q[1])}));if(list.length||gr.length){nums.push({id:e.id,e,t:tk(t),mi,list,gr});const w=list.some(z=>z.txt.length>2)?Math.max(...list.map(z=>textW(z.txt,"b","mincho")*.875)):0;cols.push({t:tk(t),L:Math.max(gr.length*1.3,w&&w-GW("head4")/2),R:Math.max(1.4,w&&w+GW("head4")/2)+techR(e),cs:[]})}}t+=dur}});
   return{f,clef:"TAB",key:0,T:{d:0,c:0,key:0},V:[],two:false,cols,nums}}
 
 const ZERO=[0,0],GZ=.66;/* 前打音の大きさ */
@@ -125,7 +125,7 @@ function chordsClash(a,b,dx){
 function placeCols(cell,link){
   const cols=[];
   for(const[t,cs]of cell.slots){let L=0,R=0;const chords=cs.filter(c=>c.notes);
-    if(cell.f.str){for(const c of cs){if(c.rest){c.rg="rest"+c.d;R=Math.max(R,GW(c.rg)+(c.dots?.4+c.dots*.55:0));continue}for(const n of c.notes)R=Math.max(R,GW("head4")/2+textW(n.txt,"b","mincho")*.875);c.dotX=GW("head4")/2+.45;if(c.dots)R=Math.max(R,c.dotX+c.dots*.55);if(!c.beam&&c.d>=8)R=Math.max(R,GW("head4")/2+1.1);R+=techR(c.e)+(link.has(c.id)?1.2:0);if(c.grs)L=Math.max(L,c.grs.length*1.3+.3);if(c.mate)R=Math.max(R,2.4);if(c.e.ar&&c.e.ar.includes("arpeggio")){c.arpX=-1.5;L=Math.max(L,1.7)}if(c.e.ar&&c.e.ar.includes("breath"))R+=1}cols.push({t,L,R,cs});continue}
+    if(cell.f.str){for(const c of cs){if(c.rest){c.rg="rest"+c.d;R=Math.max(R,GW(c.rg)+(c.dots?.4+c.dots*.55:0));continue}for(const n of c.notes){const w=textW(n.txt,"b","mincho")*.875;R=Math.max(R,GW("head4")/2+w);L=Math.max(L,w-GW("head4")/2)}c.dotX=GW("head4")/2+.45;if(c.dots)R=Math.max(R,c.dotX+c.dots*.55);if(!c.beam&&c.d>=8)R=Math.max(R,GW("head4")/2+1.1);R+=techR(c.e)+(link.has(c.id)?1.2:0);if(c.grs)L=Math.max(L,c.grs.length*1.3+.3);if(c.mate)R=Math.max(R,2.4);if(c.e.ar&&c.e.ar.includes("arpeggio")){c.arpX=-1.5;L=Math.max(L,1.7)}if(c.e.ar&&c.e.ar.includes("breath"))R+=1}cols.push({t,L,R,cs});continue}
     for(const c of chords){let pr=null,pd=false;const seq=c.up||c.d===1?c.notes:[...c.notes].reverse();for(const n of seq){n.off=pr!=null&&Math.abs(n.y-pr)<.75&&!pd?(c.up||c.d===1?1:-1):0;pd=n.off!==0;pr=n.y}}
     if(chords.length===2&&chords.every(c=>c.vi<2&&c.vs===c.home)){const[a,b]=chords[0].vi<chords[1].vi?chords:[chords[1],chords[0]],gap=b.hi-a.lo,same=gap===0&&a.notes.length&&(a.d>=4)===(b.d>=4)&&(a.d>=4||a.d===b.d)&&a.dots===b.dots;if(gap<1&&!same)b.dx=gap===.5?a.hw-.12:a.hw+.25}
     else if(chords.length>1){/* 声部が 3 つ以上のときと、ほかの段から来た音があるときは、重ならない所まで右へ */const P=[];for(const c of[...chords].sort((a,b)=>a.vi-b.vi||a.home-b.home)){if(P.length){const w=P[0].hw,Q=[0,w-.12,w+.25];for(let k=1;k<6;k++)Q.push(w+.25+k*.6);c.dx=Q.find(d=>P.every(p=>!chordsClash(p,c,d)))??Q[Q.length-1]}P.push(c)}}

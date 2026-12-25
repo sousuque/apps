@@ -1035,7 +1035,7 @@ function fixEvent(e,bad){
   if(e.tr!==undefined&&!(e.n&&[1,2,3,4].includes(e.tr)))delete e.tr;if(!e.tr)delete e.tp;if(e.xs&&!e.n)delete e.xs;
   for(const k of["rn","fb"])if(e[k]!==undefined){e[k]=String(e[k]).slice(0,60);if(!e[k].trim())delete e[k]}
   if(e.adj!==undefined){const a=e.adj;delete e.adj;if(a&&typeof a==="object")for(const k in ADJ)if(k==="n")setAdj(e,k,a.x||0,a.y||0);else if(k==="st")setAdj(e,k,0,a.st||0);else if(Array.isArray(a[k]))setAdj(e,k,a[k][0],a[k][1])}
-  if(Array.isArray(e.n))for(const n of e.n){if(n.hm!==undefined&&n.hm!=="n"&&n.hm!=="a")delete n.hm;if(n.bd!==undefined){const a=n.bd&&+n.bd.a;if(a>=.5&&a<=6)n.bd={a:Math.round(a*2)/2,...(n.bd.r?{r:1}:{}),...(n.bd.p?{p:1}:{})};else delete n.bd}}}
+  if(Array.isArray(e.n))for(const n of e.n){/* 高さが数でないか、とんでもなく外れていると、加線を書き続けて止まってしまう */if(!n||!Number.isInteger(n.p)||n.p<-7||n.p>90)bad();if(n.hm!==undefined&&n.hm!=="n"&&n.hm!=="a")delete n.hm;if(n.bd!==undefined){const a=n.bd&&+n.bd.a;if(a>=.5&&a<=6)n.bd={a:Math.round(a*2)/2,...(n.bd.r?{r:1}:{}),...(n.bd.p?{p:1}:{})};else delete n.bd}}}
 
 /* =========================================================
    演奏データ：反復の展開、音の長さと強さ、MIDI の読み書き
@@ -1509,7 +1509,7 @@ const TG=1.45,staffH=f=>f.tab||f.str?((f.tab||f.str).length-1)*TG:4;
 const fretTxt=(n,f)=>n.x?"X":n.hm==="n"?`<${f}>`:String(f);
 /* TAB の段：上の五線の音から、弦とフレットの数字だけを作る */
 function prepTab(S,ix,mi,f,pos){const nums=[],cols=[];S.measures[mi].st[f.part.id][f.si].v.forEach((L,vi)=>{if(!L)return;let t=0;for(const e of L){const dur=evTicks(e,ix.at[mi].cap);if(e.n){const o=ix.map.get(e.id),pv=ix.seq[o.k][o.i-1],list=[];e.n.forEach((n,i)=>{const q=pos.get(n),tied=pv&&pv.e.n&&pv.e.n.some(z=>z.t&&midiOf(z)===midiOf(n));if(q&&!tied)list.push({n:i,s:q[0],txt:fretTxt(n,q[1])})});
-      const gr=(e.gr||[]).map((g,k)=>({n:-1-k,q:pos.get(g)})).filter(g=>g.q).map(g=>({n:g.n,s:g.q[0],txt:String(g.q[1])}));if(list.length||gr.length){nums.push({id:e.id,e,t:tk(t),mi,list,gr});cols.push({t:tk(t),L:gr.length*1.3,R:1.4+techR(e),cs:[]})}}t+=dur}});
+      const gr=(e.gr||[]).map((g,k)=>({n:-1-k,q:pos.get(g)})).filter(g=>g.q).map(g=>({n:g.n,s:g.q[0],txt:String(g.q[1])}));if(list.length||gr.length){nums.push({id:e.id,e,t:tk(t),mi,list,gr});const w=list.some(z=>z.txt.length>2)?Math.max(...list.map(z=>textW(z.txt,"b","mincho")*.875)):0;cols.push({t:tk(t),L:Math.max(gr.length*1.3,w&&w-GW("head4")/2),R:Math.max(1.4,w&&w+GW("head4")/2)+techR(e),cs:[]})}}t+=dur}});
   return{f,clef:"TAB",key:0,T:{d:0,c:0,key:0},V:[],two:false,cols,nums}}
 
 const ZERO=[0,0],GZ=.66;/* 前打音の大きさ */
@@ -1562,7 +1562,7 @@ function chordsClash(a,b,dx){
 function placeCols(cell,link){
   const cols=[];
   for(const[t,cs]of cell.slots){let L=0,R=0;const chords=cs.filter(c=>c.notes);
-    if(cell.f.str){for(const c of cs){if(c.rest){c.rg="rest"+c.d;R=Math.max(R,GW(c.rg)+(c.dots?.4+c.dots*.55:0));continue}for(const n of c.notes)R=Math.max(R,GW("head4")/2+textW(n.txt,"b","mincho")*.875);c.dotX=GW("head4")/2+.45;if(c.dots)R=Math.max(R,c.dotX+c.dots*.55);if(!c.beam&&c.d>=8)R=Math.max(R,GW("head4")/2+1.1);R+=techR(c.e)+(link.has(c.id)?1.2:0);if(c.grs)L=Math.max(L,c.grs.length*1.3+.3);if(c.mate)R=Math.max(R,2.4);if(c.e.ar&&c.e.ar.includes("arpeggio")){c.arpX=-1.5;L=Math.max(L,1.7)}if(c.e.ar&&c.e.ar.includes("breath"))R+=1}cols.push({t,L,R,cs});continue}
+    if(cell.f.str){for(const c of cs){if(c.rest){c.rg="rest"+c.d;R=Math.max(R,GW(c.rg)+(c.dots?.4+c.dots*.55:0));continue}for(const n of c.notes){const w=textW(n.txt,"b","mincho")*.875;R=Math.max(R,GW("head4")/2+w);L=Math.max(L,w-GW("head4")/2)}c.dotX=GW("head4")/2+.45;if(c.dots)R=Math.max(R,c.dotX+c.dots*.55);if(!c.beam&&c.d>=8)R=Math.max(R,GW("head4")/2+1.1);R+=techR(c.e)+(link.has(c.id)?1.2:0);if(c.grs)L=Math.max(L,c.grs.length*1.3+.3);if(c.mate)R=Math.max(R,2.4);if(c.e.ar&&c.e.ar.includes("arpeggio")){c.arpX=-1.5;L=Math.max(L,1.7)}if(c.e.ar&&c.e.ar.includes("breath"))R+=1}cols.push({t,L,R,cs});continue}
     for(const c of chords){let pr=null,pd=false;const seq=c.up||c.d===1?c.notes:[...c.notes].reverse();for(const n of seq){n.off=pr!=null&&Math.abs(n.y-pr)<.75&&!pd?(c.up||c.d===1?1:-1):0;pd=n.off!==0;pr=n.y}}
     if(chords.length===2&&chords.every(c=>c.vi<2&&c.vs===c.home)){const[a,b]=chords[0].vi<chords[1].vi?chords:[chords[1],chords[0]],gap=b.hi-a.lo,same=gap===0&&a.notes.length&&(a.d>=4)===(b.d>=4)&&(a.d>=4||a.d===b.d)&&a.dots===b.dots;if(gap<1&&!same)b.dx=gap===.5?a.hw-.12:a.hw+.25}
     else if(chords.length>1){/* 声部が 3 つ以上のときと、ほかの段から来た音があるときは、重ならない所まで右へ */const P=[];for(const c of[...chords].sort((a,b)=>a.vi-b.vi||a.home-b.home)){if(P.length){const w=P[0].hw,Q=[0,w-.12,w+.25];for(let k=1;k<6;k++)Q.push(w+.25+k*.6);c.dx=Q.find(d=>P.every(p=>!chordsClash(p,c,d)))??Q[Q.length-1]}P.push(c)}}
@@ -2280,6 +2280,7 @@ function readMusicXML(src){
       const sd=xa(f,"staff-details").find(d=>xc(d,"staff-tuning")),tun=sd&&xa(sd,"staff-tuning").map(t=>[+t.a.line||0,midiOf({p:(+xt(t,"tuning-octave")||0)*7+Math.max(0,STEP.indexOf(xt(t,"tuning-step"))),a:Math.round(+xt(t,"tuning-alter")||0)})]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]),capo=Math.round(+xt(sd||xc(f,"staff-details"),"capo"))||0;
       const cl=e=>{const s=xt(e,"sign"),l=+xt(e,"line"),o=+xt(e,"clef-octave-change");return s==="percussion"?"P":s==="TAB"?(tun&&tun[0]<50?"F":"G"):s==="F"?(o<0?"F8vb":"F"):s==="C"?(l===4?"T":"C"):o<0?"G8vb":o>0?"G8va":"G"},cs=Array.from({length:n},(_,i)=>{const c=xa(f,"clef").find(c=>(+c.a.number||1)===i+1);return c?cl(c):i?"F":"G"});
       const tb=(only||below||tun||capo)&&{only,below,tun,capo},t=xc(f,"transpose"),tr=t?-(+xt(t,"chromatic")+12*(+xt(t,"octave-change")||0)):0,q=info[p.a.id]||{name:"",abbr:"",prog:0,dr:{}},drum=cs[0]==="P"||q.ch===10,g=c=>c==="P"?"G":c;return drum?{ms,n:1,cs:["P"],cl:()=>undefined,tr:0,q,drum,inst:"drums"}:{ms,n,cs:cs.map(g),cl:e=>g(cl(e)),tr,q,tb,inst:tabInst(guessInst(q.name,q.prog,tr,cs.map(g)),tb)}});
+  /* そのとき、8 下の音部記号は、いつもの記号に直す（譜面の上の位置は変わらない） */for(const p of parts)if(!p.drum&&INST[p.inst].tr[1]-p.tr===12){const f=c=>({G8vb:"G",F8vb:"F"})[c]||c,cl=p.cl;p.cs=p.cs.map(f);p.cl=e=>f(cl(e))}
   if(!parts.length||!parts[0].ms.length)throw new Error("xml");
   const S=newScore({insts:parts.map(p=>p.inst),bars:1});delete S.measures[0].bl;S.title=xt(R,"work","work-title")||xt(R,"movement-title");
   for(const c of xa(xc(R,"identification"),"creator")){if(c.a.type==="composer")S.composer=c.s.trim();else if(/lyricist|poet/.test(c.a.type))S.lyricist=c.s.trim()}for(const c of xa(R,"credit"))if(xt(c,"credit-type")==="subtitle")S.subtitle=xt(c,"credit-words");
@@ -2299,7 +2300,7 @@ function readMusicXML(src){
   const f=S.measures[0];f.ts=f.ts||{n:4,d:4};if(f.key==null)f.key=0;f.tempo=f.tempo||{bpm:100,d:4,dots:0,txt:""};const at=attrs(S);
   /* 画面の都合で入れた改行は、多すぎれば使わない */
   if(S.measures.filter(m=>m.brk).length>S.measures.length/6)S.measures.forEach(m=>delete m.brk);
-  S.busy=1;parts.forEach((p,pi)=>{let div=1;const VX=xmlVoices(p),P=S.parts[pi],openS={},openJ={},openW={},raw={},grace={},tempoWord=/^(rit|rall|riten|accel|string|slargando|allarg)/i,line=(k,o)=>{openW[k]={...o,id:null}},close=(k,si)=>{const o=openW[k],b=raw["s"+si]||raw.lastId;if(o&&o.id&&b)S.spans.push({id:nid(S),type:o.type,a:o.id,b,...(o.txt?{txt:o.txt}:{}),...(o.adj?{adj:o.adj}:{}),...(SPAN_FAM[o.type]==="tempo"?{to:o.type==="rit"?.7:1.35}:{})});delete openW[k]};
+  S.busy=1;parts.forEach((p,pi)=>{let div=1;const VX=xmlVoices(p),P=S.parts[pi],/* 楽器の決まりとファイルで、移調がオクターブだけ違うとき（ギターを「8 下」のト音記号で、移調なしに書くソフトなど）は、鳴る高さをファイルに合わせる */oct=(INST[p.inst].tr[1]-p.tr)/12,up8=Number.isInteger(oct)&&!p.drum?oct*7:0,openS={},openJ={},openW={},raw={},grace={},tempoWord=/^(rit|rall|riten|accel|string|slargando|allarg)/i,line=(k,o)=>{openW[k]={...o,id:null}},close=(k,si)=>{const o=openW[k],b=raw["s"+si]||raw.lastId;if(o&&o.id&&b)S.spans.push({id:nid(S),type:o.type,a:o.id,b,...(o.txt?{txt:o.txt}:{}),...(o.adj?{adj:o.adj}:{}),...(SPAN_FAM[o.type]==="tempo"?{to:o.type==="rit"?.7:1.35}:{})});delete openW[k]};
     p.cs.forEach((c,si)=>{if(c!==INST[p.inst].clefs[si])S.measures[0].st[P.id][si].clef=c});
     /* 入れ子の連符の中の音 1 つ。cur.st は、今開いている連符（外側から） */
     let NK=0;const nestNote=(cur,begin,ends,tm,ty,dots,ev,abs)=>{const key=nestNote.key,U=t=>+Object.keys(XDUR).find(k=>XDUR[k]===t)||0,an=+xt(tm,"actual-notes"),nn=+xt(tm,"normal-notes"),mkU=(q,L,last)=>{const a=xc(q,"tuplet-actual"),b=xc(q,"tuplet-normal"),pn=L.reduce((v,u)=>v*u.n,1),pm=L.reduce((v,u)=>v*u.m,1),n=+xt(a,"tuplet-number")||(last?an/pn:0),m=+xt(b,"tuplet-number")||(last?nn/pm:0);return{i:"t"+NK++,n:Math.round(n),m:Math.round(m),d:U(xt(a,"tuplet-type"))||U(xt(tm,"normal-type"))||ty}};
@@ -2309,7 +2310,7 @@ function readMusicXML(src){
       if(!(good&&putTuplet(S,pi,nestNote.si,nestNote.vi,cur.t,cur.evs,true)))skipped++;return ev.id};
     p.ms.forEach((x,mi)=>{if(!S.measures[mi])return;const A=at[mi],T=dispTr(P,A.key,false);let t=0,pend={},tup={};
       const read=e=>{const pt=xc(e,"pitch"),up=xc(e,"unpitched");let n;if(p.drum){const ins=xc(e,"instrument"),m=ins&&p.q.dr[ins.a.id];n=m!=null&&drumFromMidi(m)||(up?{p:nearDrum(+xt(up,"display-octave")*7+STEP.indexOf(xt(up,"display-step"))),a:0}:pt?drumFromMidi((+xt(pt,"octave")+1)*12+SEMI[STEP.indexOf(xt(pt,"step"))]+(+xt(pt,"alter")||0)):null);if(!n)return null;n={...n}}
-        else{if(!pt)return null;n=fromDisp({p:+xt(pt,"octave")*7+STEP.indexOf(xt(pt,"step")),a:clamp(Math.round(+xt(pt,"alter")||0),-2,2)},T)}
+        else{if(!pt)return null;n=fromDisp({p:+xt(pt,"octave")*7+STEP.indexOf(xt(pt,"step")),a:clamp(Math.round(+xt(pt,"alter")||0),-2,2)},T);n.p+=up8}
         if(xa(e,"tie").some(q=>q.a.type==="start")||xa(xc(e,"notations"),"tied").some(q=>q.a.type==="start"))n.t=1;const ac=p.drum?null:xc(e,"accidental");if(ac&&ac.a.parentheses==="yes")n.ac="paren";else if(ac&&ac.a.cautionary==="yes")n.ac="show";
         for(const q of xa(e,"notations"))for(const k of xa(q,"technical")){const f=xt(k,"fingering"),s=+xt(k,"string"),h=xc(k,"harmonic"),B=xa(k,"bend");if(f)n.fg=f.slice(0,3);if(s>0&&TABS[p.inst]&&s<=openStr(P).length){n.s=s;P.tab=P.tab||1}if(h)n.hm=xc(h,"artificial")?"a":"n";if(B.length){const a=Math.max(...B.map(b=>Math.abs(+xt(b,"bend-alter")||0)));if(a)n.bd={a,...(B.some(b=>xc(b,"release"))?{r:1}:{}),...(B.some(b=>xc(b,"pre-bend"))?{p:1}:{})}}}if(!p.drum&&xt(e,"notehead")==="x")n.x=1;return n};
       for(const e of x.c){
