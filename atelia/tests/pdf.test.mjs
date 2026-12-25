@@ -39,7 +39,7 @@ test('開けないものは、理由を返す', async () => {
 });
 test('途中で切れたファイルと、でたらめに変えたファイルで、止まらずに理由を返す', async () => {
   let seed = 11, ok = 0, ng = 0; const rnd = n => (seed = seed * 48271 % 2147483647) % n;
-  const run = async b => { const t = performance.now(); try { const D = await M.PdfDoc.open(u8(b)), P = await D.pagesRoot(); for (const k of (await D.get(P.Kids)) || []) { const pg = await D.get(k), s = pg && await D.get(pg.Contents); if (s instanceof M.PdfStream) { const L = new M.PdfLex(await D.data(s)); while (L.next() !== undefined); } } ok++; } catch (e) { assert.ok(e instanceof Error && e.message, String(e)); ng++; } assert.ok(performance.now() - t < 1500, '時間がかかりすぎ'); };
+  const run = async b => { const t = process.cpuUsage(); try { const D = await M.PdfDoc.open(u8(b)), P = await D.pagesRoot(); for (const k of (await D.get(P.Kids)) || []) { const pg = await D.get(k), s = pg && await D.get(pg.Contents); if (s instanceof M.PdfStream) { const L = new M.PdfLex(await D.data(s)); while (L.next() !== undefined); } } ok++; } catch (e) { assert.ok(e instanceof Error && e.message, String(e)); ng++; } assert.ok(process.cpuUsage(t).user / 1000 < 1500, '時間がかかりすぎ'); };
   for (const kind of ['table', 'stream']) { const src = page('q 1 0 0 1 5 5 cm 0 0 10 10 re f Q BT /F1 12 Tf (abc) Tj ET', { kind, pack: ['FlateDecode'], more: ['<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'] }); for (let n = 0; n < src.length; n += 9) await run(src.subarray(0, n)); for (let i = 0; i < 400; i++) { const b = Buffer.from(src); for (let k = 0; k < 1 + rnd(5); k++) b[rnd(b.length)] = rnd(256); await run(b); } }
   // 自分を指す参照と、自分を指す目次
   await run(pdf(['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[2 0 R]/Count 1>>', '3 0 R'])); assert.ok(ok > 100 && ng > 20, `${ok} ${ng}`);

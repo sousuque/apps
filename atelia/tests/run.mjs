@@ -12,7 +12,7 @@ try {
       R.group = `${f.replace('.ui.mjs', '')} / ${name}`;
       console.log('■', R.group);
       const pages = [], open = async (u, o) => { const p = await B.open(u, o); pages.push(p); return p; };
-      try { await fn(R, open, B); for (const p of pages) R.eq('コンソールにエラーが出ない', p.errors, []); } catch (e) { R.is('最後まで動く', false, e.stack || String(e)); for (const [i, p] of pages.entries()) { try { console.log('  画面：', await p.shot(`fail-${i}`)); } catch { } if (p.errors.length) console.log('  ', p.errors.slice(0, 5).join('\n   ')); } }
+      try { await fn(R, open, B); for (const p of pages) R.eq('コンソールにエラーが出ない', p.errors, []); } catch (e) { R.is('最後まで動く', false, e.stack || String(e)); for (const [i, p] of pages.entries()) { try { console.log('  画面：', await Promise.race([p.shot(`fail-${i}`), new Promise(r => setTimeout(r, 8000, '（写真を撮れません）'))])); } catch { } if (p.errors.length) console.log('  ', p.errors.slice(0, 5).join('\n   ')); } }
       for (const p of pages) try { await p.close(); } catch { }
     }
   }

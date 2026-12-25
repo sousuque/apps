@@ -14642,7 +14642,7 @@ class PdfDoc{
     if(s.out)return s.out;let F=await this.get(s.d.Filter??s.d.F),P=await this.get(s.d.DecodeParms??s.d.DP);F=F?Array.isArray(F)?F:[F]:[];P=Array.isArray(P)?P:[P];let b=s.b;
     for(let i=0;i<F.length;i++){
       const f=await this.get(F[i]),p=await this.get(P[i])||{},n=f instanceof PdfName?f.n:'';
-      if(n==='FlateDecode'||n==='Fl')b=await pdfPredict(await inflateSome(b,1.5e9),p);
+      if(n==='FlateDecode'||n==='Fl')b=await pdfPredict(await inflateSome(b,6e8),p);
       else if(n==='LZWDecode'||n==='LZW')b=await pdfPredict(pdfLzw(b,p.EarlyChange??1),p);
       else if(n==='ASCIIHexDecode'||n==='AHx')b=new PdfLex(Uint8Array.from([60,...b.subarray(0,(k=>k<0?b.length:k)(b.indexOf(62))),62])).next();
       else if(n==='ASCII85Decode'||n==='A85')b=pdfA85(b);
@@ -14667,11 +14667,11 @@ function pdfLzw(b,early){
 }
 function pdfA85(b){const o=[];let v=0,n=0;for(const c of b){if(c===126)break;if(c===122&&!n){o.push(0,0,0,0);continue}if(c<33||c>117)continue;v=v*85+c-33;if(++n===5){o.push(v/16777216&255,v>>>16&255,v>>>8&255,v&255);v=n=0}}if(n>1){for(let i=n;i<5;i++)v=v*85+84;const t=[v/16777216&255,v>>>16&255,v>>>8&255];o.push(...t.slice(0,n-1))}return Uint8Array.from(o)}
 /* 関数。x の配列 → 値の配列 */
-async function pdfFunc(D,f){
-  f=await D.get(f);if(Array.isArray(f)){const L=[];for(const x of f)L.push(await pdfFunc(D,x));return x=>L.flatMap(g=>g(x))}
+async function pdfFunc(D,f,depth=0){
+  if(depth>8)return x=>x;f=await D.get(f);if(Array.isArray(f)){const L=[];for(const x of f.slice(0,64))L.push(await pdfFunc(D,x,depth+1));return x=>L.flatMap(g=>g(x))}
   const d=f instanceof PdfStream?f.d:f;if(!d||typeof d!=='object')return x=>x;const nums=async k=>{const a=await D.get(d[k]);if(!Array.isArray(a))return null;const o=[];for(const v of a)o.push(+await D.get(v)||0);return o},dom=await nums('Domain')||[0,1],ran=await nums('Range'),ty=await D.get(d.FunctionType),lim=(v,R)=>R?v.map((x,i)=>clamp(x,R[i*2]??-1e9,R[i*2+1]??1e9)):v;
   if(ty===2){const a=await nums('C0')||[0],b=await nums('C1')||[1],n=await D.get(d.N)??1;return x=>{const t=Math.pow(clamp(x[0],dom[0],dom[1]),n);return lim(a.map((v,i)=>v+t*(b[i]-v)),ran)}}
-  if(ty===3){const F=[],L=await D.get(d.Functions),B=await nums('Bounds')||[],E=await nums('Encode')||[];for(const g of L)F.push(await pdfFunc(D,g));const g=x=>{const t=clamp(x[0],dom[0],dom[1]);let i=0;while(i<B.length&&t>=B[i])i++;i=Math.min(i,F.length-1);const a=i?B[i-1]:dom[0],b=i<B.length?B[i]:dom[1],e0=E[i*2]??0,e1=E[i*2+1]??1;return lim(F[i]([b>a?e0+(t-a)/(b-a)*(e1-e0):e0]),ran)};g.bounds=[...new Set([dom[0],...B,dom[1]])];g.parts=F;return g}
+  if(ty===3){const F=[],L=await D.get(d.Functions),B=await nums('Bounds')||[],E=await nums('Encode')||[];for(const g of(L||[]).slice(0,256))F.push(await pdfFunc(D,g,depth+1));if(!F.length)return x=>x;const g=x=>{const t=clamp(x[0],dom[0],dom[1]);let i=0;while(i<B.length&&t>=B[i])i++;i=Math.min(i,F.length-1);const a=i?B[i-1]:dom[0],b=i<B.length?B[i]:dom[1],e0=E[i*2]??0,e1=E[i*2+1]??1;return lim(F[i]([b>a?e0+(t-a)/(b-a)*(e1-e0):e0]),ran)};g.bounds=[...new Set([dom[0],...B,dom[1]])];g.parts=F;return g}
   if(ty===0){const b=await D.data(f),S=await nums('Size'),bps=await D.get(d.BitsPerSample),n=ran.length/2,m=S.length,E=await nums('Encode')||S.flatMap(s=>[0,s-1]),De=await nums('Decode')||ran,mx=2**bps-1,at=i=>{let v=0,p=i*bps;for(let k=0;k<bps;){const o=p>>3,r=8-(p&7),t=Math.min(r,bps-k);v=v*2**t+((b[o]||0)>>r-t&(1<<t)-1);p+=t;k+=t}return v/mx};
     return x=>{const e=S.map((s,i)=>clamp((clamp(x[i]??0,dom[i*2],dom[i*2+1])-dom[i*2])/((dom[i*2+1]-dom[i*2])||1)*(E[i*2+1]-E[i*2])+E[i*2],0,s-1)),o=new Array(n).fill(0);for(let k=0;k<1<<m;k++){let w=1,q=0,st=1;for(let i=0;i<m;i++){const f0=Math.min(Math.floor(e[i]),Math.max(0,S[i]-2)),u=e[i]-f0,h=k>>i&1;w*=h?u:1-u;q+=Math.min(f0+h,S[i]-1)*st;st*=S[i]}if(w)for(let j=0;j<n;j++)o[j]+=w*at(q*n+j)}return lim(o.map((v,j)=>De[j*2]+v*(De[j*2+1]-De[j*2])),ran)}}
   if(ty===4){const L=new PdfLex(await D.data(f)),block=()=>{const o=[];for(;;){const t=L.next();if(t===undefined||t&&t.op==='}')return o;if(t&&t.op==='{')o.push(block());else o.push(t&&t.op?t.op:t)}};L.next();const code=block();return x=>{const s=x.slice(0,dom.length/2).map((v,i)=>clamp(v,dom[i*2],dom[i*2+1]));try{pdfCalc(code,s,0)}catch{}return lim(s.slice(-ran.length/2).map(Number),ran)}}
@@ -14783,7 +14783,7 @@ async function pdfToDoc(bytes,name){
     return rgbToHex(...cs.rgb(v).map(x=>Math.round(clamp(x,0,255))));
   };
   /* ---- 画像 ---- */
-  async function bitmap(s,res,fillHex){
+  async function bitmap(s,res,fillHex,mask){
     const d=s.d,w=await G(d.Width??d.W),h=await G(d.Height??d.H),stencil=!!await G(d.ImageMask??d.IM);if(!(w>0&&h>0)||w*h>2e8)return null;let bpc=stencil?1:await G(d.BitsPerComponent??d.BPC)||8;const raw=await D.data(s,true),dec=await arr(d.Decode??d.D),cv=d.ColorSpace??d.CS;let cs=stencil||cv===undefined?null:await csOf(cv,res),px=null,planes=null;
     if(s.kind){
       if(s.kind==='DCTDecode'||s.kind==='DCT'){
@@ -14806,9 +14806,9 @@ async function pdfToDoc(bytes,name){
       else{px=new Uint8ClampedArray(n*4);const seen=new Map(),v=new Array(N);for(let i=0;i<n;i++){let key=0;for(let j=0;j<N;j++)key=key*(mx+1)+planes[j][i];let c=N<=4?seen.get(key):null;if(!c){for(let j=0;j<N;j++)v[j]=cs.k==='i'?De[0]+planes[0][i]/mx*(De[1]-De[0]):val(planes[j][i],j);c=cs.rgb(v);if(seen.size<3e5)seen.set(key,c)}px[i*4]=c[0];px[i*4+1]=c[1];px[i*4+2]=c[2];px[i*4+3]=255}}
     }
     /* 透明 */
-    const sm=await G(d.SMask),mk=await G(d.Mask);let al=null;
-    if(isS(sm)){const m=await bitmap(sm,res);if(m){let q=m;if(m.data){const im=await loadImg(m.data);q={im}}const c=fxCanvas(0,w,h),x=c.getContext('2d',{willReadFrequently:true});if(q.im)x.drawImage(q.im,0,0,w,h);else x.drawImage(rgbaCanvas(q.px,q.w,q.h),0,0,w,h);const z=x.getImageData(0,0,w,h).data;al=i=>z[i*4]}}
-    else if(isS(mk)){mk.d.ImageMask=true;const m=await bitmap(mk,res);if(m){const c=fxCanvas(0,w,h),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(rgbaCanvas(m.px,m.w,m.h),0,0,w,h);const z=x.getImageData(0,0,w,h).data;al=i=>z[i*4+3]}}
+    if(mask)return{px,w,h};const sm=await G(d.SMask),mk=await G(d.Mask);let al=null;
+    if(isS(sm)){const m=await bitmap(sm,res,null,true);if(m){let q=m;if(m.data){const im=await loadImg(m.data);q={im}}const c=fxCanvas(0,w,h),x=c.getContext('2d',{willReadFrequently:true});if(q.im)x.drawImage(q.im,0,0,w,h);else x.drawImage(rgbaCanvas(q.px,q.w,q.h),0,0,w,h);const z=x.getImageData(0,0,w,h).data;al=i=>z[i*4]}}
+    else if(isS(mk)){mk.d.ImageMask=true;const m=await bitmap(mk,res,null,true);if(m){const c=fxCanvas(0,w,h),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(rgbaCanvas(m.px,m.w,m.h),0,0,w,h);const z=x.getImageData(0,0,w,h).data;al=i=>z[i*4+3]}}
     else if(Array.isArray(mk)&&planes){const R=await arr(mk);al=i=>planes.every((p,j)=>p[i]>=R[j*2]&&p[i]<=R[j*2+1])?0:255}
     if(al)for(let i=0;i<n;i++)px[i*4+3]=al(i);return{px,w,h};
   }
@@ -14855,7 +14855,9 @@ async function pdfToDoc(bytes,name){
     }
     const w=Math.max(b.w,.01),h=Math.max(b.h,.01),n=mkNode('path',{x:b.x,y:b.y,w,h,vb:[w,h],rule,sub:mapSub(sub,(x,y)=>({x:x-b.x,y:y-b.y})),fills:[]});normalizePath(n);return n;
   };
-  async function run(bytes,res,st,depth,page){
+  /* 自分の中で自分を描く、終わりのないファイルに備えて、いま描いている中身を覚えておく */
+  const active=new Set;async function run(bytes,...a){if(active.has(bytes))return;active.add(bytes);try{await runOps(bytes,...a)}finally{active.delete(bytes)}}
+  async function runOps(bytes,res,st,depth,page){
     if(depth>24)return;const L=new PdfLex(bytes),stack=[],marks=[],s=[];let sub=[],cur=null,at=null,rects=0,other=false,wait=null,Tm=[1,0,0,1,0,0],Tl=Tm,line=null,clips=[];res=dict(await G(res));
     const P=(x,y)=>mPt(st.M,x,y),part=async(k,n)=>G(dict(await G(res[k]))[n]);
     const put=async n=>{if(!n)return;if(st.bm!=='source-over')n.blend=st.bm;if(st.sm){const a=await st.sm();if(a){const q=n.lmask?mkNode('group',{name:n.name,children:[n]}):n;q.lmask={asset:a.id,m:[1,0,0,1,0,0],out:0,on:true};setMaskDoc(q,new DOMMatrix(a.m));n=q}}st.box.children.push(n)};
@@ -15007,7 +15009,7 @@ async function pdfToDoc(bytes,name){
     return pair(out);
   }
   /* ---- ページ ---- */
-  const leaves=[],walkP=async(v,up,d)=>{if(d>40||leaves.length>40)return;const o=await G(v);if(!o||typeof o!=='object')return;const q={...up};for(const k of['MediaBox','CropBox','Resources','Rotate'])if(o[k]!==undefined)q[k]=o[k];if(Array.isArray(await G(o.Kids))){for(const k of await G(o.Kids))await walkP(k,q,d+1)}else leaves.push({...q,...o})};await walkP((dict(await G(D.trailer.Root))).Pages,{},0);if(!leaves.length)throw new Error(PDF_BROKEN);if(leaves.length>40){note('pages');leaves.length=40}
+  let looked=0;const leaves=[],walkP=async(v,up,d)=>{if(d>40||leaves.length>40||++looked>20000)return;const o=await G(v);if(!o||typeof o!=='object')return;const q={...up};for(const k of['MediaBox','CropBox','Resources','Rotate'])if(o[k]!==undefined)q[k]=o[k];if(Array.isArray(await G(o.Kids))){for(const k of await G(o.Kids))await walkP(k,q,d+1)}else leaves.push({...q,...o})};await walkP((dict(await G(D.trailer.Root))).Pages,{},0);if(!leaves.length)throw new Error(PDF_BROKEN);if(leaves.length>40){note('pages');leaves.length=40}
   for(const p of leaves)for(const a of await arr(p.Annots)||[]){const t=nm(await G(dict(a).Subtype));if(t&&t!=='Link'&&t!=='Popup'){note('annot');break}}
   const doc=createDocObj({name,w:100,h:100,unit:'mm',dpi:72});doc.children=[];doc.assets=assets;let X=0;const T=D.trailer;if(findBytes(D.b,'AIPrivateData')>=0||findBytes(D.b,'/Illustrator')>=0)note('ai');
   for(const[i,p]of leaves.entries()){

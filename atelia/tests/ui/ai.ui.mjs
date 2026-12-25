@@ -89,6 +89,15 @@ export default {
     // 中のスクリプト・注釈・リンクは動かさない。読めない所があっても、残りを開く
     const r = await show(p, 'odd', page('0 1 0 rg 0 0 50 50 re f /Nope Do /Nope gs BT /Nope 9 Tf (x) Tj ET 1 2 3 xyzzy ] ) > 1 0 0 rg 60 0 20 20 re f /Mesh sh', { cat: '/OpenAction<</S/JavaScript/JS(window.__hit=1)>>/AA<<>>', pg: '/Annots[<</Subtype/FreeText/Rect[0 0 9 9]>>]', res: '/Shading<</Mesh<</ShadingType 5/ColorSpace/DeviceRGB>>>>' })); R.is('読める所は開く', r.kids.split(' ').filter(k => k === 'rect').length === 2 && r.fills.includes('#ff0000'), r); R.is('スクリプトは動かない', await p.ev(() => window.__hit === undefined)); R.is('注釈とメッシュは、入れなかったことを知らせる', r.notes.includes('annot') && r.notes.includes('mesh'), r.notes);
   },
+  '自分自身を指すように細工したファイルでも、終わる': async (R, open) => {
+    const p = await ready(open), t = async (name, b) => { const t0 = Date.now(), r = await Promise.race([show(p, name, b, 400).catch(e => ({ err: String(e).slice(0, 200) })), wait(12000).then(() => 'まだ')]); R.is(`${name}：${Date.now() - t0} ミリ秒`, r !== 'まだ' && Date.now() - t0 < 12000 && !/Maximum call stack/.test(JSON.stringify(r)), r); return r; }, many = '/F Do '.repeat(40);
+    const f = await t('loop-form', page('1 0 0 rg 0 0 20 20 re f ' + many, { res: '/XObject<</F 5 0 R>>', more: [{ d: '/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</XObject<</F 5 0 R/G 6 0 R>>>>', b: '0 1 0 rg 30 0 9 9 re f ' + many + '/G Do '.repeat(40) }, { d: '/Type/XObject/Subtype/Form/BBox[0 0 200 200]/Resources<</XObject<</F 5 0 R>>>>', b: many }] })); R.is('読める所は開く', f.kids?.includes('rect'), f);
+    await t('loop-pages', pdf(['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Kids[${'2 0 R '.repeat(60)}3 0 R]/Count 99/MediaBox[0 0 50 50]>>`, '<</Type/Page/Contents 4 0 R>>', { b: '0 g 0 0 9 9 re f' }]));
+    await t('loop-func', page('/S sh', { res: '/Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 100 0]/Function 5 0 R>>>>', more: ['<</FunctionType 3/Domain[0 1]/Bounds[.5]/Encode[0 1 0 1]/Functions[5 0 R 5 0 R]>>'] }));
+    await t('loop-mask', page('50 0 0 50 0 0 cm /I Do', { res: '/XObject<</I 5 0 R>>', more: [{ d: '/Type/XObject/Subtype/Image/Width 4/Height 4/BitsPerComponent 8/ColorSpace/DeviceGray/SMask 5 0 R', b: Buffer.alloc(16, 90) }] }));
+    await t('loop-tile', page('/Pattern cs /P scn 0 0 90 90 re f', { res: '/Pattern<</P 5 0 R>>', more: [{ d: '/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<</Pattern<</P 5 0 R>>>>', b: '/Pattern cs /P scn 0 0 5 5 re f 1 0 0 rg 0 0 2 2 re f' }] }));
+    await t('loop-space', page('/C cs 1 scn 0 0 90 90 re f', { res: '/ColorSpace<</C 5 0 R>>', more: ['[/Indexed 5 0 R 1 <0011>]'] })); R.eq('エラーが出ない', p.errors, []);
+  },
   'AI の書き出しと、開く・配置・取り消し': async (R, open) => {
     const p = await ready(open, { w: 900, h: 700 }), fam = await useFont(p);
     await p.ev(async fam => {

@@ -27,7 +27,7 @@ test('グループの入れ子と、日本語の名前', () => {
 });
 test('途中で切れたファイルと、でたらめに変えたファイルで、止まらずに理由を返す', async () => {
   const src = make({ val, names: ['a', 'b', 'c'], comp: 1, extra: [[['lfx2', cat(be(0, 4), be(16, 4), be(1, 4), be(0, 2), be(0, 4), 'null', be(0, 4))]]] }); let seed = 7; const rnd = n => (seed = seed * 48271 % 2147483647) % n; let ok = 0, ng = 0;
-  const run = async b => { const t = performance.now(); try { const D = M.readPsd(b); for (const l of D.layers) { if ((l.r - l.l) * (l.b - l.t) > 1e6) continue; for (const c of l.ch) await M.psdChannel(D, l, c.id); } M.psdTree(D); ok++; } catch (e) { assert.ok(e instanceof Error && e.message && !/undefined|not a function|Cannot read/.test(e.message), e.stack); ng++; } assert.ok(performance.now() - t < 3000, '時間がかかりすぎます'); };
+  const run = async b => { const t = process.cpuUsage(); try { const D = M.readPsd(b); for (const l of D.layers) { if ((l.r - l.l) * (l.b - l.t) > 1e6) continue; for (const c of l.ch) await M.psdChannel(D, l, c.id); } M.psdTree(D); ok++; } catch (e) { assert.ok(e instanceof Error && e.message && !/undefined|not a function|Cannot read/.test(e.message), e.stack); ng++; } assert.ok(process.cpuUsage(t).user / 1000 < 3000, '時間がかかりすぎます'); };
   for (let n = 0; n < src.length; n += 5) await run(src.slice(0, n));
   for (let i = 0; i < 1500; i++) { const b = src.slice(); for (let k = 0; k < 1 + rnd(4); k++) b[rnd(b.length)] = rnd(256); await run(b); }
   assert.ok(ok > 100 && ng > 100, `${ok} ${ng}`); assert.throws(() => M.readPsd(new Uint8Array(100)), /PSD ファイルではありません/);
