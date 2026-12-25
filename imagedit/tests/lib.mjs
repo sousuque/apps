@@ -28,9 +28,17 @@ export async function start() {
   const B = await chrome.start();
   // 実物の大きな写真を開いたあとは、土台の止め方だけでは Chrome が残ることがあった。番号と置き場を控えておき、最後に自分の分だけを止める
   const pid = (await B.send('SystemInfo.getProcessInfo')).processInfo.find(x => x.type === 'browser').id, dir = /--user-data-dir="?([^"\s]+)/.exec((await B.send('SystemInfo.getInfo')).commandLine)?.[1];
+  // 終わった Chrome が片付くまで何分もかかり、置き場を消せないことがある。印を付けておき、次に動かしたときに、もう動いていない自分の分だけを消す
+  const alive = id => { try { process.kill(id, 0); return true; } catch (e) { return e.code === 'EPERM'; } }, mark = d => path.join(d, 'imagedit-test.pid');
+  // 消しきれなかったときは、印も消えているので付け直す
+  const remove = (d, id) => { try { fs.rmSync(d, { recursive: true, force: true }); } catch { try { fs.writeFileSync(mark(d), String(id)); } catch { } } };
+  if (dir?.includes('moviedit-test')) {
+    fs.writeFileSync(mark(dir), String(process.pid));
+    for (const n of fs.readdirSync(path.dirname(dir))) { const d = path.join(path.dirname(dir), n); if (!n.startsWith('chrome-') || !fs.existsSync(mark(d))) continue; const id = +fs.readFileSync(mark(d), 'utf8'); if (!alive(id)) remove(d, id); }
+  }
   const clear = async () => {
     try { process.platform === 'win32' ? execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }) : process.kill(pid, 'SIGKILL'); } catch { }
-    if (dir?.includes('moviedit-test')) for (let i = 0; i < 20 && fs.existsSync(dir); i++) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { await wait(300); } }
+    if (dir?.includes('moviedit-test')) for (let i = 0; i < 20 && fs.existsSync(dir); i++) { if (i) await wait(300); remove(dir, process.pid); }
   };
   const srv = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
