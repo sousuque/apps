@@ -262,7 +262,7 @@ function makeTuplet(S,id,n){
 }
 /* 連符をやめて、最初の音を元の長さに戻す。入れ子なら、いちばん内側だけをやめる */
 function breakTuplet(S,id){const o=buildIndex(S).map.get(id);if(!o||!o.e.tu)return null;const L=voiceOf(S,o.mi,o.pi,o.si,o.vi),tu=o.e.tu,has=e=>tuChain(e.tu).some(u=>u.i===tu.i),a=L.findIndex(has),k=L.filter(has).length,f=clone(L[a]);
-  if(tu.up)f.tu=clone(tu.up);else delete f.tu;delete f.dots;delete f.tp;const s=splitLen(tuLen(tu))[0];f.d=s.d;if(s.dots)f.dots=s.dots;L.splice(a,k,f);tidy(S,o.mi);prune(S);return f.id}
+  if(tu.up)f.tu=clone(tu.up);else delete f.tu;delete f.dots;delete f.tp;/* 6 個を 5 個ぶん、のような連符は、1 つの音符では書けない長さになるので、タイでつなぐ */const sh=splitLen(tuLen(tu)),put=sh.map((s,i)=>{const e=i?{id:nid(S),...(f.n?{n:clone(f.n),...(f.xs?{xs:1}:{})}:{r:1}),...(f.tu?{tu:clone(f.tu)}:{})}:f;e.d=s.d;if(s.dots)e.dots=s.dots;return e});if(f.n)put.forEach((e,i)=>{if(i<put.length-1)e.n.forEach(n=>n.t=1)});L.splice(a,k,...put);tidy(S,o.mi);prune(S);return f.id}
 /* 長さを変える。中身と id は保つ */
 function setDuration(S,id,d,dots){const o=buildIndex(S).map.get(id);if(!o)return null;const e=clone(o.e);delete e.mr;e.d=d;e.dots=dots;const r=putEvent(S,o,e);prune(S);return r}
 
@@ -354,7 +354,7 @@ function copySel(S,ids){
 /* 戻り値：{ids, lost（置けなかった数）, end} */
 function pasteAt(S,clip,pi,si,abs){
   const staves=flatStaves(S),f0=staves.findIndex(f=>f.pi===pi&&f.si===si),ids=[],map=new Map();let lost=0;abs=snapT(abs);
-  for(const it of clip.items){const f=staves[f0+it.ds];if(!f){lost++;continue}let at=attrs(S);const T=abs+it.t;
+  /* 1 段の楽器に貼るときは、もう一方の段に書く印を外す */const noXs=({xs,...e})=>e;for(let it of clip.items){const f=staves[f0+it.ds];if(!f){lost++;continue}if(f.part.staves!==2)it=it.evs?{...it,evs:it.evs.map(noXs)}:{...it,e:noXs(it.e)};let at=attrs(S);const T=abs+it.t;
     while(T>=total(at)-1e-6){addMeasure(S);at=attrs(S)}
     if(it.evs){const id=putTuplet(S,f.pi,f.si,it.vi,T,it.evs,false,map);if(id)ids.push(id);else lost++;continue}
     if(bare(it.e)){clearRange(S,f.pi,f.si,it.vi,T,it.dur);continue}
