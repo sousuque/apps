@@ -31,7 +31,7 @@ try {
   await p.ev(async b => { const f = mk(b, "old.cr3", 5), d = defaults("rgb"); await idbPut("edits", fileKey(f), { name: "old.cr3", t: 1, hi: 1, hist: [{ label: "読み込み", p: d }, { label: "露光量", p: { ...d, exposure: 1 } }] }); await openFile(f); }, a); eq("前の版で補正した写真は、JPEG のまま開く", await p.ev(() => [S.kind, S.cr3, P.exposure, P.sharp.amount]), ["rgb", "jpeg", 1, 0]);
   eq("前の版で開いただけの写真は、RAW から", await p.ev(async b => { const f = mk(b, "seen.cr3", 6), d = defaults("rgb"); await idbPut("edits", fileKey(f), { name: "seen.cr3", t: 1, hi: 0, hist: [{ label: "読み込み", p: d }] }); await openFile(f); return [S.cr3, P.sharp.amount]; }, a), ["raw", 40]);
   // 現像できないもの
-  await p.ev(b => openFile(mk(b, "c.cr3")), make({ levels: 3, codec: 0x200 })); eq("対応していない記録方式の C-RAW は、理由を出して JPEG", await p.ev(() => [S.kind, S.cr3, $("#cr3Now").textContent, $("#cr3Btn").hidden]), ["rgb", "jpeg", "新しい記録方式の C-RAW のため、カメラの JPEG", true]);
+  await p.ev(b => openFile(mk(b, "c.cr3")), make({ levels: 3, codec: 0x300 })); eq("対応していない記録方式の C-RAW は、理由を出して JPEG", await p.ev(() => [S.kind, S.cr3, $("#cr3Now").textContent, $("#cr3Btn").hidden]), ["rgb", "jpeg", "知らない記録方式の C-RAW のため、カメラの JPEG", true]);
   // 縦の写真
   await p.ev(b => openFile(mk(b, "v.cr3")), make({ orientation: 6 })); eq("縦の写真は、RAW でも縦", await p.ev(() => { const o = outInfo(P.geo); return [S.cr3, o.w, o.h]; }), ["raw", 208, 320]);
   // CR3 でない写真

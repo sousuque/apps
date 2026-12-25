@@ -296,9 +296,9 @@ body.editing{overflow:auto}
 <li><span>WebP</span><small>.webp</small></li>
 <li><span>PENTAX の RAW</span><small>.pef — K-5 / K-1 Mark II</small></li>
 <li><span>Canon の RAW</span><small>.cr2 — EOS 6D</small></li>
-<li><span>Canon の CR3</span><small>.cr3 — EOS M50、EOS R ほか</small></li>
+<li><span>Canon の CR3</span><small>.cr3 — EOS M50、R、R50 ほか</small></li>
 </ul>
-<p class="note">CR3 は RAW から現像し、カメラが中に入れた JPEG にも切り替えられます。C-RAW（小さく圧縮した RAW）も現像します。新しい記録方式の C-RAW と、色の変換表にない機種の CR3 は、JPEG を開きます。表にない機種の RAW は、色の変換表がないため色が正しく出ないことがあります。</p>
+<p class="note">CR3 は RAW から現像し、カメラが中に入れた JPEG にも切り替えられます。C-RAW（小さく圧縮した RAW）も現像します。色の変換表にない機種の CR3 は、JPEG を開きます。表にない機種の RAW は、色の変換表がないため色が正しく出ないことがあります。</p>
 </div></section>
 <section class="sec"><h2>Keys</h2><div>
 <ul class="rows keys">
@@ -506,7 +506,7 @@ for (const [names, ...m] of [
   ["M6 Mark II|90D", 11498,-3759,-1516,-5073,12954,2349,-892,1867,6118], ["250D|200D II|Kiss X10|Rebel SL3|850D|Kiss X10i|Rebel T8i", 9079,-1923,-1236,-4677,12454,2492,-922,2319,5565],
   ["R", 8293,-1789,-1094,-5025,12925,2327,-1199,2769,6108], ["RP", 8608,-2097,-1178,-5425,13265,2383,-1149,2238,5680], ["Ra", 22880,-11531,-2223,-2034,10469,1809,316,1401,5769],
   ["R1", 9020,-2275,-1209,-4916,12856,2284,-923,1953,5928], ["R3", 9423,-2839,-1195,-4532,12377,2415,-483,1374,5276], ["R5|R5 C", 9766,-2953,-1254,-4276,12116,2433,-437,1336,5131], ["R5 Mark II", 9396,-2598,-1207,-4408,12296,2369,-505,1575,6077],
-  ["R6", 8293,-1611,-1132,-4759,12711,2275,-1013,2415,5509], ["R6 Mark II|R8", 9539,-2795,-1224,-4175,11998,2458,-465,1755,6048], ["R7", 10424,-3138,-1300,-4221,11938,2584,-547,1658,6183],
+  ["R6", 8293,-1611,-1132,-4759,12711,2275,-1013,2415,5509], ["R6 Mark III", 8309,-1786,-1095,-4851,12736,2353,-956,1911,5534], ["R6 Mark II|R8", 9539,-2795,-1224,-4175,11998,2458,-465,1755,6048], ["R7", 10424,-3138,-1300,-4221,11938,2584,-547,1658,6183],
   ["R10|R50", 9269,-2012,-1107,-3990,11762,2527,-569,2093,4913], ["R100", 8230,-1515,-1032,-4179,12005,2454,-649,2076,4711], ["1D X Mark III", 8971,-2022,-1242,-5405,13249,2380,-1280,2483,6072]
 ]) for (const n of names.split("|")) CAMS["Canon EOS " + n] = { m };
 CAMS["Canon EOS-1D X Mark III"] = CAMS["Canon EOS 1D X Mark III"];
@@ -953,31 +953,65 @@ function crxWave(a,S,w,h,l,r){
     if(y)for(let i=row(y-1),e=i+w,u=row(y-2),d=row(y);y-1<h&&i<e;i++,u++,d++)a[i]+=a[u]+a[d]>>1;
   }
 }
+/* 新しい記録方式（版 0x200）の量子化の表。横 8 × 縦 2 画素ごとに番号が 1 つあり、左・上・左上からの予測との差が、ゴロム・ライス符号で書いてある。
+   長さが合わなければ null */
+function crxTable(u8,p,end,w,h){
+  const q=new Int32Array(w*h);let buf=0,n=0,k=0,up=new Int32Array(w+2),cur=new Int32Array(w+2);
+  const bit=()=>{if(!n){buf=p<end?u8[p]:0;p++;n=8}n--;return buf>>n&1},bits=c=>{let v=0;while(c--)v=v<<1|bit();return v};
+  for(let y=0;y<h;y++){
+    const t=up;up=cur;cur=t;cur[0]=y?up[1]:0;
+    for(let x=1;x<=w;x++){
+      const a=cur[x-1],b=up[x],g=a+b-up[x-1],pred=!y?a:a<b?(g<=a?a:g>=b?b:g):(g<=b?b:g>=a?a:g);
+      let v=0;while(!bit())if(++v>64||p>end+8)return null;
+      if(v>=23)v=bits(8);else if(k)v=v<<k|bits(k);
+      cur[x]=pred+(v>>>1^-(v&1));q[y*w+x-1]=cur[x]+4;
+      if(y&&x<w)v=v+2*Math.abs(up[x+1]-b)>>>1;
+      const z=v>>>k;k=Math.min(7,k-(v<(1<<k>>1)?1:0)+(z>2?1:0)+(z>5?1:0));
+    }
+    cur[w+1]=cur[w]+1;
+  }
+  return p===end?q:null;
+}
+// 表から、段 k（0 がいちばん細かい）の量子化の幅を作る。粗い段は、縦に 2 つ・4 つの番号の平均を使う
+function crxSteps(q,w,h,k){
+  const n=1<<k,H=Math.ceil(h/n),s=new Int32Array(w*H);
+  for(let y=0;y<H;y++)for(let x=0;x<w;x++){let v=0;for(let i=0;i<n;i++)v+=q[Math.min(h-1,y*n+i)*w+x];s[y*w+x]=crxStep(Math.max(0,Math.trunc(v/n)))}
+  return s;
+}
 function decodeCraw(u8, t) {
   const dv = new DataView(u8.buffer), c = t.cmp, W = dv.getUint32(c + 8), H = dv.getUint32(c + 12), TW = dv.getUint32(c + 16), bps = u8[c + 24], lay = u8[c + 25] & 15, lev = u8[c + 26] & 15;
-  if (dv.getUint16(c + 4) !== 0x100) throw new Error("新しい記録方式の C-RAW");
+  const ver = dv.getUint16(c + 4), v2 = ver === 0x200; if (!v2 && ver !== 0x100) throw new Error("知らない記録方式の C-RAW");
+  if (v2 && TW < W) throw new Error("タイルの分かれた、新しい記録方式の C-RAW");   // 実物で確かめていない
   if (u8[c + 26] >> 4 || lev > 3 || u8[c + 25] >> 4 !== 4 || bps < 10 || bps > 14 || W & 1 || H & 1 || TW & 1 || TW < 64 || H < 64 || W * H > 2e8 || dv.getUint32(c + 20) < H) throw new Error("この形の C-RAW");
   const raw = new Uint16Array(W * H), head = t.off + dv.getUint32(c + 28), end = t.off + t.size, nt = Math.ceil(W / TW), h = H >> 1, mid = 1 << (bps - 1), max = mid * 2 - 1;
   const bad = m => { throw new Error((m || "展開できない") + " C-RAW"); };
   let p = t.off, data = head;
-  // 見出しを 1 つ読む。tag は下の桁（1 タイル・2 面・3 帯）
-  const next = tag => { if (p + 12 > head || head > end || dv.getUint16(p) !== 0xff00 + tag || dv.getUint16(p + 2) !== 8) bad("見出しの違う"); p += 12; return [dv.getUint32(p - 8), dv.getUint32(p - 4)]; };
+  // 見出しを 1 つ読む。tag は下の桁（1 タイル・2 面・3 帯）。返すのは、中身の場所
+  const next = tag => { const o = p + 4, n = v2 && tag !== 2 ? 16 : 8; p = o + n; if (p > head || head > end || dv.getUint16(o - 4) !== (v2 ? 0xff10 : 0xff00) + tag || dv.getUint16(o - 2) !== n) bad("見出しの違う"); return o; };
   let bufs = null, was = 0;
   for (let i = 0; i < nt; i++) {
     const w = Math.min(TW, W - i * TW) >> 1, l = i > 0, r = i < nt - 1, from = data; if (w < 32) bad("この形の");
     // 段ごとの大きさ。右に続きのタイルがあると、その分だけ多く入っている（粗い側は、次の段で奇数になるようにそろえてある）
     const L = []; for (let k = 0, a = w, b = h; k < lev; k++) { const R = r ? a | 1 : a - 1, lw = (R >> 1) + 1 | (r && k < lev - 1 ? 1 : 0); L.push({ w: a, h: b, S: a + 4, lw, hw: (R + 1 >> 1) + l, lh: b + 1 >> 1, hh: b >> 1 }); a = lw; b = b + 1 >> 1; }
     if (w !== was) { bufs = L.map(q => new Int32Array(q.S * (q.h + 2))); was = w; }   // はじめのタイルがいちばん広い
-    const D = L[lev - 1], low = new Uint16Array(D.lw * D.lh * 2), [size] = next(1);
+    const D = L[lev - 1], low = new Uint16Array(D.lw * D.lh * 2), hd = next(1), size = dv.getUint32(hd); let steps = null;
+    if (v2) {
+      const n = dv.getUint32(hd + 8), qw = Math.ceil(w / 8), qh = Math.ceil(h / 2); if (dv.getUint16(hd + 6) !== 0x4000 || data + n > end) bad("見出しの違う");
+      const q = crxTable(u8, data, data + n, qw, qh); if (!q) bad(); steps = L.map((_, k) => crxSteps(q, qw, qh, k)); steps.w = qw; data += n + dv.getUint16(hd + 12);
+    }
     for (let plane = 0; plane < 4; plane++) {
-      const [, f] = next(2); if (f >>> 28 !== plane || !(f & 0x8000000) || f >>> 25 & 3) bad("見出しの違う");
+      const f = dv.getUint32(next(2) + 4); if (f >>> 28 !== plane || !(f & 0x8000000) || f >>> 25 & 3) bad("見出しの違う");
       for (let b = 0; b <= lev * 3; b++) {
-        const [n, g] = next(3), k = b ? lev - 1 - Math.floor((b - 1) / 3) : lev - 1, q = L[k], a = bufs[k], kind = b ? (b - 1) % 3 : 3, mul = crxStep(g >>> 19 & 255);   // kind は 0 横・1 縦・2 ななめ・3 粗い絵
-        if (g >>> 28 !== b || g & 0x8000000 || data + n > end) bad("見出しの違う");
-        const bw = kind & 1 ? q.lw : q.hw, bh = kind === 0 || kind === 3 ? q.lh : q.hh, o = (kind === 0 || kind === 3 ? 1 : 2) * q.S + (kind & 1 ? 1 : l ? 0 : 2), used = n - (g & 0x7ffff);
+        const bh0 = next(3), n = dv.getUint32(bh0), g = dv.getUint32(bh0 + 4), k = b ? lev - 1 - Math.floor((b - 1) / 3) : lev - 1, q = L[k], a = bufs[k], kind = b ? (b - 1) % 3 : 3, mul = v2 ? 1 : crxStep(g >>> 19 & 255);   // kind は 0 横・1 縦・2 ななめ・3 粗い絵
+        if (g >>> 28 !== b || g & (v2 ? 0xfff0000 : 0x8000000) || data + n > end) bad("見出しの違う");
+        const bw = kind & 1 ? q.lw : q.hw, bh = kind === 0 || kind === 3 ? q.lh : q.hh, o = (kind === 0 || kind === 3 ? 1 : 2) * q.S + (kind & 1 ? 1 : l ? 0 : 2), used = n - (v2 ? dv.getUint16(bh0 + 12) : g & 0x7ffff);
         const z = kind === 3 ? crxPlane(u8, data, data + used, bw, bh, low, 0, bw * 2, 32768) : crxBand(u8, data, data + used, bw, bh, a, o, q.S * 2, mul);
         if (z !== data + used) bad();   // 記録の長さとちょうど合わなければ、正しく読めていない
         if (kind === 3) for (let y = 0, s = 0; y < bh; y++) for (let x = 0, d = o + y * 2 * q.S; x < bw; x++, d += 2, s += 2) a[d] = (low[s] - 32768) * mul;
+        if (v2) {   // 幅は、表の値 × 倍率 ÷ 8 ＋ 土台
+          const m = g & 0xffff, base = dv.getInt32(bh0 + 8), s = steps[k], sh = 2 - k;
+          if (m || base !== 1) for (let y = 0; y < bh; y++) for (let x = 0, d = o + y * 2 * q.S, j = Math.min(y, s.length / steps.w - 1) * steps.w; x < bw; x++, d += 2) if (a[d]) a[d] *= Math.max(1, Math.min(0x168000, base + (s[j + (x >> sh)] * m >> 3)));
+        }
         data += n;
         if (kind === 2) {
           crxWave(a, q.S, q.w, q.h, l, r);
@@ -1011,6 +1045,16 @@ function crxWb(buf, t) {
   }
   return null;
 }
+/* 新しい記録方式の機種の黒レベル。遮光部の左のほうに別の値が入っていたり（R5 Mark II は左の 128 列）、右の端に写真の光がもれていたり（R50）するので、
+   右半分から端を除いた所の、真ん中の値と、そこから大きく外れていない値の平均を使う */
+function crxBlack(raw, W, cropX, cropY, x0, x1, y1) {
+  if (x1 - x0 < 16) return null;
+  return [0,1,2,3].map(c => {
+    const h = new Uint32Array(65536); let n = 0; for (let y = cropY + (c >> 1); y <= y1; y += 2) for (let x = x0 + ((x0 ^ cropX ^ c) & 1); x < x1; x += 2) { h[raw[y * W + x]]++; n++; }
+    const at = q => { let v = 0, k = h[0]; while (k <= n * q) k += h[++v]; return v; }, m = at(.5), d = 4 * (at(.75) - at(.25) + 1); let s = 0, k = 0;
+    for (let v = Math.max(0, m - d); v <= m + d; v++) { s += v * h[v]; k += h[v]; } return s / k;
+  });
+}
 function developCr3(buf, r) {
   const cam = camOf(r.info.model), t = r.raw, u8 = new Uint8Array(buf);
   if (!t) throw new Error("RAW の入っていない CR3");
@@ -1023,7 +1067,8 @@ function developCr3(buf, r) {
     const dv = new DataView(buf), v = i => dv.getUint16(t.iad + 4 + i * 2), a = [v(8), v(9), v(10), v(11)];
     if (a[0] < a[2] && a[1] < a[3] && a[2] < W && a[3] < H) [cropX, cropY, x1, y1] = a;
     const bx = v(12) + 8, bw = Math.min(v(14), cropX) - 8;
-    if (bw - bx >= 16) {
+    if (dv.getUint16(t.cmp + 4) === 0x200) black = crxBlack(raw, W, cropX, cropY, v(12) + v(14) >> 1, Math.min(v(14), cropX) - 16, y1);
+    else if (bw - bx >= 16) {
       const s = [0,0,0,0], n = [0,0,0,0];
       for (let y = cropY; y <= y1; y++) for (let x = bx; x < bw; x++) { const c = ((y - cropY) & 1) * 2 + ((x - cropX) & 1); s[c] += raw[y * W + x]; n[c]++; }
       black = s.map((q, i) => q / n[i]);
@@ -1084,7 +1129,7 @@ function readCr3(buf) {
   };
   walk(0, u8.length, 0);
   const best = jpegs.sort((x, y) => y.w * y.h - x.w * x.h)[0];
-  if (!best) throw new Error("この CR3 の中に、開ける画像がありませんでした。");
+  if (!best && !raw) throw new Error("この CR3 の中に、開ける画像がありませんでした。");
   let info = {}, orientation = 1;
   try {
     const open = b => { const T = new Tiff(b, 0, new Uint8Array(b)[0] === 0x49); return [T, T.ifd(T.u32(4))]; };
@@ -1101,11 +1146,13 @@ self.onmessage = function (e) {
       const r = decodeRaw(buf, name);
       self.postMessage({ id, ok: true, result: r }, [r.cfaData.buffer]);
     } else if (type === "cr3") {
-      // base が "raw" なら RAW から現像する。できなければ、理由（why）を付けて JPEG を返す
+      // base が "raw" なら RAW から現像する。できなければ、理由（why）を付けて JPEG を返す。
+      // 見本の画像が JPEG でない写真（HDR で撮ったもの。solo）は、いつも RAW から
       const r = readCr3(buf); let dev = null, why = "";
-      if (e.data.base === "raw") try { dev = developCr3(buf, r); } catch (er) { why = er.message; }
+      if (e.data.base === "raw" || !r.best) try { dev = developCr3(buf, r); } catch (er) { why = er.message; }
+      if (!dev && !r.best) throw new Error("RAW から現像できず、カメラの JPEG も入っていないため、開けませんでした（理由：" + why + "）。");
       const jpeg = dev ? null : buf.slice(r.best.o, r.best.o + r.best.n);
-      self.postMessage({ id, ok: true, result: { dev, why, jpeg, info: r.info, orientation: r.orientation } }, [dev ? dev.cfaData.buffer : jpeg]);
+      self.postMessage({ id, ok: true, result: { dev, why, jpeg, solo: !r.best, info: r.info, orientation: r.orientation } }, [dev ? dev.cfaData.buffer : jpeg]);
     } else if (type === "exif") {
       let info = null; try { info = parseJpegExif(buf); } catch (er) { info = null; }
       self.postMessage({ id, ok: true, result: info });
@@ -1893,7 +1940,7 @@ async function cr3Keep(root, base) {
 }
 // 開いている CR3 を、もう一方から開き直す。補正の値は引き継ぎ、シャープとノイズ軽減は、触っていなければ新しいほうのはじめの値にする
 async function cr3Switch(base) {
-  if (!S || !S.cr3 || S.cr3 === base) return;
+  if (!S || !S.cr3 || S.cr3 === base || S.solo) return;
   if (UI.mode !== "edit") setMode("edit");
   await saveNow();
   const s0 = S, { key, root, name, file } = S;
@@ -1918,8 +1965,8 @@ async function cr3Switch(base) {
 const whyOf = s => s + (/[\w)]$/.test(s) ? " " : "");   // 英数字のあとは、1 文字あける
 function drawCr3() {
   const c = S && S.cr3; $("#cr3Row").hidden = !c; if (!c) return;
-  $("#cr3Now").textContent = c === "raw" ? "RAW から現像" : S.why ? whyOf(S.why) + "のため、カメラの JPEG" : "カメラの JPEG";
-  $("#cr3Btn").hidden = !!S.why; $("#cr3Btn").textContent = c === "raw" ? "カメラの JPEG にする" : "RAW から現像する";
+  $("#cr3Now").textContent = c === "raw" ? "RAW から現像" + (S.solo ? "（カメラの JPEG は入っていません）" : "") : S.why ? whyOf(S.why) + "のため、カメラの JPEG" : "カメラの JPEG";
+  $("#cr3Btn").hidden = !!(S.why || S.solo); $("#cr3Btn").previousSibling.textContent = $("#cr3Btn").hidden ? "" : " · "; $("#cr3Btn").textContent = c === "raw" ? "カメラの JPEG にする" : "RAW から現像する";
 }
 $("#cr3Btn").addEventListener("click", () => cr3Switch(S.cr3 === "raw" ? "jpeg" : "raw"));
 
@@ -1935,7 +1982,7 @@ async function decodeFile(file, base) {
       const r = isTiff ? await work("raw", buf, file.name) : cr3.dev;
       const k = { 1: 0, 3: 2, 6: 1, 8: 3 }[r.orientation] || 0;
       src = { kind: "raw", W: r.width, H: r.height, data: r.cfaData, info: r.info, known: r.known, rot: k,
-        cfa: r.cfa, black: r.black, scale: r.black.map((b, i) => r.wb[r.cfa[i]] / (r.white - b)), mat: r.mat, cr3: cr3 ? "raw" : "" };
+        cfa: r.cfa, black: r.black, scale: r.black.map((b, i) => r.wb[r.cfa[i]] / (r.white - b)), mat: r.mat, cr3: cr3 ? "raw" : "", solo: !!(cr3 && cr3.solo) };
     } else {
       const exifP = cr3 ? cr3.info : work("exif", buf.slice(0), file.name).catch(() => null);
       const bmp = await createImageBitmap(cr3 ? new Blob([cr3.jpeg], { type: "image/jpeg" }) : file, { imageOrientation: cr3 ? "none" : "from-image", premultiplyAlpha: "none" }).catch(() => { throw new Error("写真として読めませんでした"); });

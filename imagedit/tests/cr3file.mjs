@@ -81,9 +81,23 @@ const grid = (x0, x1, y0, y1, f) => { const w = x1 - x0, a = new Int32Array(w * 
 // カメラが使っていた量子化の番号（EOS R の実物の値）。粗い絵、段 3、段 2、段 1 の順。4 が 1 倍
 export const CRAW_Q = [4, 4, 4, 4, 16, 16, 22, 26, 26, 32];
 export const stepOf = q => Math.floor([40, 45, 51, 57, 64, 72][q % 6] * 2 ** (Math.floor(q / 6) - 6));
-/* 1 つのタイルの 1 つの面 → 帯の並び [{ data, q }]。at(x, y) は面ぜんたい（幅 W・高さ H）の値、タイルは [x0, x0 + w)。
+// 新しい記録方式（版 0x200）の、量子化の番号の表を符号にする。at(x, y) は番号（ふつうは 26〜38）
+export function encodeTable(at, w, h) {
+  const out = []; let acc = 0, n = 0, k = 0; const bit = b => { acc = acc << 1 | b; if (++n === 8) { out.push(acc); acc = n = 0; } }, bits = (v, c) => { for (let i = c - 1; i >= 0; i--) bit(v >> i & 1); };
+  const val = (x, y) => (y < 0 ? 0 : x < 0 ? (y ? val(0, y - 1) : 0) : x < w ? at(x, y) - 4 : at(w - 1, y) - 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const a = val(x - 1, y), b = val(x, y - 1), c = x ? val(x - 1, y - 1) : y > 1 ? val(0, y - 2) : 0, p = y ? Math.max(Math.min(a, b), Math.min(Math.max(a, b), a + b - c)) : a, d = val(x, y) - p, v = d < 0 ? -2 * d - 1 : 2 * d, q = v >> k;
+    if (q >= 23) { for (let i = 0; i < 23; i++) bit(0); bit(1); bits(v, 8); } else { for (let i = 0; i < q; i++) bit(0); bit(1); bits(v & (1 << k) - 1, k); }
+    const t = y && x < w - 1 ? Math.floor((v + 2 * Math.abs(val(x + 1, y - 1) - b)) / 2) : v, r = t >> k; k = Math.min(7, k + (r > 2 ? 1 : 0) + (r > 5 ? 1 : 0) - (t < (1 << k) / 2 && k ? 1 : 0));
+  }
+  while (n) bit(0);
+  return Uint8Array.from(out);
+}
+// 帯ごとの [倍率, 土台]。実物（R50・R6 Mark III・R5 Mark II）と同じ
+export const CRAW_V2 = [[0, 1], [0, 1], [0, 1], [0, 1], [4, 0], [4, 0], [8, 0], [8, 0], [8, 0], [16, 0]];
+/* 1 つのタイルの 1 つの面 → 帯の並び [{ data, q }]。table は、番号の表と帯ごとの倍率 { at(x, y), h, rate }（版 0x200）。at(x, y) は面ぜんたい（幅 W・高さ H）の値、タイルは [x0, x0 + w)。
    となりのタイルの分も使って分けるので、継ぎ目で値が合う */
-export function crawBands(at, W, H, x0, w, levels, qs) {
+export function crawBands(at, W, H, x0, w, levels, qs, table) {
   let g = grid(-x0, W - x0, 0, H, (x, y) => at(x + x0, y)), n = w; const right = x0 + w < W, left = x0 > 0, out = [];
   for (let k = 0; k < levels; k++) {
     // たて → よこ の順に分ける（戻すときは、よこ → たて）
@@ -98,7 +112,10 @@ export function crawBands(at, W, H, x0, w, levels, qs) {
     out.unshift(...bands); g = part(V[0], 0); n = nl;
     if (k === levels - 1) out.unshift([g, 0, nl, hl]);
   }
-  return out.map(([b, a, e, h], i) => { const q = qs[i], st = stepOf(q), f = (x, y) => { const v = b.at(x + a, y); return Math.sign(v) * Math.floor(Math.abs(v) / st + (st > 1 ? .5 : 0)); }; return { q, data: (i ? encodeBand : encodePlane)(f, e - a, h), size: [e - a, h] }; });
+  return out.map(([b, a, e, h], i) => {
+    const q = qs[i], k = i ? levels - Math.ceil(i / 3) : levels - 1, rows = 2 ** k;
+    const step = !table ? () => stepOf(q) : (x, y) => { let s = 0; for (let j = 0; j < rows; j++) s += table.at(Math.floor(x * rows / 4), Math.min(table.h - 1, y * rows + j)); const [m, base] = table.rate[i]; return Math.max(1, base + Math.floor(stepOf(Math.floor(s / rows)) * m / 8)); };
+    const f = (x, y) => { const v = b.at(x + a, y), st = step(x, y); return Math.sign(v) * Math.floor(Math.abs(v) / st + (st > 1 ? .5 : 0)); }; return { q, data: (i ? encodeBand : encodePlane)(f, e - a, h), size: [e - a, h] }; });
 }
 
 const te = new TextEncoder(), cat = a => { const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
@@ -120,15 +137,16 @@ function tiff(ents) {
 
 /* raw(x, y)：センサーの値（0〜16383、RGGB）。W × H は遮光部も入れた大きさ、crop は [左, 上, 右, 下]。
    jpeg：カメラの JPEG。levels を 0 でなくすると、C-RAW（ウェーブレットの段の数）。qs は帯ごとの量子化の番号
-   codec・enc：記録方式の番号だけを、対応していないものに変える */
-export function makeCr3({ W, H, tile = W, crop = [0, 0, W - 1, H - 1], raw, jpeg, model = "Canon EOS M50", wb = [2000, 1024, 1024, 1600, 5200], orientation = 1, levels = 0, qs = CRAW_Q, codec = 0x100, enc = 0, version = 16, wbAt = 71, layout = 0 }) {
-  const parts = [], heads = [], nt = Math.ceil(W / tile);
+   codec：記録方式の版。0x200 なら、qp(x, y)（横 8 × 縦 2 画素ごとの番号）と rate（帯ごとの [倍率, 土台]）で量子化する。enc：色を混ぜる方式の番号だけを変える */
+export function makeCr3({ W, H, tile = W, crop = [0, 0, W - 1, H - 1], raw, jpeg, model = "Canon EOS M50", wb = [2000, 1024, 1024, 1600, 5200], orientation = 1, levels = 0, qs = CRAW_Q, codec = 0x100, qp = () => 30, rate = CRAW_V2, enc = 0, version = 16, wbAt = 71, layout = 0 }) {
+  const parts = [], heads = [], nt = Math.ceil(W / tile), v2 = codec === 0x200, th = Math.ceil(H / 4);
   for (let t = 0; t < nt; t++) {
-    const w = Math.min(tile, W - t * tile) >> 1, x0 = t * tile / 2, planes = [];
-    for (let p = 0; p < 4; p++) { const q = p ^ layout, at = (x, y) => raw(x * 2 + (q & 1), y * 2 + (q >> 1)) - 8192; planes.push(levels ? crawBands(at, W >> 1, H >> 1, x0, w, levels, qs) : [{ q: 4, data: encodePlane((x, y) => at(x + x0, y), w, H >> 1) }]); }
+    const w = Math.min(tile, W - t * tile) >> 1, x0 = t * tile / 2, planes = [], tw = Math.ceil(w / 8), table = v2 && levels ? { at: qp, h: th, rate } : null, map = table ? encodeTable(qp, tw, th) : new Uint8Array(0), gap = (8 - map.length % 8) % 8;
+    for (let p = 0; p < 4; p++) { const q = p ^ layout, at = (x, y) => raw(x * 2 + (q & 1), y * 2 + (q >> 1)) - 8192; planes.push(levels ? crawBands(at, W >> 1, H >> 1, x0, w, levels, qs, table) : [{ q: 4, data: encodePlane((x, y) => at(x + x0, y), w, H >> 1) }]); }
     for (const p of planes) { for (const b of p) { b.pad = (8 - b.data.length % 8) % 8; b.n = b.data.length + b.pad; } p.n = p.reduce((s, b) => s + b.n, 0); }
-    heads.push(hex("ff010008"), be(4, planes.reduce((s, p) => s + p.n, 0)), be(4, t * 65536));
-    planes.forEach((bands, p) => { heads.push(hex("ff020008"), be(4, bands.n), be(4, p * 2 ** 28 + 0x8000000)); bands.forEach((b, i) => { heads.push(hex("ff030008"), be(4, b.n), be(4, i * 2 ** 28 + b.q * 2 ** 19 + b.pad)); parts.push(b.data, new Uint8Array(b.pad)); }); });
+    const all = planes.reduce((s, p) => s + p.n, 0);
+    if (table) { heads.push(hex("ff110010"), be(4, all + map.length + gap), be(2, t), be(2, 0x4000), be(4, map.length), be(2, gap), be(2, 0)); parts.push(map, new Uint8Array(gap)); } else heads.push(hex("ff010008"), be(4, all), be(4, t * 65536));
+    planes.forEach((bands, p) => { heads.push(hex(table ? "ff120008" : "ff020008"), be(4, bands.n), be(4, p * 2 ** 28 + 0x8000000)); bands.forEach((b, i) => { if (table) heads.push(hex("ff130010"), be(4, b.n), be(2, i * 4096), be(2, rate[i][0]), be(4, rate[i][1]), be(2, b.pad), be(2, 0)); else heads.push(hex("ff030008"), be(4, b.n), be(4, i * 2 ** 28 + b.q * 2 ** 19 + b.pad)); parts.push(b.data, new Uint8Array(b.pad)); }); });
   }
   const headLen = heads.reduce((s, x) => s + x.length, 0) + 4, rawData = cat([...heads, new Uint8Array(4), ...parts]);
   const color = Array(400).fill(0); color[0] = version; wb.forEach((v, i) => { color[wbAt + i] = v; });

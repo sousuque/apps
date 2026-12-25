@@ -39,7 +39,7 @@ for (const [name, o] of Object.entries({ "タイル 1 枚": {}, "タイル 2 枚
 
 test("現像できないものは、理由を出す", () => {
   const W = 64, H = 32, raw = () => 3000, go = o => { const b = buf(makeCr3({ W, H, raw, jpeg, ...o })); return () => developCr3(b, readCr3(b)); };
-  assert.throws(go({ levels: 3, codec: 0x200 }), /新しい記録方式の C-RAW/); assert.throws(go({ levels: 3, enc: 3 }), /この形の C-RAW/); assert.throws(go({ enc: 3 }), /この形の RAW/); assert.throws(go({ model: "Canon EOS Z9" }), /色の変換表にない機種/); assert.throws(go({ wb: [0, 0, 0, 0, 0] }), /ホワイトバランス/);
+  assert.throws(go({ W: 256, tile: 128, H: 64, levels: 3, codec: 0x200 }), /タイルの分かれた、新しい記録方式の C-RAW/); assert.throws(go({ levels: 3, codec: 0x300 }), /知らない記録方式の C-RAW/); assert.throws(go({ levels: 3, enc: 3 }), /この形の C-RAW/); assert.throws(go({ enc: 3 }), /この形の RAW/); assert.throws(go({ model: "Canon EOS Z9" }), /色の変換表にない機種/); assert.throws(go({ wb: [0, 0, 0, 0, 0] }), /ホワイトバランス/);
   // 中身が壊れている
   const r = rnd(5), b = makeCr3({ W: 128, H: 64, raw: () => Math.floor(r() * 9000), jpeg }), at = readCr3(buf(b)).raw.off + 400; for (let i = 0; i < 300; i++) b[at + i] = 0;
   assert.throws(() => { const q = buf(b); developCr3(q, readCr3(q)); }, /展開できない/);

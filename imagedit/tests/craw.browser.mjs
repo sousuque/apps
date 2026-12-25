@@ -6,7 +6,7 @@ import { start, wait, report, PHOTOS } from './lib.mjs';
 import { makeCr3 } from './cr3file.mjs';
 import { makeCr2, makePef } from './rawfile.mjs';
 const R = report(), B = await start(), b64 = u => Buffer.from(u).toString('base64');
-const part = async (name, f) => { if (process.argv[2] && !name.includes(process.argv[2])) return; R.group = name; console.log('■', name); try { await f(); } catch (e) { R.is('最後まで動く', false, String(e.stack || e).slice(0, 900)); } };
+const part = async (name, f) => { if (process.argv[2] && !process.argv.slice(2).some(w => name.includes(w))) return; R.group = name; console.log('■', name); try { await f(); } catch (e) { R.is('最後まで動く', false, String(e.stack || e).slice(0, 900)); } };
 try {
   const p = await B.open();
   // 左が赤、右が青、上に明るい帯。カメラの JPEG は上の帯が緑で、どちらを開いたか分かる
@@ -15,6 +15,8 @@ try {
   const make = o => b64(makeCr3({ W: 528, H: 330, tile: 264, crop: [40, 12, 519, 323], raw, jpeg, model: 'Canon EOS R', levels: 3, ...o })), a = make({});
   const at = (x, y) => p.ev(async (x, y) => { const b = await shot(), d = pixels(b), i = (Math.round(y * b.height) * b.width + Math.round(x * b.width)) * 4; return [...d.slice(i, i + 3)]; }, x, y);
   const look = () => p.ev(async () => sum(pixels(await shot())));
+  // 送る画面を閉じ、消えるまで待つ（残っている間は、次を送れず、キーも届かない）
+  const shut = async () => { await p.ev(() => document.querySelector('dialog.alk')?.close()); await p.until(() => !document.querySelector('dialog.alk')); };
   const old = [];
 
   await part('前の版で JPEG から補正した C-RAW', async () => {
@@ -49,6 +51,16 @@ try {
     const out = await p.ev(async a => { __made.length = 0; Object.assign(EX, { fmt: 'jpeg', size: '0', cancel: false }); B.files = [1, 2].map(i => ({ file: b64(a, `b${i}.cr3`, 9 + i), name: `b${i}.cr3` })); B.mode = 'each'; B.out = 'each'; await runBatch(); return Promise.all(__made.map(async f => { const i = await createImageBitmap(f); return [f.name, i.width, i.height]; })); }, a); R.eq('まとめて書き出し', out, [['b1_edit.jpg', 480, 312], ['b2_edit.jpg', 480, 312]]);
   });
 
+  await part('新しい記録方式と、JPEG の入っていない CR3', async () => {
+    const v2 = make({ codec: 0x200, tile: 528, model: 'Canon EOS R50', qp: (x, y) => 26 + (x + y) % 8 }), none = make({ codec: 0x200, tile: 528, model: 'Canon EOS R5m2', jpeg: Buffer.alloc(400) });
+    R.eq('新しい記録方式も、RAW から開く', await p.ev(async a => { await openFile(b64(a, 'n.cr3')); return [S.name, S.cr3, S.W, S.H, $('#cr3Btn').hidden, $('#cr3Row').textContent.trim()]; }, v2), ['n.cr3', 'raw', 480, 312, false, 'RAW から現像 · カメラの JPEG にする']);
+    const l = await at(.25, .6), r = await at(.75, .6); R.is('左が赤、右が青', l[0] > l[2] + 40 && r[2] > r[0] + 40, [l, r]);
+    R.eq('JPEG がなくても RAW から開き、切り替えは出さない', await p.ev(async a => { await openFile(b64(a, 'h.cr3')); return [S.name, S.cr3, S.W, S.H, $('#cr3Btn').hidden, $('#cr3Now').textContent]; }, none), ['h.cr3', 'raw', 480, 312, true, 'RAW から現像（カメラの JPEG は入っていません）']);
+    await p.ev(async () => { P.exposure = .7; commit('露光量'); P.contrast = 10; commit('コントラスト'); await saveNow(); const m = await idbGet('kv', 'cr3'); delete m[S.root]; await idbPut('kv', 'cr3', m); }); const e = await look(); await p.go('/imagedit/'); await p.ev(async a => { await openFile(b64(a, 'h.cr3')); }, none); R.eq('補正して開き直しても、RAW のまま同じ絵', [await p.ev(() => [S.cr3, P.exposure, P.sharp.amount]), await look()], [['raw', .7, 40], e]);
+    const bad = Buffer.from(none, 'base64'); for (let i = 0; i < 400; i++) bad[bad.length - 9000 + i] = i * 37 & 255; const n = p.errors.length;
+    R.is('JPEG がなく、RAW も壊れていれば、理由を出して、前の写真を残す', await p.ev(async a => { await openFile(b64(a, 'x.cr3')); return S.name === 'h.cr3' && [...document.querySelectorAll('body *')].some(e => !e.children.length && /カメラの JPEG も入っていないため、開けませんでした（理由：展開できない C-RAW）/.test(e.textContent)); }, bad.toString('base64'))); p.errors.splice(n);
+  });
+
   await part('開けない C-RAW', async () => {
     const bad = Buffer.from(a, 'base64'); for (let i = 0; i < 400; i++) bad[bad.length - 9000 + i] = i * 37 & 255;
     R.eq('壊れた C-RAW は、理由を出して JPEG', await p.ev(async a => { await openFile(b64(a, 'bad.cr3')); return [S.name, S.kind, S.cr3, $('#cr3Now').textContent, $('#cr3Btn').hidden]; }, bad.toString('base64')), ['bad.cr3', 'rgb', 'jpeg', '展開できない C-RAW のため、カメラの JPEG', true]);
@@ -75,7 +87,7 @@ try {
       await p.until(() => /送りました/.test(document.querySelector('dialog.alk')?.textContent || '')); R.eq(`${to} へ、写真が送られる`, (await box()).filter(x => x[0] === to), [[to, 'media', 'image/jpeg', true, 'imagedit']]);
       const q = await B.open(`/${to}/`); await q.until(async () => (typeof mbReady === 'undefined' || await mbReady, await AppLink.inbox().then(() => true, () => false)));   // 受け渡しの用意ができるまで待つ
       await q.ev(make); let g; try { for (let i = 0; i < 120 && !(g = await q.ev(got))?.length; i++) await wait(250); } catch (e) { g = String(e); }
-      R.is(`${to} に入る`, Array.isArray(g) && g.some(n => /^a/.test(n)), g); for (let i = 0; i < 40 && (await box()).length; i++) await wait(250); R.eq('届いたものは片付く', (await box()).length, 0); R.eq(`${to} でエラーが出ない`, q.errors, []); await q.close(); await p.send('Page.bringToFront'); await p.ev(() => document.querySelector('dialog.alk')?.close());
+      R.is(`${to} に入る`, Array.isArray(g) && g.some(n => /^a/.test(n)), g); for (let i = 0; i < 40 && (await box()).length; i++) await wait(250); R.eq('届いたものは片付く', (await box()).length, 0); R.eq(`${to} でエラーが出ない`, q.errors, []); await q.close(); await p.send('Page.bringToFront'); await shut();
     }
     // 直して戻る依頼：元の写真（CR3）が、RAW から、前の補正の続きで開く
     await p.ev(async () => { P.exposure = .8; commit('露光量'); await saveNow(); await keepLinked(S.root || S.key); window.__doc = S.key; }); const doc = await p.ev(() => __doc); await p.go('/imagedit/');
@@ -90,9 +102,9 @@ try {
     await p.key('Ctrl+Z'); await p.key('Ctrl+Z'); await wait(200); await same('取り消すと、元の絵', 'first'); await p.key('Ctrl+Y'); await p.key('Ctrl+Y'); await wait(200); await p.ev(() => saveNow());
     await p.ev(() => openCopy(S.file, S.name, { hi: 1, hist: [{ label: '読み込み', p: clone(DEF) }, { label: 'コピーを作成', p: clone(P) }] })); R.eq('仮想コピーも RAW から', await p.ev(() => S.cr3), 'raw'); await same('仮想コピーも、同じ絵', 'edited');
     await p.go('/imagedit/'); await open(); R.eq('開き直しても、補正が残る', await p.ev(() => [S.cr3, P.exposure, P.shadows]), ['raw', 1, 40]); await same('開き直しても、同じ絵', 'edited');
-    R.eq('カメラの JPEG と同じ大きさ', await p.ev(async () => { await cr3Switch('jpeg'); return [S.cr3, S.W, S.H]; }), ['jpeg', ...size]); await p.ev(() => cr3Switch('raw')); await same('RAW に戻すと、同じ絵', 'edited');
+    if (!await p.ev(() => S.solo)) R.eq('カメラの JPEG と同じ大きさ', await p.ev(async () => { await cr3Switch('jpeg'); return [S.cr3, S.W, S.H]; }), ['jpeg', ...size]); await p.ev(() => cr3Switch('raw')); await same('RAW に戻すと、同じ絵', 'edited');
     await p.ev(() => { Link.send('moviedit'); }); await p.until(() => [...document.querySelectorAll('dialog.alk button')].some(b => b.textContent.trim() === '送る')); await p.ev(() => { [...document.querySelectorAll('dialog.alk button')].find(b => b.textContent.trim() === '送る').click(); }); await p.until(() => /送りました/.test(document.querySelector('dialog.alk')?.textContent || ''));
-    R.eq('moviedit へ送る絵ができる', await p.ev(() => new Promise(ok => { const q = indexedDB.open('apps-link'); q.onsuccess = () => { const s = q.result.transaction('items', 'readwrite').objectStore('items'), t = s.getAll(); t.onsuccess = async () => { const x = t.result.find(x => x.to === 'moviedit'); s.clear(); const b = await createImageBitmap(x.file); q.result.close(); ok([x.file.type, Math.max(b.width, b.height)]); }; }; })), ['image/jpeg', 3840]);
+    R.eq('moviedit へ送る絵ができる', await p.ev(() => new Promise(ok => { const q = indexedDB.open('apps-link'); q.onsuccess = () => { const s = q.result.transaction('items', 'readwrite').objectStore('items'), t = s.getAll(); t.onsuccess = async () => { const x = t.result.find(x => x.to === 'moviedit'); s.clear(); const b = await createImageBitmap(x.file); q.result.close(); ok([x.file.type, Math.max(b.width, b.height)]); }; }; })), ['image/jpeg', 3840]); await shut();
   });
 
   await part('今までの形式の絵が、前の版と同じ', async () => {

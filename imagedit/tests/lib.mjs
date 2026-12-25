@@ -17,7 +17,7 @@ export const bytes = f => { const b = fs.readFileSync(f); return b.buffer.slice(
 /* ---------- 展開（Worker の中身）だけを動かす ---------- */
 export function worker(base) {
   const html = base ? git('imagedit/index.html').toString('utf8') : fs.readFileSync(path.join(ROOT, 'imagedit/index.html'), 'utf8'), src = /<script[^>]*id="worker-src"[^>]*>([\s\S]*?)<\/script>/.exec(html)[1];
-  return new Function('self', src + `;return { ${['readCr3', 'developCr3', 'crxPlane', 'decodeCrx', 'camOf', 'decodeRaw', 'crxBand', 'crxWave', 'decodeCraw', 'crxStep'].map(k => `${k}: typeof ${k} === 'undefined' ? null : ${k}`)} };`)({ postMessage() { } });
+  return new Function('self', src + `;return { ${['readCr3', 'developCr3', 'crxPlane', 'decodeCrx', 'camOf', 'decodeRaw', 'crxBand', 'crxWave', 'decodeCraw', 'crxStep', 'crxTable'].map(k => `${k}: typeof ${k} === 'undefined' ? null : ${k}`)} };`)({ postMessage() { } });
 }
 
 /* ---------- 画面 ---------- */
