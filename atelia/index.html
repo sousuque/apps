@@ -2167,6 +2167,23 @@ const I18N=EN?{
 "レイヤーの見本を Shift + クリック":"Shift + click its thumbnail in Layers",
 "未保存":"Unsaved",
 "保存済み":"Saved",
+"均等（1-2-1）":"Even (1-2-1)",
+"頭をそろえる":"Align to start",
+"親文字を直したので、その文字のルビを外しました":"The base text changed, so its ruby was removed",
+"ルビ…":"Ruby…",
+"ルビ":"Ruby",
+"かんじ（空白で区切ると 1 文字ずつ）":"Reading (separate with spaces for one per character)",
+"ルビの大きさ":"Ruby size",
+"ルビの大きさを変更":"Change ruby size",
+"ルビの並べ方":"Ruby alignment",
+"ルビの並べ方を変更":"Change ruby alignment",
+"ルビ {} か所。直すには、文字を選びます。　":"Ruby in {} places. Select characters to edit it. ",
+"ルビをすべて消去":"Clear all ruby",
+"改行をまたいで、ルビは付けられません":"Ruby cannot span a line break",
+"ルビを付ける":"Add ruby",
+"ルビを外す":"Remove ruby",
+"ルビを付ける文字を選んでから、もう一度選んでください":"Select the characters for the ruby first, then try again",
+"空白で区切った数が文字の数と同じなら、1 文字ずつに付きます（例: 「とう きょう」）。空にすると外れます。":"If the number of parts separated by spaces matches the number of characters, each character gets its own ruby (e.g. \"とう きょう\"). Leave empty to remove it.",
 }:{};
 function tr(s){
   if(!EN||typeof s!=='string')return s;
@@ -2498,7 +2515,7 @@ function flipAround(n,axis,c){
 const RUN_KEYS=['font','weight','italic','underline','strike','track','k','up','kern','color','alpha'];
 const RUN_BASE={font:'font',weight:'weight',italic:'italic',underline:'underline',strike:'strike',track:'tracking'};/* 全体の値の名前 */
 const isJust=t=>t.align==='justify'||t.align==='justifyAll';
-const isRich=t=>!!(t.runs||t.before||t.after||isJust(t));
+const isRich=t=>!!(t.runs||t.ruby||t.before||t.after||isJust(t));
 const runSame=(a,b)=>RUN_KEYS.every(k=>a[k]===b[k]);
 /* 全体と同じ値を外し、同じ書式の隣どうしをつなぐ。書式がなくなれば runs ごと消す */
 function tidyRuns(t,runs=t.runs){
@@ -2519,10 +2536,10 @@ function editRuns(t,a,b,fn){
 }
 /* 文字を変えたとき、変わっていない前後の書式を保つ。足した文字は、すぐ前の文字の書式になる。caret は足した文字の後ろの位置 */
 function setText(t,str,caret){
-  const old=t.content;if(old===str)return;t.content=str;if(!t.runs)return;
+  const old=t.content;if(old===str)return;t.content=str;if(!t.runs&&!t.ruby)return;
   const lim=caret==null?Infinity:str.length-caret;let e=0;while(e<Math.min(old.length,str.length,lim)&&old[old.length-1-e]===str[str.length-1-e])e++;
   let s=0;while(s<Math.min(old.length,str.length)-e&&old[s]===str[s])s++;
-  spliceRuns(t,s,old.length-e,str.length-e-s);
+  spliceRuns(t,s,old.length-e,str.length-e-s);moveRuby(t,s,old.length-e,str.length-e-s);
 }
 /* runs の [a,b) を len 文字に置き換える（content は呼ぶ側で直す） */
 function spliceRuns(t,a,b,len){
@@ -2537,7 +2554,7 @@ function spliceRuns(t,a,b,len){
   tidyRuns(t,out);
 }
 /* 文字を差し替える。[a,b) を str に */
-function replaceText(t,a,b,str){t.content=t.content.slice(0,a)+str+t.content.slice(b);spliceRuns(t,a,b,str.length)}
+function replaceText(t,a,b,str){t.content=t.content.slice(0,a)+str+t.content.slice(b);spliceRuns(t,a,b,str.length);moveRuby(t,a,b,str.length)}
 /* 実際に使う書式。全体の値に、その文字だけの値を重ねたもの */
 const runStyle=(t,r)=>({font:r.font??t.font,size:t.size*(r.k||1),weight:r.weight??t.weight,italic:r.italic??t.italic,tracking:r.track??t.tracking,underline:r.underline??t.underline,strike:r.strike??t.strike,kern:r.kern||0,up:(r.up||0)*t.size,color:r.color||null,alpha:r.alpha??1});
 /* [{s,e,st}]：content 全体をおおう書式の区間 */
@@ -2560,10 +2577,11 @@ function downOf(st){
 }
 /* SVG の文字に、行の中央から文字の並ぶ線までの距離を残す（読み戻すときに使う） */
 const midAttr=d=>` data-atelia-mid="${nf_(d)}"`;
-const kernPx=st=>st.kern*st.size/1000;
+/* 文字の後ろに空ける幅。rk は、長いルビのために親文字を広げる分 */
+const kernPx=st=>st.kern*st.size/1000+(st.rk||0);
 /* 区間ごとに測って足した幅 */
 function spanWidth(t,S_,a,b){
-  let w=0;for(const q of S_){const s=Math.max(a,q.s),e=Math.min(b,q.e);if(e<=s)continue;const str=t.content.slice(s,e);w+=measureStr(str,q.st)+(q.st.kern?kernPx(q.st)*[...str].length:0)}
+  let w=0;for(const q of S_){const s=Math.max(a,q.s),e=Math.min(b,q.e);if(e<=s)continue;const str=t.content.slice(s,e);w+=measureStr(str,q.st)+(q.st.kern||q.st.rk?kernPx(q.st)*[...str].length:0)}
   return w;
 }
 const IS_CJK=/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]|[\uD840-\uD87F][\uDC00-\uDFFF]/;
@@ -2573,9 +2591,67 @@ function justifyGaps(chars){
   return out;
 }
 function charsOf(str,at=0){const out=[];for(const c of str){out.push({c,i:at});at+=c.length}return out}
-/* 横書き。rows = [{s,e,y,h,base,x,w,big,segs:[{s:文字,i,x,w,st}]}] */
+/* ---------- ルビ ----------
+   text.ruby = [{ a: 親文字の始まり, n: 文字数, s: ルビ }]（位置は UTF-16、前から順で重ならない）。rubyK は親文字に対する大きさ、rubyAt は並べ方。
+   文字を直したときは、親文字が変わった所のルビを外し、後ろのルビは一緒に動かす。別の字にルビが付くことはない */
+const RUBY_AT=[['jis','均等（1-2-1）'],['center','中央'],['start','頭をそろえる']];
+const rubyK=t=>t.rubyK||.5;
+let RUBY_CUT=0;/* 直した所にあったために外したルビの数 */
+function moveRuby(t,a,b,len){
+  if(!t.ruby)return;const d=len-(b-a),keep=[];
+  for(const r of t.ruby){const e=r.a+r.n;if(b<=r.a){r.a+=d;keep.push(r)}else if(a>=e)keep.push(r);else RUBY_CUT++}
+  if(keep.length)t.ruby=keep;else delete t.ruby;
+}
+/* [a,b) にルビを付ける。空なら外す。空白で区切った数が文字の数と同じなら、1 文字ずつに付ける（モノルビ） */
+function putRuby(t,a,b,str){
+  while(a<b&&/\s/.test(t.content[a]))a++;while(b>a&&/\s/.test(t.content[b-1]))b--;if(b<=a||/\n/.test(t.content.slice(a,b)))return false;
+  const list=(t.ruby||[]).filter(r=>r.a+r.n<=a||r.a>=b),parts=String(str).trim().split(/[\s\u3000]+/).filter(Boolean),chars=charsOf(t.content.slice(a,b),a);
+  if(parts.length>1&&parts.length===chars.length)chars.forEach((c,i)=>list.push({a:c.i,n:c.c.length,s:parts[i]}));
+  else if(parts.length)list.push({a,n:b-a,s:parts.join('')});
+  if(list.length)t.ruby=list.sort((x,y)=>x.a-y.a);else delete t.ruby;return true;
+}
+/* [a,b) に付いているルビ。1 文字ずつのものは、空白で区切って返す */
+const rubyText=(t,a,b)=>(t.ruby||[]).filter(r=>r.a<b&&r.a+r.n>a).map(r=>r.s).join(' ');
+/* ファイルから来たルビを、決まった形だけに直して入れる */
+function cleanRuby(t,q){
+  const R=Array.isArray(q.ruby)?q.ruby:[],out=[];let p=0;
+  for(const r of R){if(!r||typeof r.s!=='string'||!Number.isInteger(r.a)||!Number.isInteger(r.n)||r.a<p||r.n<1||r.a+r.n>t.content.length)continue;const s=r.s.replace(/\s+/g,'').slice(0,60);if(!s||/\n/.test(t.content.slice(r.a,r.a+r.n)))continue;out.push({a:r.a,n:r.n,s});p=r.a+r.n}
+  if(out.length)t.ruby=out;if(typeof q.rubyK==='number'&&isFinite(q.rubyK))t.rubyK=clamp(q.rubyK,.1,1);if(q.rubyAt==='center'||q.rubyAt==='start')t.rubyAt=q.rubyAt;
+}
+const rubyStyle=(t,st)=>({font:st.font,weight:st.weight,italic:st.italic,color:st.color,alpha:st.alpha,up:st.up,size:st.size*rubyK(t),tracking:0,kern:0,underline:false,strike:false});
+/* ルビの文字を、親文字の範囲 a〜b に並べる。[{ch, x: 左端, w}]。長いときは、真ん中を合わせてはみ出す */
+function placeRuby(t,st,str,a,b){
+  const chars=[...str],w=chars.map(c=>measureStr(c,st)),free=b-a-w.reduce((s,v)=>s+v,0),at=t.rubyAt||'jis',kana=chars.every(c=>IS_CJK.test(c));
+  const gap=free>0&&at==='jis'&&kana?free/chars.length:0;let x=at==='start'&&free>0?a:gap?a+gap/2:a+free/2;
+  return chars.map((ch,i)=>{const q={ch,x,w:w[i]};x+=w[i]+gap;return q});
+}
+/* ルビの所で区間を分け、ルビのほうが長ければ、親文字の間を広げる量 rk を付ける */
+function rubySpans(t){
+  const S_=textSpans(t);if(!t.ruby)return S_;const out=[];
+  for(const q of S_){let p=q.s;for(const r of t.ruby){const a=Math.max(p,r.a),b=Math.min(q.e,r.a+r.n);if(b<=a)continue;if(a>p)out.push({...q,s:p,e:a});out.push({s:a,e:b,st:{...q.st,ruby:r}});p=b}if(p<q.e||!out.length)out.push({...q,s:p})}
+  for(const r of t.ruby){
+    const L=out.filter(q=>q.st.ruby===r);if(!L.length)continue;let w=0,k=0;
+    for(const q of L){const s=t.content.slice(q.s,q.e),c=[...s].length;w+=measureStr(s,q.st)+kernPx(q.st)*c;k+=c}
+    const st=rubyStyle(t,L[0].st),add=[...r.s].reduce((s,c)=>s+measureStr(c,st),0)-w;if(add>0)for(const q of L)q.st.rk=add/k;
+  }
+  return out;
+}
+/* 行の途中で分かれた親文字には、ルビも同じ割合で分ける */
+function rubyPart(t,r,a,b){
+  if(a<=r.a&&b>=r.a+r.n)return r.s;const len=(x,y)=>[...t.content.slice(x,y)].length,R=[...r.s],all=len(r.a,r.a+r.n),f=x=>Math.round(R.length*len(r.a,x)/all);
+  return R.slice(f(Math.max(a,r.a)),f(Math.min(b,r.a+r.n))).join('');
+}
+/* 同じルビの付いた文字は、折り返しで離れないように 1 つのまとまりにする */
+function glueRuby(t,list,p,len,join){
+  if(!t.ruby)return list;const out=[];let from=p;
+  for(const k of list){const l=out[out.length-1];if(l&&t.ruby.some(r=>r.a<p&&r.a+r.n>p&&r.a+r.n>from))out[out.length-1]=join(l,k);else{from=p;out.push(k)}p+=len(k)}
+  return out;
+}
+/* ルビのために、箱の外へ出る量 */
+const rubyPad=t=>t.ruby?t.size*Math.max(1,...(t.runs||[]).map(r=>r.k||1))*(rubyK(t)+.12):0;
+/* 横書き。rows = [{s,e,y,h,base,x,w,big,segs:[{s:文字,i,x,w,st}],ruby:[{ch,x,y: 文字の並ぶ線,w,st}]}] */
 function layoutRich(n){
-  const t=n.text,S_=textSpans(t),C_=t.content,rows=[],maxW=Math.max(n.w,t.size*.6);
+  const t=n.text,S_=rubySpans(t),C_=t.content,rows=[],maxW=Math.max(n.w,t.size*.6);
   for(const q of S_)requestFont({...q.st,content:C_.slice(q.s,q.e)});
   let p=0;const paras=C_.split('\n');
   paras.forEach((str,k)=>{
@@ -2585,7 +2661,7 @@ function layoutRich(n){
   for(const r of rows){
     const L=S_.filter(q=>q.s<r.e&&q.e>r.s);if(!L.length)L.push(spanAt(S_,r.s));
     r.big=L.reduce((m,q)=>q.st.size>m.size?q.st:m,L[0].st);r.h=r.big.size*t.lineHeight;r.w=spanWidth(t,S_,r.s,r.e);
-    const end=spanAt(S_,Math.max(r.s,r.e-1)).st;r.tail=r.e>r.s?end.size*end.tracking/1000+kernPx(end):0;
+    const end=spanAt(S_,Math.max(r.s,r.e-1)).st;r.tail=r.e>r.s?end.size*(end.tracking+end.kern)/1000:0;
   }
   const w=Math.max(t.size*.3,...rows.map(r=>r.w)),box=t.autoW?w:n.w,ax={center:.5,right:1}[t.align]||0;let y=0;
   rows.forEach((r,i)=>{
@@ -2596,13 +2672,17 @@ function layoutRich(n){
     let x=ax*(box-r.w);r.x=x;r.segs=[];
     for(const q of S_){
       const a=Math.max(r.s,q.s),b=Math.min(r.e,q.e);if(b<=a)continue;let from=a;
-      const flush=(to,add,wide)=>{if(to<=from)return;const str=C_.slice(from,to),wd=measureStr(str,q.st);r.segs.push({s:str,i:from,x,w:wd,st:q.st,wide});x+=wd+add;from=to};
-      if(at.size||q.st.kern)for(const c of charsOf(C_.slice(a,b),a)){const wide=at.has(c.i);if(wide||q.st.kern)flush(c.i+c.c.length,q.st.kern?kernPx(q.st):0,wide)}
+      const own=q.st.kern||q.st.rk,flush=(to,add,wide)=>{if(to<=from)return;const str=C_.slice(from,to),wd=measureStr(str,q.st);r.segs.push({s:str,i:from,x:x+(q.st.rk||0)/2,w:wd,st:q.st,wide});x+=wd+add;from=to};
+      if(at.size||own)for(const c of charsOf(C_.slice(a,b),a)){const wide=at.has(c.i);if(wide||own)flush(c.i+c.c.length,own?kernPx(q.st):0,wide)}
       flush(b,0);
     }
     /* 細かく分けると、書体の詰めの分だけ幅が変わる。分けたあとの幅から、広げる量を決める */
     if(at.size){gap=(box-(x-r.tail))/at.size;if(gap>-t.size*.2){let d=0;for(const q of r.segs){q.x+=d;if(q.wide)d+=gap}x+=d}}
-    r.end=x;
+    r.end=x;r.ruby=[];
+    for(const R of t.ruby||[]){
+      const L=r.segs.filter(q=>q.st.ruby===R);if(!L.length)continue;const f=L[0],l=L[L.length-1],st=rubyStyle(t,f.st),mid=r.base-f.st.up-downOf(f.st);
+      for(const q of placeRuby(t,st,rubyPart(t,R,f.i,l.i+l.s.length),f.x-(f.st.rk||0)/2,l.x+l.w-l.st.size*l.st.tracking/1000+(l.st.rk||0)/2))r.ruby.push({...q,y:mid-(Math.max(...L.map(q=>q.st.size))+st.size)/2+downOf(st),st});
+    }
   });
   return{rich:true,rows,lines:rows.map(r=>C_.slice(r.s,r.e)),widths:rows.map(r=>r.w),lh:t.size*t.lineHeight,w,h:Math.max(t.size*t.lineHeight,y)};
 }
@@ -2611,7 +2691,7 @@ function wrapSpans(t,S_,p0,str,maxW){
   if(!str)return[[p0,p0]];
   const W=(a,b)=>spanWidth(t,S_,a,b),out=[];let s=p0,e=p0,p=p0;
   const trim=(a,b)=>{while(b>a&&/\s/.test(t.content[b-1]))b--;return b},cut=(a,b)=>{let from=a;for(const c of charsOf(t.content.slice(a,b),a)){const to=c.i+c.c.length;if(c.i>from&&W(from,to)>maxW){out.push([from,c.i]);from=c.i}}return from};
-  for(const tok of str.match(/[A-Za-z0-9\u00C0-\u024F'’\-.,!?;:%&@#$()\[\]"/]+\s*|\s+|[\s\S]/gu)||[]){
+  for(const tok of glueRuby(t,str.match(/[A-Za-z0-9\u00C0-\u024F'’\-.,!?;:%&@#$()\[\]"/]+\s*|\s+|[\s\S]/gu)||[],p0,k=>k.length,(a,b)=>a+b)){
     const a=p,b=p+tok.length;p=b;
     if(e===s){s=a;if(W(a,b)>maxW&&tok.length>1)s=cut(a,b);e=b;continue}
     if(W(s,trim(a,b)>a?trim(a,b):a)<=maxW||NO_START.includes(tok[0])){e=b;continue}
@@ -2628,7 +2708,9 @@ function eachFill(n,fn){
 }
 function drawRich(c,n){
   const t=n.text,L=layoutText(n);c.textBaseline='alphabetic';c.textAlign='left';
-  const run=(mode,pick)=>{for(const r of L.rows)for(const q of r.segs){const st=pick?pick(q):true;if(!st)continue;if(st!==true)c.fillStyle=st;c.font=fontStr(q.st);const sp=q.st.size*q.st.tracking/1000;if(HAS_LS)c.letterSpacing=sp+'px';drawTextLine(c,q.s,q.x,r.base-q.st.up,sp,mode)}};
+  const run=(mode,pick)=>{for(const r of L.rows)for(const q of r.segs){const st=pick?pick(q):true;if(!st)continue;if(st!==true)c.fillStyle=st;c.font=fontStr(q.st);const sp=q.st.size*q.st.tracking/1000;if(HAS_LS)c.letterSpacing=sp+'px';drawTextLine(c,q.s,q.x,r.base-q.st.up,sp,mode)}
+    if(!t.ruby)return;if(HAS_LS)c.letterSpacing='0px';if(mode==='stroke')c.lineWidth*=rubyK(t);
+    for(const r of L.rows)for(const q of r.ruby){const st=pick?pick(q):true;if(!st)continue;if(st!==true)c.fillStyle=st;c.font=fontStr(q.st);mode==='fill'?c.fillText(q.ch,q.x,q.y):c.strokeText(q.ch,q.x,q.y)}};
   for(const s of n.strokes){
     if(!s.visible)continue;
     c.save();c.lineJoin='round';c.miterLimit=2;c.lineWidth=(s.align==='center'?1:2)*s.width;c.strokeStyle=strokePaint(c,s,n.w,n.h);setDash(c,s);run('stroke');c.restore();
@@ -2741,7 +2823,7 @@ function bendSub(sub,f,step){
     P.forEach(classify);return{closed:s.closed,pts:P};
   }).filter(s=>s.pts.length>1);
 }
-const textPad=n=>{const t=n.text;let p=Math.max(...(t.runs||[{}]).map(r=>t.size*((r.k||1)*.3+Math.abs(r.up||0))));for(const s of n.strokes)if(s.visible)p=Math.max(p,s.width*(s.align==='center'?.5:1)+t.size*.15);return p};
+const textPad=n=>{const t=n.text;let p=Math.max(rubyPad(t),...(t.runs||[{}]).map(r=>t.size*((r.k||1)*.3+Math.abs(r.up||0))));for(const s of n.strokes)if(s.visible)p=Math.max(p,s.width*(s.align==='center'?.5:1)+t.size*.15);return p};
 
 /* ---------- 縦書き ---------- */
 /* 全角でも 90° 回す文字（括弧・長音・ダッシュなど） */
@@ -2751,6 +2833,31 @@ const V_SMALL='ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョ�
 const V_LATIN=/[\u0021-\u024F‘’“”]/;
 const tcyOf=t=>t.tcy==null?2:t.tcy;
 const isVText=n=>!!n&&n.type==='text'&&!n.sub&&!!n.text.vertical;
+const isVPath=n=>isPathText(n)&&!!n.text.vertical;
+/* 縦書きのマスに、向きと位置のずれを付ける。句読点は右上へ、小書きのかなは右上へ少し寄せる */
+function vPlace(g,u,size){
+  if(u.kind==='rot')g.a+=Math.PI/2;
+  else if(u.kind==='tcy')g.sx=Math.min(1,size/(u.w||1));
+  else if(V_PUNCT.includes(u.s)){g.dx=size*.55;g.dy=-size*.55}
+  else if(V_SMALL.includes(u.s)){g.dx=size*.1;g.dy=-size*.1}
+  return g;
+}
+
+/* ルビの文字を、縦に並べる。上端からの位置 [{g: 書体と向き, at: 中心}] */
+function vRuby(t,st,str,a,b){
+  const units=[...str].map(c=>({s:c,kind:V_ROT.includes(c)||V_LATIN.test(c)?'rot':'up'}));for(const u of units){u.w=measureStr(u.s,st);u.adv=V_LATIN.test(u.s)?u.w:st.size}
+  const free=b-a-units.reduce((s,u)=>s+u.adv,0),at=t.rubyAt||'jis',kana=units.every(u=>IS_CJK.test(u.s)),gap=free>0&&at==='jis'&&kana?free/units.length:0;let y=at==='start'&&free>0?a:gap?a+gap/2:a+free/2;
+  return units.map(u=>{const q={at:y+u.adv/2,g:vPlace({ch:u.s,a:0,w:u.w,dx:0,dy:0,sx:1,st,ruby:true},u,st.size)};y+=u.adv+gap;return q});
+}
+/* 縦書きのマスに書体の大きさを付け、長いルビの分を広げる */
+function vMeasure(t,S_,units){
+  for(const u of units){const st=u.st,sp=st.size*st.tracking/1000;u.sp=sp+st.kern*st.size/1000;u.w=measureStr(u.s,st)-sp*(HAS_LS?1:[...u.s].length);u.adv=u.kind==='rot'&&u.latin?u.w:st.size}
+  for(const r of t.ruby||[]){
+    const L=units.filter(u=>u.i>=r.a&&u.i<r.a+r.n);if(!L.length)continue;const st=rubyStyle(t,L[0].st);
+    const add=[...rubyPart(t,r,L[0].i,L[L.length-1].i+L[L.length-1].s.length)].reduce((s,c)=>s+(V_LATIN.test(c)?measureStr(c,st):st.size),0)-L.reduce((s,u)=>s+u.adv+u.sp,0);
+    for(const u of L){u.ruby=r;u.rk=Math.max(0,add/L.length);u.sp+=u.rk}
+  }
+}
 /* 1 段落を、折り返しのまとまりと、その中のマス（units）に分ける */
 function vTokens(str,tcy){
   const toks=[];
@@ -2800,27 +2907,21 @@ function layoutVertical(n){
     lines.push({x,y:y0,len:c.len});
     for(const u of c.units){
       if(!u.s.trim())continue;
-      const g={ch:u.s,x,y:y0+u.at+u.adv/2,a:u.kind==='rot'?Math.PI/2:0,w:u.w,dx:0,dy:0,sx:1};
-      if(u.kind==='tcy')g.sx=Math.min(1,size/(u.w||1));
-      else if(u.kind==='up'){
-        if(V_PUNCT.includes(u.s)){g.dx=size*.55;g.dy=-size*.55}
-        else if(V_SMALL.includes(u.s)){g.dx=size*.1;g.dy=-size*.1}
-      }
-      glyphs.push(g);
+      glyphs.push(vPlace({ch:u.s,x,y:y0+u.at+u.adv/2,a:0,w:u.w,dx:0,dy:0,sx:1},u,size));
     }
   });
   return{vertical:true,glyphs,cols:lines,lh,w:W,h:H};
 }
 /* 書式のある縦書き。列の幅は、その列でいちばん大きい文字に合わせる */
 function layoutRichV(n){
-  const t=n.text,S_=textSpans(t),tcy=tcyOf(t),spOf=st=>st.size*st.tracking/1000,width=(s,st)=>measureStr(s,st)-spOf(st)*(HAS_LS?1:[...s].length);
+  const t=n.text,S_=textSpans(t),tcy=tcyOf(t);
   for(const q of S_)requestFont({...q.st,content:t.content.slice(q.s,q.e)});
   const maxH=t.autoW?Infinity:Math.max(n.h,t.size*.6),cols=[];let p=0;
   t.content.split('\n').forEach((str,k)=>{
-    let cur=[],len=0,from=p;const push=(to,last)=>{cols.push({units:cur,len:cur.length?len-cur[cur.length-1].sp:0,para:k,first:!cols.length||cols[cols.length-1].para!==k,last:!!last,s:from,e:to});cur=[];len=0;from=to};
-    const make=u=>{const st=spanAt(S_,p).st;u.i=p;p+=u.s.length;u.st=st;u.sp=spOf(st)+kernPx(st);u.w=width(u.s,st);u.adv=u.kind==='rot'&&u.latin?u.w:st.size;return u};
-    for(const tok of vTokens(str,tcy)){
-      tok.forEach(make);const tl=tok.reduce((a,u)=>a+u.adv+u.sp,0)-tok[tok.length-1].sp;
+    let cur=[],len=0,from=p;const push=(to,last)=>{const z=cur[cur.length-1];cols.push({units:cur,len:z?len-z.sp+(z.rk||0):0,para:k,first:!cols.length||cols[cols.length-1].para!==k,last:!!last,s:from,e:to});cur=[];len=0;from=to};
+    for(const tok of glueRuby(t,vTokens(str,tcy),p,k=>k.reduce((s,u)=>s+u.s.length,0),(a,b)=>[...a,...b])){
+      for(const u of tok){u.st=spanAt(S_,p).st;u.i=p;p+=u.s.length}
+      vMeasure(t,S_,tok);const tl=tok.reduce((a,u)=>a+u.adv+u.sp,0)-tok[tok.length-1].sp;
       if(cur.length&&tok.length>1&&len+tl>maxH+.01&&tl<=maxH)push(tok[0].i);
       for(const u of tok){
         if(cur.length&&len+u.adv>maxH+.01&&!NO_START.includes(u.s[0]))push(u.i);
@@ -2839,13 +2940,14 @@ function layoutRichV(n){
     const g=isJust(t)&&(t.align==='justifyAll'||!c.last)?justifyGaps(c.units.map(u=>({c:u.s}))):[],gap=g.length&&H>c.len?(H-c.len)/g.length:0,wide=new Set(gap?g:[]);
     const line={x,y:y0,len:c.len+gap*g.length,s:c.s,e:c.e,w:c.w,units:[]};lines.push(line);
     c.units.forEach((u,k)=>{
-      const st=u.st,at=y0+u.at+add,q={i:u.i,s:u.s,y:at,len:u.adv,sp:u.sp+(wide.has(k)?gap:0),st};line.units.push(q);if(wide.has(k))add+=gap;
+      const st=u.st,at=y0+u.at+add+(u.rk||0)/2,q={i:u.i,s:u.s,y:at,len:u.adv,sp:u.sp+(wide.has(k)?gap:0),st,ruby:u.ruby,rk:u.rk};line.units.push(q);if(wide.has(k))add+=gap;
       if(!u.s.trim())return;
-      const G={ch:u.s,x:x+st.up,y:at+u.adv/2,a:u.kind==='rot'?Math.PI/2:0,w:u.w,dx:0,dy:0,sx:1,st,i:u.i};
-      if(u.kind==='tcy')G.sx=Math.min(1,st.size/(u.w||1));
-      else if(u.kind==='up'){if(V_PUNCT.includes(u.s)){G.dx=st.size*.55;G.dy=-st.size*.55}else if(V_SMALL.includes(u.s)){G.dx=st.size*.1;G.dy=-st.size*.1}}
-      glyphs.push(G);
+      glyphs.push(vPlace({ch:u.s,x:x+st.up,y:at+u.adv/2,a:0,w:u.w,dx:0,dy:0,sx:1,st,i:u.i},u,st.size));
     });
+    for(const R of t.ruby||[]){
+      const L=line.units.filter(q=>q.ruby===R);if(!L.length)continue;const f=L[0],l=L[L.length-1],st=rubyStyle(t,f.st),X=x+f.st.up+(Math.max(...L.map(q=>q.st.size))+st.size)/2;
+      for(const q of vRuby(t,st,rubyPart(t,R,f.i,l.i+l.s.length),f.y-(f.rk||0)/2,l.y+l.len+(l.rk||0)/2))glyphs.push({...q.g,x:X,y:q.at});
+    }
   });
   return{vertical:true,rich:true,glyphs,cols:lines,lh:t.size*t.lineHeight,w:W,h:H};
 }
@@ -2856,7 +2958,7 @@ function drawGlyphs(c,n,G,place){
   for(const s of n.strokes){
     if(!s.visible)continue;
     c.save();c.lineJoin='round';c.miterLimit=2;c.lineWidth=(s.align==='center'?1:2)*s.width;c.strokeStyle=rgba(s.color,s.alpha);setDash(c,s);
-    each((g,x,y)=>{if(s.paint)c.strokeStyle=glyphPaint(c,s.paint,n.w,n.h,g,true);c.strokeText(g.ch,x,y)});c.restore();
+    each((g,x,y)=>{if(s.paint)c.strokeStyle=glyphPaint(c,s.paint,n.w,n.h,g,true);if(g.ruby)c.lineWidth*=rubyK(n.text);c.strokeText(g.ch,x,y)});c.restore();
   }
   eachFill(n,(f,top)=>each((g,x,y)=>{if(top&&g.st.color)c.fillStyle=rgba(g.st.color,g.st.alpha);else if(f)c.fillStyle=glyphPaint(c,f,n.w,n.h,g);else return;c.fillText(g.ch,x,y)}));
 }
@@ -2898,17 +3000,17 @@ function vBars(n,L){
   return out;
 }
 const barPoly=r=>Object.assign([{x:r.x,y:r.y},{x:r.x+r.w,y:r.y},{x:r.x+r.w,y:r.y+r.h},{x:r.x,y:r.y+r.h}],{st:r.st});
-function vGlyphPlaces(n,down){
-  const t=n.text,L=layoutText(n),out=[],deco=[];
-  for(const g of L.glyphs){
+function vGlyphPlaces(n,down,list){
+  const t=n.text,out=[],deco=[];
+  for(const g of list||layoutText(n).glyphs){
     const cs=Math.cos(g.a),sn=Math.sin(g.a);
     let x=g.dx-g.w/2,acc='';const ts=g.st||t,dn=g.st?downOf(g.st):down;
     for(const ch of g.ch){
       const ox=x+(acc?measureStr(acc,ts)-ts.size*ts.tracking/1000*(HAS_LS?0:acc.length):0);acc+=ch;
-      out.push({ch,st:g.st,at:(gx,gy)=>{const px=(ox+gx)*g.sx,py=g.dy+dn+gy;return{x:g.x+px*cs-py*sn,y:g.y+px*sn+py*cs}}});
+      out.push({ch,st:g.st,...(g.ruby?{rb:rubyK(t)}:{}),at:(gx,gy)=>{const px=(ox+gx)*g.sx,py=g.dy+dn+gy;return{x:g.x+px*cs-py*sn,y:g.y+px*sn+py*cs}}});
     }
   }
-  for(const r of vBars(n,L))deco.push(barPoly(r));
+  if(!list)for(const r of vBars(n,layoutText(n)))deco.push(barPoly(r));
   return{out,deco};
 }
 /* SVG は 1 文字ずつ位置を指定して書き出し、atelia で読み戻せるように元の設定も残す */
@@ -2944,9 +3046,10 @@ const inkFill=st=>`fill="${st.color}"${st.alpha<1?` fill-opacity="${nf_(st.alpha
 const strokeWidthAttr=s=>`stroke-width="${nf_((s.align==='center'?1:2)*s.width)}" stroke-linejoin="round"${s.dash==='dash'?` stroke-dasharray="${nf_(s.width*3)} ${nf_(s.width*2)}"`:s.dash==='dot'?` stroke-dasharray="0.001 ${nf_(s.width*2)}"`:''}`;
 /* 書式のある横書き */
 function richSvg(n,defs,id,paint,inkAttr){
+  if(isVPath(n)){const G=ptGlyphs(n);return glyphSvg(n,G.list.map(g=>({...g,dy:g.dy+downOf(g.st)})),G.bars,defs,id,paint)}
   if(n.sub){const off=n.text.offset||0,G=ptGlyphs(n);return glyphSvg(n,G.list.map(g=>({...g,dx:0,dy:-off-g.st.up})),G.list.flatMap(g=>ptBarY(g,off).map(y=>({g,x:-g.w/2,y,w:g.adv+.5,h:Math.max(1,g.st.size/16),st:g.st}))),defs,id,paint)}
   /* exact は、効果の絵と重ねるときに位置をぴったり合わせるための印 */
-  const L=isRich(n.text)?layoutText(n):layoutRich(n),span=(attr,pick)=>L.rows.flatMap(r=>r.segs.filter(q=>q.s.trim()&&(!pick||pick(q.st))).map(q=>{const sp=q.st.size*q.st.tracking/1000;return`<text ${fontAttrs(q.st)}${sp?` letter-spacing="${nf_(sp)}"`:''} xml:space="preserve" x="${nf_(q.x)}" y="${nf_(r.base-q.st.up)}" ${attr?attr(q.st):''}>${xe(q.s)}</text>`})).join('');
+  const L=isRich(n.text)?layoutText(n):layoutRich(n),span=(attr,pick)=>L.rows.flatMap(r=>r.segs.filter(q=>q.s.trim()&&(!pick||pick(q.st))).map(q=>{const sp=q.st.size*q.st.tracking/1000;return`<text ${fontAttrs(q.st)}${sp?` letter-spacing="${nf_(sp)}"`:''} xml:space="preserve" x="${nf_(q.x)}" y="${nf_(r.base-q.st.up)}" ${attr?attr(q.st):''}>${xe(q.s)}</text>`})).join('')+(n.text.ruby?L.rows.flatMap(r=>r.ruby.filter(q=>!pick||pick(q.st)).map(q=>`<text ${fontAttrs(q.st)} x="${nf_(q.x)}" y="${nf_(q.y)}" ${thinInk(n.text,attr(q.st))}>${xe(q.ch)}</text>`)).join(''):'');
   let out='';for(const s of n.strokes)if(s.visible){const a=`fill="none" ${inkAttr(s,n)} ${strokeWidthAttr(s)}`;out+=span(()=>a)}
   const bars=richBars(L);
   eachFill(n,(f,top)=>{
@@ -2955,9 +3058,11 @@ function richSvg(n,defs,id,paint,inkAttr){
   });
   return textData(n,out);
 }
+/* ルビに付ける線は、ルビの大きさに合わせて細くする */
+const thinInk=(t,a)=>a.replace(/stroke-width="([\d.]+)"/,(m,v)=>`stroke-width="${nf_(v*rubyK(t))}"`);
 /* 1 文字ずつ向きの違う文字（書式のある縦書きとパス上の文字）。グラデーションなどは、文字の形で抜いてかける */
 function glyphSvg(n,G,bars,defs,id,paint){
-  const at=g=>`translate(${nf_(g.x)} ${nf_(g.y)})${g.a?` rotate(${nf_(g.a/D2R)})`:''}`,one=(g,a)=>`<text ${fontAttrs(g.st)} text-anchor="middle" xml:space="preserve" transform="${at(g)}${g.sx&&g.sx!==1?` scale(${nf_(g.sx)} 1)`:''}" x="${nf_(g.dx)}" y="${nf_(g.dy)}" ${a}>${xe(g.ch)}</text>`;
+  const at=g=>`translate(${nf_(g.x)} ${nf_(g.y)})${g.a?` rotate(${nf_(g.a/D2R)})`:''}`,one=(g,a)=>`<text ${fontAttrs(g.st)} text-anchor="middle" xml:space="preserve" transform="${at(g)}${g.sx&&g.sx!==1?` scale(${nf_(g.sx)} 1)`:''}" x="${nf_(g.dx)}" y="${nf_(g.dy)}" ${g.ruby?thinInk(n.text,a):a}>${xe(g.ch)}</text>`;
   const big=G.reduce((m,g)=>Math.max(m,g.st.size),n.text.size),bar=(b,a)=>`<rect${b.g?` transform="${at(b.g)}"`:''} x="${nf_(b.x)}" y="${nf_(b.y)}" width="${nf_(b.w)}" height="${nf_(b.h)}" ${a}/>`;let out='';
   const through=(p,body,pad)=>{const mid=id('m'),box=`x="${nf_(-pad)}" y="${nf_(-pad)}" width="${nf_(n.w+pad*2)}" height="${nf_(n.h+pad*2)}"`;defs.push(`<mask id="${mid}" mask-type="alpha" style="mask-type:alpha" maskUnits="userSpaceOnUse" ${box}>${body}</mask>`);return`<rect ${box} ${paint(p,n.w,n.h)} mask="url(#${mid})"/>`};
   for(const s of n.strokes)if(s.visible){const ink=(c,a)=>`fill="none" stroke="${c}"${a<1?` stroke-opacity="${nf_(a)}"`:''} ${strokeWidthAttr(s)}`,all=a=>G.map(g=>one(g,a)).join('');out+=s.paint?through(s.paint,all(ink('#000',1)),big+s.width*2):all(ink(s.color,s.alpha))}
@@ -2980,9 +3085,9 @@ function svgVText(X,raw,M){
   const num=(v,def,lo,hi)=>typeof v==='number'&&isFinite(v)?clamp(v,lo,hi):def;
   const color=v=>/^#[0-9a-f]{6}$/i.test(v)?v:'#16181d';
   const s=d.text,n=mkNode('text');
-  Object.assign(n.text,{content:String(s.content||''),...(s.vertical&&!d.d?{vertical:true}:{}),font:String(s.font||n.text.font).replace(/["<>]/g,''),size:num(s.size,48,.5,4000)*D.sy,weight:num(s.weight,500,100,900),italic:!!s.italic,
+  Object.assign(n.text,{content:String(s.content||''),...(s.vertical?{vertical:true}:{}),font:String(s.font||n.text.font).replace(/["<>]/g,''),size:num(s.size,48,.5,4000)*D.sy,weight:num(s.weight,500,100,900),italic:!!s.italic,
     lineHeight:num(s.lineHeight,1.4,.5,5),tracking:num(s.tracking,0,-500,2000),align:['left','center','right','justify','justifyAll'].includes(s.align)?s.align:'left',autoW:!!s.autoW,underline:!!s.underline,strike:!!s.strike,...(s.vertical?{tcy:[0,2,3].includes(s.tcy)?s.tcy:2}:{}),...(s.before?{before:num(s.before,0,0,50)}:{}),...(s.after?{after:num(s.after,0,0,50)}:{})});
-  cleanRuns(n.text,s.runs);
+  cleanRuns(n.text,s.runs);cleanRuby(n.text,s);
   if(s.warp&&BENDS.some(([k])=>k===s.warp.type))n.text.warp={type:s.warp.type,bend:num(s.warp.bend,0,-1,1),h:num(s.warp.h,0,-1,1),v:num(s.warp.v,0,-1,1),axis:s.warp.axis==='v'?'v':'h'};
   /* 画像の塗りは、同じ所に書き出した <pattern> から読み戻す */
   const paintOf=p=>{const q=cleanPaint(p);if(q&&q.type==='image'){const a=X.paints&&X.paints.get(q.asset);if(!a)return null;q.asset=a}return q};
@@ -3008,9 +3113,11 @@ function applyLayout(n){
 }
 /* 組み方向を変える。枠のある文字は、幅と高さ（折り返しの長さ）を入れ替える。中心は動かさない */
 function setDirection(ts,vertical){
-  ts=ts.filter(n=>n.type==='text'&&!n.sub&&!!n.text.vertical!==vertical);
+  ts=ts.filter(n=>n.type==='text'?!!n.text.vertical!==vertical:!!n.label&&!!n.labelV!==vertical);
   if(!ts.length)return;
   for(const n of ts){
+    if(n.type!=='text'){if(vertical)n.labelV=true;else delete n.labelV;continue}
+    if(n.sub){n.text.vertical=vertical;fitPathText(n);continue}
     const c=center(n),len=vertical?n.w:n.h;
     n.text.vertical=vertical;
     if(!n.text.autoW){if(vertical)n.h=len;else n.w=len}
@@ -4684,7 +4791,7 @@ function ghostKey(e,n){
 }
 /* 書式を変える範囲。文字を選んでいなければ null（全体） */
 function editRange(n){if(!S.editing||S.editing!==n?.id||ta.hidden)return null;const s=tsel();return s.b>s.a?s:null}
-ta.addEventListener('input',()=>{const n=N(S.editing);if(!n)return;if(isPathText(n)&&/\n/.test(ta.value))ta.value=ta.value.replace(/\n/g,' ');GOAL=null;setText(n.text,ta.value,ta.selectionEnd);fitText(n);positionTextEdit();requestRender();renderPropsSoon()});
+ta.addEventListener('input',()=>{const n=N(S.editing);if(!n)return;if(isPathText(n)&&/\n/.test(ta.value))ta.value=ta.value.replace(/\n/g,' ');GOAL=null;RUBY_CUT=0;setText(n.text,ta.value,ta.selectionEnd);if(RUBY_CUT)toast('親文字を直したので、その文字のルビを外しました');fitText(n);positionTextEdit();requestRender();renderPropsSoon()});
 /* 書式を選んだ範囲に付けられるように、Properties・色を選ぶ画面・メニューを触っている間は、入力を続ける */
 const KEEP_EDIT='#propsBody,.pop,#menus,.menu';let LAST_DOWN=null;
 document.addEventListener('pointerdown',e=>{LAST_DOWN=e.target},true);
@@ -5030,6 +5137,8 @@ function selectParent(){
   select([p.id]);
 }
 const allText=()=>{const ns=selNodes();return ns.length>0&&ns.every(n=>n.type==='text')};
+/* 組み方向を変えられるもの：文字と、文字の入った図形・コネクタ */
+const hasDir=()=>{const ns=selNodes();return ns.length>0&&ns.every(n=>n.type==='text'||!!n.label)};
 function textCmd(k){
   const ts=selNodes().filter(n=>n.type==='text');if(!ts.length)return;let label='';
   if(k==='bold'){const on=!textVals(ts,'weight').every(v=>v>=700);putText(ts,'weight',on?700:400);label='太字'}
@@ -5260,8 +5369,9 @@ const CMDS={
   underline:{label:'下線',key:'Mod+U',run:()=>textCmd('underline'),en:allText,text:true},
   sizeUp:{label:'文字を大きく',key:'Mod+Shift+.',run:()=>textCmd('up'),en:allText,text:true},
   sizeDown:{label:'文字を小さく',key:'Mod+Shift+,',run:()=>textCmd('down'),en:allText,text:true},
-  textH:{label:'横書き',run:()=>setDirection(selNodes(),false),en:allText},
-  textV:{label:'縦書き',run:()=>setDirection(selNodes(),true),en:allText},
+  textH:{label:'横書き',run:()=>setDirection(selNodes(),false),en:hasDir},
+  textV:{label:'縦書き',run:()=>setDirection(selNodes(),true),en:hasDir},
+  ruby:{label:'ルビ…',run:()=>rubyDialog(),en:()=>S.sel.length===1&&allText(),text:true},
   tAlignL:{label:'左揃え',key:'Mod+Alt+L',run:()=>textCmd('left'),en:allText,text:true},
   tAlignC:{label:'中央揃え',key:'Mod+Alt+T',run:()=>textCmd('center'),en:allText,text:true},
   tAlignR:{label:'右揃え',key:'Mod+Alt+R',run:()=>textCmd('right'),en:allText,text:true},
@@ -5414,7 +5524,7 @@ const MENUS=[
   ['ファイル',['newDoc','open','home','-','save','saveAs','versions','saveTemplate','-','placeImage','export','toMoviedit','toMoxion','copyPng']],
   ['編集',['undo','redo','-','cut','copy','paste','pasteInPlace','dup','del','-','find','swapColors','brand','-',['変形',['skew','distort','perspective','-','resetSkew','resetWarp']]]],
   ['オブジェクト',['group','ungroup','-',['重ね順',['front','forward','backward','back']],['整列',['alignL','alignC','alignR','-','alignT','alignM','alignB','-','distH','distV','-',...ALIGN_TO.map(([k])=>'alignTo_'+k)]],['反転',['flipH','flipV']],'lock','hide','-','makeMask','releaseMask',['レイヤーマスク',['maskShow','maskHide','maskSel','maskSelHide','-','maskEdit','maskInvert','maskLoad','maskToggle','-','maskApply','maskRemove']],'-',['パス',['toPath','outlineStroke','offsetPath','simplify']],['パスファインダー',['pfUnite','pfMinus','pfIntersect','pfExclude','pfDivide']],['シンボル',['makeSymbol','editSymbol','detachSymbol']],['グラフ・表',['chartData','chartExpand']],['QR コード',['makeQr','editQr']],'-','slotMark','saveStyle','addArtboard','variants']],
-  ['書式',['addText',['組み方向',['textH','textV']],'-','bold','italic','underline','-','sizeUp','sizeDown','-','tAlignL','tAlignC','tAlignR','tAlignJ','tAlignF','-',['大文字と小文字の変更',['caseUpper','caseLower','caseTitle','caseSent']],['ワープテキスト',[...BENDS.map(([k])=>'bend_'+k),'-','bendOff']],'-','outlineText','-','loadFont','localFonts']],
+  ['書式',['addText',['組み方向',['textH','textV']],'ruby','-','bold','italic','underline','-','sizeUp','sizeDown','-','tAlignL','tAlignC','tAlignR','tAlignJ','tAlignF','-',['大文字と小文字の変更',['caseUpper','caseLower','caseTitle','caseSent']],['ワープテキスト',[...BENDS.map(([k])=>'bend_'+k),'-','bendOff']],'-','outlineText','-','loadFont','localFonts']],
   ['選択',['selAll','deselect','-','selChildren','selParent','-','colorRange','pselInvert',['選択範囲を変更',['pselGrow','pselShrink','pselFeather']],'pselClear']],
   ['イメージ',['placeImage','replaceImage','editPhoto','frameImage','replaceContents','-','crop','resetCrop','naturalImg','-',['色調補正',['adjCurve','adjBalance']],'newLayer','addAdjust','-','removeBg','fillSel','clearOutside']],
   ['フィルター',[['ぼかし',['fx_blur','fx_motion','fx_radial','fx_lens']],['シャープ',['fx_sharpen']],['ノイズ',['fx_noise','fx_denoise']],['ピクセレート',['fx_halftone','fx_crystal','fx_mosaic']],['表現手法',['fx_emboss','fx_edges','fx_oil','fx_illust']],'-','fx_glitch','fx_film','fx_vignette']],
@@ -5905,15 +6015,42 @@ function textGroup(ts){
       labeled('カーニング',numField({value:v('kern'),title:'文字の後ろの間隔。入力中は、文字の間で Alt + ← / → でも変えられます',min:-1000,max:5000,step:10,digits:0,unit:'/1000 em',key:'kern',onChange:(x,f)=>put('カーニングを変更','kern',x,f)})),
       labeled('ベースラインシフト',numField({value:toU(v('up')),min:-5000,max:5000,step:1,digits:1,unit,key:'up',onChange:(x,f)=>put('ベースラインシフトを変更','up',fromU(x),f)}))),
     ink,
+    ...rubyRows(ts,R,done),
     el('div',{class:'irow',style:{marginTop:'8px'}},
       ...[['left','tl',T`${vert?'上':'左'}揃え（${keyLabel('Mod+Alt+L')}）`],['center','tc',T`中央揃え（${keyLabel('Mod+Alt+T')}）`],['right','tr',T`${vert?'下':'右'}揃え（${keyLabel('Mod+Alt+R')}）`],...(path?[]:[['justify','tj',T`均等揃え（最終行は${vert?'上':'左'}）（${keyLabel('Mod+Shift+J')}）`],['justifyAll','tja',T`両端揃え（すべての行）（${keyLabel('Mod+Shift+F')}）`]])].map(([x,ic,lb])=>ibtn(ic,lb,()=>setT('揃えを変更',t=>{t.align=x},true),al===x))),
     el('div',{class:'irow',style:{marginTop:'2px'}},tog('italic','italic','斜体'),tog('underline','under','下線'),tog('strike','strike','取り消し線'),
       el('span',{style:{width:'8px'}}),ibtn('case','大文字と小文字を変更',ev=>{const r=ev.currentTarget.getBoundingClientRect(),b=ev.currentTarget;const keep=S.editing;openMenuText(['caseUpper','caseLower','caseTitle','caseSent'],r.left,r.bottom+2,b)}),
       some?el('button',{class:'link',type:'button',style:{marginLeft:'auto'},onclick:()=>{ts.forEach(n=>{const S_=n.text,E_=editRange(n);if(E_)editRuns(S_,E_.a,E_.b,r=>{for(const k of RUN_KEYS)delete r[k]});else delete S_.runs});done('文字ごとの書式を消去',true)}},'文字ごとの書式を消す'):null),
-    path?null:el('div',{class:'g2',style:{marginTop:'6px'}},labeled('段落の前',spacing('before','段落の前の間隔')),labeled('段落の後',spacing('after','段落の後の間隔')),
+    el('div',{class:'g2',style:{marginTop:'6px'}},...(path?[]:[labeled('段落の前',spacing('before','段落の前の間隔')),labeled('段落の後',spacing('after','段落の後の間隔'))]),
       labeled('組み方向',selectField([['h','横書き'],['v','縦書き']],ts.every(n=>n.text.vertical)?'v':ts.every(n=>!n.text.vertical)?'h':null,x=>setDirection(ts,x==='v'))),
       ts.every(n=>n.text.vertical)?labeled('縦中横',selectField([['0','なし'],['2','2 桁'],['3','3 桁まで']],common(ts.map(n=>String(tcyOf(n.text)))),x=>setT('縦中横を変更',t=>{t.tcy=+x},true))):null),
     path?null:chk(ts.every(n=>n.text.vertical)?'高さを自動調整（ポイント文字）':'幅を自動調整（ポイント文字）',ts.every(n=>n.text.autoW),x=>setT('幅の設定を変更',t=>{t.autoW=x},true)));
+}
+/* ルビの欄。文字を選んでいるときは、その文字のルビ。ルビがあれば、大きさと並べ方も */
+function rubyRows(ts,R,done){
+  const out=[],n=ts[0],t=n.text;
+  if(R){const i=el('input',{class:'tf',value:rubyText(t,R.a,R.b),spellcheck:false,autocomplete:'off','aria-label':'ルビ',placeholder:tr('かんじ（空白で区切ると 1 文字ずつ）')});i.dataset.k='ruby';
+    i.addEventListener('change',()=>setRuby(n,R.a,R.b,i.value));i.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();i.blur()}});out.push(labeled('ルビ',i))}
+  const L=ts.filter(n=>n.text.ruby);if(!L.length)return out;
+  const set=(label,fn,f=true)=>{L.forEach(n=>fn(n.text));done(label,f)};
+  out.push(el('div',{class:'g2',style:{marginTop:'6px'}},labeled('ルビの大きさ',numField({value:(v=>v==null?null:Math.round(v*100))(common(L.map(n=>rubyK(n.text)))),unit:'%',min:10,max:100,digits:0,key:'rubyk',onChange:(v,f)=>set('ルビの大きさを変更',t=>{if(v===50)delete t.rubyK;else t.rubyK=v/100},f)})),
+    labeled('ルビの並べ方',selectField(RUBY_AT,common(L.map(n=>n.text.rubyAt||'jis')),v=>set('ルビの並べ方を変更',t=>{if(v==='jis')delete t.rubyAt;else t.rubyAt=v})))));
+  if(!R)out.push(el('p',{class:'hint'},T`ルビ ${L.reduce((s,n)=>s+n.text.ruby.length,0)} か所。直すには、文字を選びます。　`,el('button',{class:'link del',type:'button',onclick:()=>set('ルビをすべて消去',t=>{delete t.ruby;delete t.rubyK;delete t.rubyAt})},'すべて消す')));
+  return out;
+}
+function setRuby(n,a,b,str){
+  if(rubyText(n.text,a,b)===String(str).trim().split(/[\s\u3000]+/).join(' '))return;
+  if(!putRuby(n.text,a,b,str)){toast('改行をまたいで、ルビは付けられません',true);return}
+  requestFont({...n.text,content:n.text.content+str});afterText([n],str.trim()?'ルビを付ける':'ルビを外す');
+}
+/* 書式 > ルビ…。入力中に選んだ文字か、選んだテキスト全体に付ける */
+async function rubyDialog(){
+  const n=selNodes()[0];if(!n||n.type!=='text')return;const was=S.editing===n.id,R=editRange(n),t=n.text,all=!R;
+  if(all&&/\n/.test(t.content.trim())||all&&t.content.length>40){toast('ルビを付ける文字を選んでから、もう一度選んでください',true);return}
+  const a=R?R.a:0,b=R?R.b:t.content.length,inp=el('input',{class:'in',value:rubyText(t,a,b),spellcheck:false,autocomplete:'off','aria-label':'ルビ'});
+  const v=await showDlg({title:'ルビ',body:[el('p',{translate:'no'},t.content.slice(a,b)),inp,el('p',{class:'hint'},'空白で区切った数が文字の数と同じなら、1 文字ずつに付きます（例: 「とう きょう」）。空にすると外れます。')],actions:[{label:'キャンセル',value:null},{label:'OK',value:()=>inp.value,pri:true}],init:()=>{inp.focus();inp.select()}});
+  if(v==null||N(n.id)!==n||n.text.content.length<b)return;setRuby(n,a,b,v);
+  if(was&&N(n.id)){startTextEdit(n,false);setTsel(a,b)}
 }
 function setBend(type){const ts=selNodes().filter(n=>n.type==='text');if(!ts.length)return;ts.forEach(n=>{if(!type)delete n.text.warp;else n.text.warp=Object.assign(mkBend(type),n.text.warp,{type})});commit(type?'ワープテキスト':'ワープを解除')}
 function bendGroup(ts){
@@ -7084,7 +7221,7 @@ function paintPad(k){
   pad+=fxPad(k);
   /* 文字は、書体によって枠から少し出ることがあるので、余裕を見る */
   if(isBent(k))pad=Math.max(pad,textPad(k)*1.6);
-  if(k.type==='text')pad=Math.max(pad,...(k.text.runs||[{}]).map(r=>k.text.size*((r.k||1)*.3+Math.abs(r.up||0))));
+  if(k.type==='text')pad=Math.max(pad,rubyPad(k.text),...(k.text.runs||[{}]).map(r=>k.text.size*((r.k||1)*.3+Math.abs(r.up||0))));
   return pad;
 }
 function fxCanvas(i,W,H){const c=document.createElement('canvas');c.width=W;c.height=H;return c}
@@ -7493,7 +7630,7 @@ function buildSVG(items,box,opt={}){
     textFonts(t).forEach(f=>fonts.add(f));
     if(opt.text)return opt.text(n,paint);
     if(isBent(n)){SVG_WARN.bend=true;return bentSvg(n)}
-    if(n.sub?t.runs:(isRich(t)||n.exact)&&!t.vertical)return richSvg(n,defs,id,paint,inkAttr);
+    if(n.sub?t.runs||t.ruby||t.vertical:(isRich(t)||n.exact)&&!t.vertical)return richSvg(n,defs,id,paint,inkAttr);
     const base=`font-family="${xe(cssFamily(t.font))}" font-size="${nf_(t.size)}" font-weight="${t.weight}"${t.italic?' font-style="italic"':''}${sp?` letter-spacing="${nf_(sp)}"`:''} xml:space="preserve"`;
     if(n.sub)return pathTextSvg(n,defs,id('tp'),base,paint,inkAttr);
     if(t.vertical)return vTextSvg(n,defs,id,base,paint);
@@ -10359,19 +10496,18 @@ async function svgToPdfPage(P,res,svgText,wPt,hPt,fonts,q){
     const t={font:e.getAttribute('data-font')||PRIM_FONT,size,weight,italic:false,tracking:0};
     const x=parseFloat(e.getAttribute('x'))||0,y=parseFloat(e.getAttribute('y'))||0;
     const w=measureStr(str,t),x0=x-({middle:.5,end:1}[e.getAttribute('text-anchor')]||0)*w;
-    mctx.font=fontStr(t);mctx.textBaseline='alphabetic';const asc=mctx.measureText('H').actualBoundingBoxAscent;
-    mctx.textBaseline='middle';const down=asc-mctx.measureText('H').actualBoundingBoxAscent;mctx.textBaseline='alphabetic';
+    /* y は、文字の並ぶ線の位置 */
     const G=fonts.get(t.font+'|'+weight+'|'+str);
     if(!G){
       const s=4,pad=size/2,c=document.createElement('canvas');c.width=Math.ceil((w+pad*2)*s);c.height=Math.ceil(size*2*s);
       const cx=c.getContext('2d');cx.scale(s,s);cx.font=fontStr(t);cx.textBaseline='middle';cx.fillStyle=e.getAttribute('fill')||'#000000';cx.fillText(str,pad,size);
-      return image(c.toDataURL(),x0-pad,y-size,c.width/s,c.height/s);
+      return image(c.toDataURL(),x0-pad,y-downOf(t)-size,c.width/s,c.height/s);
     }
     const sub=[];let acc='';
     for(const ch of str){
       const gx=x0+(acc?measureStr(acc,t):0);acc+=ch;
       const g=G.map.get(ch);if(!g||!g.sub.length)continue;
-      const u=size/g.upem;sub.push(...mapSub(g.sub,(a,b)=>({x:gx+a*u,y:y+down-b*u})));
+      const u=size/g.upem;sub.push(...mapSub(g.sub,(a,b)=>({x:gx+a*u,y:y-b*u})));
     }
     return sub.length?`q ${hexRGB(e.getAttribute('fill')||'#000000')} rg\n${pdfPath(sub)}f\nQ\n`:'';
   }
@@ -10425,11 +10561,12 @@ async function svgToPdfPage(P,res,svgText,wPt,hPt,fonts,q){
 }
 /* 書式のある文字を、色ごとのパスにする */
 function richPdf(n,G,out,deco,paint,bend){
-  const all=[],by=new Map(),fix=sub=>bend?bendSub(sub,bend,Math.max(1,n.text.size*.12)):sub,put=(st,sub)=>{const k=st&&st.color?st.color+'|'+st.alpha:'';if(!by.has(k))by.set(k,[]);by.get(k).push(...sub)};
-  for(const g of out){let q=glyphSub(G,n.text,g);if(q){q=fix(q);all.push(...q);put(g.st,q)}}
+  const all=[],small=[],by=new Map(),fix=sub=>bend?bendSub(sub,bend,Math.max(1,n.text.size*.12)):sub,put=(st,sub)=>{const k=st&&st.color?st.color+'|'+st.alpha:'';if(!by.has(k))by.set(k,[]);by.get(k).push(...sub)};
+  for(const g of out){let q=glyphSub(G,n.text,g);if(q){q=fix(q);(g.rb?small:all).push(...q);put(g.st,q)}}
   for(const P of deco)put(P.st,fix([{closed:true,pts:P.map(p=>mkAnc(p.x,p.y))}]));
-  let s='';const d=all.length?subToD(all):'';
-  if(d)for(const st of n.strokes)if(st.visible)s+=`<path d="${d}" fill="none" stroke="${xe(st.color)}"${st.alpha<1?` stroke-opacity="${nf_(st.alpha)}"`:''} stroke-width="${nf_((st.align==='center'?1:2)*st.width)}" stroke-linejoin="round"${st.dash==='dash'?` stroke-dasharray="${nf_(st.width*3)} ${nf_(st.width*2)}"`:st.dash==='dot'?` stroke-dasharray="0.001 ${nf_(st.width*2)}" stroke-linecap="round"`:''}/>`;
+  let s='';
+  /* ルビの線は、ルビの大きさに合わせて細くする */
+  for(const st of n.strokes)if(st.visible)for(const[L,k]of[[all,1],[small,rubyK(n.text)]])if(L.length)s+=`<path d="${subToD(L)}" fill="none" stroke="${xe(st.color)}"${st.alpha<1?` stroke-opacity="${nf_(st.alpha)}"`:''} stroke-width="${nf_((st.align==='center'?1:2)*st.width*k)}" stroke-linejoin="round"${st.dash==='dash'?` stroke-dasharray="${nf_(st.width*3)} ${nf_(st.width*2)}"`:st.dash==='dot'?` stroke-dasharray="0.001 ${nf_(st.width*2)}" stroke-linecap="round"`:''}/>`;
   eachFill(n,(f,top)=>{for(const[k,sub]of by){const c=top&&k?k.split('|'):null;if(c||f)s+=`<path d="${subToD(sub)}" ${c?paint({type:'solid',color:c[0],alpha:+c[1]},n.w,n.h):paint(f,n.w,n.h)}/>`}});
   return s;
 }
@@ -10465,7 +10602,7 @@ function pdfSVG(ab,scale,fonts,count,dry){
       if(dry){opt.chars=(opt.chars||0)+[...n.text.content].length;return''}
       const t=n.text,G=fonts.get(n.id),{out,deco}=glyphPlaces(n),sub=[];
       if(isBent(n))return richPdf(n,G,out,deco,paint,bendOf(n));
-      if(isRich(t)&&!n.sub||t.runs)return richPdf(n,G,out,deco,paint);
+      if(isRich(t)&&!n.sub||t.runs||t.ruby||isVPath(n))return richPdf(n,G,out,deco,paint);
       for(const g of out){const q=glyphSub(G,t,g);if(q)sub.push(...q)}
       const d=sub.length?subToD(sub):'',bars=deco.length?subToD(deco.map(P=>({closed:true,pts:P.map(p=>mkAnc(p.x,p.y))}))):'';
       let s='';
@@ -12967,7 +13104,7 @@ const canPE=n=>PATH_EDITABLE.includes(n.type)||isPathText(n);
 /* 箱を土台のパスと文字が収まる大きさに合わせる（見た目の位置は変えない） */
 function fitPathText(n){
   const bb=subBounds(n.sub);if(!bb)return;
-  const pad=n.text.size*1.2+Math.abs(n.text.offset||0),W=bb.w+pad*2,H=bb.h+pad*2,x0=bb.x-pad,y0=bb.y-pad;
+  const pad=n.text.size*1.2+Math.abs(n.text.offset||0)+rubyPad(n.text),W=bb.w+pad*2,H=bb.h+pad*2,x0=bb.x-pad,y0=bb.y-pad;
   const c=toDoc(n,x0+W/2,y0+H/2);
   translateSub(n.sub,-x0,-y0);
   n.w=W;n.h=H;n.x=c.x-W/2;n.y=c.y-H/2;
@@ -13004,11 +13141,16 @@ function ptGlyphs(n){
   const T=ptTable(n.sub),G={list:[],T,width:0,read:0};
   if(T){
     const chars=[...t.content.replace(/\n/g,' ')],sp=t.size*t.tracking/1000,adv=[0];
-    if(t.runs){
-      const S_=textSpans(t);for(const q of S_)requestFont({...q.st,content:t.content.slice(q.s,q.e)});let i=0,x=0;const L_=[];
-      for(const q of S_){let acc='';const x0=x;for(const ch of t.content.slice(q.s,q.e).replace(/\n/g,' ')){acc+=ch;const w=x0+measureStr(acc,q.st)+kernPx(q.st)*[...acc].length;L_.push({ch,st:q.st,i,at:x,w:w-x-q.st.size*q.st.tracking/1000-kernPx(q.st),adv:w-x});x=w;i+=ch.length}}
+    if(t.vertical){ptVertical(n,T,G);LAYOUT.set(n,{key,G});return G}
+    if(t.runs||t.ruby){
+      const S_=rubySpans(t);for(const q of S_)requestFont({...q.st,content:t.content.slice(q.s,q.e)});let i=0,x=0;const L_=[];
+      for(const q of S_){let acc='';const x0=x;for(const ch of t.content.slice(q.s,q.e).replace(/\n/g,' ')){acc+=ch;const w=x0+measureStr(acc,q.st)+kernPx(q.st)*[...acc].length;L_.push({ch,st:q.st,i,at:x+(q.st.rk||0)/2,w:w-x-q.st.size*q.st.tracking/1000-kernPx(q.st),adv:w-x});x=w;i+=ch.length}}
       const end=L_[L_.length-1];G.width=end?end.at+end.w:0;G.rich=true;
       const s0=clamp(t.start||0,0,1)*T.L;G.read=(t.flip?T.L-s0:s0)-G.width*ptK(t);
+      for(const R of t.ruby||[]){
+        const L=L_.filter(q=>q.st.ruby===R);if(!L.length)continue;const f=L[0],l=L[L.length-1],st=rubyStyle(t,f.st),up=f.st.up+downOf(f.st)+(Math.max(...L.map(q=>q.st.size))+st.size)/2-downOf(st);
+        for(const q of placeRuby(t,st,R.s,f.at-(f.st.rk||0)/2,l.at+l.w+(l.st.rk||0)/2))L_.push({ch:q.ch,st:{...st,up},at:q.x,w:q.w,adv:q.w,ruby:true});
+      }
       for(const q of L_){let u=G.read+q.at+q.w/2;if(T.closed)u=((u%T.L)+T.L)%T.L;else if(u<-.5||u>T.L+.5)continue;const p=ptAt(T,t.flip?T.L-u:u);G.list.push({...q,x:p.x,y:p.y,a:p.a+(t.flip?Math.PI:0)})}
       LAYOUT.set(n,{key,G});return G;
     }
@@ -13025,6 +13167,25 @@ function ptGlyphs(n){
   }
   LAYOUT.set(n,{key,G});
   return G;
+}
+/* パス上の縦書き。文字の下を、パスの進む向きに向ける（真下へ進むパスなら、ふつうの縦書きと同じ）。線は文字の中心を通る */
+function ptVertical(n,T,G){
+  const t=n.text,S_=textSpans(t),str=t.content.replace(/\n/g,' ');for(const q of S_)requestFont({...q.st,content:t.content.slice(q.s,q.e)});
+  let i=0,len=0;const units=vTokens(str,tcyOf(t)).flat();for(const u of units){u.st=spanAt(S_,i).st;u.i=i;i+=u.s.length}
+  vMeasure(t,S_,units);for(const u of units){u.at=len+(u.rk||0)/2;len+=u.adv+u.sp}
+  const z=units[units.length-1];G.width=z?len-z.sp+(z.rk||0):0;G.rich=G.vert=true;G.bars=[];
+  const s0=clamp(t.start||0,0,1)*T.L,turn=t.flip?Math.PI:0;G.read=(t.flip?T.L-s0:s0)-G.width*ptK(t);
+  /* 読む向きの位置 v に、線から up だけ離して置く */
+  const put=(v,up,g)=>{let u=G.read+v;if(T.closed)u=((u%T.L)+T.L)%T.L;else if(u<-.5||u>T.L+.5)return null;const p=ptAt(T,t.flip?T.L-u:u),a=p.a+turn,o=(t.offset||0)+up;return{...g,x:p.x+Math.sin(a)*o,y:p.y-Math.cos(a)*o,a:a-Math.PI/2+(g.a||0)}};
+  for(const u of units){
+    if(!u.s.trim())continue;const st=u.st,g=put(u.at+u.adv/2,st.up,vPlace({ch:u.s,a:0,w:u.w,dx:0,dy:0,sx:1,st,i:u.i},u,st.size));if(!g)continue;G.list.push(g);
+    if(!st.underline&&!st.strike)continue;const f=put(u.at+u.adv/2,0,{}),th=Math.max(1,st.size/16),h=u.adv+Math.max(0,u.sp);
+    if(st.underline)G.bars.push({g:f,x:st.size*.55,y:-u.adv/2,w:th,h,st});if(st.strike)G.bars.push({g:f,x:st.up-th/2,y:-u.adv/2,w:th,h,st});
+  }
+  for(const R of t.ruby||[]){
+    const L=units.filter(u=>u.ruby===R);if(!L.length)continue;const f=L[0],l=L[L.length-1],st=rubyStyle(t,f.st),up=f.st.up+(Math.max(...L.map(u=>u.st.size))+st.size)/2;
+    for(const q of vRuby(t,st,R.s,f.at-(f.rk||0)/2,l.at+l.adv+(l.rk||0)/2)){const g=put(q.at,up,q.g);if(g)G.list.push(g)}
+  }
 }
 /* 塗りは箱（ノード）の座標で決まるので、文字の座標系に直して作る */
 function glyphPaint(c,p,w,h,g,out){
@@ -13046,6 +13207,10 @@ const ptBarY=(g,off)=>[...(g.st.underline?[-off+g.st.size*.12]:[]),...(g.st.stri
 function drawPathText(c,n){
   const t=n.text,G=ptGlyphs(n),off=t.offset||0;
   c.font=fontStr(t);c.textBaseline='alphabetic';c.textAlign='center';
+  if(G.vert){
+    c.textBaseline='middle';drawGlyphs(c,n,G.list,g=>[g.dx,g.dy]);
+    eachFill(n,(f,top)=>{if(top)for(const b of G.bars){const st=b.st,q=st.color?rgba(st.color,st.alpha):f&&glyphPaint(c,f,n.w,n.h,b.g);if(!q)continue;c.save();c.translate(b.g.x,b.g.y);c.rotate(b.g.a);c.fillStyle=q;c.fillRect(b.x,b.y,b.w,b.h);c.restore()}});return;
+  }
   if(G.rich){
     drawGlyphs(c,n,G.list,g=>[0,-off-g.st.up]);
     eachFill(n,(f,top)=>{if(top)for(const g of G.list){const st=g.st,k=()=>st.color?rgba(st.color,st.alpha):f&&glyphPaint(c,f,n.w,n.h,g);if(!st.underline&&!st.strike)continue;c.save();c.translate(g.x,g.y);c.rotate(g.a);const q=k();if(q){c.fillStyle=q;for(const y of ptBarY(g,off))c.fillRect(-g.w/2,y,g.adv+.5,Math.max(1,st.size/16))}c.restore()}});return;
@@ -13089,13 +13254,13 @@ function pathUnder(p){
   };
   S.doc.children.forEach(scan);return found;
 }
-/* パスは文字の土台になり、塗りと線はなくなる */
+/* パスは文字の土台になり、塗りと線はなくなる。縦書き文字ツールなら、縦書きにする */
 function startPathText(hit){
   const src=hit.n,m=clone(src);ensurePath(m);
   if(!m.sub||!m.sub[hit.si])return;
   const n=mkNode('text',{name:'パス上文字',x:m.x,y:m.y,w:m.w,h:m.h,...xfOf(m),sub:[m.sub[hit.si]],opacity:m.opacity,blend:m.blend});
   carryMask(m,n);
-  Object.assign(n.text,{size:Math.max(8,Math.round(32/S.view.z)),start:Math.round(hit.frac*1e4)/1e4,offset:0,flip:false});
+  Object.assign(n.text,{size:Math.max(8,Math.round(32/S.view.z)),start:Math.round(hit.frac*1e4)/1e4,offset:0,flip:false,...(S.textVertical?{vertical:true}:{})});
   const arr=siblingsOf(src);arr.splice(arr.indexOf(src),1,n);reindex();
   fitPathText(n);setTool('select');select([n.id]);startTextEdit(n,true);
 }
@@ -13451,13 +13616,13 @@ async function fontSource(t){
 }
 /* 使う文字すべての形を集める。足りない文字があれば知らせる */
 async function collectGlyphs(t){
-  if(t.runs){
+  if(t.runs||t.ruby){
     /* 書体・太さ・斜体の組み合わせごとに集める */
-    const by=new Map(),sets=new Map();for(const q of textSpans(t)){const k=fontKey(q.st),o=by.get(k)||{font:q.st.font,weight:q.st.weight,italic:q.st.italic,content:''};o.content+=t.content.slice(q.s,q.e);by.set(k,o)}
+    const by=new Map(),sets=new Map();for(const q of t.ruby?rubySpans(t).map(q=>q.st.ruby?[q,{...q,add:q.st.ruby.s}]:[q]).flat():textSpans(t)){const k=fontKey(q.st),o=by.get(k)||{font:q.st.font,weight:q.st.weight,italic:q.st.italic,content:''};o.content+=q.add||t.content.slice(q.s,q.e);by.set(k,o)}
     for(const[k,o]of by)sets.set(k,await collectGlyphs(o));
     const one=[...sets.values()][0];return{map:one.map,italic:one.italic,sets};
   }
-  if(isRich(t)){const g=await collectGlyphs({font:t.font,weight:t.weight,italic:t.italic,content:t.content});return{...g,sets:new Map([[fontKey(runStyle(t,{})),g]])}}
+  if(isRich(t)||t.vertical){const g=await collectGlyphs({font:t.font,weight:t.weight,italic:t.italic,content:t.content});return{...g,sets:new Map([[fontKey(runStyle(t,{})),g]])}}
   const src=await fontSource(t),need=new Set([...t.content].filter(c=>c.trim())),map=new Map();
   for(const get of src.list){
     if(!need.size)break;
@@ -13472,12 +13637,17 @@ async function collectGlyphs(t){
 /* 画面の描画と同じ位置に、1 文字ずつの変換（フォント単位 → ノードのローカル px）を作る */
 function glyphPlaces(n){
   const t=n.text,out=[],deco=[],th=Math.max(1,t.size/16),sp=t.size*t.tracking/1000;
+  if(isVPath(n)){
+    const G=ptGlyphs(n),q=vGlyphPlaces(n,0,G.list);
+    for(const b of G.bars){const cs=Math.cos(b.g.a),sn=Math.sin(b.g.a);q.deco.push(Object.assign(barPoly(b).map(p=>({x:b.g.x+p.x*cs-p.y*sn,y:b.g.y+p.x*sn+p.y*cs})),{st:b.st}))}
+    return q;
+  }
   if(n.sub){
     const off=t.offset||0;
     for(const g of ptGlyphs(n).list){
       const cs=Math.cos(g.a),sn=Math.sin(g.a),at=(x,y)=>({x:g.x+x*cs-y*sn,y:g.y+x*sn+y*cs});
       if(g.st){
-        out.push({ch:g.ch,st:g.st,at:(x,y)=>at(-g.w/2+x,-off-g.st.up+y)});const h=Math.max(1,g.st.size/16);
+        out.push({ch:g.ch,st:g.st,...(g.ruby?{rb:rubyK(t)}:{}),at:(x,y)=>at(-g.w/2+x,-off-g.st.up+y)});const h=Math.max(1,g.st.size/16);
         for(const y of ptBarY(g,off))deco.push(Object.assign([at(-g.w/2,y),at(-g.w/2+g.adv+.5,y),at(-g.w/2+g.adv+.5,y+h),at(-g.w/2,y+h)],{st:g.st}));continue;
       }
       out.push({ch:g.ch,at:(x,y)=>at(-g.w/2+x,-off+y)});
@@ -13492,6 +13662,7 @@ function glyphPlaces(n){
   if(L.vertical)return vGlyphPlaces(n,down);
   if(L.rich){
     for(const r of L.rows)for(const q of r.segs){let acc='';for(const ch of q.s){const x=q.x+(acc?measureStr(acc,q.st):0),y=r.base-q.st.up;acc+=ch;if(ch.trim())out.push({ch,st:q.st,at:(gx,gy)=>({x:x+gx,y:y+gy})})}}
+    if(t.ruby)for(const r of L.rows)for(const q of r.ruby)out.push({ch:q.ch,st:q.st,rb:rubyK(t),at:(gx,gy)=>({x:q.x+gx,y:q.y+gy})});
     return{out,deco:richBars(L).map(barPoly)};
   }
   L.lines.forEach((line,i)=>{
@@ -13520,7 +13691,7 @@ function glyphSub(G,t,q){
   const k=(q.st?q.st.size:t.size)/g.upem,skew=S_.italic?.21:0;
   return mapSub(g.sub,(x,y)=>q.at((x+y*skew)*k,-y*k));
 }
-function outlinePath(n,sub,name,line=true,ink=null){
+function outlinePath(n,sub,name,line=true,ink=null,rb=0){
   const bb=subBounds(sub),fills=n.fills.map(f=>regrad(f,n,bb));
   const p=mkNode('path',{name,x:n.x,y:n.y,w:n.w,h:n.h,...xfOf(n),vb:[n.w,n.h],rule:'nonzero',sub});
   normalizePath(p);
@@ -13528,21 +13699,21 @@ function outlinePath(n,sub,name,line=true,ink=null){
   if(ink&&ink.color){const i=fills.findLastIndex(f=>f.visible),c=solid(ink.color,ink.alpha);if(i<0)fills.push(c);else fills[i]=c}
   p.fills=fills;
   /* 文字の線は塗りの下に描かれる。中央の線は、外側に半分の太さと同じ見た目 */
-  p.strokes=(line?n.strokes:[]).map(s=>Object.assign(clone(s),s.paint?{paint:regrad(s.paint,n,bb)}:{},{width:s.align==='center'?s.width/2:s.width,align:'outside',join:'round'}));
+  p.strokes=(line?n.strokes:[]).map(s=>Object.assign(clone(s),s.paint?{paint:regrad(s.paint,n,bb)}:{},{width:(s.align==='center'?s.width/2:s.width)*(rb||1),align:'outside',join:'round'}));
   return p;
 }
 function outlineTextNode(n,G){
   const t=n.text,{out,deco}=glyphPlaces(n),glyphs=[];
   for(const q of out){
-    const s=glyphSub(G,t,q);if(s)glyphs.push({ch:q.ch,sub:s,ink:q.st||null});
+    const s=glyphSub(G,t,q);if(s)glyphs.push({ch:q.ch,sub:s,ink:q.st||null,rb:q.rb||0});
   }
   let bars=deco.map(P=>({closed:true,pts:P.map(p=>mkAnc(p.x,p.y)),ink:P.st||null}));
   if(isBent(n)){const f=bendOf(n),st=Math.max(1,t.size*.12);for(const g of glyphs)g.sub=bendSub(g.sub,f,st);bars=bars.map(b=>({...bendSub([b],f,st)[0],ink:b.ink}))}
-  const inkOf=x=>x.ink&&x.ink.color?x.ink.color+x.ink.alpha:'',by=L=>{const m=new Map();for(const x of L){const k=inkOf(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return[...m.values()]};
+  const inkOf=x=>(x.ink&&x.ink.color?x.ink.color+x.ink.alpha:'')+(x.rb||''),by=L=>{const m=new Map();for(const x of L){const k=inkOf(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return[...m.values()]};
   if(!glyphs.length&&!bars.length)return null;
   const gradient=[...n.fills,...n.strokes.map(s=>s.visible&&s.paint?{...s.paint,visible:true}:{})].some(f=>f.visible&&(f.type==='radial'||f.type==='conic'||isTex(f)));
   /* 円形・円錐のグラデーションは中心をずらせないので 1 つのパスにまとめる。ほかは 1 文字ずつ */
-  const parts=gradient?by(glyphs).map(L=>outlinePath(n,L.flatMap(g=>g.sub),'アウトライン',true,L[0].ink)):glyphs.map(g=>outlinePath(n,g.sub,g.ch,true,g.ink));
+  const parts=gradient?by(glyphs).map(L=>outlinePath(n,L.flatMap(g=>g.sub),'アウトライン',true,L[0].ink,L[0].rb)):glyphs.map(g=>outlinePath(n,g.sub,g.ch,true,g.ink,g.rb));
   /* 画面の下線・取り消し線には文字の線が付かない */
   for(const L of bars.length?by(bars):[])parts.push(outlinePath(n,L,'下線・取り消し線',false,L[0].ink));
   const name=t.content.replace(/\s+/g,' ').slice(0,20);
@@ -13701,8 +13872,9 @@ function drawConnector(c,n){
   if(n.label){
     const m=connMid(n),B=connLabelBox(n);
     c.fillStyle='#ffffff';c.fillRect(B.x,B.y,B.w,B.h);
+    if(n.labelV)drawVLabel(c,n);else{
     c.fillStyle=labelColor(n);c.font=fontStr(labelText(n));c.textAlign='center';c.textBaseline='middle';
-    B.lines.forEach((l,i)=>c.fillText(l,m.x,B.y+B.lh*(i+.5)+2));
+    B.lines.forEach((l,i)=>c.fillText(l,m.x,B.y+B.lh*(i+.5)+2))}
   }
   c.restore();
 }
@@ -13821,16 +13993,30 @@ function shapeLabel(n){
   const size=labelSize(n),lh=size*1.3,lines=labelLines(n,Math.max(size,n.w*(n.badge?1:.84)));
   return{size,lh,lines,x:n.w/2,y:n.h/2-lh*lines.length/2};
 }
+/* 縦書きのラベルは、文字のオブジェクトとみなして組む。置く所は、図形の中心か、コネクタの長さの中ほど */
+const LABN=new WeakMap();
+function labelNode(n){
+  const t=labelText(n),conn=n.type==='connector',key=JSON.stringify([n.label,t,n.labelColor,conn?0:[n.w,n.h]]);let c=LABN.get(n);
+  if(!c||c.key!==key||!LAYOUT.has(c.q)){
+    const q=mkNode('text',{fills:[solid(labelColor(n))]});Object.assign(q.text,{...t,content:String(n.label),lineHeight:1.3,align:'center',vertical:true,autoW:conn});
+    if(!conn)q.h=Math.max(t.size,n.h*(n.badge?1:.84));const L=layoutText(q);q.w=L.w;q.h=L.h;LABN.set(n,c={key,q});
+  }
+  const q=c.q,m=conn?connMid(n):{x:n.w/2,y:n.h/2};q.x=m.x-q.w/2;q.y=m.y-q.h/2;return q;
+}
+const drawVLabel=(c,n)=>{const q=labelNode(n);c.save();c.translate(q.x,q.y);drawVText(c,q);c.restore()};
+const vLabelSvg=n=>{const q=labelNode(n);return`<g transform="translate(${nf_(q.x)} ${nf_(q.y)})">${vTextSvg(q,[],()=>'',fontAttrs(q.text),p=>`fill="${p.color}"`)}</g>`};
 function connLabelBox(n){
+  if(n.labelV){const q=labelNode(n),s=q.text.size;return{x:q.x-2,y:q.y-s*.3,w:q.w+4,h:q.h+s*.6}}
   const size=labelSize(n),lh=size*1.3,t=labelText(n),lines=labelLines(n),m=connMid(n);
   const w=Math.max(...lines.map(l=>measureStr(l,t)))+size*.6,h=lh*lines.length+4;
   return{x:m.x-w/2,y:m.y-h/2,w,h,lh,lines};
 }
 function drawLabel(c,n){
-  const L=shapeLabel(n);
+  const L=n.labelV?null:shapeLabel(n);
   c.save();
   /* 反転した図形でも、文字は裏返さない */
   if(n.flipX||n.flipY){c.translate(n.w/2,n.h/2);c.scale(n.flipX?-1:1,n.flipY?-1:1);c.translate(-n.w/2,-n.h/2)}
+  if(!L){drawVLabel(c,n);c.restore();return}
   c.fillStyle=labelColor(n);c.font=fontStr(labelText(n));c.textAlign='center';c.textBaseline='middle';
   L.lines.forEach((l,i)=>c.fillText(l,L.x,L.y+L.lh*(i+.5)));
   c.restore();
@@ -13843,9 +14029,11 @@ function startLabel(n){
   finishTextEdit();finishLabel();
   LABELING=n.id;const z=S.view.z,size=labelSize(n);
   let box;
-  if(n.type==='connector'){const m=connMid(n),p=d2s(m.x,m.y);box={x:p.x-100,y:p.y-size*z*.8,w:200,h:Math.max(28,size*z*1.6)}}
+  const V=!!n.labelV;
+  if(n.type==='connector'){const m=connMid(n),p=d2s(m.x,m.y);box=V?{x:p.x-Math.max(28,size*z*3)/2,y:p.y-100,w:Math.max(28,size*z*3),h:200}:{x:p.x-100,y:p.y-size*z*.8,w:200,h:Math.max(28,size*z*1.6)}}
+  else if(V){const P=corners(n).map(q=>d2s(q.x,q.y)),b=ptsBounds(P);box={x:b.x+b.w/2-Math.max(28,b.w*.7)/2,y:b.y,w:Math.max(28,b.w*.7),h:Math.max(80,b.h)}}
   else{const P=corners(n).map(q=>d2s(q.x,q.y)),b=ptsBounds(P);box={x:b.x,y:b.y+b.h/2-Math.max(28,b.h*.6)/2,w:Math.max(80,b.w),h:Math.max(28,b.h*.6)}}
-  Object.assign(lab.style,{left:box.x+'px',top:box.y+'px',width:box.w+'px',height:box.h+'px',font:`500 ${Math.max(12,size*z)}px ${UI_FONT}`});
+  Object.assign(lab.style,{left:box.x+'px',top:box.y+'px',width:box.w+'px',height:box.h+'px',writingMode:V?'vertical-rl':'horizontal-tb',font:`500 ${Math.max(12,size*z)}px ${UI_FONT}`});
   lab.value=n.label||'';lab.hidden=false;lab.focus({preventScroll:true});lab.select();
 }
 function finishLabel(){
@@ -13866,13 +14054,14 @@ function labelFields(n){
   const sw=swatchEl({type:'solid',color:labelColor(n),alpha:1});
   sw.addEventListener('click',()=>openPicker(sw,{type:'solid',color:labelColor(n),alpha:1,visible:true},{gradient:false},(np,f)=>{n.labelColor=np.color;paintSwatch(sw,np);requestRender();if(f)commit('文字の色を変更',{merge:'lc'})}));
   return el('div',null,labeled('文字',inp),el('div',{class:'g2'},
+    full(labeled('組み方向',selectField([['h','横書き'],['v','縦書き']],n.labelV?'v':'h',v=>setDirection([n],v==='v')))),
     labeled('文字の大きさ',numField({value:labelSize(n),unit:'px',min:4,max:1000,digits:0,key:'lsize',onChange:(v,f)=>{n.labelSize=v;requestRender();if(f)commit('文字の大きさを変更',{merge:'ls'})}})),
     labeled('文字の色',sw)));
 }
 function labelSvg(n){
-  const L=shapeLabel(n);
+  const L=n.labelV?null:shapeLabel(n);
   const flip=n.flipX||n.flipY?` transform="translate(${nf_(n.w/2)} ${nf_(n.h/2)}) scale(${n.flipX?-1:1} ${n.flipY?-1:1}) translate(${nf_(-n.w/2)} ${nf_(-n.h/2)})"`:'';
-  return `<g${flip}>${textLines(n,L.lines,L.x,i=>L.y+L.lh*(i+.5))}</g>`;
+  return `<g${flip}>${n.labelV?vLabelSvg(n):textLines(n,L.lines,L.x,i=>L.y+L.lh*(i+.5))}</g>`;
 }
 const textLines=(n,lines,x,y)=>lines.map((l,i)=>`<text x="${nf_(x)}" y="${nf_(y(i)+downOf(labelText(n)))}"${midAttr(downOf(labelText(n)))} font-family="${xe(cssFamily('Zen Kaku Gothic New'))}" font-size="${nf_(labelSize(n))}" font-weight="${n.badge?700:500}" fill="${labelColor(n)}" text-anchor="middle">${xe(l)}</text>`).join('');
 function connectorSvg(n){
@@ -13889,7 +14078,7 @@ function connectorSvg(n){
     out+=`<path d="${connD(n,connTrimmed(n,s))}" fill="none" stroke="${s.color}"${s.alpha<1?` stroke-opacity="${nf_(s.alpha)}"`:''} stroke-width="${nf_(s.width)}" stroke-linecap="${s.dash==='dot'?'round':s.cap||'round'}" stroke-linejoin="${s.join||'round'}"${s.dash==='dash'?` stroke-dasharray="${nf_(s.width*3)} ${nf_(s.width*2)}"`:s.dash==='dot'?` stroke-dasharray="0.001 ${nf_(s.width*2)}"`:''}/>`;
     for(const[end,type]of[[0,s.start],[1,s.end]])if(type&&type!=='none'){const p=n.pts[end?n.pts.length-1:0];out+=`<g transform="translate(${nf_(p.x)} ${nf_(p.y)}) rotate(${nf_(connAngle(n,end)/D2R)})">${head(type,s)}</g>`}
   }
-  if(n.label){const m=connMid(n),B=connLabelBox(n);out+=`<rect x="${nf_(B.x)}" y="${nf_(B.y)}" width="${nf_(B.w)}" height="${nf_(B.h)}" fill="#ffffff"/>`+textLines(n,B.lines,m.x,i=>B.y+B.lh*(i+.5)+2)}
+  if(n.label){const m=connMid(n),B=connLabelBox(n);out+=`<rect x="${nf_(B.x)}" y="${nf_(B.y)}" width="${nf_(B.w)}" height="${nf_(B.h)}" fill="#ffffff"/>`+(n.labelV?vLabelSvg(n):textLines(n,B.lines,m.x,i=>B.y+B.lh*(i+.5)+2))}
   return out;
 }
 
@@ -14562,6 +14751,7 @@ function findFields(){
   const out=[],go=(arr,holder,lock)=>{for(const n of arr){
     const h=holder||n,l=lock||n.locked;
     if(n.type==='text')out.push({n:h,lock:l,get:()=>n.text.content,set:v=>setText(n.text,v),put:(a,b,s)=>replaceText(n.text,a,b,s),done:()=>fitText(n)});
+    if(n.type==='text')for(const r of n.text.ruby||[])out.push({n:h,lock:l,get:()=>r.s,set:v=>{r.s=v.replace(/\s+/g,'');if(!r.s)n.text.ruby=n.text.ruby.filter(q=>q!==r);if(n.text.ruby&&!n.text.ruby.length)delete n.text.ruby},done:()=>fitText(n)});
     else if(n.label)out.push({n:h,lock:l,get:()=>n.label,set:v=>{n.label=v}});
     const g=n.chart||n.table;if(g){if(n.chart)out.push({n:h,lock:l,get:()=>g.title||'',set:v=>{g.title=v}});g.rows.forEach((r,y)=>r.forEach((_,x)=>out.push({n:h,lock:l,get:()=>String(r[x]??''),set:v=>{r[x]=v},done:()=>{if(n.table)fitTable(n)}})))}
     if(n.children)go(n.children,holder,l);

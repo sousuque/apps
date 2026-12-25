@@ -7,13 +7,13 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// 見た目を比べる相手。/__base/ が、第 3 回の機能を足す前の版（2026-12-24）
-export const BASE = '1e73fd3';
+// 見た目を比べる相手。/__base/ が、第 3 回の機能を足す前の版（2026-12-24）、/__base3/ が、第 4 回の機能を足す前の版（2026-12-25）
+export const BASE = '1e73fd3', BASE3 = 'd28df03';
 export const TMP = path.join(os.tmpdir(), 'atelia-test'), OUT = path.join(TMP, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 export const wait = ms => new Promise(r => setTimeout(r, ms));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json' };
-const old = new Map(), git = p => { if (!old.has(p)) old.set(p, execFileSync('git', ['show', `${BASE}:${p}`], { cwd: ROOT, maxBuffer: 1 << 28 })); return old.get(p); };
+const old = new Map(), git = p => { if (!old.has(p)) old.set(p, execFileSync('git', ['show', p], { cwd: ROOT, maxBuffer: 1 << 28 })); return old.get(p); };
 // 中の関数と変数に触れるように、配るときだけ window.__e を足す
 const hook = html => html.replace(/\r\n/g, '\n').replace('\ninit();\nwindow.atelia=', '\nwindow.__e=s=>eval(s);\ninit();\nwindow.atelia=').replace('\nboot();\n</script>', '\nwindow.__e=s=>eval(s);\nboot();\n</script>');
 
@@ -25,13 +25,13 @@ export async function serve() {
     const send = (d, type) => { res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(d); };
     try {
       if (p === '/blank') return send('<!DOCTYPE html><title>blank</title>', TYPES['.html']);
-      const base = p.startsWith('/__base/');
-      if (base) p = p.slice(7);
+      const m = /^\/__(base3?)(?=\/)/.exec(p), base = m && `${m[1] === 'base3' ? BASE3 : BASE}:`;
+      if (m) p = p.slice(m[0].length);
       if (p.endsWith('/')) p += 'index.html';
       const f = path.join(ROOT, p);
       if (!f.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
       const own = p === '/atelia/index.html';
-      const d = base ? (own ? hook(git(p.slice(1)).toString('utf8')) : git(p.slice(1))) : own ? now : p === '/moxion/index.html' ? hook(fs.readFileSync(f, 'utf8')) : fs.readFileSync(f);
+      const d = base ? (own ? hook(git(base + p.slice(1)).toString('utf8')) : git(base + p.slice(1))) : own ? now : p === '/moxion/index.html' ? hook(fs.readFileSync(f, 'utf8')) : fs.readFileSync(f);
       send(d, TYPES[path.extname(f)] || 'application/octet-stream');
     } catch { res.writeHead(404); res.end('not found'); }
   });
