@@ -27,7 +27,8 @@ export const INSTRUMENTS = [
 export const instrument = id => INSTRUMENTS.find(i => i.id === id) || INSTRUMENTS.find(i => i.id === 'tsax');
 
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
-export const noteName = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+export const pitchName = m => NAMES[((m % 12) + 12) % 12]; // オクターブの数字なし
+export const noteName = m => pitchName(m) + (Math.floor(m / 12) - 1);
 export const toConcert = (written, ins) => written + ins.diff;
 export const toWritten = (concert, ins) => concert - ins.diff;
 

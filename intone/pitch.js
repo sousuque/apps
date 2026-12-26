@@ -21,4 +21,5 @@ onmessage = ({ data }) => {
   if (data.port) { data.port.onmessage = take; base = Infinity; }
   if (data.pl) { pl = data.pl; buf = new Float32Array(pl.need); got = 0; track.reset(); }
   if (data.gate !== undefined) gate = data.gate;
+  if (data.reset) track.reset();
 };

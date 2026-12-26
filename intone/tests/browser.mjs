@@ -19,10 +19,11 @@ export function wav(name, x, rate = 48000) {
   const f = path.join(TMP, name + '.wav'); fs.writeFileSync(f, b); return f;
 }
 
-// ページより先に動かすもの。マイクを頼んだ条件を残し、つながった流れに触れるようにする
+// ページより先に動かすもの。マイクを頼んだ条件を残し、つながった流れに触れるようにする。鳴らした音は __an で横から取り出す
 const PRE = `window.__asked = []; window.__streams = [];
 { const m = navigator.mediaDevices, get = m?.getUserMedia.bind(m);
-  if (m) m.getUserMedia = async c => { __asked.push(c.audio); if (window.__deny) throw new DOMException('x', window.__deny); const s = await get(c); __streams.push(s); return s; }; }`;
+  if (m) m.getUserMedia = async c => { __asked.push(c.audio); if (window.__deny) throw new DOMException('x', window.__deny); const s = await get(c); __streams.push(s); return s; }; }
+{ const con = AudioNode.prototype.connect; AudioNode.prototype.connect = function (d, ...a) { if (d instanceof AudioDestinationNode && !this.numberOfInputs) con.call(this, window.__an = new AnalyserNode(this.context, { fftSize: 8192 })); return con.call(this, d, ...a); }; }`;
 
 export async function browser(file) {
   for (const d of fs.readdirSync(TMP)) if (d.startsWith('chrome-') && Date.now() - fs.statSync(path.join(TMP, d)).mtimeMs > 6e5) try { fs.rmSync(path.join(TMP, d), { recursive: true, force: true }); } catch { }
@@ -40,7 +41,9 @@ export async function browser(file) {
   await new Promise(r => sock.onopen = r);
   sock.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) { const [ok, ng] = calls.get(m.id); calls.delete(m.id); m.error ? ng(new Error(m.error.message)) : ok(m.result); } else for (const f of subs) f(m); };
   const send = (method, params = {}, sessionId) => new Promise((a, b) => { calls.set(++id, [a, b]); sock.send(JSON.stringify({ id, method, params, sessionId })); });
+  const pages = new Set();
   async function open({ width = 1280, height = 800, mobile = false, store = {} } = {}) {
+    for (const q of pages) await q.close(); // 失敗したテストのページが残っていたら閉じる
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' }), { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }), to = (m, p) => send(m, p, sessionId), errors = [];
     const sub = m => { if (m.sessionId !== sessionId) return; if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); if (m.method === 'Runtime.consoleAPICalled' && /error|warning/.test(m.params.type)) errors.push(m.params.args.map(a => a.description || a.value).join(' ')); };
     subs.add(sub);
@@ -55,8 +58,9 @@ export async function browser(file) {
       async key(k) { for (const type of ['keyDown', 'keyUp']) await to('Input.dispatchKeyEvent', { type, key: k, ...(type === 'keyDown' && k.length === 1 && { text: k }), ...(k === 'Escape' && { code: 'Escape', windowsVirtualKeyCode: 27 }) }); await wait(50); },
       dark: on => to('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: on ? 'dark' : 'light' }] }),
       async shot(name) { const { data } = await to('Page.captureScreenshot', { format: 'png' }), f = path.join(TMP, name + '.png'); fs.writeFileSync(f, Buffer.from(data, 'base64')); return f; },
-      async close() { subs.delete(sub); await send('Target.closeTarget', { targetId }); },
+      async close() { pages.delete(p); subs.delete(sub); await send('Target.closeTarget', { targetId }).catch(() => { }); },
     };
+    pages.add(p);
     await p.size(width, height, mobile);
     await to('Page.addScriptToEvaluateOnNewDocument', { source: PRE });
     const go = async () => { const ready = new Promise(r => { const f = m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') { subs.delete(f); r(); } }; subs.add(f); }); await to('Page.navigate', { url }); await ready; };
