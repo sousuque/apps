@@ -4,5 +4,5 @@
 
 https://apps.sousuque.com/quiznote/
 
-- メモはブラウザの中（IndexedDB）だけに置き、外へは送らない
+- メモはブラウザの中（IndexedDB）に置く。同期（[SYNC.md](SYNC.md)）を入れたときだけ、本人の Firebase にも置く
 - 仕様は [SPEC.md](SPEC.md)、もとの簡易仕様書は [03-quiznote.md](03-quiznote.md)

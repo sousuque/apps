@@ -31,6 +31,7 @@ const grow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight
 
 /* ---------- 問題と、取り消し ---------- */
 let db = new Map();
+let sync = null, syncItems = null; // 端末どうしの同期（下の「同期」）
 let base = null; // 検索の言葉によらないもの（並べ替えた全問、重複、分野）。問題が変わったら作り直す
 const live = () => [...db.values()].filter(q => !q.deleted);
 const past = [], future = [];
@@ -57,7 +58,7 @@ function change(items, { group, keep } = {}) {
   store.save(out, out.length > 20 ? 0 : 300);
   refresh();
 }
-const changed = id => { base = null; dirty.add(id); };
+const changed = id => { base = null; dirty.add(id); syncItems = null; sync?.poke(); };
 const lay = (id, patch) => { db.set(id, { ...db.get(id), ...patch }); changed(id); return { id, patch }; };
 const add = q => { db.set(q.id, q); changed(q.id); return { id: q.id, patch: q, made: true }; };
 const drop = id => { db.delete(id); made.delete(id); changed(id); return { id, gone: true }; };
@@ -189,7 +190,7 @@ const column = k => h('section', { class: 'col', 'data-stage': k, 'aria-label': 
   h('button', { type: 'button', class: 'buzzer chd', title: 'この段階を隠す・表示する', onclick() { view.hide.has(k) ? view.hide.delete(k) : view.hide.add(k); renderList(); } }, C.STAGE_NAME[k] ?? 'すべて', h('small')),
   h('ul', { class: 'cards', onscroll(e) { const c = e.target; if (c.scrollTop + c.clientHeight > c.scrollHeight - 400 && c.childElementCount >= (limit[k] ?? PAGE)) { limit[k] = (limit[k] ?? PAGE) + PAGE; renderList(); } } }));
 function empty(all, cut, k) {
-  if (!all.length && (k === 'seed' || k === 'all')) return h('li', { class: 'none' }, '思いついたことを入力欄に書いて Enter を押すと、「種」として保存します。メモはこのブラウザの中だけに置き、外へは送りません。');
+  if (!all.length && (k === 'seed' || k === 'all')) return h('li', { class: 'none' }, '思いついたことを入力欄に書いて Enter を押すと、「種」として保存します。メモはこのブラウザの中に置き、「同期」を入れない限り、外へは送りません。');
   return h('li', { class: 'none' }, cut ? ['見つかりません ', btn('検索と絞り込みを外す', clearAll, 'link')] : 'まだありません');
 }
 /* 変わっていないカードは使い回す。検索で 1 文字打つたびに作り直すと、問題が多いときに遅れる */
@@ -656,7 +657,7 @@ function mainMenu() {
   return [
     { label: '取り消し', key: key('Ctrl+Z'), disabled: !past.length, run: undo }, { label: 'やり直し', key: key('Ctrl+Shift+Z'), disabled: !future.length, run: redo }, null,
     ...(small.matches ? [{ label: '読み込む…', run: pickFile }, { label: '書き出す…', run: exportDialog }, { label: 'quizstudio へ送る…', run: sendDialog }] : []),
-    { label: '控えを書き出す（JSON）', key: key('Ctrl+S'), run: backup }, { label: '最後の書き出し：' + (last ? day(last).join('.') : 'なし') }, { label: `ごみ箱（${num(n)}）…`, run: trashDialog }, null,
+    { label: '同期…', run: syncDialog }, { label: '控えを書き出す（JSON）', key: key('Ctrl+S'), run: backup }, { label: '最後の書き出し：' + (last ? day(last).join('.') : 'なし') }, { label: `ごみ箱（${num(n)}）…`, run: trashDialog }, null,
     { label: '更新の新しい順', checked: view.sort === 'updated', run: () => setSort('updated') }, { label: '作成の新しい順', checked: view.sort === 'created', run: () => setSort('created') },
     ...(touch.matches ? [] : [null, { label: 'キーの一覧…', key: '?', run: keysDialog }])];
 }
@@ -769,7 +770,7 @@ function trashDialog() {
     const qs = [...db.values()].filter(q => q.deleted).sort((a, b) => b.deleted - a.deleted);
     all.hidden = !qs.length;
     ul.replaceChildren(...qs.map(q => h('li', null, h('div', null, (q.question.trim() || q.memo || q.answer).slice(0, 120)), h('div', { class: 'row' },
-      h('small', null, `あと ${Math.max(0, Math.ceil((q.deleted + C.TRASH_LIFE - Date.now()) / 864e5))}日で消えます`),
+      h('small', null, `${/-x\w+$/.test(q.id) ? '同期で重なったもの・' : ''}あと ${Math.max(0, Math.ceil((q.deleted + C.TRASH_LIFE - Date.now()) / 864e5))}日で消えます`),
       h('span', { class: 'row' }, btn('戻す', () => { change([{ id: q.id, patch: { deleted: null } }]); draw(); }, 'link'), btn('完全に削除する…', () => purge([q]), 'link del'))))),
     ...(qs.length ? [] : [h('li', null, h('small', null, 'ごみ箱は空です'))]));
   };
@@ -830,6 +831,98 @@ addEventListener('keydown', e => {
   else if (k === '?') hit(keysDialog);
 });
 
+/* ---------- 同期（../quizsync.js。決まりは SYNC.md） ----------
+   同期を入れた人だけが読み込む。入れていなければ、通信は起きない */
+const SYNC = { busy: '同期中…', done: '同期済み', offline: 'オフライン', error: '同期できません', denied: '同期できません', out: '同期にログインしてください' };
+let Q = null, me = null, syncAt = ['busy', 0], watching = false, drawSync = () => { }, late = 0;
+function syncState(s, n = 0) {
+  syncAt = [s, n];
+  const el = $('#sync');
+  el.hidden = !ls.get('sync');
+  el.textContent = SYNC[s] + (n && s !== 'done' ? `（${num(n)}件は未送信）` : '');
+  el.classList.toggle('err', s === 'error' || s === 'denied' || s === 'out');
+  if (s === 'denied') { ls.del('sync'); el.hidden = true; stopSync(); Q.logout(); toast('このアカウントでは同期できません', { err: true }); }
+  drawSync();
+}
+const stopSync = () => { sync?.stop(); sync = null; };
+/* 届いたものは続けて来るので、描き直しはまとめる */
+const refreshSoon = () => { late ||= setTimeout(() => { late = 0; if (view.open && (!db.has(view.open) || db.get(view.open).deleted)) { closeEdit(); toast('この問題は、ほかの端末で削除されました'); } refresh(); if (ed) dupsSoon(); }, 50); };
+const forSync = ({ sent, ...q }) => (sent ? { ...q, sent } : q);
+const syncApp = {
+  kind: 'notes',
+  items: () => syncItems ??= new Map([...db.values()].map(q => [q.id, { data: forSync(q), changed: q.updated }])),
+  apply(id, data) {
+    if (id === view.open && performance.now() - typed < 1e4) return false; // 書いている最中は待つ
+    if (!data) { if (db.has(id)) store.save([drop(id)]); refreshSoon(); return; }
+    const q = { ...(C.clean({ ...data, id }) ?? { ...C.fresh(''), ...data, id }), sent: data.sent ?? null };
+    store.save([db.has(id) ? lay(id, q) : add(q)]);
+    refreshSoon();
+  },
+  /* 負けたほうの写し。名前を中身から作るので、2 台で同じ写しができても 1 つになる */
+  lose(id, data) {
+    const now = Date.now(), copy = { ...data, id: `${id.replace(/-x\w+$/, '')}-x${Q.hash(syncApp.core(data))}`.slice(-64), sent: null, deleted: now, updated: now };
+    if (db.has(copy.id)) return;
+    store.save([add(copy)]);
+    refreshSoon();
+    toast('ほかの端末でも直していた問題があります。替わった前の内容は、ごみ箱に残しました', { act: 'ごみ箱を開く', run: trashDialog });
+  },
+  ask: n => new Promise(res => {
+    let yes = false;
+    const no = btn('消さずに戻す', () => d.close()), d = dialog('同期の確認', null, h('p', null, `この端末から${num(n)}問がなくなっています。ほかの端末からも消しますか？ 心当たりがなければ、戻してください。`), [no, btn('ほかの端末からも消す', () => { yes = true; d.close(); }, 'btn warn')], 'confirm');
+    d.addEventListener('close', () => res(yes));
+    no.focus();
+  }),
+  state: syncState,
+  trash: d => !!d.deleted,
+  core: ({ sent, updated, created, ...d }) => d,
+};
+/* 読み込みに失敗したものを、ブラウザが覚えて試し直さないことがあるので、つながることを確かめてから読む */
+async function loadSync() {
+  if (!Q) { await fetch('../quizsync.js', { cache: 'no-cache' }); Q = await import('../../quizsync.js'); }
+  await Q.connect();
+  if (watching) return;
+  watching = true;
+  await Q.onUser(u => {
+    me = u;
+    if (u && ls.get('sync')) { if (sync) stopSync(); sync = Q.start(u.uid, syncApp); } else { stopSync(); if (ls.get('sync')) syncState('out'); }
+    drawSync();
+  });
+}
+function wakeSync() {
+  if (!ls.get('sync')) return;
+  if (!watching) syncState(navigator.onLine ? 'busy' : 'offline');
+  loadSync().catch(e => { console.warn('同期', e); syncState(navigator.onLine ? 'error' : 'offline'); });
+}
+addEventListener('online', () => { if (!watching) wakeSync(); });
+function syncDialog() {
+  let err = '', ready = false;
+  const text = h('p'), hint = h('p', { class: 'hint' });
+  const go = btn('Google でログイン', async () => {
+    err = ''; go.disabled = true;
+    ls.set('sync', '1');
+    try { await Q.login(); syncState('busy'); } catch (e) {
+      ls.del('sync'); syncState('busy');
+      if (!/popup-closed|cancelled/.test(e.code)) { console.warn(e); err = `ログインできませんでした（${e.code === 'auth/popup-blocked' ? '別の窓を開くのを、ブラウザが止めました' : e.code ?? e.message}）`; }
+    }
+    draw();
+  }, 'btn pri');
+  const out = btn('ログアウト', async () => { ls.del('sync'); stopSync(); syncState('busy'); await Q.logout(); draw(); }), keep = btn('控えを書き出す', backup);
+  const d = dialog('同期', null, h('div', null, text, hint), [keep, out, go, btn('閉じる', () => d.close())]);
+  const draw = () => {
+    const on = !!(me && ls.get('sync'));
+    text.textContent = on ? `${me.email} で同期しています：${$('#sync').textContent}` : 'Google でログインすると、ほかの端末と問題をそろえます。';
+    hint.textContent = err || (on ? 'ログアウトしても、この端末の問題は残ります。片方で消した問題は、もう片方でも消えます。' : `この端末の${num(db.size)}問（ごみ箱も）を、Google のサーバー（Firebase）の、あなただけが読める場所に置きます。ほかの端末の問題と合わせるだけで、消しません。先に控えを書き出しておくと安心です。`);
+    hint.style.marginTop = '10px';
+    go.hidden = on; keep.hidden = on; out.hidden = !on; go.disabled = !ready;
+  };
+  drawSync = draw;
+  d.addEventListener('close', () => { drawSync = () => { }; });
+  $('#sync').hidden = !ls.get('sync');
+  draw();
+  loadSync().then(() => { ready = true; draw(); }, e => { console.warn(e); err = '同期の準備ができませんでした（通信を確認してください）'; draw(); });
+}
+$('#sync').onclick = syncDialog;
+
 /* ---------- 描き直し ---------- */
 function refresh() {
   if (view.open) { if (bz && bz.text.textContent.replace('／', '') !== cur().question) stopBuzz(); renderEdit(); if (bz) drawBuzz(); } else renderList();
@@ -862,6 +955,7 @@ renderList(); title();
 if (location.hash) { route(); if (!view.open) { history.replaceState(null, '', location.pathname); memo.focus(); } }
 watchDup();
 document.documentElement.dataset.ready = '1';
+wakeSync();
 /* 書体は、画面を出すのを待たせないように後から読む。通信がなければ端末の書体のまま */
 document.head.append(h('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Yusei+Magic&display=swap' }));
 
