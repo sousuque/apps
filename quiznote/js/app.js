@@ -279,7 +279,7 @@ function sendDialog() {
   const draw = () => {
     const skip = sets[range].length - n(range);
     go.disabled = !n(range);
-    hint.textContent = `${num(n(range))}問を、quizstudio の「quiznote から」に入れます。quizstudio のメインの一覧には、quizstudio で移すまで入りません。前に送った問題は、新しい内容に替わります。` + (skip ? `問題文か答えのない${num(skip)}問は送りません。` : '');
+    hint.textContent = `${num(n(range))}問を、quizstudio の「quiznote から」に入れます。quizstudio のほかの一覧には、そこで移すまで入りません。前に送った問題は、新しい内容に替わります。` + (skip ? `問題文か答えのない${num(skip)}問は送りません。` : '');
   };
   const d = dialog('quizstudio へ送る', null, h('div', null, h('div', { class: 'field' }, h('span', null, '送る問題'),
     chips([['fresh', `完成で、まだのもの（${num(n('fresh'))}問）`, !n('fresh')], ['done', `完成すべて（${num(n('done'))}問）`, !n('done')], ['hit', `今の絞り込み（${num(n('hit'))}問）`, !n('hit')]], () => range, v => { range = v; draw(); })), hint),

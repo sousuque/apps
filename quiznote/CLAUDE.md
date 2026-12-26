@@ -15,4 +15,4 @@
 - 問題（`db` の中身）は書き換えずに、`change()` で新しいものに替える。比べるための値を、問題そのものに結び付けて覚えている（`core.js` の `keys`）ため、直接書き換えると検索と重複が古いままになる。
 - 入力のたびに `localStorage` の `quiznote.pending.(id)` に書いてから IndexedDB に書く。閉じた瞬間の文字を失わないための順番なので、入れ替えない。
 - CSP で、外への通信と `eval`・インラインのスクリプトを止めている。HTML の中に `style=` や `onclick=` を書いても動かない。
-- quizstudio へは、置き場 `quizstudio.quiznote`（localStorage）に入れて渡す（`SPEC.md` の §9）。quizstudio のメインの一覧 `quiz-manager-data-v1` には書き込まない。`core.js` の `toStudio` か quizstudio の `readBox` を変えたら、もう一方も合わせ、`browser.mjs send studio` で確かめる。
+- quizstudio へは、置き場 `quizstudio.quiznote`（localStorage）に入れて渡す（`SPEC.md` の §9）。quizstudio のほかの一覧（`quiz-manager-data-v1`、`quizstudio.list.(id)`）には書き込まない。`core.js` の `toStudio` か quizstudio の `readBox` を変えたら、もう一方も合わせ、`browser.mjs send studio lists` で確かめる。

@@ -78,7 +78,7 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 
 quiznote で作った問題を、quizstudio の「quiznote から」に送る。`applink.js` は使わず、localStorage の `quizstudio.quiznote` に入れる。決まりは `quiznote/SPEC.md` の §9 にある。
 
-- quizstudio だけを直すときも、`node quiznote/tests/browser.mjs send studio` と `node --test quiznote/tests/quizstudio.test.mjs` で確かめる（quizstudio のテストはここにまとめてある）。
+- quizstudio だけを直すときも、`node quiznote/tests/browser.mjs send studio lists` と `node --test quiznote/tests/quizstudio.test.mjs` で確かめる（quizstudio のテストはここにまとめてある）。
 - 見た目は 2 つでそろえている。色や部品の形を変えたら、もう一方の CSS も合わせる。
 
 ## 作品の保護（`keep.js`）

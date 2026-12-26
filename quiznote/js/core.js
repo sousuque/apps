@@ -277,7 +277,7 @@ export function fromCSV(text, now = Date.now()) {
 
 /* ---------- quizstudio へ送る ----------
    同じドメインなので、quizstudio の「quiznote から」の置き場（localStorage）に直接入れる。
-   メインの一覧には触れない。形を変えるときは、quizstudio の readBox も合わせる（SPEC.md の §9） */
+   ほかの一覧には触れない。形を変えるときは、quizstudio の readBox も合わせる（SPEC.md の §9） */
 export const STUDIO_KEY = 'quizstudio.quiznote';
 export const canSend = q => !!(q.question.trim() && q.answer.trim());
 export const toStudio = q => ({ id: 'qn-' + q.id, question: q.question.trim(), answer: q.answer.trim(), yomi: q.yomi.trim(), alts: q.alts, explanation: q.explanation.trim(), genre: q.genre, status: STATUS[q.stage] });

@@ -1,7 +1,7 @@
 /* 通信がなくても開けるように、アプリのファイルを端末に置く。扱うのは /quiznote/ の下だけ。
    置いたファイルですぐに開き、新しい版は裏で用意して、ページで「切り替える」を押したときに入れ替える。
    VERSION と FILES は tools/stamp.mjs が書き込む。手で直さない */
-const VERSION = 'ec0cdface052';
+const VERSION = '671db66d823a';
 const FILES = ["index.html","manifest.webmanifest","icon.svg","icon-192.png","icon-512.png","css/quiznote.css","js/core.js","js/store.js","js/app.js"];
 const NAME = 'quiznote-' + VERSION;
 

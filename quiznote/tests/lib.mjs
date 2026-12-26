@@ -18,8 +18,11 @@ export async function studio(B, { hash = '', size = {}, list } = {}) {
   const p = wire(await B.open(null, size));
   p.load = async (h = '') => { await p.send('Page.navigate', { url: 'about:blank' }); await wait(30); await p.send('Page.navigate', { url: B.url + '/quizstudio/' + h }); for (let i = 0; i < 1200; i++) { try { if (await p.ev(() => document.readyState !== 'loading' && !!document.querySelector('#list-rows')?.children.length)) return; } catch { } await wait(25); } throw new Error('quizstudio を開けません ' + p.errors.join('\n')); };
   p.main = () => p.ev(() => JSON.parse(localStorage.getItem('quiz-manager-data-v1') ?? '[]'));
-  p.box = () => p.ev(() => JSON.parse(localStorage.getItem('quizstudio.quiznote') ?? '{"items":[]}').items);
+  p.inbox = () => p.ev(() => JSON.parse(localStorage.getItem('quizstudio.quiznote') ?? '{"items":[]}').items);
   p.push = (sel, text) => p.ev((sel, text) => { const b = [...document.querySelectorAll(sel)].find(e => !text || e.textContent.includes(text)); if (!b) throw new Error('ない：' + sel + ' ' + text); b.click(); }, sel, text);
+  /* CSV を読み込む。null なら、最後に書き出したファイル。そのあと p.pick(開き方) で決める */
+  p.csv = async files => { await p.ev(async files => { const d = new DataTransfer(); for (const f of files ? Object.entries(files).map(([n, t]) => new File([t], n)) : [window.__made.at(-1)]) d.items.add(f); const i = document.querySelector('#file-input'); i.files = d.files; i.dispatchEvent(new Event('change')); }, files); await p.until(() => document.querySelector('.qm-modal')); };
+  p.pick = async mode => { if (mode) await p.push(`[name=import-mode][value=${mode}]`); await p.push('[data-action=modal-confirm]'); };
   await p.load(hash);
   if (list) { await p.ev(l => localStorage.setItem('quiz-manager-data-v1', JSON.stringify(l)), list); await p.load(hash); }
   return p;
