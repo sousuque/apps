@@ -593,7 +593,7 @@ let menu = null;
 function openMenu(at, items) {
   closeMenu(true);
   const el = h('div', { class: 'menu', role: 'menu' }, items.map(m => m === null ? h('div', { class: 'msep', role: 'separator' })
-    : h('button', { type: 'button', class: 'mi', role: m.check !== undefined ? 'menuitemcheckbox' : m.checked !== undefined ? 'menuitemradio' : 'menuitem', 'aria-checked': (m.check ?? m.checked)?.toString(), disabled: m.disabled || !m.run, onclick: () => { closeMenu(); at.focus({ preventScroll: true }); m.run(); } }, m.label, m.key && h('kbd', null, m.key))));
+    : h('button', { type: 'button', class: 'mi', role: m.checked !== undefined ? 'menuitemradio' : 'menuitem', 'aria-checked': m.checked?.toString(), disabled: m.disabled || !m.run, onclick: () => { closeMenu(); at.focus({ preventScroll: true }); m.run(); } }, m.label, m.key && h('kbd', null, m.key))));
   document.body.append(el);
   const r = at.getBoundingClientRect(), b = el.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(r.left + b.width > innerWidth - 8 ? r.right - b.width : r.left, innerWidth - b.width - 8)) + 'px';
@@ -619,11 +619,6 @@ addEventListener('pointerdown', e => { if (menu && !menu.el.contains(e.target) &
 addEventListener('resize', () => closeMenu(true));
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform), key = s => (mac ? s.replace('Ctrl+Shift+', '⌘⇧').replace('Ctrl+', '⌘') : s);
-const isLight = () => document.documentElement.dataset.theme === 'light';
-function setLight(on) {
-  if (on) { document.documentElement.dataset.theme = 'light'; ls.set('theme', 'light'); } else { delete document.documentElement.dataset.theme; ls.del('theme'); }
-  $('meta[name=theme-color]').content = on ? '#f3f1ea' : '#12162a';
-}
 const setSort = s => { view.sort = s; ls.set('sort', s); reset(); if (!view.open) renderList(); };
 const pickFile = () => $('#file').click();
 function mainMenu() {
@@ -632,8 +627,8 @@ function mainMenu() {
     { label: '取り消し', key: key('Ctrl+Z'), disabled: !past.length, run: undo }, { label: 'やり直し', key: key('Ctrl+Shift+Z'), disabled: !future.length, run: redo }, null,
     ...(small.matches ? [{ label: '読み込む…', run: pickFile }, { label: '書き出す…', run: exportDialog }] : []),
     { label: '控えを書き出す（JSON）', key: key('Ctrl+S'), run: backup }, { label: '最後の書き出し：' + (last ? day(last).join('.') : 'なし') }, { label: `ごみ箱（${num(n)}）…`, run: trashDialog }, null,
-    { label: '更新の新しい順', checked: view.sort === 'updated', run: () => setSort('updated') }, { label: '作成の新しい順', checked: view.sort === 'created', run: () => setSort('created') }, null,
-    { label: '明るい配色', check: isLight(), run: () => setLight(!isLight()) }, ...(touch.matches ? [] : [{ label: 'キーの一覧…', key: '?', run: keysDialog }])];
+    { label: '更新の新しい順', checked: view.sort === 'updated', run: () => setSort('updated') }, { label: '作成の新しい順', checked: view.sort === 'created', run: () => setSort('created') },
+    ...(touch.matches ? [] : [null, { label: 'キーの一覧…', key: '?', run: keysDialog }])];
 }
 $('#menuAll').onclick = e => (menu ? closeMenu() : openMenu(e.currentTarget, mainMenu()));
 $('#import').onclick = pickFile;
@@ -823,7 +818,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) store
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
 /* ---------- 起動 ---------- */
-setLight(isLight());
+ls.del('theme'); // 配色を選べた前の版の設定
 memo.value = ls.get('draft') ?? '';
 memo.addEventListener('focus', () => { memo.selectionStart = memo.value.length; }, { once: true });
 if (!location.hash) memo.focus();

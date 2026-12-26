@@ -20,7 +20,7 @@
 |---|---|---|
 | 上に入力欄を常に置く／スマホでは片手で使える配置 | 720px 以下では、入力欄を**画面の下**に置く | 片手では上に指が届かない |
 | 開いたらすぐ入力 | 起動画面を作らず、一覧と入力欄をはじめに出す | すばやい記録を優先する |
-| 一覧ページの暗い配色（#141619）に合わせる | **quizstudio の配色（#12162a）に合わせる** | 一緒に使う quizstudio とデザインをそろえるため。明るい配色への切り替えは残す |
+| 一覧ページの暗い配色（#141619）に合わせる | **quizstudio の配色（#12162a）に合わせる** | 一緒に使う quizstudio とデザインをそろえるため。明るい配色への切り替えもなくした |
 | 一言を保存するまで、ほかの操作がいらない | PC はそのまま打てる。スマホは、入力欄を **1 回触れる**必要がある | スマホのブラウザは、画面に触れる前に文字盤を出せない |
 | よく似た問題文を知らせる | 文の似かたに、**答えが同じかどうか**を組み合わせる | 文だけでは、言い換えと「型が同じ別の問題」を分けられなかった（§7.3） |
 | 書き出し：CSV、JSON、quizstudio 用 | CSV と JSON にし、**quizstudio 用は保留**にする | つなぎ方と一緒に決める。CSV は、はじめの 4 列を quizstudio と同じ名前にしておく |
@@ -86,7 +86,7 @@
 
 - 左右は 1:1。どちらも、その中だけでスクロールする。
 - 赤いボタンは、入力欄の「＋ 保存」と、次へ進めるとき（「下書きへ進める」など）に使う。
-- 取り消し、控えの書き出し、ごみ箱、並べ方、配色、キーの一覧は、右上の「⋮」にまとめる。
+- 取り消し、控えの書き出し、ごみ箱、並べ方、キーの一覧は、右上の「⋮」にまとめる。
 
 ### 2.2 タブレット・スマホ
 
@@ -130,7 +130,7 @@ quizstudio の色・書体・角の丸み・部品の形を、同じ値で使う
 | 早押しの確認 | 「1文字ずつ表示」の画面。表示スピードの線、赤い丸のボタン、キーの一覧 |
 | 知らせ | 成功は金、失敗は赤の枠 |
 
-- ふだんは、端末の設定によらず暗い配色にする。quizstudio に明るい配色はないので、同じ色合いから作ったものを「⋮」→「明るい配色」で選べるようにする。
+- 配色は quizstudio と同じ 1 つだけにする。端末の設定では変わらず、切り替えも付けない（2026-12-26 に取り除いた）。
 - 記号は quizstudio と同じ文字（⭱ ⭳ ＋ ✕ ⋮ 🎯 🗑）を使う。
 - 数と単位の間は空けない（「3問」）。
 - quizstudio と違うところ：一覧は 4 列なので、幅を 880px に限らない（1440px まで）。ページ全体ではなく、列や編集の欄の中でスクロールする。
@@ -415,7 +415,7 @@ JSON ファイルは `{ "app": "quiznote", "format": 1, "exported": "(ISO 8601)"
 
 ### 10.2 端末に覚えるもの（`localStorage`）
 
-`quiznote.theme`、`quiznote.speed`、`quiznote.sort`、`quiznote.exported`（最後に JSON を書き出した日）、`quiznote.draft`、`quiznote.pending.(id)`。読み書きは `try` で囲む。`localStorage.clear()` は使わない。
+`quiznote.speed`、`quiznote.sort`、`quiznote.exported`（最後に JSON を書き出した日）、`quiznote.draft`、`quiznote.pending.(id)`。読み書きは `try` で囲む。`localStorage.clear()` は使わない。
 
 ### 10.3 失わないための決まり
 
@@ -462,7 +462,7 @@ JSON ファイルは `{ "app": "quiznote", "format": 1, "exported": "(ISO 8601)"
 quiznote/
 ├ index.html  sw.js  manifest.webmanifest  icon.svg  icon-192.png  icon-512.png
 ├ css/  quiznote.css（quizstudio と同じ見た目）
-├ js/   core.js（計算だけ。画面に触れない）  store.js（保存）  app.js（画面）  theme.js
+├ js/   core.js（計算だけ。画面に触れない）  store.js（保存）  app.js（画面）
 ├ tests/ core.test.mjs  quizstudio.test.mjs  sw.test.mjs  browser.mjs（画面）
 ├ tools/ stamp.mjs（sw.js に版を書き込む）
 └ SPEC.md  03-quiznote.md  README.md  CLAUDE.md
@@ -503,4 +503,4 @@ quiznote/
 - [ ] §6 の表と §7.2 の表のとおりに動く
 - [ ] スマホと PC で別々に足した問題を JSON で合わせても、減らず、重ならない
 - [ ] 2 つのタブで同じ問題の違う項目を直しても、両方が残る
-- [ ] ライトとダークの両方で、幅 360px・768px・1280px の画面が崩れない
+- [ ] 幅 360px・768px・1280px の画面が崩れない
