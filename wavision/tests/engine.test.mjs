@@ -35,6 +35,12 @@ export default {
     const count = (hz, hi = 255, share = 1) => { const f = new WV.Flash(100); let n = 0; for (let i = 0; i < 90; i++) { const v = Math.floor(i / 30 * hz * 2 + 1e-6) % 2 ? hi : 0, px = new Uint8Array(400); for (let c = 0; c < 100 * share; c++) px.fill(v, c * 4, c * 4 + 3); if (f.add(px, i / 30)) n++; } return n; };
     R.eq('1 秒に 3 回までは通す', [count(2.5), count(3)], [0, 0]); R.is('4 回以上は捕まえる', count(4) > 0 && count(7.5) > 0); R.eq('画面の 25% までは通す', count(7.5, 255, .25), 0); R.is('25% を超えたら捕まえる', count(7.5, 255, .3) > 0); R.eq('20 cd/m² より小さい変化は数えない', count(7.5, 85), 0);
   },
+  async '曲の拍を範囲に合わせる'(R) {
+    const m = { bpm: 120, sig: [4, 4], dur: 4000, lines: [{ id: 'bar', name: '小節の頭', t: [0, 2000], v: [100, 100] }, { id: 'beat', name: '拍', t: [0, 500, 1000, 1500, 2000, 2500, 3000, 3500], v: [100, 75, 75, 75, 100, 75, 75, 75] }, { id: 'pad:36', name: 'キック', t: [0], v: [90] }] }, cut = (a, b, q = m) => WV.cutMusic(q, Math.round(a * GRID), Math.round(b * GRID));
+    R.eq('全体なら、そのまま', cut(0, 5), m); const c = cut(1.5, 3); R.eq('先頭からの時刻に直し、範囲の外と空の行を除く', [c.dur, c.lines.map(l => [l.id, l.t, l.v])], [1500, [['bar', [500], [100]], ['beat', [0, 500, 1000], [75, 100, 75]]]]);
+    R.eq('続けて切ると、どの拍もちょうど 1 回ずつ入る', [cut(0, 2), cut(2, 4)].flatMap(x => x.lines[1].t), [0, 500, 1000, 1500, 0, 500, 1000, 1500]); const near = t => ({ ...m, lines: [{ id: 'beat', name: '拍', t: [t], v: [100] }] });
+    R.eq('刻みに丸めた範囲の端でも、頭の拍を落とさない', [1993, 2000, 2008].map(t => cut(2, 3, near(t))?.lines[0].t[0]), [0, 0, 8]); R.eq('範囲に音がないとき', [cut(4, 5), WV.cutMusic(null, 0, 60)], [null, null]);
+  },
   async '値の点検'(R) {
     const d = WV.newLook(); R.eq('初めの値はそのまま通る', WV.fixLook(d), d); const v = WV.fixLook({ type: '__proto__', c1: 'red', amp: 1e9, p: { bars: { n: 47, w: 'x' }, flow: null }, bg: { type: 'photo', photo: { asset: '../x', dim: -5 } }, tx: { at: 99, font: 'evil' }, extra: 1 });
     R.eq('おかしな値を直す', [v.type, v.c1, v.amp, v.p.bars.n, v.p.bars.w, v.p.flow.span, v.bg.photo.asset, v.bg.photo.dim, v.tx.at, v.tx.font, 'extra' in v], ['flow', '#8ec5d3', 200, 48, 20, 4, null, 0, 8, 'gothic', false]); R.eq('値がなくても作れる', WV.fixLook(undefined), d);

@@ -63,7 +63,7 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
   - Wavision の作品は、音源の `audio.link` に相手（`app`・`doc`・`sub`・`opts`）と合言葉 `key` を持つ。直しを頼むときの `back.media` は `key`。音源の ID は差し替えるたびに変わるので使わない。
   - Audios の `opts` は `range` のほかに、送ったときのモード `mode`（`wave` か `multi`）・素材 `file`・選択範囲 `a`・`b` を持つ。戻すときは、今どの画面を見ていても、送ったときの素材を渡し直す（`audios/index.html` の `renderLink`）。
   - 受け渡しを変えたら `node wavision/tests/run.mjs link` を動かす（Melodix・Audios・moviedit も本物を開いて往復する）。
-- `music` は曲の拍と音の時刻: `{ bpm, sig, dur, lines: [{ id, name, t: [ミリ秒], v: [強さ 1〜100] }] }`。`id` は `bar`（小節の頭）・`beat`（拍）・`pad:36`（打楽器。GM の番号）・`ly`（歌詞の音節）・`tr:(トラックかパートの ID)`。作る側は Melodix の `musicOf` と ScoreNoter の `filmMusic`。曲を直しても同じ音は同じ `id` になる。使う前に `AppLink.music()` で形を確かめる。
+- `music` は曲の拍と音の時刻: `{ bpm, sig, dur, lines: [{ id, name, t: [ミリ秒], v: [強さ 1〜100] }] }`。`id` は `bar`（小節の頭）・`beat`（拍）・`pad:36`（打楽器。GM の番号）・`ly`（歌詞の音節）・`tr:(トラックかパートの ID)`。作る側は Melodix の `musicOf` と ScoreNoter の `filmMusic`。Wavision は Melodix から届いたものを音源と一緒に持ち、使う範囲に合わせて切り出して（`WV.cutMusic`）、moviedit に送る映像に付ける。曲を直しても同じ音は同じ `id` になる。使う前に `AppLink.music()` で形を確かめる。
 - `applink.js` の文は moviedit 向けに書き、ほかの送り先では `WORDS` で用語（素材ビン → 素材、プロジェクト → 作品）を置き換える。
 - `palette` は作品に入れるものではないので、atelia は作品を開いていなくても受け取る（`deliver` も、作品を開いていないタブに届ける）。ほかの受けるアプリを足すときも、作品がなくても使えるものだけにする。
   - atelia は、配色ごとにブランドカラーの組を 1 つ作り、`link`（`app`・`doc`・送ったときの `name` と色 `got`）を持たせる。同じ `doc` が届いたら入れ替えるが、atelia で色を変えた組は残して、別の組にする。付け替えた名前も残す（`receivePalette`）。

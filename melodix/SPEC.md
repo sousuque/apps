@@ -550,7 +550,7 @@ track.sends? = [{ to: "リターンの ID", amt: dB, tap?: "pre" | "rev" | "cho"
 
 ### 10.3 moviedit・Moxion・Wavision に送る
 
-「ファイル」の「moviedit に送る…」で、曲を WAV（16bit・48 kHz）にして moviedit の素材ビンに入れる（`../applink.js`。決まりはリポジトリ直下の `CLAUDE.md`）。範囲と余韻を選べる。moviedit で「Melodix で直す」を選ぶとこの作品が開き、「moviedit に戻す」で同じ素材を入れ替える。「Moxion に送る…」も同じで、Moxion の素材に入れる。「Wavision に送る…」は、音に合わせて動く波形の映像を作る作品の音源にする。
+「ファイル」の「moviedit に送る…」で、曲を WAV（16bit・48 kHz）にして moviedit の素材ビンに入れる（`../applink.js`。決まりはリポジトリ直下の `CLAUDE.md`）。範囲と余韻を選べる。moviedit で「Melodix で直す」を選ぶとこの作品が開き、「moviedit に戻す」で同じ素材を入れ替える。「Moxion に送る…」も同じで、Moxion の素材に入れる。「Wavision に送る…」は、音に合わせて動く波形の映像を作る作品の音源にする。どの送り先にも、小節・拍・ドラム・トラックごとの音の時刻（`music`）を付ける。Wavision はそれを映像に付け替えて、moviedit に渡せる。
 
 曲と一緒に、小節の頭・拍・打楽器ごと・楽器のトラックごとの、音の時刻（ミリ秒）と強さ（1〜100）を渡す。くり返しとスイングは展開し、ミュートとソロを反映する。オーディオのトラックは含めない。範囲を「くり返し範囲」にしたときは、その先頭を 0 とする。moviedit では拍のマーカーに、Moxion では曲に合わせた動きに使う。
 

@@ -789,7 +789,14 @@ function sample() {
   return [l, r];
 }
 
-return { SR, GRID, HOP, N, SEMI, LO, TYPES, SIZE, CELLS, newLook, fixLook, fix, analyze, peaks, mono, build, fade, edges, shapes, paint, svg, Flash, spots, sample, clamp };
+/* 曲の拍と音の時刻（applink の music。ミリ秒）を、使う範囲 a〜b（刻み）の先頭からの時刻に直す。範囲の端は刻みにそろえてあるので、端に当たる拍を落とさないよう、半刻みずらして区切る */
+function cutMusic(m, a, b) {
+  if (!m) return null; const k = 1000 / GRID, A = a * k, B = b * k, lines = [];
+  for (const l of m.lines) { const t = [], v = []; l.t.forEach((x, i) => { if (x >= A - k / 2 && x < B - k / 2) { t.push(Math.max(0, Math.round(x - A))); v.push(l.v[i]); } }); if (t.length) lines.push({ ...l, t, v }); }
+  return lines.length ? { ...m, dur: Math.max(0, Math.round(Math.min(m.dur || B, B) - A)), lines } : null;
+}
+
+return { SR, GRID, HOP, N, SEMI, LO, TYPES, SIZE, CELLS, newLook, fixLook, fix, analyze, peaks, mono, build, fade, edges, shapes, paint, svg, Flash, spots, sample, cutMusic, clamp };
 };
 const WV = makeWV();
 </script>
@@ -962,7 +969,7 @@ const BUILTIN = [
 ];
 
 /* 今の状態。w が作品（SPEC 9.5）、raw が分析の結果、M が使う範囲でそろえたもの、buf が音 */
-const S = { w: null, raw: null, M: null, buf: null, t: 0, on: false, loop: pref.get('loop', true), calm: 1, best: 0, blobs: new Map(), photos: new Map() };
+const S = { w: null, raw: null, M: null, buf: null, t: 0, on: false, loop: pref.get('loop', true), calm: 1, best: 0, blobs: new Map(), photos: new Map(), songs: new Map() }; // songs は音源の ID → 曲の拍と音の時刻（applink の music）。音源と一緒に assets に置き、作品と取り消しには入れない
 const look = () => S.w.look, dur = () => S.buf?.duration || 0, rangeOf = w => ({ a: Math.round(w.range.a * GRID), b: Math.round(w.range.b * GRID), fi: w.range.fi, fo: w.range.fo, seed: w.seed });
 const eff = () => ({ ...look(), amp: look().amp * S.calm });
 
@@ -1196,7 +1203,7 @@ function pane() {
     el('label', { class: 'fl', style: 'margin:8px 0' }, el('span', {}, '書体'), el('select', { class: 'sel', onchange: e => { tx.font = e.target.value; fontThen(true); redo(); commit('書体'); } }, Object.keys(FONT).map(k => el('option', { value: k, selected: k === tx.font }, FONT[k][0] || '端末の書体')))),
     chipRow(tx, ['bold', '太さ', [[false, '細い'], [true, '太い']]]), slider(tx, d.tx, ['size', '大きさ', 50, 200, 1]), chipRow(tx, ['shadow', '影', [[false, 'なし'], [true, 'あり']]]), el('div', { class: 'cw' }, colorBtn('文字の色', tx, 'color'))];
   const au = w.audio, R = w.range, tf = (k, t) => el('label', { class: 'fl' }, el('span', {}, t), el('input', { class: 'tf mono', value: ft(Math.min(R[k], dur() || R[k])), inputmode: 'decimal', disabled: !S.M, onchange: e => { const v = toSec(e.target.value); if (v != null) { setEdge(k, v); endRange(); } else e.target.value = ft(R[k]); } }));
-  const A = [el('dl', { class: 'kv', style: 'margin-bottom:10px' }, el('dt', {}, 'ファイル名'), el('dd', {}, au.name), el('dt', {}, '長さ'), el('dd', {}, ft(au.dur, 1)), ...(linkOf() ? [el('dt', {}, '作ったアプリ'), el('dd', {}, `${linkName(linkOf())}「${linkOf().docName}」`)] : [])), el('div', { class: 'g2 t' }, tf('a', '始まり'), tf('b', '終わり')), slider(R, { fi: 0, fo: 0 }, ['fi', 'フェードイン', 0, 10, .1], refade), slider(R, { fi: 0, fo: 0 }, ['fo', 'フェードアウト', 0, 10, .1], refade),
+  const mu = songOf(), A = [el('dl', { class: 'kv', style: 'margin-bottom:10px' }, el('dt', {}, 'ファイル名'), el('dd', {}, au.name), el('dt', {}, '長さ'), el('dd', {}, ft(au.dur, 1)), ...(linkOf() ? [el('dt', {}, '作ったアプリ'), el('dd', {}, `${linkName(linkOf())}「${linkOf().docName}」`)] : []), ...(mu ? [el('dt', {}, '曲の拍'), el('dd', {}, `${mu.bpm} BPM · ${mu.sig.join('/')}`)] : [])), el('div', { class: 'g2 t' }, tf('a', '始まり'), tf('b', '終わり')), slider(R, { fi: 0, fo: 0 }, ['fi', 'フェードイン', 0, 10, .1], refade), slider(R, { fi: 0, fo: 0 }, ['fo', 'フェードアウト', 0, 10, .1], refade),
     au.asset === SAMPLE ? null : el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: au.keep, onchange: e => setKeep(e.target.checked) }), '音源をこの端末に残す'), el('div', { class: 'row', style: 'margin-top:8px' }, linkOf() ? el('button', { class: 'link', type: 'button', onclick: editAudio }, `${linkName(linkOf())} で直す`) : null, el('button', { class: 'link', type: 'button', onclick: () => $('#fa').click() }, '音源を差し替える'), el('button', { class: 'link', type: 'button', onclick: () => { Object.assign(R, { a: 0, b: S.raw ? S.raw.lev.length / GRID : R.b }); endRange(); } }, '範囲を全体に戻す'))];
   const move = [...COMMON.slice(0, 1).map(f => slider(o, d, f)), calm, slider(o, d, COMMON[1]), slider(p, dp, ['w', widthName(o.type), 1, 40, 1]), ...COMMON.slice(2).map(f => slider(o, d, f))];
   box.replaceChildren(T, el('div', { class: 'accs' }, group('own', NAME[o.type], 'Shape', () => !same({ ...p, w: 0 }, { ...dp, w: 0 }), ...own), group('move', '動きと線', 'Motion', () => COMMON.some(([k]) => o[k] !== d[k]) || p.w !== dp.w, ...move), group('color', '色', 'Color', () => o.c1 !== d.c1 || o.c2 !== d.c2, el('div', { class: 'cw' }, colorBtn('色 1', o, 'c1'), colorBtn('色 2', o, 'c2')), el('button', { class: 'link', type: 'button', title: 'Palettia で書き出した JSON を開きます', onclick: () => $('#fc').click() }, '配色を読み込む')), group('bg', '背景', 'Background', () => !same(bg, db), ...B), group('text', '文字', 'Text', () => Object.values(w.text).some(Boolean) || !same(tx, d.tx), ...X), group('audio', '音源', 'Audio', () => R.a > 0 || !!R.fi || !!R.fo || !!S.raw && R.b < S.raw.lev.length / GRID, ...A.filter(Boolean)), group('looks', '気に入った見た目', 'Presets', null, el('div', { class: 'looks', id: 'looks' }), el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'btn sm', type: 'button', onclick: saveLook }, '今の見た目を残す'), el('button', { class: 'link', type: 'button', onclick: exportLooks }, 'ファイルに書き出す'), el('button', { class: 'link', type: 'button', onclick: () => $('#fl').click() }, '読み込む')))));
@@ -1225,7 +1232,7 @@ async function saveLook() { const n = await askName('今の見た目を残す', 
 async function exportLooks() { const L = (await DB.all('looks')).sort((a, b) => a.at - b.at); if (!L.length) return toast('書き出す見た目がありません'); download(new Blob([JSON.stringify({ app: 'wavision-looks', v: 1, looks: L.map(v => ({ name: v.name, data: v.data })) }, null, 1)], { type: 'application/json' }), 'Wavision の見た目.wavision-looks'); }
 async function importLooks(f) { try { const j = JSON.parse(await f.text()); if (j.app !== 'wavision-looks' || !Array.isArray(j.looks)) throw 0; const used = new Set((await DB.all('looks')).map(v => v.name)); let n = 0; for (const v of j.looks.slice(0, 500)) await DB.put('looks', { id: uid(), name: freeName(String(v.name || '名前なし').slice(0, 40), used), at: Date.now() + n++, data: WV.fixLook(v.data) }); lookTiles(); toast(`${n} 件の見た目を読み込みました`); } catch { toast('見た目を読み込めませんでした（.wavision-looks のファイルを選んでください）', true); } }
 
-/* Palettia で書き出した配色（SPEC 10.4）。使うのは名前と色番号だけ。割合のいちばん大きい色を背景に、背景との明暗の差が大きい順に色 1・色 2 にする */
+/* Palettia で書き出した配色（SPEC 10.5）。使うのは名前と色番号だけ。割合のいちばん大きい色を背景に、背景との明暗の差が大きい順に色 1・色 2 にする */
 const lum = h => { const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; }, contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
 async function importColors(f) {
   let L; try { const j = JSON.parse(await f.text()); if (j.app !== 'palettia' || !Array.isArray(j.palettes)) throw 0; L = j.palettes.map(p => ({ name: String(p?.name || '名前なし').slice(0, 60), c: (Array.isArray(p?.colors) ? p.colors : []).filter(c => /^#[0-9a-f]{6}$/i.test(c?.hex)).map(c => ({ h: c.hex.toLowerCase(), s: Number.isFinite(c.share) ? c.share : 0 })) })).filter(p => p.c.length > 1); if (!L.length) throw 0; } catch { return toast('配色を読み込めませんでした（Palettia で書き出した JSON を選んでください）', true); }
@@ -1277,8 +1284,10 @@ async function thumb() { if (!S.M) return null; const w = S.w, s = SIZE[w.ratio]
 function hide() { if (S.w && Save.dirty && !Keep?.away) { try { localStorage.setItem('wavision.last', JSON.stringify({ at: Date.now(), data: S.w })); } catch { } Save.now(); } }
 async function recover() { let r = null; try { r = JSON.parse(localStorage.getItem('wavision.last')); localStorage.removeItem('wavision.last'); } catch { } if (!r?.data) return; try { const w = fixWork(r.data), old = await DB.get('works', w.id); if (!old || old.updated < r.at) await DB.put('works', { ...old, id: w.id, name: w.name, updated: r.at, ratio: w.ratio, dur: w.range.b - w.range.a, data: w }); } catch (e) { console.warn(e); } }
 
-const blobOf = async id => S.blobs.get(id) || (await DB.get('assets', id).catch(() => null))?.blob || null;
-async function keepAsset(id, kind, file, hash) { S.blobs.set(id, file); await DB.put('assets', { id, kind, name: file.name || '', type: file.type, size: file.size, hash, t: Date.now(), blob: file }); }
+const blobOf = async id => { if (S.blobs.has(id)) return S.blobs.get(id); const r = await DB.get('assets', id).catch(() => null); if (r?.music) S.songs.set(id, r.music); return r?.blob || null; };
+async function keepAsset(id, kind, file, hash) { S.blobs.set(id, file); const music = S.songs.get(id); await DB.put('assets', { id, kind, name: file.name || '', type: file.type, size: file.size, hash, t: Date.now(), blob: file, ...(music ? { music } : {}) }); }
+/* 今の音源に付いている拍。作品ファイルから来ることもあるので、形を確かめて使う */
+const songOf = () => Link?.music(S.w && S.songs.get(S.w.audio.asset)) || null, songCut = () => { const R = S.w && rangeOf(S.w); return R ? WV.cutMusic(songOf(), R.a, R.b) : null; };
 /* 作品の音源を用意する。残していないときは、選んでもらう */
 async function loadAudio() {
   const w = S.w, id = w.audio.asset, b = id === SAMPLE ? null : id && await blobOf(id); $('#need').hidden = true;
@@ -1295,8 +1304,8 @@ async function show(w, fresh) {
 async function openWork(id) { const r = await DB.get('works', id).catch(() => null); if (!r) return false; const w = fixWork(r.data); await show(w); state('保存済み'); await Promise.all([loadAudio(), loadPhoto()]); if (S.w?.id === w.id) { refresh(); tour(); Link?.drain(); } return true; }
 /* 音源を使えるようにして、作品に入れる。how は new（新しい作品）・swap（差し替え。使う範囲は全体に戻す）・same（同じ音源の選び直し）・fixed（元のアプリで直したもの。使う範囲を残す）。
    戻り値は、音源を端末に保存できたか。途中で別のものに替わったときは null */
-async function setAudio(f, how, { hash, keep, link, name, say }) {
-  const id = uid(); if (!await useAudio(id, f)) return null; const len = S.raw.lev.length / GRID, audio = { asset: id, name: f.name, size: f.size, hash, dur: S.buf.duration, keep, ...(link ? { link } : {}) }; S.blobs.set(id, f);
+async function setAudio(f, how, { hash, keep, link, music, name, say }) {
+  const id = uid(); if (!await useAudio(id, f)) return null; if (how === 'same') music = S.songs.get(S.w.audio.asset); if (music) S.songs.set(id, music); const len = S.raw.lev.length / GRID, audio = { asset: id, name: f.name, size: f.size, hash, dur: S.buf.duration, keep, ...(link ? { link } : {}) }; S.blobs.set(id, f);
   let kept = true; if (keep) try { await keepAsset(id, 'audio', f, hash); } catch (e) { console.error(e); kept = false; }
   if (how === 'new') { const w = newWork((name || f.name.replace(/\.[^.]+$/, '')).slice(0, 60) || '無題', audio); w.range.b = len; await begin(w); return kept; }
   const w = S.w, r = w.range, whole = r.a === 0 && r.b >= w.audio.dur - 1 / GRID; w.audio = audio;
@@ -1344,7 +1353,7 @@ async function unzip(b) {
   return out;
 }
 const extOf = n => (n.match(/\.([a-z0-9]{1,5})$/i)?.[1] || 'bin').toLowerCase();
-async function packWork(withAudio) { const w = clone(S.w), files = [], a = w.audio.asset, p = w.look.bg.photo.asset, ab = withAudio && a !== SAMPLE && await blobOf(a), pb = p && await blobOf(p); if (ab) files.push([`assets/audio.${extOf(w.audio.name)}`, ab]); if (pb) files.push(['assets/photo.jpg', pb]); return zip([['project.json', new Blob([JSON.stringify({ app: 'wavision', ...w }, null, 1)])], ...files]); }
+async function packWork(withAudio) { const w = clone(S.w), files = [], a = w.audio.asset, p = w.look.bg.photo.asset, ab = withAudio && a !== SAMPLE && await blobOf(a), pb = p && await blobOf(p); if (ab) files.push([`assets/audio.${extOf(w.audio.name)}`, ab]); if (ab && S.songs.has(a)) files.push(['assets/music.json', new Blob([JSON.stringify(S.songs.get(a))])]); if (pb) files.push(['assets/photo.jpg', pb]); return zip([['project.json', new Blob([JSON.stringify({ app: 'wavision', ...w }, null, 1)])], ...files]); }
 async function saveFile() {
   const b = S.w.audio.asset !== SAMPLE && await blobOf(S.w.audio.asset), c = el('input', { type: 'checkbox', checked: !!b, disabled: !b });
   if (await ask({ title: '作品ファイルに保存', ok: '保存する', body: [el('p', {}, '見た目・文字・使う範囲を 1 つのファイルにします。ほかの端末でも開けます。'), S.w.audio.asset === SAMPLE ? null : el('label', { class: 'chk', style: 'margin-top:12px' }, c, `音源も入れる${b ? `（${fmtSize(b.size)}）` : '（音源が選ばれていません）'}`), el('p', { class: 'hint' }, '音源を入れないと、開いたときに選び直します。')].filter(Boolean) })) { download(await packWork(c.checked), safe(S.w.name) + '.wavision'); toast('作品ファイルに保存しました'); }
@@ -1352,7 +1361,7 @@ async function saveFile() {
 async function openFile(f) {
   let w, z; try { z = await unzip(f); const j = JSON.parse(await z.get('project.json').text()); if (j.app !== 'wavision') throw new Error('format'); w = fixWork(j); } catch (e) { console.warn(e); return toast(e.message === 'newer' ? '新しい版の Wavision で作られた作品です（ページを読み込み直してください）' : '作品ファイルを開けませんでした（.wavision のファイルを選んでください）', true); }
   await Save.now(); w.id = uid(); const an = [...z.keys()].find(k => k.startsWith('assets/audio.')), pb = z.get('assets/photo.jpg');
-  if (w.audio.asset !== SAMPLE) { w.audio.asset = uid(); if (an) { const b = new File([z.get(an)], w.audio.name); S.blobs.set(w.audio.asset, b); if (w.audio.keep) await keepAsset(w.audio.asset, 'audio', b, w.audio.hash).catch(() => toast('音源を保存できませんでした。次に開くときに、選び直してください', true)); } }
+  if (w.audio.asset !== SAMPLE) { w.audio.asset = uid(); if (an) { const b = new File([z.get(an)], w.audio.name); S.blobs.set(w.audio.asset, b); const mu = z.get('assets/music.json') && Link?.music(await z.get('assets/music.json').text().then(JSON.parse).catch(() => null)); if (mu) S.songs.set(w.audio.asset, mu); if (w.audio.keep) await keepAsset(w.audio.asset, 'audio', b, w.audio.hash).catch(() => toast('音源を保存できませんでした。次に開くときに、選び直してください', true)); } }
   if (pb && w.look.bg.photo.asset) { w.look.bg.photo.asset = uid(); await keepAsset(w.look.bg.photo.asset, 'photo', new File([pb], 'photo.jpg', { type: 'image/jpeg' }), '').catch(() => { }); } else { w.look.bg.photo.asset = null; if (w.look.bg.type === 'photo') w.look.bg.type = 'solid'; }
   await show(w, true); await Promise.all([loadAudio(), loadPhoto()]); refresh(); Save.soon();
 }
@@ -1360,7 +1369,7 @@ async function openFile(f) {
 /* 起動画面 */
 const when = t => { const d = new Date(t), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}.${z(d.getMonth() + 1)}.${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
 let urls = [];
-async function goHome(now) { if (EX) return; if (!now) await Save.now(); ++job; noAudio(); closePop(); closeMenu(); S.w = null; S.blobs.clear(); S.photos.clear(); Lk = ''; Keep?.leave(); $('#app').hidden = true; $('#app').classList.remove('open'); $('#home').hidden = false; busy(''); $('#need').hidden = true; title(); history.replaceState(null, '', location.pathname); await recent(); inbox(); sweep(); }
+async function goHome(now) { if (EX) return; if (!now) await Save.now(); ++job; noAudio(); closePop(); closeMenu(); S.w = null; S.blobs.clear(); S.photos.clear(); S.songs.clear(); Lk = ''; Keep?.leave(); $('#app').hidden = true; $('#app').classList.remove('open'); $('#home').hidden = false; busy(''); $('#need').hidden = true; title(); history.replaceState(null, '', location.pathname); await recent(); inbox(); sweep(); }
 const elsewhere = async id => { const b = !!await Keep?.busy(id); if (b) toast('別のタブで編集しています。先にそのタブで閉じてください', true); return b; };
 async function recent() {
   urls.forEach(u => URL.revokeObjectURL(u)); urls = []; const L = (await DB.all('works').catch(() => [])).sort((a, b) => b.updated - a.updated), url = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
@@ -1435,7 +1444,8 @@ async function exportVideo({ fmt, rate, name, handle, quiet }) {
 }
 
 /* ---------- 9 受け渡し（../applink.js。SPEC 10 章） ----------
-   Melodix・Audios から音源を受け取り、元のアプリで直して戻す。できた動画は moviedit に送る */
+   Melodix・Audios から音源を受け取り、元のアプリで直して戻す。できた動画は moviedit に送る。
+   Melodix の曲には拍と音の時刻（music）が付いてくる。音源と一緒に持ち、使う範囲に合わせて動画に付ける */
 const LATER = new Set(); // 「あとで」にしたもの。このタブでは、もう聞かない
 /* 元のアプリで音源を直す */
 async function editAudio() {
@@ -1455,7 +1465,7 @@ async function receive(it) {
   if (how === 'new' && S.w) await Save.now(); const was = S.w; LATER.add(it.id); // 保存できずに残ったものを、くり返し受け取らない
   if (!was) { $('#home').hidden = true; $('#app').hidden = false; }
   try {
-    busy('読み込み中…'); const kept = await setAudio(f, how, { hash: await hashOf(f), keep: how === 'new' ? $('#keep0').checked : old.keep, link, name: nm, say: up ? `${app} の変更を反映` : `${app} から受け取り` }); if (kept == null) return false;
+    busy('読み込み中…'); const kept = await setAudio(f, how, { hash: await hashOf(f), keep: how === 'new' ? $('#keep0').checked : old.keep, link, music: Link.music(it.music), name: nm, say: up ? `${app} の変更を反映` : `${app} から受け取り` }); if (kept == null) return false;
     Save.dirty = true; const ok = await Save.now(); toast(up ? `${app}「${nm}」の変更を反映しました` : how === 'new' ? `${app}「${nm}」から新しい作品を作りました` : `${app}「${nm}」の音源に差し替えました`); return ok && kept;
   } catch (e) { console.error(e); busy(''); toast(`${app}「${nm}」を読み込めませんでした${e.msg ? `（${e.msg}）` : ''}`, true); if (was) { S.w = was; await loadAudio(); refresh(); } else if (!S.w) goHome(true); return true; }
 }
@@ -1470,10 +1480,10 @@ const startLink = () => Link?.init({
   app: 'wavision', slot: '#export', toast,
   current: () => (S.w ? { doc: S.w.id, name: S.w.name } : null), check: () => (S.M ? '' : '先に音源を選んでください'), async save() { await Save.now(); },
   canTake: it => !!S.w && !EX && !Keep?.away && !$('dialog[open]') && $('#busy').hidden && !LATER.has(it.id) && (it.kind === 'media' || it.kind === 'update' && it.project === S.w.id), receive, changed() { if (!S.w) inbox(); },
-  options: last => [{ k: 'fps', label: 'こま数', v: S.w.fps, list: [[30, '毎秒 30'], [60, '毎秒 60']] }, { k: 'q', label: '画質', v: last.q || 'std', list: [['std', '標準'], ['high', '高']] }], note: () => '使う範囲を、書き出しと同じ動画にして渡します。',
+  options: last => [{ k: 'fps', label: 'こま数', v: S.w.fps, list: [[30, '毎秒 30'], [60, '毎秒 60']] }, { k: 'q', label: '画質', v: last.q || 'std', list: [['std', '標準'], ['high', '高']] }], note: () => ['使う範囲を、書き出しと同じ動画にして渡します。', ...(songCut() ? ['曲の拍や音符の時刻も一緒に送ります。moviedit で映像のクリップを右クリックして「拍をマーカーにする…」を選ぶと、曲に合わせて切り替えられます。'] : linkOf()?.app === 'melodix' && !songOf() ? ['この音源には曲の拍が付いていません。「元の音源を Melodix で直す」で開き、「Wavision に戻す」を押すと付きます。'] : [])],
   async render({ opts }, { signal, tick }) {
-    stop(); const fps = +opts.fps === 60 ? 60 : 30, rate = RATE[fps][opts.q === 'high' ? 'high' : 'std'], { f } = await formats(SIZE[S.w.ratio], rate); if (!f) throw Link.fail('このブラウザでは動画を作れません'); if (signal.aborted) throw new Error('stop');
-    const r = await renderVideo({ fmt: f, rate, fps, signal, tick: m => tick(m.j / m.n) }); if (r.t === 'fail') throw r.stop ? new Error('stop') : Link.fail('動画を作れませんでした'); return { blob: new Blob([r.buf], { type: f.mime }), name: `${safe(S.w.name)}.${f.ext}` };
+    stop(); const fps = +opts.fps === 60 ? 60 : 30, rate = RATE[fps][opts.q === 'high' ? 'high' : 'std'], { f } = await formats(SIZE[S.w.ratio], rate); if (!f) throw Link.fail('このブラウザでは動画を作れません'); if (signal.aborted) throw new Error('stop'); const music = songCut();
+    const r = await renderVideo({ fmt: f, rate, fps, signal, tick: m => tick(m.j / m.n) }); if (r.t === 'fail') throw r.stop ? new Error('stop') : Link.fail('動画を作れませんでした'); return { blob: new Blob([r.buf], { type: f.mime }), name: `${safe(S.w.name)}.${f.ext}`, ...(music ? { music } : {}) };
   },
   async open(it) { if (S.w?.id !== it.doc) { if (!await DB.get('works', it.doc)) return false; if (S.w) await Save.now(); await openWork(it.doc); } return S.w?.id === it.doc ? { doc: it.doc } : false; },
 });

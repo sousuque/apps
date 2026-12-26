@@ -31,7 +31,7 @@
 ## ほかのアプリとつなぐ
 
 - [Melodix](https://apps.sousuque.com/melodix/) の曲と [Audios](https://apps.sousuque.com/audios/) の音声を、「Wavision に送る…」で音源にできます。「Melodix で直す」「Audios で直す」で元の作品に戻り、直した音だけを入れ替えられます
-- できた映像は「moviedit に送る…」で [moviedit](https://apps.sousuque.com/moviedit/) の素材になります。あとから「Wavision で直す」で作り直せます
+- できた映像は「moviedit に送る…」で [moviedit](https://apps.sousuque.com/moviedit/) の素材になります。あとから「Wavision で直す」で作り直せます。Melodix の曲で作った映像には曲の拍も付くので、moviedit で拍をマーカーにして、切り替えを曲に合わせられます
 - [Palettia](https://apps.sousuque.com/palettia/) で書き出した配色（JSON）を読み込めます
 
 受け渡しは同じブラウザの中だけで行い、外には送りません。

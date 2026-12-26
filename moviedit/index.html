@@ -9459,7 +9459,7 @@ const A = {
   split: () => splitAtPlayhead(false),
   splitAll: () => splitAtPlayhead(true),
   splitMarkers: splitAtMarkers, fitMarkers: fitToMarkers,
-  beatMarkers: () => { const c = musicClip(); c ? beatDialog(c) : toast('Melodix から送った曲をタイムラインに置いてください'); },
+  beatMarkers: () => { const c = musicClip(); c ? beatDialog(c) : toast('拍の時刻が付いた素材がありません。Melodix から送った曲か、その曲で作った Wavision の映像を、タイムラインに置いてください'); },
   trimPrev: () => rippleTrimToPlayhead('prev'),
   trimNext: () => rippleTrimToPlayhead('next'),
   closeGaps: closeAllGaps,
@@ -10548,7 +10548,7 @@ function rememberGoogleFont(name) {
 
 /* =========================================================
    ほかのアプリとの受け渡し（../applink.js）
-   Moxion・Melodix・atelia・Imagedit・ScoreNoter から届いた素材を素材ビンに入れ、
+   Moxion・Melodix・atelia・Imagedit・ScoreNoter・Wavision から届いた素材を素材ビンに入れ、
    元のアプリで直して戻ってきたら、同じ素材の中身だけを入れ替える
    ========================================================= */
 const Link = window.AppLink?.ok ? window.AppLink : null;
@@ -10669,6 +10669,7 @@ function swapMedia(old, m, rt, app) {
   const marked = old.marks && clips.find(c => c.id === old.marks.clip), marks = marked ? putBeats(marked, old.marks) : 0;
   let more = '';
   if (marks) more = `。拍のマーカーも ${marks} 個、付け直しました`;
+  else if (marked && seqIds().some(id => seqData(id).markers.some(x => x.beat === old.id))) more = '。合わせる音がなくなったため、前に付けた拍のマーカーはそのまま残しました';
   else if (over.length && !grow.length) more = '。素材が短くなったため、クリップの終わりを縮めました';
   else if (!grow.length && old.type !== 'image' && old.duration > before + FR() && clips.some(c => Math.abs(c.out - before) < FR())) more = '。素材が長くなりました。クリップの端を引くと伸ばせます';
   else if (old.hasAudio && !had && old.type === 'video' && clips.length) more = '。音声が付きました。使うには素材ビンからもう一度置いてください';
@@ -10760,7 +10761,7 @@ function placeScore(m) {
 }
 
 /* ---------- 曲の拍をマーカーにする ----------
-   Melodix から届いた曲は、拍と音の時刻（ミリ秒）を持つ（media.music） */
+   Melodix から届いた曲と、ScoreNoter・Wavision から届いた映像は、拍と音の時刻（ミリ秒）を持つ（media.music） */
 const musicOf = m => (Link && m ? Link.music(m.music) : null);
 // 選んでいる曲、なければタイムラインの最初の曲
 const musicClip = () => [...selClips(), ...S.project.clips].find(c => isMedia(c) && musicOf(mediaById(c.mediaId))) || null;

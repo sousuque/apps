@@ -20,6 +20,8 @@ export default {
     await p.ev(async () => { await goHome(); await openFile(new File([__f[0]], 'x.wavision')); await fontThen(); }); R.is('別の作品として開く', await p.ev(() => S.w.id) !== id); R.eq('絵が同じ', await hash(p), a);
     await p.ev(async () => { await goHome(); await openFile(new File([__f[1]], 'x.wavision')); }); R.is('音源がなければ、選ぶ画面を出す', await p.ev(() => !$('#need').hidden && !S.M && $('#need').textContent.includes('わたしの演奏.wav'))); R.eq('文字は残る', await p.ev(() => S.w.text.title), '夜の歌');
     await p.ev(async () => { const x = WV.mono(WV.sample()); await addAudio(T.wav(x.slice(0, 6 * SR), 'わたしの演奏.wav')); await fontThen(); }); R.eq('同じ音源を選ぶと、元の絵に戻る', await hash(p), a);
+    /* 曲の拍（Melodix から届いた音源だけ）は、音源と一緒に入る */
+    R.eq('曲の拍も、音源と一緒に往復する', await p.ev(async () => { const mu = { bpm: 96, sig: [3, 4], dur: 6000, lines: [{ id: 'beat', name: '拍', t: [0, 625], v: [100, 75] }] }; S.songs.set(S.w.audio.asset, mu); const b = await packWork(true), c = await packWork(false), out = [[...(await unzip(b)).keys()].includes('assets/music.json'), [...(await unzip(c)).keys()].includes('assets/music.json')]; await goHome(); await openFile(new File([b], 'x.wavision')); await Save.now(); const id = S.w.id; await goHome(); out.push(S.songs.size); await openWork(id); return [...out, JSON.stringify(songOf()) === JSON.stringify(mu)]; }), [true, false, 0, true]);
     R.is('壊れたファイルは開かない', await p.ev(async () => { const w = S.w; await openFile(new File(['abc'], 'y.wavision')); return S.w === w && $('#toasts').textContent.includes('開けませんでした'); }));
   },
   async '音源を残さない'(R, open) {
