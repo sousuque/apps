@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Intone</title>
+<meta name="description" content="チューニング用マイクをつなぎ、合奏の中でも自分の音程を測れる吹奏楽用チューナー">
+<meta name="theme-color" content="#ecedef">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cstyle%3Epath%7Bstroke:%231f4d5c%7D@media(prefers-color-scheme:dark)%7Bpath%7Bstroke:%238ec5d3%7D%7D%3C/style%3E%3Cpath d='M10 4v9a6 6 0 0 0 12 0V4M16 19v9' fill='none' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap">
+<style id="app-css">
+/* =========================================================
+   Sousuqué アプリ用 CSS（標準）
+   新しいアプリでは、この <style> をそのまま <head> に写して使う。
+   色は 7 つの変数だけを使い、部品の中に色の値を直接書かない。
+   ========================================================= */
+:root{color-scheme:light;--bg:#ecedef;--ink:#16181d;--mute:#666c75;--line:#c5c9cf;--acc:#1f4d5c;--ph:#d8dbe0;--warn:#a3312a;
+  --ease:cubic-bezier(.2,.7,.1,1);--font:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;--mono:ui-monospace,Consolas,"SFMono-Regular",Menlo,monospace;
+  --bar-h:48px;--panel-w:300px}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141619;--ink:#e4e6e9;--mute:#979da6;--line:#363a41;--acc:#8ec5d3;--ph:#23262b;--warn:#f08a80}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141619;--ink:#e4e6e9;--mute:#979da6;--line:#363a41;--acc:#8ec5d3;--ph:#23262b;--warn:#f08a80}
+
+*{box-sizing:border-box;margin:0}
+body{font:300 16px/1.9 var(--font);letter-spacing:.04em;background:var(--bg);color:var(--ink);-webkit-text-size-adjust:100%}
+::selection{background:var(--acc);color:var(--bg)}
+a{color:inherit}
+button,input,select,textarea{font:inherit;letter-spacing:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+small{font-size:13px;color:var(--mute);letter-spacing:.1em}
+[hidden]{display:none!important}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block;pointer-events:none}
+.mono{font-family:var(--mono);letter-spacing:0;font-variant-numeric:tabular-nums}
+
+/* ---------- 起動画面（サイトと共通の部品） ---------- */
+.w{max-width:1100px;margin:auto;padding-inline:24px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-block:24px;font-size:14px;background:var(--bg)}
+.top b{font-weight:500;letter-spacing:.06em;white-space:nowrap}
+.top>div{display:flex;flex-wrap:wrap;justify-content:flex-end;column-gap:22px}
+.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:32px;min-height:44vh;padding-bottom:56px}
+.hero h1{font-weight:300;font-size:clamp(44px,10vw,132px);line-height:.95;letter-spacing:-.04em;padding-bottom:.14em;animation:rv 1.4s var(--ease) both}
+@keyframes rv{from{clip-path:inset(-.2em 100% -.4em 0)}to{clip-path:inset(-.2em -.2em -.4em 0)}}
+.bar{align-self:stretch;border-left:1px solid var(--ink);margin:32px 64px 0 0}
+.sec{display:grid;grid-template-columns:180px 1fr;gap:32px;padding-block:80px;border-top:1px solid var(--line)}
+.sec>*{min-width:0}
+.sec h2,.label{font-size:15px;font-weight:500;letter-spacing:.12em}
+.intro{max-width:32em;margin-bottom:32px}
+.note{margin-top:6px;font-size:15px;letter-spacing:.06em;color:var(--mute)}
+.hint{margin-top:6px;font-size:13px;letter-spacing:.06em;color:var(--mute)}
+.foot-site{padding-block:40px;font-size:13px;color:var(--mute);border-top:1px solid var(--line)}
+/* 最近の作品 */
+.rcs{border-top:1px solid var(--line)}
+.rc{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:20px;align-items:center;padding-block:16px;border-bottom:1px solid var(--line)}
+.rc .th{display:block;width:120px;aspect-ratio:3/2;object-fit:contain;background:var(--ph)}
+.rc .nm{display:block;font-size:clamp(18px,2.4vw,22px);line-height:1.5;text-align:left;overflow-wrap:anywhere;transition:color .3s}
+.rc .nm:hover{color:var(--acc)}
+.rc .acts{display:flex;flex-wrap:wrap;gap:16px;justify-content:flex-end}
+/* ファイルを置く枠。破線は「ここに置ける」の意味にだけ使う */
+.drop{display:grid;justify-items:center;gap:16px;padding:48px 24px;border:1px dashed var(--line);text-align:center;font-size:15px;color:var(--mute);transition:color .3s,border-color .3s}
+.drop.over{border-color:var(--acc);color:var(--acc)}
+
+/* ---------- 編集画面の骨組み ---------- */
+.ed{font-size:13px;line-height:1.5;letter-spacing:.04em;background:var(--bg);user-select:none;-webkit-user-select:none}
+.ed small{font-size:12px}
+.abar{display:flex;align-items:center;gap:16px;height:var(--bar-h);padding:0 14px;border-bottom:1px solid var(--line);min-width:0}
+.abar .sp{flex:1}
+.brand{font-size:14px;font-weight:500;letter-spacing:.06em;white-space:nowrap;transition:color .3s}
+.brand:hover{color:var(--acc)}
+.dname{width:13em;min-width:5em;padding:4px 0;border:0;border-bottom:1px solid transparent;background:none;font-size:13px;outline:0;transition:border-color .3s;user-select:text;-webkit-user-select:text}
+.dname:hover{border-color:var(--line)}.dname:focus{border-color:var(--acc)}
+.sstate{font-size:12px;color:var(--mute);white-space:nowrap}
+.sstate.err{color:var(--warn)}
+.theme{font-size:12px;color:var(--mute);letter-spacing:.1em;white-space:nowrap;transition:color .3s}
+.theme:hover{color:var(--acc)}
+.obar{display:flex;align-items:center;gap:16px;height:36px;padding:0 14px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;min-width:0}
+.obar b{font-weight:500;letter-spacing:.12em}
+.obar .tip{color:var(--mute);overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tcol{display:flex;flex-direction:column;align-items:center;gap:2px;width:48px;padding:6px 0;border-right:1px solid var(--line);overflow-y:auto;scrollbar-width:none}
+.tool{width:36px;height:36px;display:grid;place-items:center;flex:none;color:var(--mute);transition:color .3s,background-color .3s}
+.tool svg.i{width:20px;height:20px}
+.tool:hover{color:var(--acc)}
+.tool[aria-pressed=true]{background:var(--acc);color:var(--bg)}
+.tsep{width:24px;margin:4px 0;border-top:1px solid var(--line);flex:none}
+.work{position:relative;overflow:hidden;background:var(--ph);touch-action:none;min-width:0;min-height:0}
+.panel{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--bg)}
+.phd{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border-bottom:1px solid var(--line);flex:none;min-width:0}
+.phd h2{font-size:13px;font-weight:500;letter-spacing:.12em;white-space:nowrap}
+.phd h2 small{margin-left:8px;font-weight:300;letter-spacing:.06em}
+.phd .r{display:flex;align-items:center;gap:6px;margin-left:auto}
+.pbody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 14px 24px}
+.split{position:relative;z-index:6;background:var(--line);touch-action:none;transition:background-color .3s}
+.split::before{content:"";position:absolute;inset:0 -4px;cursor:col-resize}
+.split.h::before{inset:-4px 0;cursor:row-resize}
+.split:hover,.split.drag{background:var(--acc)}
+.sbar{display:flex;align-items:center;gap:20px;height:26px;padding:0 10px;border-top:1px solid var(--line);font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:16px;height:36px;align-items:center;font-size:12px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}
+.tab{color:var(--mute);white-space:nowrap;background:linear-gradient(currentColor,currentColor) 100% 100%/0 1px no-repeat;transition:background-size .55s var(--ease),color .3s}
+.tab:hover,.tab[aria-selected=true]{color:var(--acc)}
+.tab:hover,.tab:focus-visible,.tab[aria-selected=true]{background-position:0 100%;background-size:100% 1px}
+
+/* ---------- メニュー ---------- */
+.menus{display:flex;min-width:0;overflow-x:auto;scrollbar-width:none}
+.mb{padding:4px 10px;font-size:13px;white-space:nowrap;transition:color .3s}
+.mb:hover,.mb[aria-expanded=true]{color:var(--acc)}
+.menu{position:fixed;z-index:50;min-width:236px;max-height:calc(100vh - 16px);overflow-y:auto;padding:6px 0;border:1px solid var(--line);background:var(--bg);font-size:13px;line-height:1.5;letter-spacing:.04em;animation:menu-in .28s var(--ease) both}
+.menu.submenu{z-index:51;animation-name:sub-in}
+.menu.submenu.left{animation-name:sub-in-left}
+/* 消えるときも animation を使う。transition にすると、現れる動きの both に打ち消されて一瞬で消える */
+.menu.out{animation:menu-out .18s var(--ease) both;pointer-events:none}
+@keyframes menu-in{from{opacity:0;transform:translateY(-8px)}}
+@keyframes menu-out{to{opacity:0;transform:translateY(-4px)}}
+@keyframes sub-in{from{opacity:0;transform:translateX(-8px)}}
+@keyframes sub-in-left{from{opacity:0;transform:translateX(8px)}}
+.mi{position:relative;display:flex;align-items:center;gap:20px;width:100%;padding:5px 16px 5px 30px;text-align:left;white-space:nowrap;transition:color .3s}
+.mi:hover,.mi:focus-visible,.mi[aria-expanded=true]{color:var(--acc);outline:0}
+.mi kbd{margin-left:auto;font:inherit;font-size:12px;color:var(--mute)}
+.mi:disabled{opacity:.4;pointer-events:none}
+.mi[aria-checked=true]::before{content:"";position:absolute;left:13px;top:50%;width:8px;height:4px;border-left:1.5px solid;border-bottom:1.5px solid;transform:translateY(-75%) rotate(-45deg)}
+.mi .ar{margin-left:auto;width:6px;height:6px;border-top:1px solid;border-right:1px solid;transform:rotate(45deg)}
+.msep{margin:6px 0;border-top:1px solid var(--line)}
+
+/* ---------- ボタン・チップ ---------- */
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:4px 22px;border:1px solid var(--line);border-radius:999px;font-size:14px;line-height:1.5;letter-spacing:.08em;white-space:nowrap;transition:color .3s,border-color .3s,background-color .3s,opacity .3s}
+.ed .btn{min-height:32px;padding:2px 18px;font-size:13px}
+.btn.sm,.ed .btn.sm{min-height:28px;padding:1px 14px;font-size:13px}
+.btn:hover{border-color:var(--acc);color:var(--acc)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.btn.pri:hover{opacity:.85;color:var(--bg)}
+.btn.del:hover{border-color:var(--warn);color:var(--warn)}
+.btn.warn{border-color:var(--warn);color:var(--warn)}
+.btn.warn:hover{background:var(--warn);color:var(--bg)}
+.link{font-size:13px;letter-spacing:.08em;color:var(--mute);background:linear-gradient(currentColor,currentColor) 100% 100%/0 1px no-repeat;transition:background-size .55s var(--ease),color .3s}
+.ed .link{font-size:12px}
+.link:hover,.link:focus-visible,.link[aria-pressed=true]{color:var(--acc);background-position:0 100%;background-size:100% 1px}
+.link.del:hover{color:var(--warn)}
+.ib{width:32px;height:32px;display:inline-grid;place-items:center;flex:none;border:1px solid transparent;border-radius:999px;transition:color .3s,border-color .3s,background-color .3s}
+.ib:hover{color:var(--acc);border-color:var(--acc)}
+.ib[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.ib.big{width:40px;height:40px;border-color:var(--line)}
+.ib.big:hover{border-color:var(--acc)}
+.ib.sm{width:26px;height:26px;color:var(--mute)}
+.ib.sm svg.i{width:16px;height:16px}
+.ib.sm:hover{color:var(--acc)}
+.ib.sm[aria-pressed=true]{color:var(--bg)}
+.ib.del:hover{color:var(--warn);border-color:var(--warn)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:3px 14px;border:1px solid var(--line);border-radius:999px;font-size:13px;line-height:1.9;letter-spacing:.06em;color:var(--mute);white-space:nowrap;transition:color .3s,border-color .3s,background-color .3s}
+.ed .chips{gap:6px}
+.ed .chip{padding:1px 12px;font-size:12px}
+.chip:hover{border-color:var(--acc);color:var(--acc)}
+.chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.btn:disabled,.link:disabled,.ib:disabled,.chip:disabled,.tool:disabled{opacity:.4;pointer-events:none}
+
+/* ---------- 入力 ---------- */
+.field{display:grid;gap:2px;margin-bottom:24px;min-width:0}
+.field>span{font-size:13px;color:var(--mute);letter-spacing:.1em}
+.in{width:100%;min-width:0;padding:10px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;font-size:16px;outline:0;transition:border-color .3s}
+.in:focus{border-color:var(--acc)}
+.fl{display:grid;min-width:0}
+.fl>span{font-size:11px;color:var(--mute);letter-spacing:.08em}
+.tf,.sel{width:100%;min-width:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:5px 0 4px;font-size:13px;outline:0;transition:border-color .3s;user-select:text;-webkit-user-select:text}
+.tf:focus,.sel:focus{border-color:var(--acc)}
+select.in,.sel{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right:18px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.2'/%3E%3C/svg%3E") no-repeat right 2px center}
+select option{background:var(--bg);color:var(--ink)}
+.nf{display:flex;align-items:baseline;gap:6px;min-width:0;border-bottom:1px solid var(--line);transition:border-color .3s}
+.nf:focus-within{border-color:var(--acc)}
+.nf label{flex:none;min-width:12px;font-size:12px;color:var(--mute);cursor:ew-resize;touch-action:none}
+.nf input{flex:1;width:100%;min-width:0;padding:5px 0 4px;border:0;background:none;font-size:13px;outline:0;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text}
+.nf .u{flex:none;font-size:11px;color:var(--mute)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
+.chk{display:flex;align-items:center;gap:8px;min-height:26px;cursor:pointer}
+input[type=checkbox]{accent-color:var(--acc)}
+.sl{display:grid;grid-template-columns:92px 1fr 50px;align-items:center;gap:10px;min-height:32px}
+.sl>label{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.num{width:100%;min-width:0;padding:2px 0;border:0;border-bottom:1px solid transparent;background:none;font-size:13px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums;outline:0;transition:border-color .3s,color .3s}
+.num:hover,.sl.mod .num{color:var(--ink)}
+.num:focus{border-color:var(--acc);color:var(--ink)}
+/* 線の色がつく範囲（--a から --b）は、初期値から今の値まで。JS で入れる */
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;height:26px;margin:0;background:none;cursor:pointer;--a:0%;--b:0%}
+input[type=range]::-webkit-slider-runnable-track{height:1px;background:linear-gradient(to right,var(--line) var(--a),var(--acc) var(--a),var(--acc) var(--b),var(--line) var(--b))}
+input[type=range]::-moz-range-track{height:1px;background:linear-gradient(to right,var(--line) var(--a),var(--acc) var(--a),var(--acc) var(--b),var(--line) var(--b))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-6px;border:1px solid var(--ink);border-radius:999px;background:var(--bg);transition:border-color .3s,background-color .3s}
+input[type=range]::-moz-range-thumb{width:11px;height:11px;border:1px solid var(--ink);border-radius:999px;background:var(--bg);transition:border-color .3s,background-color .3s}
+input[type=range]:hover::-webkit-slider-thumb{border-color:var(--acc)}
+input[type=range]:hover::-moz-range-thumb{border-color:var(--acc)}
+input[type=range]:active::-webkit-slider-thumb{background:var(--acc);border-color:var(--acc)}
+input[type=range]:active::-moz-range-thumb{background:var(--acc);border-color:var(--acc)}
+/* 色見本と色の選択。市松模様は「透けている」の意味にだけ使う */
+.sw{position:relative;width:22px;height:22px;flex:none;border:1px solid var(--line);background:repeating-conic-gradient(#c9ccd1 0 25%,#fff 0 50%) 0 0/8px 8px}
+.sw i{position:absolute;inset:0}
+.pop{position:fixed;z-index:60;width:256px;max-height:calc(100vh - 16px);overflow-y:auto;padding:14px;border:1px solid var(--line);background:var(--bg)}
+.svb{position:relative;height:150px;cursor:crosshair;touch-action:none}
+.knob{position:absolute;width:12px;height:12px;border:2px solid #fff;border-radius:999px;outline:1px solid rgba(0,0,0,.45);transform:translate(-50%,-50%);pointer-events:none}
+.bar1{position:relative;height:12px;margin-top:10px;cursor:pointer;touch-action:none}
+.bar1 b{position:absolute;top:-3px;bottom:-3px;width:6px;border:1.5px solid var(--ink);background:var(--bg);transform:translateX(-50%);pointer-events:none}
+.swl{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:6px}
+.swl button{aspect-ratio:1;border:1px solid var(--line)}
+
+/* ---------- パネルの中身 ---------- */
+.accs{border-top:1px solid var(--line)}
+.pbody>.accs{border-top:0}
+.acc{border-bottom:1px solid var(--line)}
+.acc h3{font:inherit}
+.grp{display:flex;align-items:baseline;gap:12px;width:100%;padding:22px 0;font-size:15px;font-weight:500;letter-spacing:.12em;text-align:left;transition:color .3s}
+.ed .grp{padding:14px 0;font-size:13px}
+.grp span{margin-right:auto;padding-bottom:.12em;background:linear-gradient(currentColor,currentColor) 100% 100%/0 1px no-repeat;transition:background-size .55s var(--ease)}
+.grp:hover{color:var(--acc)}
+.grp:hover span,.grp:focus-visible span{background-position:0 100%;background-size:100% 1px}
+.grp small{font-weight:300}
+.dot{flex:none;align-self:center;width:5px;height:5px;border-radius:999px;background:var(--acc);opacity:0;transition:opacity .3s}
+.mod>.dot,.mod .grp .dot{opacity:1}
+.ic{flex:none;align-self:center;width:7px;height:7px;margin-right:4px;border-right:1px solid;border-bottom:1px solid;transform:translateY(-2px) rotate(45deg);transition:transform .5s var(--ease)}
+[aria-expanded=true]>.ic{transform:translateY(2px) rotate(-135deg)}
+.pn{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .5s var(--ease),visibility 0s .5s}
+.acc.open .pn{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .5s var(--ease),visibility 0s}
+.pn>div{min-height:0;overflow:hidden}
+.pn .inner{padding:0 1px 18px}
+.sub{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:14px 0 2px;font-size:12px;color:var(--mute);letter-spacing:.1em}
+.sub:first-child{margin-top:0}
+.kv{display:grid;grid-template-columns:7.5em 1fr;gap:6px 10px;font-size:13px}
+.kv dt{font-size:12px;color:var(--mute);letter-spacing:.08em}
+.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.lr{display:flex;align-items:center;gap:6px;height:28px;padding:0 4px;white-space:nowrap;cursor:default;transition:color .3s}
+.lr:hover{color:var(--acc)}
+.lr[aria-selected=true]{background:var(--acc);color:var(--bg)}
+.lr svg.i{width:16px;height:16px}
+.lr .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.lr .ib{width:24px;height:24px;border:0;color:inherit;opacity:0}
+.lr:hover .ib,.lr:focus-within .ib,.lr .ib.on{opacity:1}
+.lr.hid .nm,.lr.hid>svg{opacity:.45}
+.lr.before{box-shadow:inset 0 1px 0 var(--acc)}.lr.after{box-shadow:inset 0 -1px 0 var(--acc)}.lr.into{outline:1px solid var(--acc);outline-offset:-1px}
+.hi{display:flex;align-items:center;gap:10px;width:100%;padding:4px 0;font-size:13px;text-align:left;color:var(--mute);transition:color .3s}
+.hi:hover{color:var(--acc)}
+.hi .dot{margin-right:0}
+.hi[aria-current]{color:var(--ink)}.hi[aria-current] .dot{opacity:1}
+.hi.fut{opacity:.5}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px}
+.tile{min-width:0;text-align:left;cursor:grab}
+.tile .th{display:grid;place-items:center;position:relative;aspect-ratio:3/2;background:var(--ph);color:var(--mute);outline:1px solid transparent;outline-offset:-1px;transition:outline-color .3s}
+.tile:hover .th{outline-color:var(--line)}
+.tile[aria-pressed=true] .th{outline-color:var(--acc)}
+.tile .th .badge{position:absolute;left:6px;top:6px;margin:0;background:var(--bg)}
+.tile .nm{display:block;margin-top:5px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .mt{display:block;font-size:11px;color:var(--mute);letter-spacing:.06em}
+.empty{padding:24px;text-align:center;font-size:13px;line-height:1.9;color:var(--mute)}
+.kt{width:100%;border-collapse:collapse;font-size:13px;line-height:1.7}
+.kt th{padding:18px 0 6px;text-align:left;font-weight:500;letter-spacing:.12em}
+.kt td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:baseline}
+.kt td:last-child{text-align:right;color:var(--mute);white-space:nowrap}
+
+/* ---------- 知らせる ---------- */
+.badge{display:inline-block;margin-left:10px;padding:0 10px;border:1px solid var(--line);border-radius:999px;font-size:11px;line-height:1.9;letter-spacing:.08em;color:var(--mute);white-space:nowrap}
+.badge.err{border-color:var(--warn);color:var(--warn)}
+.toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100;display:grid;gap:8px;justify-items:center;pointer-events:none}
+.toast{display:inline-block;max-width:calc(100vw - 32px);padding:10px 22px;background:var(--ink);color:var(--bg);font-size:14px;line-height:1.6;letter-spacing:.06em}
+.toasts .toast{animation:up .5s var(--ease) both}
+.toast.err{background:var(--warn)}
+@keyframes up{from{opacity:0;transform:translateY(20px)}}
+.exbar{height:2px;background:var(--line);overflow:hidden}
+.exbar i{display:block;height:100%;background:var(--acc);transition:width .3s var(--ease)}
+.busy{position:absolute;inset:0;display:grid;place-items:center;background:var(--bg);opacity:.9;font-size:14px;letter-spacing:.08em;color:var(--mute)}
+.dropov{position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 88%,transparent);outline:1px solid var(--acc);outline-offset:-12px;font-size:20px;color:var(--acc);pointer-events:none}
+dialog{margin:auto;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:32px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.9}
+dialog.confirm{width:min(420px,calc(100vw - 32px))}
+dialog::backdrop{background:color-mix(in srgb,var(--bg) 72%,transparent)}
+dialog h2{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-bottom:20px;font-size:15px;font-weight:500;letter-spacing:.12em}
+dialog .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margin-top:28px}
+.gring{position:fixed;z-index:40;border:2px solid var(--acc);pointer-events:none}
+.gbox{position:fixed;z-index:41;width:min(320px,calc(100vw - 24px));padding:16px 18px;border:1px solid var(--line);background:var(--bg);font-size:13px;line-height:1.7;letter-spacing:.06em}
+.gbox h3{margin-bottom:4px;font-size:13px;font-weight:500;letter-spacing:.12em}
+.gbox .acts{display:flex;align-items:center;gap:8px;margin-top:14px}
+.gbox .n{margin-right:auto;font-size:11px;color:var(--mute)}
+
+/* ---------- 画面の幅・指での操作・動きを減らす設定 ---------- */
+@media(max-width:720px){
+.w{padding-inline:20px}
+.sec{grid-template-columns:1fr;gap:20px;padding-block:48px}
+.hero{min-height:34svh}
+.rc{grid-template-columns:84px minmax(0,1fr);gap:14px}.rc .th{width:84px}
+.rc .acts{grid-column:2;justify-content:flex-start}
+.kt td:last-child{white-space:normal}
+}
+@media(pointer:coarse){
+.tool,.ed .ib,.ib.sm{width:44px;height:44px}
+.ed .btn,.ed .btn.sm{min-height:44px}
+.ed .chip{padding:6px 14px}
+.mi{padding-block:11px}
+.sl{min-height:44px}input[type=range]{height:44px}
+.lr{height:44px}.lr .ib{opacity:1}
+.tf,.sel,.nf input,.num,.dname{font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+<style>
+/* ---------- Intone だけの指定 ---------- */
+#home .kv{margin-top:24px;max-width:32em;font-size:15px}#home .kv dt{font-size:13px;line-height:2}
+.steps{padding-left:1.4em;max-width:40em}.steps li+li{margin-top:8px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#ed{position:fixed;inset:0;display:grid;grid-template:var(--bar-h) 36px auto minmax(0,1fr)/minmax(0,1fr) var(--panel-w);grid-template-areas:"a a" "s s" "n n" "w r"}
+.abar{grid-area:a}#strip{grid-area:s}#note{grid-area:n}#work{grid-area:w}#panel{grid-area:r;border-left:1px solid var(--line)}
+.only-n,#btnFull2{display:none}
+#micName{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* 入力の大きさ。左端が −80dB、右端が 0dB。縦線は、これより小さい音を無視する位置 */
+.meter{position:relative;flex:0 1 260px;min-width:96px;height:12px;border:1px solid var(--line)}
+.meter i{position:absolute;inset:2px;background:var(--acc);transform-origin:0 50%;transform:scaleX(0)}
+.meter b,.meter u{position:absolute;top:-1px;bottom:-1px;width:1px;background:var(--ink)}
+.meter u{top:-4px;bottom:-4px;background:var(--mute)}
+#strip .sp{flex:1}
+#note{padding:8px 14px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.7}
+/* 測定の表示。大きさは、入れ物の幅と高さに合わせる */
+#work{container:work/size;touch-action:pan-y;color:var(--ink)}
+.tn{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto auto;justify-items:center;height:100%;padding:14px;gap:clamp(2px,1.2cqh,14px)}
+.tn .cap{display:flex;justify-content:space-between;gap:16px;width:100%;font-size:13px}
+.nameb{position:relative;display:grid;align-content:center;justify-items:center;width:100%;min-height:0}
+.nameb small{font-size:clamp(11px,2.4cqh,15px);color:inherit;line-height:1.4}
+#wName{font-size:clamp(64px,min(32cqw,34cqh),280px);line-height:1.08;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#wName sup{font-size:.5em;line-height:0;vertical-align:.62em;letter-spacing:0}
+#wName sub{font-size:.42em;line-height:0;vertical-align:-.08em;margin-left:.06em;letter-spacing:0}
+#cName{font-size:clamp(16px,5.4cqh,40px);line-height:1.3;font-variant-numeric:tabular-nums}
+#cName span{font-size:.62em;margin-right:.5em}
+#say{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;text-align:center;font-size:clamp(22px,min(7cqw,7cqh),48px);line-height:1.5;letter-spacing:.06em}
+#say .btn{font-size:14px}
+.tn[data-s=msg] :is(.val,#gauge b){visibility:hidden}
+#gauge{position:relative;width:min(720px,100%);height:58px}
+#gauge .ax{position:absolute;left:0;right:0;top:26px;height:0;border-top:1px solid var(--ink)}
+#gauge .in{position:absolute;top:14px;height:24px;left:45%;width:10%;background:color-mix(in srgb,var(--acc) 22%,transparent)}
+#gauge s{position:absolute;top:20px;height:12px;width:1px;background:var(--ink)}
+#gauge s.l{top:14px;height:24px}
+#gauge em{position:absolute;top:40px;font-style:normal;font-size:11px;line-height:1.5;transform:translateX(-50%);white-space:nowrap}
+#gauge em:first-of-type{transform:none}#gauge em:last-of-type{transform:translateX(-100%)}
+#gauge b{position:absolute;top:2px;left:0;width:100%;height:46px;pointer-events:none;will-change:transform}
+#gauge b::before{content:"";position:absolute;left:-2px;top:0;bottom:0;width:4px;background:var(--ink)}
+.ok #gauge b::before{background:var(--acc)}
+#cent{display:flex;align-items:baseline;justify-content:center;gap:.3em;font-size:clamp(30px,min(12cqw,11cqh),96px);line-height:1.15;font-variant-numeric:tabular-nums}
+#cent small,#cent span{font-size:max(.3em,13px);color:inherit;letter-spacing:.06em}
+#cent span{min-width:6em}#cent small{min-width:6em;text-align:right}
+.ok #cent{color:var(--acc)}
+#hz{font-size:clamp(13px,3cqh,18px);line-height:1.5;font-variant-numeric:tabular-nums}
+#trace{width:min(720px,100%);height:clamp(36px,12cqh,110px);display:block}
+/* 背の低い画面では流れる線をやめ、文字を縮める */
+@container work (max-height:350px){#trace{display:none}#wName{font-size:clamp(44px,min(32cqw,27cqh),280px)}#gauge{height:54px}}
+/* 横に長く背の低い画面（スマホの横向き）では、音名を左、目盛りを右に置く */
+@container work (max-height:380px) and (min-aspect-ratio:3/2){
+.tn{grid-template:auto minmax(0,1fr) auto auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1.3fr);column-gap:20px}
+.tn .cap{grid-column:1/-1}.nameb{grid-row:2/-1}#trace{display:none}
+#gauge{align-self:end}#hz{align-self:start}
+#wName{font-size:min(20cqw,48cqh)}#cName{font-size:clamp(16px,9cqh,34px)}#cent{font-size:min(10cqw,24cqh)}
+}
+#slGate{grid-template-columns:74px 1fr 62px}
+.stp{display:grid;grid-template-columns:auto 1fr auto;align-items:end;gap:8px}
+.inner .fl+.fl,.inner .stp,.inner .fl+.row{margin-top:12px}.inner .hint{margin-top:10px}.inner .kv{margin-top:14px}
+#ed.bare{grid-template:0 36px auto minmax(0,1fr)/minmax(0,1fr);grid-template-areas:"a" "s" "n" "w"}
+#ed.bare :is(.abar,#panel){display:none}#ed.bare #btnFull2{display:inline-grid}
+@media(max-width:1023px){
+#ed{grid-template-columns:minmax(0,1fr) 0}
+.only-n{display:inline-grid}
+#panel{position:fixed;z-index:30;right:0;top:var(--bar-h);bottom:0;width:min(320px,88vw);transform:translateX(100%);visibility:hidden;transition:transform .4s var(--ease),visibility 0s .4s}
+#ed.pn-open #panel{transform:none;visibility:visible;transition:transform .4s var(--ease),visibility 0s}
+}
+@media(max-width:720px){
+#ed:not(.bare){position:static;display:block;min-height:100dvh}
+#ed:not(.bare) .abar{position:sticky;top:0;z-index:10;background:var(--bg);gap:10px}
+#ed:not(.bare) #strip{position:sticky;top:var(--bar-h);z-index:10;background:var(--bg)}
+#ed:not(.bare) #work{position:sticky;top:calc(var(--bar-h) + 36px);z-index:9;height:56svh}
+.only-n{display:none}
+#panel{position:static;width:auto;transform:none;visibility:visible;border:0;overflow:visible}
+.pbody{overflow:visible}
+.meter{flex:0 1 84px;min-width:64px}
+#strip{gap:10px}#micName{flex:0 1 auto}
+.toasts{width:calc(100vw - 32px)}
+}
+@media(max-width:420px){.abar .theme{display:none}}
+@media(pointer:coarse){#ed.bare{grid-template-rows:0 44px auto minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+<symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+<symbol id="i-unfull" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol>
+<symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16"/><path d="M15 4v16"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+
+<!-- 起動画面 -->
+<div id="home">
+<nav class="top w"><b>Intone</b><div><button class="theme" type="button" data-theme-toggle>テーマ：自動</button></div></nav>
+<header class="w hero"><h1>Intone</h1><span class="bar" aria-hidden="true"></span></header>
+<main class="w">
+<section class="sec"><h2>Start</h2><div>
+<p class="intro">吹いている音の高さとずれを、大きく表示します。楽譜に書いてある音（記譜音）と、実際に鳴る音（実音）を並べて出します。音はこの端末の中だけで調べ、どこにも送りません。録音も残しません。</p>
+<button class="btn pri" type="button" id="btnGo">測定を始める</button>
+<dl class="kv"><dt>楽器</dt><dd id="hIns"></dd><dt>基準の高さ</dt><dd id="hA4"></dd><dt>マイク</dt><dd id="hMic"></dd></dl>
+<p class="hint" id="hWarn" hidden></p>
+</div></section>
+<section class="sec"><h2>Mic</h2><div>
+<p class="intro">内蔵マイクでも測れますが、まわりの音の影響を受けます。合奏の中では、楽器に付けるチューニング用マイクを使ってください。</p>
+<ol class="steps">
+<li>チューニング用マイクの多くは、3.5mm のモノラルプラグです。スマホの端子は 4 極なので、そのままでは使えないことがあります。</li>
+<li>確実なのは、パソコンかスマホに USB のオーディオインターフェースをつなぎ、そこにマイクをつなぐ方法です。</li>
+<li>測定を始めたら、使っているマイクの名前を確かめ、マイクを軽くたたいてください。大きさの帯が動かなければ、別のマイクにつながっています。</li>
+</ol>
+</div></section>
+<section class="sec"><h2>Names</h2><div><p class="intro">音名は英語で書きます。「B」は半音低くない「シ」、「B♭」は「シ♭」です（ドイツ語の「B」は「シ♭」を指すので、読み替えてください）。中央のドは C4 です。</p></div></section>
+<section class="sec"><h2>Keys</h2><div><table class="kt"><tbody class="keys"></tbody></table></div></section>
+</main>
+<footer class="w"><p class="foot-site">© 2026 Sousuqué</p></footer>
+</div>
+
+<!-- 測定の画面 -->
+<div id="ed" class="ed" hidden>
+<header class="abar">
+<button class="brand" type="button" id="btnHome" title="測定を止めて起動画面へ">Intone</button>
+<span class="sp"></span>
+<button class="theme" type="button" data-theme-toggle>テーマ：自動</button>
+<button class="ib" type="button" id="btnFull" title="大きく表示（F）" aria-label="大きく表示"><svg class="i"><use href="#i-full"/></svg></button>
+<button class="ib only-n" type="button" id="btnPanel" title="設定" aria-label="設定" aria-expanded="false"><svg class="i"><use href="#i-panel"/></svg></button>
+<button class="btn pri" type="button" id="btnRun">測定を止める</button>
+</header>
+<div class="obar" id="strip">
+<svg class="i" aria-hidden="true"><use href="#i-mic"/></svg>
+<span id="micName"></span>
+<span class="meter" id="meter" title="入力の大きさ"><i></i><u></u><b></b></span>
+<span class="sp"></span>
+<button class="ib" type="button" id="btnFull2" title="元の表示に戻す（Esc）" aria-label="元の表示に戻す"><svg class="i"><use href="#i-unfull"/></svg></button>
+</div>
+<p id="note" role="status" hidden></p>
+<main class="work" id="work">
+<div class="tn" id="tn" data-s="msg">
+<div class="cap"><span id="capIns"></span><span id="capA4"></span></div>
+<div class="nameb"><small class="val" id="wCap">記譜音</small><div class="val" id="wName">A4</div><div class="val" id="cName"></div><div id="say"></div></div>
+<div id="gauge" aria-hidden="true"><div class="in"></div><div class="ax"></div><b></b></div>
+<div class="val" id="cent"><small></small><strong style="font-weight:300"></strong><span></span></div>
+<div class="val" id="hz"></div>
+<canvas id="trace" aria-hidden="true"></canvas>
+</div>
+</main>
+<aside class="panel" id="panel" aria-label="設定">
+<div class="phd"><h2>Settings<small>設定</small></h2></div>
+<div class="pbody"><div class="accs">
+<section class="acc open" data-acc="ins"><h3><button class="grp" type="button" aria-expanded="true"><span>楽器と基準</span><small>Instrument</small><i class="ic" aria-hidden="true"></i></button></h3><div class="pn"><div><div class="inner">
+<label class="fl"><span>楽器</span><select class="sel" id="selIns"></select></label>
+<div class="stp"><button class="ib sm" type="button" id="aDown" title="1Hz 下げる" aria-label="基準の高さを 1Hz 下げる"><svg class="i"><use href="#i-minus"/></svg></button><label class="fl"><span>基準の高さ（430〜450）</span><span class="nf"><input id="inA4" inputmode="numeric" autocomplete="off"><span class="u">Hz</span></span></label><button class="ib sm" type="button" id="aUp" title="1Hz 上げる" aria-label="基準の高さを 1Hz 上げる"><svg class="i"><use href="#i-plus"/></svg></button></div>
+<p class="hint" id="insHint"></p>
+</div></div></div></section>
+<section class="acc open" data-acc="mic"><h3><button class="grp" type="button" aria-expanded="true"><span>マイク</span><small>Mic</small><i class="ic" aria-hidden="true"></i></button></h3><div class="pn"><div><div class="inner">
+<label class="fl"><span>使うマイク</span><select class="sel" id="selMic"></select></label>
+<p class="hint">マイクを軽くたたいてください。上の帯が動かなければ、別のマイクにつながっています。</p>
+<div class="sub"><span>無視する大きさ</span><button class="link" type="button" id="btnQuiet">静かな状態を測る</button></div>
+<div class="sl" id="slGate"><label for="rgGate">これより下</label><input type="range" id="rgGate" min="-80" max="-20" step="1"><input class="num" id="nmGate" inputmode="numeric" autocomplete="off" aria-label="無視する大きさ（dB）"></div>
+<p class="hint">吹かないときに音名が出るなら、吹かずに「静かな状態を測る」を押してください（2 秒）。</p>
+<dl class="kv" id="micInfo"><dt>補正</dt><dd id="iFix">—</dd><dt>入力の大きさ</dt><dd id="iLv">—</dd><dt>確かさ</dt><dd id="iSure">—</dd><dt>サンプルレート</dt><dd id="iRate">—</dd><dt>計算の時間</dt><dd id="iMs">—</dd></dl>
+<p class="hint">Windows やスマホの側でかかる音の補正は、ここからは分かりません。値が落ち着かないときは、端末のマイクの設定も確かめてください。</p>
+</div></div></div></section>
+</div></div>
+</aside>
+</div>
+<p class="sr" id="live" aria-live="polite"></p>
+<dialog id="dlgKeys"><h2>ショートカット一覧</h2><table class="kt"><tbody class="keys"></tbody></table><div class="acts"><button class="btn" type="button" id="btnKeysX">閉じる</button></div></dialog>
+<div class="toasts" id="toasts" role="status"></div>
+<script type="module">
+import { INSTRUMENTS, SURE, instrument, noteName, toWritten, measure, plan, quantile } from './engine.js';
+
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const still = matchMedia('(prefers-reduced-motion:reduce)');
+/* 端末に覚えるもの。使えない環境でも動くように、必ず try で囲む */
+function pref(k, v) {
+  try { if (v === undefined) return JSON.parse(localStorage.getItem('intone.' + k)); localStorage.setItem('intone.' + k, JSON.stringify(v)); } catch { return null; }
+}
+const signed = (n, d = 0) => { const s = Math.abs(n).toFixed(d); return +s === 0 ? s : (n < 0 ? '−' : '+') + s; };
+const dB = v => (v <= -100 ? '音なし' : signed(v).replace('+', '') + ' dB');
+
+/* ---------- お知らせ ---------- */
+function toast(text, err) {
+  const t = document.createElement('div'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = text;
+  $('#toasts').append(t); setTimeout(() => t.remove(), err ? 6000 : 2600);
+}
+
+/* ---------- テーマ：自動 → ライト → ダーク ---------- */
+const THEMES = ['auto', 'light', 'dark'], TNAME = { auto: '自動', light: 'ライト', dark: 'ダーク' }, C = {};
+let theme = THEMES.includes(pref('theme')) ? pref('theme') : 'auto';
+function applyTheme() {
+  const d = document.documentElement;
+  if (theme === 'auto') d.removeAttribute('data-theme'); else d.setAttribute('data-theme', theme);
+  for (const b of $$('[data-theme-toggle]')) b.textContent = 'テーマ：' + TNAME[theme];
+  const cs = getComputedStyle(d);
+  for (const k of ['bg', 'ink', 'line', 'acc']) C[k] = cs.getPropertyValue('--' + k).trim();
+  $('meta[name=theme-color]').content = C.bg;
+}
+for (const b of $$('[data-theme-toggle]')) b.onclick = () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; pref('theme', theme); applyTheme(); };
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', applyTheme);
+
+/* ---------- 設定 ---------- */
+const GATE = -55; // 無視する大きさの初めの値（仮）
+const A4 = v => clamp(Math.round(v), 430, 450);
+let ins = instrument(pref('inst')), a4 = A4(pref('a4') || 442), mic = pref('mic'), gate = GATE;
+const insText = i => `${i.name}（${i.key}）`.replace('）（', '・');
+
+function setIns(id) { ins = instrument(id); pref('inst', ins.id); if (S.pl) setPlan(); clearView(); showSet(); }
+function setA4(v) { if (Number.isFinite(v)) { a4 = A4(v); pref('a4', a4); } showSet(); }
+function setGate(v, save) {
+  gate = clamp(Math.round(Number.isFinite(v) ? v : gate), -80, -20);
+  if (save) { const all = { ...pref('gate') }; all[S.label] = gate; pref('gate', all); }
+  worker?.postMessage({ gate });
+  const r = $('#rgGate'), p = x => (x + 80) / 60 * 100; r.value = gate;
+  r.style.setProperty('--a', Math.min(p(gate), p(GATE)) + '%'); r.style.setProperty('--b', Math.max(p(gate), p(GATE)) + '%');
+  $('#nmGate').value = signed(gate) + ' dB'; $('#slGate').classList.toggle('mod', gate !== GATE);
+  $('#meter u').style.left = (gate + 80) / .8 + '%';
+}
+function showSet() {
+  $('#selIns').value = ins.id; $('#inA4').value = a4;
+  $('#hIns').textContent = $('#capIns').textContent = insText(ins); $('#hA4').textContent = $('#capA4').textContent = `A＝${a4}Hz`;
+  $('#hMic').textContent = mic?.label || '始めるときに選べます';
+  $('#cName').hidden = !ins.diff; $('#wCap').textContent = ins.diff ? '記譜音' : '実音';
+  $('#insHint').textContent = `音域は ${noteName(toWritten(ins.lo, ins))}〜${noteName(toWritten(ins.hi, ins))}${ins.diff ? `（実音 ${noteName(ins.lo)}〜${noteName(ins.hi)}）` : ''}。1 オクターブ上まで測れます。`;
+}
+
+/* ---------- 測定を始める・止める ----------
+   S.run: 'off' 止めている / 'wait' 準備中 / 'on' 測っている */
+const S = { run: 'off', label: '', notes: {} };
+let worker = null, turn = 0;
+const inputs = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId !== 'communications');
+const can = () => !!(window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.AudioWorkletNode && window.Worker);
+
+/* 補正をすべて切って頼む。exact を付けると Safari でつながらないことがあるので、機器だけに付ける */
+const ask = id => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 }, ...(id && { deviceId: { exact: id } }) } });
+async function connect(want) {
+  const drop = st => st.getTracks().forEach(t => t.stop());
+  let st = null, lost = false;
+  if (want?.id) try { st = await ask(want.id); } catch (e) { if (!/^(OverconstrainedError|NotFoundError)$/.test(e.name)) throw e; }
+  if (!st) {
+    st = await ask();
+    if (want?.label && st.getAudioTracks()[0].label !== want.label) { // 番号が変わっただけなら、名前で探す
+      const d = (await inputs()).find(d => d.label === want.label);
+      if (d) { drop(st); st = await ask(d.deviceId); } else lost = true;
+    }
+  }
+  return { st, lost };
+}
+const WHY = {
+  NotAllowedError: 'マイクを使えませんでした（ブラウザの設定でマイクを許可してください）', SecurityError: 'マイクを使えませんでした（ブラウザの設定でマイクを許可してください）',
+  NotFoundError: 'マイクが見つかりません（つないでから、もう一度押してください）', NotReadableError: 'マイクを使えませんでした（ほかのアプリを閉じてください）', AbortError: 'マイクを使えませんでした（ほかのアプリを閉じてください）',
+};
+
+async function start(want = mic) {
+  stop(); const me = ++turn, late = () => me !== turn;
+  let ctx = null, st = null;
+  setRun('wait'); say('マイクにつないでいます…');
+  try {
+    // 音の機能は、ボタンを押した流れの中で作らないと動かないブラウザがある
+    ctx = new AudioContext({ latencyHint: 'interactive' }); ctx.resume();
+    const got = await connect(want); st = got.st;
+    if (late()) throw 0; // つなぐ途中で止められたら、すぐにマイクを放す
+    await ctx.audioWorklet.addModule('capture.js');
+    if (late()) throw 0;
+    const track = st.getAudioTracks()[0], set = track.getSettings(), node = new AudioWorkletNode(ctx, 'intone-capture', { outputChannelCount: [1] });
+    if (!worker) { worker = new Worker('pitch.js', { type: 'module' }); worker.onmessage = heard; }
+    const ch = new MessageChannel();
+    Object.assign(S, { ctx, st, track, node, label: track.label || '名前の分からないマイク', id: set.deviceId, rate: ctx.sampleRate, last: performance.now(), loudAt: 0 });
+    worker.postMessage({ port: ch.port1 }, [ch.port1]); node.port.postMessage({ to: ch.port2 }, [ch.port2]);
+    setPlan();
+    // 出力は無音。つないでおかないと処理が呼ばれないブラウザがある
+    ctx.createMediaStreamSource(st).connect(node).connect(ctx.destination);
+    track.onended = unplugged;
+    S.notes = {
+      lost: got.lost && `前回のマイク「${want.label}」が見つかりません。「${S.label}」で測っています`,
+      other: !got.lost && want?.id && set.deviceId && set.deviceId !== want.id && track.label !== want.label && `「${want.label}」を選びましたが、「${S.label}」につながっています`,
+    };
+    const NAME = { echoCancellation: '反響の除去', noiseSuppression: '雑音の抑制', autoGainControl: '音量の自動調整' }, keys = Object.keys(NAME), left = keys.filter(k => set[k] && set[k] !== 'none').map(k => NAME[k]), dim = keys.filter(k => set[k] === undefined).map(k => NAME[k]);
+    if (left.length) S.notes.fix = `${left.join('・')}が切れていません。値が正確でないことがあります`;
+    $('#iFix').textContent = left.length ? left.join('・') + 'が入ったまま' : dim.length ? dim.join('・') + 'は、切れたか確かめられません' : 'すべて切れています';
+    $('#iRate').textContent = `${(S.rate / 1000).toFixed(1)} kHz`;
+    if (!got.lost) { mic = { id: set.deviceId, label: S.label }; pref('mic', mic); }
+    $('#micName').textContent = S.label; $('#micName').title = S.label;
+    setGate(pref('gate')?.[S.label] ?? GATE);
+    setRun('on'); say('音を待っています'); note(); showSet(); listMics(); awake();
+    requestAnimationFrame(frame);
+  } catch (e) {
+    st?.getTracks().forEach(t => t.stop()); ctx?.close().catch(() => { });
+    if (late()) return;
+    if (e) console.warn(e);
+    S.label = '';
+    setRun('off'); say(WHY[e.name] || 'マイクを使えませんでした（つなぎ直して、もう一度押してください）', 'もう一度', () => start(want));
+  }
+}
+function setPlan() {
+  S.pl = plan(ins, S.rate); worker.postMessage({ pl: S.pl }); S.node.port.postMessage({ pl: S.pl });
+}
+function stop() {
+  turn++; S.quiet?.end(); S.lock?.release().catch(() => { }); S.lock = null;
+  if (S.track) { S.track.onended = null; S.st.getTracks().forEach(t => t.stop()); S.node.port.postMessage({ end: 1 }); S.node.disconnect(); S.ctx.close().catch(() => { }); }
+  S.track = S.pl = null; S.notes = {}; $('#micName').textContent = 'マイクにつながっていません'; note(); clearView(); meter(-120, -120); setRun('off');
+}
+function setRun(r) {
+  S.run = r;
+  const b = $('#btnRun'); b.textContent = r === 'off' ? '測定を始める' : '測定を止める';
+  $('#btnQuiet').disabled = r !== 'on';
+  if (r !== 'on') for (const id of ['#iLv', '#iSure', '#iMs', '#iRate', '#iFix']) $(id).textContent = '—';
+}
+function unplugged() { stop(); say('マイクが外れました', 'つなぎ直す', () => start()); }
+
+async function listMics() {
+  let L = []; try { L = await inputs(); } catch { }
+  if (S.run !== 'on') return;
+  if (S.id && L.some(d => d.deviceId) && !L.some(d => d.deviceId === S.id)) return unplugged(); // 抜けても知らせの来ない端末がある
+  $('#selMic').replaceChildren(...L.map((d, i) => new Option(d.label || `マイク ${i + 1}`, d.deviceId, false, d.deviceId === S.id)));
+}
+navigator.mediaDevices?.addEventListener('devicechange', () => S.run === 'on' && listMics());
+
+/* 消灯を防ぐ。隠れると外れるので、戻ったときに頼み直す */
+async function awake() {
+  if (S.run !== 'on' || document.hidden || S.lock && !S.lock.released) return;
+  try { S.lock = await navigator.wakeLock.request('screen'); } catch { if (!S.dim) toast('画面が消えることがあります（端末の設定で、消えるまでの時間をのばしてください）'); S.dim = true; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden || S.run !== 'on') return; S.last = performance.now(); S.ctx.resume().catch(() => { }); awake(); });
+
+/* ---------- 結果を受け取る ---------- */
+const V = { state: '', m: null, c: 0, pos: 0, at: 0, said: 0 }; // いま出しているもの
+const LONG = 500, trace = new Float32Array(LONG).fill(NaN); // 直近 10 秒のずれ（20ms ごと）
+let head = 0, newest = null;
+function heard({ data: r }) {
+  if (S.run !== 'on') return;
+  const now = S.last = performance.now(); newest = r;
+  S.quiet?.add(r.lv);
+  if (r.peak > -1) S.loudAt = now;
+  const on = r.state === 'on', q = on ? measure(r.f, a4) : null;
+  trace[head = (head + 1) % LONG] = on && q.m === S.traceM ? q.cents : NaN; S.traceM = q?.m; // 音が変わったら線を切る
+  if (!on) {
+    // 境目の大きさの音で「検出中」と「音を待っています」がちらつかないように、0.4 秒は替えない
+    if (V.state !== r.state && (V.state === 'on' || now - V.said > 400)) { V.m = null; say(r.state === 'seek' ? '検出中' : '音を待っています'); V.state = r.state; V.said = now; }
+    return;
+  }
+  const moved = V.state !== 'on' || V.m !== q.m;
+  V.c = q.cents;
+  if (moved) V.pos = q.cents;
+  if (moved || now - V.at > 120) { // 数字は読めるように、1 秒に 8 回まで
+    V.at = now; V.state = 'on'; V.m = q.m;
+    const n = Math.round(q.cents), ok = Math.abs(n) <= 5, w = toWritten(q.m, ins);
+    $('#wName').innerHTML = noteName(w).replace(/^(.)([♭♯]?)(-?\d+)$/, (_, a, b, c) => a + (b && `<sup>${b}</sup>`) + `<sub>${c}</sub>`);
+    if (ins.diff) $('#cName').innerHTML = `<span>実音</span>${noteName(q.m)}`;
+    $('#cent strong').textContent = signed(n); $('#cent small').textContent = 'ずれ'; $('#cent span').textContent = 'セント ' + (ok ? '合っています' : n > 0 ? '高い' : '低い');
+    $('#hz').textContent = `${r.f.toFixed(1)} Hz（目標 ${q.target.toFixed(1)} Hz）`;
+    $('#tn').dataset.s = 'on'; $('#tn').classList.toggle('ok', ok); $('#say').replaceChildren();
+    speak(w, n);
+  }
+}
+/* 読み上げは、値が 1 秒落ち着いたときだけ */
+let told = '', since = 0, key = '';
+function speak(w, n) {
+  const k = w + ':' + Math.round(n / 5), now = performance.now();
+  if (k !== key) { key = k; since = now; return; }
+  if (now - since < 1000 || told === k) return;
+  told = k; $('#live').textContent = `${noteName(w)}、${n ? `${Math.abs(n)}セント${n > 0 ? '高い' : '低い'}` : 'ずれなし'}`;
+}
+function clearView() { trace.fill(NaN); V.state = ''; V.m = null; S.traceM = null; told = key = ''; }
+function say(text, label, fn) {
+  $('#tn').dataset.s = 'msg'; $('#tn').classList.remove('ok');
+  const t = document.createElement('div'); t.textContent = text; $('#say').replaceChildren(t);
+  if (label) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = label; b.onclick = fn; $('#say').append(b); }
+}
+function note() {
+  const n = S.notes, t = S.loudAt && performance.now() - S.loudAt < 3000 && S.run === 'on' ? '音が大きすぎます。入力を下げてください' : [n.other, n.lost, n.fix].filter(Boolean).join('／'), e = $('#note');
+  if (e.textContent !== t) { e.textContent = t; e.hidden = !t; }
+}
+
+/* ---------- 描く ---------- */
+let hold = -120, holdAt = 0;
+function meter(lv, peak) {
+  const x = v => clamp((v + 80) / 80, 0, 1), now = performance.now();
+  if (peak >= hold || now - holdAt > 1000) { hold = peak; holdAt = now; }
+  $('#meter i').style.transform = `scaleX(${x(lv)})`; $('#meter b').style.left = x(hold) * 100 + '%'; $('#meter b').hidden = hold <= -80;
+}
+const cv = $('#trace'), g = cv.getContext('2d');
+function drawTrace() {
+  const r = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w) return;
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+  const y = c => h / 2 - c / 50 * (h / 2 - 2);
+  g.globalAlpha = .22; g.fillStyle = C.acc; g.fillRect(0, y(5), w, y(-5) - y(5)); g.globalAlpha = 1;
+  g.strokeStyle = C.ink; g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath();
+  let pen = false;
+  for (let i = 0; i < LONG; i++) { const v = trace[(head + 1 + i) % LONG]; if (v !== v) { pen = false; continue; } const X = i / (LONG - 1) * w; pen ? g.lineTo(X, y(v)) : g.moveTo(X, y(v)); pen = true; }
+  g.stroke();
+}
+let slow = 0;
+function frame(now) {
+  if (S.run !== 'on') return;
+  requestAnimationFrame(frame);
+  if (now - S.last > 1500) { if (V.state !== 'stall') { clearView(); V.state = 'stall'; say('測定が止まりました', '再開する', () => start()); } S.ctx.resume().catch(() => { }); }
+  if (!newest) return;
+  V.pos += (V.c - V.pos) * (still.matches ? 1 : .3);
+  $('#gauge b').style.transform = `translateX(${clamp(V.pos, -50, 50) + 50}%)`;
+  meter(newest.lv, newest.peak); drawTrace();
+  if (now - slow > 250) {
+    slow = now; note();
+    $('#iLv').textContent = dB(newest.lv); $('#iMs').textContent = `${newest.ms.toFixed(1)} ミリ秒（20 ミリ秒ごと）`;
+    $('#iSure').textContent = newest.c ? `${newest.c.toFixed(2)}（${SURE} 以上で表示）` : '—';
+  }
+}
+
+/* ---------- 静かな状態を測る ---------- */
+$('#btnQuiet').onclick = () => {
+  if (S.quiet || S.run !== 'on') return;
+  const b = $('#btnQuiet'), L = [];
+  b.disabled = true; b.textContent = '測っています…';
+  const end = () => { clearTimeout(t); S.quiet = null; b.textContent = '静かな状態を測る'; b.disabled = S.run !== 'on'; };
+  const t = setTimeout(() => {
+    end();
+    const q = quantile(L, .95);
+    if (!L.length || q <= -100) return toast('音が届いていません（マイクのつなぎ方を確かめてください）', true);
+    if (q > -35) return toast('音が大きくて測れませんでした（吹かずに、もう一度押してください）', true);
+    setGate(q + 10, true); toast(`無視する大きさを ${dB(gate)} にしました`);
+  }, 2000);
+  S.quiet = { add: v => L.push(v), end };
+};
+
+/* ---------- 画面の操作 ---------- */
+const show = ed => { $('#home').hidden = ed; $('#ed').hidden = !ed; scrollTo(0, 0); };
+$('#btnGo').onclick = () => { show(true); start(); };
+$('#btnHome').onclick = () => { stop(); full(false); show(false); showSet(); };
+$('#btnRun').onclick = () => { if (S.run === 'off') start(); else { stop(); say('測定を止めています'); } };
+$('#btnPanel').onclick = () => { const o = $('#ed').classList.toggle('pn-open'); $('#btnPanel').setAttribute('aria-expanded', o); };
+$('#work').addEventListener('click', () => { $('#ed').classList.remove('pn-open'); $('#btnPanel').setAttribute('aria-expanded', false); });
+/* 大きく表示。マイクの名前と大きさは残す */
+function full(on) {
+  $('#ed').classList.toggle('bare', on); document.body.style.overflow = on ? 'hidden' : '';
+  if (on) document.documentElement.requestFullscreen?.().catch(() => { }); else if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
+}
+const isFull = () => $('#ed').classList.contains('bare');
+$('#btnFull').onclick = () => full(true); $('#btnFull2').onclick = () => full(false);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && isFull()) full(false); });
+
+$('#selIns').append(...INSTRUMENTS.map(i => new Option(insText(i), i.id)));
+$('#selIns').onchange = e => setIns(e.target.value);
+$('#selMic').onchange = e => { const o = e.target.selectedOptions[0]; start({ id: o.value, label: o.text }); };
+const num = s => parseFloat(s.normalize('NFKC').replace(/[−ー]/g, '-'));
+$('#aDown').onclick = () => setA4(a4 - 1); $('#aUp').onclick = () => setA4(a4 + 1);
+$('#inA4').onchange = e => setA4(num(e.target.value));
+$('#nmGate').onchange = e => setGate(num(e.target.value), true);
+for (const [id, up] of [['#inA4', d => setA4(a4 + d)], ['#nmGate', d => setGate(gate + d, true)]]) $(id).addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  if (e.key === 'Enter') e.target.blur();
+  const d = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); up(d * (e.shiftKey ? 10 : 1)); }
+});
+$('#rgGate').oninput = e => setGate(+e.target.value); $('#rgGate').onchange = e => setGate(+e.target.value, true); $('#rgGate').ondblclick = () => setGate(GATE, true);
+const shut = pref('panel') || [];
+for (const a of $$('.acc')) {
+  const set = o => { a.classList.toggle('open', o); $('.grp', a).setAttribute('aria-expanded', o); };
+  if (shut.includes(a.dataset.acc)) set(false);
+  $('.grp', a).onclick = () => { set(!a.classList.contains('open')); pref('panel', $$('.acc:not(.open)').map(x => x.dataset.acc)); };
+}
+
+const KEYS = [['大きく表示・元に戻す', 'F'], ['開いているものを閉じる', 'Esc'], ['ショートカット一覧', '?']];
+for (const t of $$('.keys')) for (const [a, b] of KEYS) { const r = t.insertRow(); r.insertCell().textContent = a; r.insertCell().textContent = b; }
+$('#btnKeysX').onclick = () => $('#dlgKeys').close();
+$('#dlgKeys').onclick = e => { if (e.target === e.currentTarget) e.target.close(); };
+addEventListener('keydown', e => {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range' || $('#dlgKeys').open) return;
+  if (e.key === '?') $('#dlgKeys').showModal();
+  else if ($('#ed').hidden) return;
+  else if (e.key.toLowerCase() === 'f') full(!isFull());
+  else if (e.key === 'Escape') { if (isFull()) full(false); else $('#ed').classList.remove('pn-open'); }
+});
+
+/* ---------- はじめ ---------- */
+for (let c = -50; c <= 50; c += 10) { const s = document.createElement('s'); s.style.left = c + 50 + '%'; if (c % 50 === 0) s.className = 'l'; $('#gauge .ax').after(s); }
+for (const c of [-50, 0, 50]) { const e = document.createElement('em'); e.style.left = c + 50 + '%'; e.textContent = signed(c); $('#gauge').append(e); }
+applyTheme(); showSet(); setGate(GATE);
+if (!can()) { $('#btnGo').disabled = true; $('#hWarn').hidden = false; $('#hWarn').textContent = window.isSecureContext ? 'このブラウザでは測れません（Chrome か Edge で開いてください）' : 'このアドレスではマイクを使えません（https:// か localhost で開いてください）'; }
+</script>
+</body>
+</html>

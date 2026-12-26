@@ -1,0 +1,13 @@
+# Intone メモ
+
+- 仕様は `SPEC.md`。〔仮〕の付いた値は、実際のマイクと楽器で試してから直す。できたものと残りは §20。
+- ビルドなし。`engine.js`（計算だけ）を、画面・`capture.js`（AudioWorklet）・`pitch.js`（Worker）・テストが共通で読む。`engine.js` に DOM や音の機能を入れない。
+- `capture.js` に重い計算を置かない。128 個（約 2.7ms）ごとに終えないと音が途切れる。
+- 検出の値（`KEEP`・`SURE`・決めない条件）を変えたら、計算のテストをすべて動かす。教科書どおりの .9 に戻すと、偶数倍音の強い音を 1 オクターブ高く読む。
+- 見た目は Sousuqué アプリ用スタイルガイドに従う。`index.html` の `<style id="app-css">` はガイドの標準 CSS の写しなので変えず、足すものは次の `<style>` に書く。
+- 保存名は `intone.`（localStorage）。
+
+## 公開先
+
+- https://apps.sousuque.com/intone/ （リポジトリ `sousuque/apps` の `intone/`。できあがるまでは `intone` ブランチに置き、`main` に入れない）
+- 作業の決まりは、リポジトリ直下の `CLAUDE.md` を見る。
