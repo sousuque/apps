@@ -1,0 +1,23 @@
+// 画面の幅・指・キー・テーマ
+import { pic, now, calm, FIVE, wait } from '../lib.mjs';
+const wide = p => p.ev(() => document.documentElement.scrollWidth - innerWidth), at = (p, x, y) => p.ev((x, y) => { const r = cv.getBoundingClientRect(); return [r.left + r.width * x, r.top + r.height * y]; }, x, y);
+export default {
+  async スマホ(R, open) {
+    for (const width of [390, 320]) {
+      const p = await open({ width, height: 800, mobile: true }); R.is(`起動画面がはみ出さない ${width}`, await wide(p) <= 0, await wide(p)); R.is('撮影するボタン', await p.ev(() => getComputedStyle($('#hShot')).display !== 'none')); await pic(p, FIVE); await wait(100); R.is(`編集画面がはみ出さない ${width}`, await wide(p) <= 0, await wide(p));
+      await p.tap(await at(p, .1, .5)); R.eq('触れて採る', (await now(p)).picks.map(c => c.hex), ['#1f4d5c']); await p.ev(() => scrollTo(0, 0)); await wait(50); let mid; await p.slide(await at(p, .1, .5), await at(p, .7, .5), { at: async p => { mid = await p.ev(() => [$('#loupe').hidden, $('#loupe span').textContent, cur.picks.length]); } }); R.eq('動かしている間は拡大鏡だけ', mid, [false, '#6a8f4e', 1]); R.eq('離した所で決まる', [(await now(p)).picks.map(c => c.hex), await p.ev(() => $('#loupe').hidden)], [['#1f4d5c', '#6a8f4e'], true]);
+      const small = await p.ev(() => $$('#ed button, #ed input').filter(e => e.offsetParent && !e.closest('#t3') && !e.matches('.mb,.cd,.op')).map(e => [e.id || e.className, Math.round(e.getBoundingClientRect().height)]).filter(([, h]) => h < 36)); R.eq('押す所の高さ', small, []); R.is('入力欄は 16px', await p.ev(() => parseFloat(getComputedStyle($('#cN')).fontSize) >= 16)); await p.key('2'); await wait(50); R.is('組み合わせの表も画面の中', await wide(p) <= 0); if (width === 390) await p.shot('m-matrix'); await calm(p);
+    }
+  },
+  async 中くらいの幅(R, open) { const p = await open({ width: 900, height: 700 }); await pic(p, FIVE); R.is('パネルは引き出し', await p.ev(() => getComputedStyle($('#panel')).visibility === 'hidden')); await p.click('#ePanel'); await wait(500); R.is('開く', await p.ev(() => getComputedStyle($('#panel')).visibility === 'visible' && $('#panel').getBoundingClientRect().right <= innerWidth)); await p.key('Escape'); await wait(500); R.is('Esc で閉じる', await p.ev(() => getComputedStyle($('#panel')).visibility === 'hidden')); R.is('はみ出さない', await wide(p) <= 0); },
+  async キーだけで(R, open) {
+    const p = await open(); await pic(p, FIVE); await p.ev(() => $('#eName').focus()); await p.type('2'); R.eq('入力中は 1 文字のキーが効かない', await p.ev(() => mode), 'photo'); await p.key('Escape'); await p.key('?'); await p.ev(() => dlg.open || keysDlg()); R.is('ショートカット一覧', await p.ev(() => dlg.open && $('#dlg').textContent.includes('ショートカット一覧'))); await p.key('Escape'); await wait(50);
+    await p.ev(() => $('[data-menu=file]').focus()); await p.key('Enter'); await p.key('Right'); await p.key('Right'); await p.key('Down'); await p.key('Down'); await p.key('Enter'); await wait(50); R.eq('メニューで組み合わせに', await p.ev(() => [mode, OPEN]), ['mx', null]); await p.key('Ctrl+S'); await wait(50); R.is('Ctrl+S で名前を聞く', await p.ev(() => dlg.open && document.activeElement.id === 'dN')); await p.key('Enter'); await p.until(() => cur.ent.saved && !dlg.open);
+    await p.ev(() => $('#cl .cd').focus()); await p.key('1'); await p.ev(() => $('#cl .go').focus()); await p.key('Enter'); R.eq('一覧を Enter で選んでもフォーカスが残る', await p.ev(() => [sel, document.activeElement.className, document.activeElement.dataset.i]), [0, 'go', '0']); await p.ev(() => $('#cxI [aria-checked=true]').focus()); const a = await p.ev(() => ctr.ink); await p.key('Right'); R.is('読みやすさの色を矢印で', await p.ev(a => ctr.ink !== a && document.activeElement.dataset.h === ctr.ink, a));
+    R.eq('名前のないボタン', await p.ev(() => $$('button,input').filter(e => !(e.textContent.trim() || e.getAttribute('aria-label') || e.title || e.labels?.length || e.type === 'file')).map(e => e.outerHTML.slice(0, 80))), []); await calm(p);
+  },
+  async テーマと見た目を覚える(R, open) {
+    const p = await open(); await pic(p, FIVE); await p.ev(() => choose(0)); const bg = () => p.ev(() => getComputedStyle(document.body).backgroundColor); await p.click('#ed [data-theme-toggle]'); await p.click('#ed [data-theme-toggle]'); R.eq('ダーク', [await bg(), await p.ev(() => $('meta[name=theme-color]').content)], ['rgb(20, 22, 25)', '#141619']);
+    const c = await p.center('#split'); await p.drag(c, [c[0] - 80, c[1]]); R.eq('パネルの幅', await p.ev(() => $('#panel').offsetWidth), 428); await p.ev(() => MENUS.view().find(m => m[0] === '保存した配色')[2]()); await calm(p); await p.goto('/palettia/'); await p.until(() => draft); await p.ev(() => openRec(draft, false)); R.eq('開き直しても同じ', [await bg(), await p.ev(() => [$('#panel').offsetWidth, $('#shelf').offsetHeight])], ['rgb(20, 22, 25)', [428, 0]]);
+  },
+};
