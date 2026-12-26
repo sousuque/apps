@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import * as chrome from '../../moviedit/tests/lib.mjs';
 export const { wait, ROOT, report } = chrome;
 // 見比べる相手。C-RAW の現像を足す前の版（2026-12-25）
-export const BASE = '2636920';
+export const BASE = process.env.BASE || '2636920';
 const git = p => execFileSync('git', ['show', `${BASE}:${p}`], { cwd: ROOT, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
 
 /* ---------- 実物の写真 ----------

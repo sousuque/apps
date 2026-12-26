@@ -53,7 +53,7 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 - atelia・Folia → Imagedit の `edit` には、いつも写真そのもの `file` と `photo: { orig }` を付ける。`orig` は、まだ一度も直していない写真かどうか。`key` は、はじめに送った画像の ID で、何度直しても変えない。
   - Imagedit は、写真を `ln:(key)` の名前で覚える。元の写真が残っていれば、`file` は使わず、元の写真を前の補正の続きから開く。残っていなければ `file`（今の見た目）から始める。直したあとの写真に、前の補正をもう一度かけないため。
   - 戻ってきた画像は、atelia の `asset.link`（`from` と `key`）に相手を持つ。`key` が同じ画像を使っている所を、まとめて差し替える。
-  - Folia は、写真の `edit`（直したもの）に入れ、元の写真は残す。`key` は `folia:(本):(写真)`、`back.media` は写真の ID。Imagedit の `placed` に入っている相手（atelia・Folia）には、大きさを変えず、透かしと枠を付けずに返す。
+  - Folia は、写真の `edit`（直したもの）に入れ、元の写真は残す。`key` は `folia:(本):(写真)`、`back.media` は写真の ID。Imagedit の `placed` に入っている相手（atelia・Folia）には、大きさを変えず、透かし・枠・額縁を付けずに返す。
   - 透明なところのある写真は PNG で渡す。何も変えていなければ、届いたファイルをそのまま返す。
 - Imagedit → moviedit・Moxion は、写真（`file`）のほかに、写真の色（`lut`）だけも渡せる（`opts.make` が `color`）: `{ name, size, data }`。`data` は `[r,g,b]`（0〜65535 の `Uint16Array`）を、赤・緑・青の順に速く変わるように `size`³ 個並べたもの。入力も出力も sRGB。使う前に `AppLink.lut()` で形を確かめる。
   - 作る側は `imagedit/index.html` の `colorLut`。画面と同じ本処理を、すべての色を並べた小さな絵にかけて読み取る。場所で効き方が変わる補正（明瞭度・マスクなど）は入れない。`COLOR_KEYS` に色の補正を足したら、`notColor` も見直す。
