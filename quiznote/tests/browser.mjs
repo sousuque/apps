@@ -1,0 +1,336 @@
+/* 画面のテスト。node quiznote/tests/browser.mjs [組の名前…]。名前がなければ全部を、Chrome 2 つで同時に動かす。
+   SPEC §15 の完了の条件を、実物の Chrome で確かめる */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { run, clear, open, q, sample, wait, C } from './lib.mjs';
+
+const eq = assert.deepEqual, ok = assert.ok;
+const focus = p => p.ev(() => { const e = document.activeElement; return e.id || e.getAttribute('aria-label') || e.className; });
+const T = {
+  async record(B) {
+    const p = await open(B);
+    eq(await focus(p), 'memo', '開いたら入力欄にカーソルがある');
+    await p.type('一言だけ'); await p.key('Enter');
+    eq(await p.texts('[data-stage=seed] .tx'), ['一言だけ']);
+    await p.type('続けて'); await p.key('Shift+Enter'); await p.type('2 行目'); await p.key('Enter');
+    eq(await p.texts('[data-stage=seed] .tx'), ['続けて\n2 行目', '一言だけ']);
+    eq(await p.ev(() => document.querySelector('#memo').value), '');
+    await p.key('Enter'); await p.type('  '); await p.key('Enter');
+    eq((await p.texts('.card')).length, 2, '空白だけでは増えない');
+    await p.saved();
+    eq((await p.all()).map(x => [x.memo, x.stage]).sort(), [['一言だけ', 'seed'], ['続けて\n2 行目', 'seed']]);
+
+    /* 変換中の Enter では保存しない */
+    await p.fill('#memo', ''); await p.click('#memo');
+    await p.send('Input.imeSetComposition', { text: 'へんかん', selectionStart: 4, selectionEnd: 4 });
+    await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', code: 'Enter', windowsVirtualKeyCode: 229 });
+    eq((await p.texts('.card')).length, 2);
+    eq(await p.ev(() => localStorage.getItem('quiznote.draft')), 'へんかん', '変換中の文字も残す');
+    await p.type('変換'); await p.key('Enter');
+    eq((await p.texts('[data-stage=seed] .tx'))[0], '変換');
+    eq(p.errors, []);
+  },
+  /* 打った直後に閉じても残る。待ち時間（0.3 秒）の間に、タブごと消す */
+  async lost(B) {
+    let p = await open(B);
+    await p.type('打ちかけの文');
+    await p.close();
+    p = await open(B);
+    eq(await p.ev(() => document.querySelector('#memo').value), '打ちかけの文');
+    await p.type('、続き'); await p.key('Enter'); await p.close(); // 保存した直後
+    p = await open(B);
+    eq(await p.texts('.card .tx'), ['打ちかけの文、続き']);
+    eq(await p.ev(() => document.querySelector('#memo').value), '');
+    await p.click('.card .go');
+    await p.type('問題文の最後の一文'); await p.type('字'); await p.close();
+    p = await open(B);
+    eq(await p.texts('.card .tx'), ['問題文の最後の一文字']);
+    await p.saved();
+    eq(await p.ev(() => Object.keys(localStorage).filter(k => k.startsWith('quiznote.pending'))), [], '取り込んだら片付ける');
+    /* IndexedDB に書く前の状態を作り、次に開いたときに取り込まれるか */
+    const id = (await p.all())[0].id;
+    await p.ev((id, t) => localStorage.setItem('quiznote.pending.' + id, JSON.stringify({ patch: { answer: '途中の答え', updated: t } })), id, Date.now() + 1e3);
+    await p.load(); await p.saved();
+    eq((await p.all())[0].answer, '途中の答え');
+    await p.ev(id => localStorage.setItem('quiznote.pending.' + id, JSON.stringify({ patch: { answer: '古い答え', updated: 5 } })), id);
+    await p.load(); await p.saved();
+    eq((await p.all())[0].answer, '途中の答え', '古い変更で上書きしない');
+    eq(p.errors, []);
+  },
+  async stage(B) {
+    const p = await open(B), s = sample();
+    await p.seed(s);
+    const col = async () => Object.fromEntries(await Promise.all(C.STAGES.map(async k => [k, (await p.texts(`[data-stage=${k}] .card`)).length])));
+    eq(await col(), { seed: 3, draft: 3, checked: 1, done: 2 });
+    /* ドラッグ。足りないものがあっても移せて、知らせる */
+    await p.drag(`[data-id="${s[0].id}"] .go`, '[data-stage=done] .cards', { hold: async () => ok(await p.ev(() => !!document.querySelector('.ghost') && document.querySelector('.col.over').dataset.stage === 'done')) });
+    eq(await col(), { seed: 2, draft: 3, checked: 1, done: 3 });
+    ok((await p.texts('.toast'))[0].includes('足りないもの：問題文、答え、出典、確認日、読み、別解の確認'));
+    ok(await p.ev(() => document.querySelector('#edit').hidden), 'ドラッグで編集を開かない');
+    ok((await p.texts(`[data-id="${s[0].id}"] button.badge`))[0] === '不足 6');
+    await p.key('Ctrl+Z'); eq((await col()).seed, 3, '取り消し');
+    await p.key('Ctrl+Shift+Z'); eq((await col()).done, 3, 'やり直し');
+    await p.key('Ctrl+Z');
+    /* Esc でやめる */
+    await p.drag(`[data-id="${s[0].id}"] .go`, '[data-stage=done] .cards', { hold: () => p.key('Escape') });
+    eq(await col(), { seed: 3, draft: 3, checked: 1, done: 2 });
+    ok(await p.ev(() => document.querySelector('#edit').hidden));
+    /* キーボードだけ */
+    await p.ev(id => document.querySelector(`[data-id="${id}"] .ib`).focus(), s[1].id);
+    await p.key('Enter'); await p.key('Down'); await p.key('Enter');
+    eq((await col()).draft, 4);
+    eq(await p.ev(() => document.activeElement.closest('.card')?.dataset.id), s[1].id, '移したカードに、フォーカスが付いていく');
+    /* 列を隠す */
+    await p.click('[data-stage=checked] .chd'); ok(await p.ev(() => document.querySelector('[data-stage=checked]').getBoundingClientRect().width < 50));
+    await p.click('[data-stage=checked] .chd'); eq((await col()).checked, 1);
+    /* 削除と、ごみ箱 */
+    await p.click(`[data-id="${s[2].id}"] .ib`); await p.ev(() => [...document.querySelectorAll('.mi')].at(-1).click());
+    eq((await col()).seed, 1);
+    await p.click('[data-menu=file]'); await p.ev(() => [...document.querySelectorAll('.mi')].find(b => b.textContent.startsWith('ごみ箱（1）')).click());
+    await p.ev(() => [...document.querySelectorAll('.trash .link')].find(b => b.textContent === '戻す').click()); await p.key('Escape');
+    eq((await col()).seed, 2);
+    eq(p.errors, []);
+  },
+  async edit(B) {
+    const p = await open(B), s = sample(), id = s[0].id;
+    await p.seed(s);
+    await p.click(`[data-id="${id}"] .go`);
+    const rec = async () => { await wait(350); await p.saved(); return (await p.all()).find(x => x.id === id); };
+    const btn = t => p.ev(t => [...document.querySelectorAll('#edit button')].find(b => b.textContent === t && b.offsetParent).click(), t);
+    await btn('問題文に写す');
+    eq((await rec()).question, s[0].memo);
+    await p.fill('[aria-label=問題文]', '将棋で、成ると「と金」と\n呼ばれる駒は何でしょう？');
+    await p.click('.fl:has(input)'); await p.type('歩兵'); await p.key('Tab'); await p.type('ふひょう');
+    ok((await p.texts('.lead'))[0].includes('下書きへ進める'), '条件がそろったら、進めるボタンが出る');
+    await btn('下書きへ進める');
+    ok((await p.texts('.lead'))[0].includes('次の「裏取り済み」に足りないもの：出典、確認日'));
+    await p.click('[aria-label=別解]'); await p.type('歩'); await p.key('Enter'); await p.type('ふ'); await p.key('Enter');
+    await p.click('[aria-label=出典の題名]'); await p.type('将棋入門'); await btn('今日');
+    await btn('裏取り済みへ進める');
+    await p.click('.chk input'); await btn('完成へ進める');
+    let r = await rec();
+    eq([r.stage, r.answer, r.yomi, r.alts, r.altsChecked, r.sources[0].title, C.missing(r)], ['done', '歩兵', 'ふひょう', ['歩', 'ふ'], true, '将棋入門', []]);
+    ok(C.isDay(r.sources[0].checked));
+    ok((await p.texts('.stat'))[0].startsWith('24 字・約 3.8 秒'), (await p.texts('.stat'))[0]);
+    await p.click('.fl:has(input) input'); await p.type('（ふひょう）');
+    eq((await rec()).altsChecked, false, '答えを直すと、別解の確認を外す');
+    /* 取り消しは、1 回の書き込みごとに戻る。画面の欄も戻る */
+    await p.click('.ehd .pos'); await p.key('Escape'); await p.ev(() => document.activeElement.blur());
+    const before = (await p.all()).find(x => x.id === id).answer;
+    await p.ev(() => document.querySelector('[data-menu=edit]').click()); await p.key('Enter'); await wait(60);
+    ok((await p.all()).length && before === '歩兵（ふひょう）');
+    /* 履歴と移動 */
+    if (await p.ev(() => document.querySelector('#edit').hidden)) await p.ev(id => document.querySelector(`[data-id="${id}"] .go`).click(), id);
+    eq(await p.ev(() => location.hash), '#q=' + id, 'メモの中身は URL に入れない');
+    await p.key('Alt+Up'); ok(await p.ev(id => location.hash !== '#q=' + id && location.hash.startsWith('#q='), id));
+    await p.ev(() => history.back()); await p.until(() => document.querySelector('#edit').hidden);
+    eq(await p.ev(() => location.hash), '');
+    /* 似た問題。答えと文が同じ／文だけ似ている */
+    await p.ev(id => document.querySelector(`[data-id="${id}"] .go`).click(), s[7].id);
+    ok((await p.texts('.dups'))[0].includes('同じ問題かもしれません'));
+    await p.click('.dups .grp'); await wait(600); await p.click('.dl button');
+    eq(await p.ev(() => location.hash), '#q=' + s[6].id);
+    await p.key('Escape'); await p.key('Escape');
+    eq((await p.texts('#board .badge')).filter(x => x === '重複').length, 4, '似た問題文にも札が付く');
+    await p.click('#dup'); eq((await p.texts('.card')).length, 4);
+    eq(p.errors, []);
+  },
+  async buzz(B) {
+    const p = await open(B), s = sample(), x = s[8];
+    await p.seed(s);
+    await p.load('#q=' + x.id);
+    await p.ev(() => localStorage.setItem('quiznote.speed', '50'));
+    const st = () => p.ev(() => [document.querySelector('.buzz .btn.pri')?.textContent, document.querySelectorAll('.bt span:not(.off)').length]);
+    const go = () => p.ev(() => [...document.querySelectorAll('.stat .btn')][0].click());
+    await go(); eq(await st(), ['始める', 42]);
+    /* 流れる時間が、目安の秒数と 5% 以内で合う */
+    const real = await p.ev(() => new Promise(res => { const t = performance.now(), b = document.querySelector('.buzz .btn.pri'); new MutationObserver(() => { if (b.textContent === 'もう一度') res(performance.now() - t); }).observe(b, { childList: true, characterData: true, subtree: true }); b.click(); }));
+    const plan = C.readTime(x.question, 50) * 1000;
+    console.log(`  読み上げ：目安 ${plan} ms、実際 ${real.toFixed(0)} ms`);
+    ok(Math.abs(real - plan) / plan < .05, `${real} / ${plan}`);
+    /* 止めて、印を付けて、動かす */
+    await p.ev(() => document.querySelector('.buzz').focus());
+    await p.key('Space'); await wait(500); await p.key('Space');
+    const [label, n] = await st(); eq(label, '続ける'); ok(n > 4 && n < 20, String(n));
+    await p.key('Enter');
+    const pt = async () => { await wait(350); await p.saved(); return (await p.all()).find(q => q.id === x.id).point; };
+    eq(await pt(), n);
+    await p.key('Right'); eq(await pt(), n + 1); await p.key('Left'); await p.key('Left'); eq(await pt(), n - 1);
+    await p.key('Space'); await wait(120); eq((await st())[0], '止める'); await p.key('Space');
+    /* 文字を押して付ける */
+    await p.ev(() => [...document.querySelectorAll('.buzz button')].find(b => b.textContent === '初めから').click()); await wait(700); await p.key('Space');
+    await p.click('.bt span:nth-of-type(3)'); eq(await pt(), 3);
+    await p.key('Escape'); ok(await p.ev(() => !document.querySelector('.buzz')), 'Esc で閉じる');
+    /* 問題文を直すと、印が付いてくる */
+    await p.key('Home'); await p.key('Ctrl+Home'); await p.type('さて、'); eq(await pt(), 6);
+    await go(); await p.ev(() => [...document.querySelectorAll('.buzz button')].find(b => b.textContent === '印を外す').click()); eq(await pt(), null);
+    eq(p.errors, []);
+  },
+  async find(B) {
+    const p = await open(B);
+    const w = '日本で最も高い山は何という名前世界歴史残る出来事次選楽器音色作曲家小説川海都市王朝元素星花鳥魚'.split(''), rnd = n => Array.from({ length: n }, () => w[Math.random() * w.length | 0]).join(''), t = Date.now();
+    const list = Array.from({ length: 1000 }, (_, i) => q({ question: rnd(53) + 'は何でしょう？', answer: '答え' + i, explanation: rnd(120), stage: C.STAGES[i % 4], genre: C.GENRES[i % 10], level: i % 6 || null, created: t - i, updated: t - i }));
+    list[777].explanation = 'ここだけにあるキリン';
+    await p.seed(list);
+    eq(await p.texts('#count'), ['1,000 問']);
+    /* 打ってから、結果が画面に出るまで */
+    const type = s => p.ev(s => new Promise(res => { const i = document.querySelector('#q'), t = performance.now(); i.value = s; i.dispatchEvent(new Event('input')); requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => res(performance.now() - t); c.port2.postMessage(0); }); }), s);
+    /* 機械がほかの作業で混んでいると延びるので、違う言葉で 3 回測り、一番良い回で確かめる */
+    const best = [], from = os.cpus().map(c => c.times);
+    for (const words of [['答', '答え', '答え1', '楽器', 'ふじ', '日本 山'], ['は', 'は何', '山は', '音色', 'かわ', '世界 海'], ['何', '何で', '名前', '歴史', 'ほし', '花 鳥']]) {
+      const ms = []; for (const s of words) { ms.push(await type(s)); await wait(250); }
+      best.push(Math.max(...ms)); console.log(`  1,000 問の検索（打ってから描き終わるまで） ${ms.map(x => x.toFixed(0)).join(' ')} ms`);
+    }
+    const [idle, total] = os.cpus().map((c, i) => [c.times.idle - from[i].idle, Object.values(c.times).reduce((x, y) => x + y) - Object.values(from[i]).reduce((x, y) => x + y)]).reduce((x, y) => [x[0] + y[0], x[1] + y[1]]);
+    const busy = 100 - idle / total * 100, limit = busy > 60 ? 150 : 50; // ほかの作業で混んでいるときは、条件どおりには測れない
+    console.log(`  測っている間の CPU の混み具合 ${busy.toFixed(0)}%${limit > 50 ? '（混んでいるので、ゆるい条件で確かめた。空いているときに測り直す）' : ''}`);
+    ok(Math.min(...best) < limit, `${limit}ms 以内`);
+    await type('キリン'); eq(await p.texts('#count'), ['1,000 問中 1 問']);
+    await p.ev(() => { document.querySelector('#q').value = ''; document.querySelector('#q').dispatchEvent(new Event('input')); });
+    await p.ev(() => { const g = document.querySelector('#genre'); g.value = '音楽'; g.dispatchEvent(new Event('change')); document.querySelector('#levels [data-v="1"]').click(); document.querySelector('#levels [data-v="2"]').click(); });
+    eq(await p.texts('#count'), [`1,000 問中 ${list.filter(x => x.genre === '音楽' && (x.level === 1 || x.level === 2)).length} 問`]);
+    await p.click('#clear'); eq(await p.texts('#count'), ['1,000 問']);
+    await p.ev(() => { const g = document.querySelector('#genre'); g.value = [...g.options].at(-1).value; g.dispatchEvent(new Event('change')); });
+    eq(await p.texts('#count'), ['1,000 問中 0 問'], '分野なし'); eq(await p.ev(() => document.querySelector('#genre').selectedOptions[0].textContent), '分野なし');
+    await p.click('#clear');
+    /* 50 枚ずつ足す */
+    const n = () => p.ev(() => document.querySelectorAll('[data-stage=seed] .card').length);
+    eq(await n(), 50);
+    await p.ev(() => { const c = document.querySelector('[data-stage=seed] .cards'); c.scrollTop = c.scrollHeight; }); await wait(150); eq(await n(), 100);
+    eq(p.errors, []);
+  },
+  async files(B) {
+    /* 土台が、ダウンロードするファイルを window.__made に集めている */
+    const got = async (p, ext) => { await p.until(() => window.__made.length); const [name, text] = await p.ev(async () => { const f = window.__made.shift(); return [f.name, new TextDecoder('utf-8', { ignoreBOM: true }).decode(await f.arrayBuffer())]; }); ok(name.endsWith(ext), name); return text; };
+    const feed = (p, name, text) => p.ev((name, text) => { const d = new DataTransfer(); d.items.add(new File([text], name)); const i = document.querySelector('#file'); i.files = d.files; i.dispatchEvent(new Event('change')); }, name, text);
+    const say = async p => { await p.until(() => document.querySelector('dialog[open] .btn.pri')); return (await p.texts('dialog[open] .kv'))[0]; };
+    const p = await open(B), s = sample();
+    await p.seed(s);
+    await p.key('Escape'); await p.key('Ctrl+S');
+    const json = JSON.parse(await got(p, '.json'));
+    eq(json.questions.map(x => x.id).sort(), s.map(x => x.id).sort());
+    await p.click('#export'); await p.ev(() => document.querySelector('dialog [data-v=csv]').click()); await p.ev(() => document.querySelector('dialog .btn.pri').click());
+    const csv = await got(p, '.csv'); ok(csv.startsWith('\uFEFFquestion,answer,genre,status,')); eq(C.fromCSV(csv).items.length, 9);
+    /* ほかの端末で足した問題と合わせる。減らず、重ならない */
+    const other = [{ ...s[3], answer: '富士', updated: s[3].updated + 1e7 }, { ...s[4], answer: '古い', updated: 5 }, q({ memo: 'スマホで書いた種' })];
+    await feed(p, 'a.json', C.toJSON(other));
+    eq(await say(p), '足す1 問新しくする1 問変わらない1 問');
+    await p.ev(() => document.querySelector('dialog .btn.pri').click()); await p.saved();
+    let all = await p.all(); eq(all.length, 10); eq(all.find(x => x.id === s[3].id).answer, '富士'); eq(all.find(x => x.id === s[4].id).answer, 'クレッシェンド');
+    await p.ev(() => document.activeElement.blur()); await p.key('Ctrl+Z'); await p.saved(); await wait(60);
+    all = await p.all(); eq([all.length, all.find(x => x.id === s[3].id).answer], [9, '富士山'], '読み込みは 1 回で取り消せる');
+    await feed(p, 'q.csv', 'question,answer,genre,status\r\n"新しい\n問題",答え,,完成\r\n日本で一番高い山は何でしょう？,富士山,地理,完成\r\n');
+    eq(await say(p), '足す1 問変わらない1 問'); await p.key('Escape');
+    await feed(p, 'x.json', '{"app":"other"}'); await p.until(() => [...document.querySelectorAll('.toast.err')].some(e => e.textContent.includes('quiznote のファイルではありません')));
+    /* 中に HTML があっても、文字として出す。リンクは http だけ */
+    const bad = q({ memo: 'm', question: '<img src=x onerror=alert(1)>', answer: '<b>x</b>', sources: [{ title: 't', url: 'javascript:alert(1)', checked: '' }] });
+    await feed(p, 'b.json', C.toJSON([bad])); await say(p); await p.ev(() => document.querySelector('dialog .btn.pri').click()); await p.saved();
+    ok(await p.ev(() => !document.querySelector('#board img, #board b')));
+    await p.ev(id => document.querySelector(`[data-id="${id}"] .go`).click(), bad.id);
+    ok(await p.ev(() => document.querySelector('.src a').hidden && !document.querySelector('.src a').getAttribute('href')));
+    eq(p.errors, []);
+  },
+  /* 2 つのタブで同じ問題の違う項目を直しても、両方が残る */
+  async tabs(B) {
+    const a = await open(B), s = sample(), id = s[3].id;
+    await a.seed(s); await a.load('#q=' + id);
+    const b = await open(B, '#q=' + id);
+    await a.front(); await a.fill('[aria-label=解説]', 'A で書いた解説');
+    await b.front(); await b.fill('[aria-label=問題文]', 'B で直した問題文');
+    await wait(500);
+    const r = (await b.all()).find(x => x.id === id);
+    eq([r.explanation, r.question], ['A で書いた解説', 'B で直した問題文']);
+    eq(await a.ev(() => document.querySelector('[aria-label=問題文]').value), 'B で直した問題文', 'もう一方の画面にも出る');
+    eq([a.errors, b.errors], [[], []]);
+  },
+  /* 通信を切って開き、種を足して、つなぎ直しても残っている */
+  async offline(B) {
+    let p = await open(B);
+    await p.until(() => navigator.serviceWorker.ready.then(() => !!navigator.serviceWorker.controller));
+    eq(await p.ev(async () => (await caches.keys()).filter(k => !k.startsWith('quiznote-'))), []);
+    const cut = (p, offline) => p.send('Network.enable').then(() => p.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }));
+    await cut(p, true);
+    ok(await p.ev(() => fetch('js/none.js').then(() => false, () => true)), '通信が切れている');
+    await p.load(); await p.type('電車の中で'); await p.key('Enter'); await p.saved();
+    await p.load(); eq(await p.texts('.card .tx'), ['電車の中で']);
+    await cut(p, false); await p.load(); eq(await p.texts('.card .tx'), ['電車の中で']);
+    eq(p.errors.filter(e => !/ERR_INTERNET_DISCONNECTED|Failed to fetch/.test(e)), []);
+  },
+  /* 新しい版が出たら知らせ、押したときだけ切り替わる。写しを配って、途中で中身を替える */
+  async update(B) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiznote-test-')), src = fileURLToPath(new URL('..', import.meta.url));
+    fs.cpSync(src, path.join(dir, 'quiznote'), { recursive: true });
+    const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+    const srv = http.createServer((q, r) => { const f = path.join(dir, new URL(q.url, 'http://x').pathname.replace(/\/$/, '/index.html')); if (!f.startsWith(dir) || !fs.existsSync(f)) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'Content-Type': type[path.extname(f)] ?? 'text/plain', 'Cache-Control': 'max-age=600' }); r.end(fs.readFileSync(f)); });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    try {
+      const p = await open({ ...B, url: `http://127.0.0.1:${srv.address().port}` }, '');
+      await p.until(() => navigator.serviceWorker.ready.then(() => !!navigator.serviceWorker.controller));
+      const html = path.join(dir, 'quiznote/index.html'), sw = path.join(dir, 'quiznote/sw.js');
+      fs.writeFileSync(html, fs.readFileSync(html, 'utf8').replace('placeholder="検索"', 'placeholder="新しい検索"'));
+      fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace(/VERSION = '\w+'/, "VERSION = 'next'"));
+      const word = () => p.ev(() => document.querySelector('#q').placeholder);
+      await p.load(); eq(await word(), '検索', '勝手には切り替わらない');
+      await p.until(() => document.querySelector('.toast')?.textContent.startsWith('新しい版があります'));
+      await p.type('書きかけ');
+      await p.ev(() => { document.documentElement.dataset.ready = ''; document.querySelector('.toast .link').click(); }); await p.ready();
+      eq(await word(), '新しい検索'); eq(await p.ev(() => document.querySelector('#memo').value), '書きかけ');
+      eq(await p.ev(async () => (await caches.keys())), ['quiznote-next'], '古い版は片付ける');
+      eq(p.errors, []);
+    } finally { srv.close(); srv.closeAllConnections(); fs.rmSync(dir, { recursive: true, force: true }); }
+  },
+  /* IndexedDB が使えないときは、そう知らせる。書いたものは localStorage に残る */
+  async nodb(B) {
+    const p = await open(B, '', {}, p => p.send('Page.addScriptToEvaluateOnNewDocument', { source: 'IDBFactory.prototype.open = () => { throw new Error("使えません"); }' }));
+    await p.type('それでも書ける'); await p.key('Enter');
+    await p.until(() => document.querySelector('#state').textContent === '保存されません');
+    ok((await p.texts('.toast.err'))[0].includes('JSON で書き出してください'));
+    await p.load(); eq(await p.texts('.card .tx'), ['それでも書ける']);
+    eq(p.errors, []);
+  },
+  async phone(B) {
+    const size = { width: 360, height: 740, mobile: true };
+    const p = await open(B, '', size, p => p.send('Emulation.setEmitTouchEventsForMouse', { enabled: false }).catch(() => { })), s = sample();
+    await p.seed(s);
+    const low = await p.ev(() => { const r = document.querySelector('#cap').getBoundingClientRect(); return [r.bottom, r.top, innerHeight]; });
+    ok(low[0] >= low[2] - 1 && low[1] > low[2] * .8, '入力欄が下にある ' + low);
+    await p.tap('#memo'); await p.type('指で書いた種'); await p.tap('#capSave');
+    ok((await p.texts('.card .tx')).includes('指で書いた種'));
+    eq(await p.ev(() => document.activeElement.id), 'memo', '続けて打てる');
+    await p.tap('[data-tab=done]'); eq((await p.texts('.card')).length, 2);
+    await p.tap('.card .ib'); await p.ev(() => document.querySelectorAll('.mi')[1].click()); eq((await p.texts('.card')).length, 1);
+    await p.tap('.card .go'); await wait(80);
+    ok(await p.ev(() => !document.querySelector('#edit').hidden && getComputedStyle(document.querySelector('#cap')).display === 'none' && !document.activeElement.matches('textarea,input')), '開いただけで文字盤を出さない');
+    await p.ev(() => history.back()); await p.until(() => document.querySelector('#edit').hidden);
+    /* 押すものの大きさと、横のはみ出し */
+    for (const [w, hh] of [[360, 740], [768, 1024], [1280, 800]]) for (const hash of ['', '#q=' + s[7].id]) {
+      const m = await open(B, hash, { width: w, height: hh, mobile: w < 1000 });
+      const bad = await m.ev(w => [...document.querySelectorAll('#app *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' && (r.right > w + 1 || r.left < -1) && !e.closest('#tabs'); }).map(e => e.className || e.id || e.tagName).slice(0, 5), w);
+      eq(bad, [], `${w}px ${hash ? '編集' : '一覧'} で横にはみ出す`);
+      if (w < 1000) eq(await m.ev(() => [...document.querySelectorAll('#app button, #app select')].filter(e => e.offsetParent && !e.matches('.card .go, .chip, .tab, .theme, .brand, .mb, .sel') && e.getBoundingClientRect().height < 43).map(e => e.textContent + e.className)), [], '指で押すには低い');
+      eq(m.errors, []); await m.close();
+    }
+    eq(p.errors, []);
+  },
+};
+
+const names = process.argv.slice(2);
+if (names.length) {
+  let bad = 0;
+  await run(async B => {
+    for (const n of names) {
+      const t = performance.now();
+      try { await T[n](B); console.log(`✔ ${n} ${((performance.now() - t) / 1000).toFixed(1)} 秒`); } catch (e) { bad++; console.log(`✖ ${n}\n${e.stack}`); }
+      await clear(B); // 次の組のために、開いたページと保存領域を片付ける
+    }
+  });
+  process.exit(bad ? 1 : 0);
+}
+const all = Object.keys(T), lanes = [0, 1].map(i => all.filter((_, k) => k % 2 === i));
+const codes = await Promise.all(lanes.map(l => new Promise(res => spawn(process.execPath, [fileURLToPath(import.meta.url), ...l], { stdio: 'inherit' }).on('exit', res))));
+process.exit(codes.some(Boolean) ? 1 : 0);

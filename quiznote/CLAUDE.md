@@ -1,0 +1,18 @@
+# quiznote メモ
+
+- 仕様は `SPEC.md`。動きを変えたら、ここも直す。リポジトリ全体の決まりは、直下の `CLAUDE.md` を見る。
+- `css/app.css` はガイドの標準 CSS の写し。変更しない。このアプリだけの見た目は `css/quiznote.css` に書く。
+- `js/core.js` は計算だけ（画面にも保存にも触れない）、`js/store.js` は保存、`js/app.js` は画面。
+
+## 直したあとに必ずすること
+
+1. `node quiznote/tools/stamp.mjs` … `sw.js` に新しい版を書き込む。**忘れると、一度開いたことのある端末には新しい版が届かない。** ファイルを足したら、`tools/stamp.mjs` の `FILES` にも足す。
+2. `node --test quiznote/tests/*.test.mjs` … 計算、CSV を quizstudio の実物で読めるか、`sw.js` の版
+3. `node quiznote/tests/browser.mjs` … 画面。`browser.mjs edit buzz` のように組の名前を渡すと、その組だけを動かす。Chrome の動かし方は `moviedit/tests/lib.mjs` のものを使う
+
+## 守ること
+
+- 問題（`db` の中身）は書き換えずに、`change()` で新しいものに替える。比べるための値を、問題そのものに結び付けて覚えている（`core.js` の `keys`）ため、直接書き換えると検索と重複が古いままになる。
+- 入力のたびに `localStorage` の `quiznote.pending.(id)` に書いてから IndexedDB に書く。閉じた瞬間の文字を失わないための順番なので、入れ替えない。
+- CSP で、外への通信と `eval`・インラインのスクリプトを止めている。HTML の中に `style=` や `onclick=` を書いても動かない。
+- quizstudio とのつなぎ方は保留（`SPEC.md` の §9）。quizstudio の保存領域に直接書き込まない。
