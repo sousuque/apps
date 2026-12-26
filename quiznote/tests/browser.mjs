@@ -243,7 +243,7 @@ const T = {
     await p.seed(s);
     await p.click('#send'); ok((await p.texts('dialog .hint'))[0].startsWith('2問を'), '完成の 2 問'); await p.ev(() => document.querySelector('dialog .btn.pri').click()); await p.saved();
     /* 開いていた quizstudio に届く。メインは変わらない */
-    await st.until(() => document.querySelector('[data-list=quiznote]').textContent.includes('2問'));
+    await st.until(() => document.querySelector('[data-list=quiznote]')?.textContent.includes('2問'));
     ok((await st.texts('#status-area'))[0].includes('quiznote から2問が届きました'));
     eq(await st.main(), old);
     const box = await st.inbox(), a = box.find(x => x.id === 'qn-' + s[7].id);
@@ -274,7 +274,7 @@ const T = {
     eq(await st.inbox(), []);
     ok(await st.ev(() => !document.querySelector('#list-rows b')), 'HTML は文字として出す');
     /* 知らせのボタンで、置き場を開く */
-    await st.load('#quiznote'); ok(await st.ev(() => document.querySelector('[data-list=quiznote]').classList.contains('active') && location.hash === ''));
+    await st.load('#quiznote'); ok(await st.ev(() => document.querySelector('[data-list=quiznote]').ariaPressed === 'true' && location.hash === ''));
     eq([p.errors, st.errors], [[], []]);
   },
   /* quizstudio だけの動き。前からあるデータ、項目が消えないこと、2 つのタブ、容量不足 */
@@ -323,31 +323,31 @@ const T = {
   /* quizstudio で、いくつもの一覧を開いておく */
   async lists(B) {
     const old = [{ id: 'a', question: '前からの問', answer: 'A', genre: '', status: '完成' }];
-    const p = await studio(B, { list: old }), tabs = () => p.texts('#list-tabs button'), rows = () => p.texts('.qm-q-text'), key = k => p.ev(k => JSON.parse(localStorage.getItem(k)), k);
-    eq(await tabs(), ['メイン1問', '📝 quiznote から0問'], '前からの一覧は、最初のタブになる');
+    const p = await studio(B, { list: old }), tabs = () => p.texts('.qm-list-open'), close = async (name, how = 'modal-confirm') => { await p.push(`.qm-list-close[aria-label="「${name}」を閉じる"]`); const t = (await p.texts('.qm-modal'))[0]; await p.push(`[data-action=${how}]`); return t; }, rows = () => p.texts('.qm-q-text'), key = k => p.ev(k => JSON.parse(localStorage.getItem(k)), k);
+    eq(await tabs(), ['メイン1問'], '前からの一覧は、最初のタブになる');
     /* 名前を変える。CSV の名前にもなる */
     const name = v => p.ev(v => { const i = document.querySelector('#filename-input'); i.value = v; i.dispatchEvent(new Event('change')); }, v);
     await name('大会用'); eq((await tabs())[0], '大会用1問'); await p.push('#export-btn'); eq(await p.ev(() => window.__made.at(-1).name), '大会用.csv');
     await name('  '); eq((await tabs())[0], '大会用1問', '空にはしない'); eq(await p.main(), old, '前からの保存先のまま');
     /* 複数の CSV は、それぞれ別の一覧で開く */
     await p.csv({ '練習用.csv': 'question,answer\r\n練1,a\r\n練2,b\r\n', '大会用.csv': '別の大会,c\r\n' }); ok(await p.ev(() => document.querySelector('[name=import-mode]:checked').value === 'new')); await p.pick('new');
-    eq(await tabs(), ['大会用1問', '練習用2問', '大会用 (2)1問', '📝 quiznote から0問']); eq(await rows(), ['練1', '練2'], '開いた一覧に切り替わる');
-    await p.csv({ 'x.csv': '甲,1\r\n', 'y.csv': '乙,2\r\n' }); await p.pick('merge'); eq((await tabs()).at(-2), 'x ほか2問'); eq(await rows(), ['甲', '乙']);
+    eq(await tabs(), ['大会用1問', '練習用2問', '大会用 (2)1問']); eq(await rows(), ['練1', '練2'], '開いた一覧に切り替わる');
+    await p.csv({ 'x.csv': '甲,1\r\n', 'y.csv': '乙,2\r\n' }); await p.pick('merge'); eq((await tabs()).at(-1), 'x ほか2問'); eq(await rows(), ['甲', '乙']);
     await p.csv({ 'z.csv': '丙,3\r\n' }); await p.pick('add'); eq(await rows(), ['甲', '乙', '丙']);
     eq((await p.main()).length, 1, 'ほかの一覧は変わらない');
     /* 新しい一覧を作り、足し、一覧ごとに残る。確認画面の中を押しても閉じない */
     await p.click('#new-btn'); await p.click('#modal-text-input'); await p.type('空の一覧'); await p.key('Enter');
-    eq((await tabs()).at(-2), '空の一覧0問'); ok((await p.texts('#create-target'))[0].includes('「空の一覧」に追加'));
+    eq((await tabs()).at(-1), '空の一覧0問'); ok((await p.texts('#create-target'))[0].includes('「空の一覧」に追加'));
     await p.ev(() => { document.querySelector('#form-question').value = '新問'; document.querySelector('#form-answer').value = 'N'; document.querySelector('#add-form').requestSubmit(); });
-    await p.load(); eq([(await tabs()).at(-2), await rows()], ['空の一覧1問', ['新問']], '開き直しても、最後の一覧が出る');
+    await p.load(); eq([(await tabs()).at(-1), await rows()], ['空の一覧1問', ['新問']], '開き直しても、最後の一覧が出る');
     /* 空の一覧に読み込むときは、そこに入れるのが初めの選択 */
-    await p.push('[data-action=delete-row]'); await p.push('[data-action=modal-confirm]'); await p.csv({ 'w.csv': '丁,4\r\n' }); await p.pick(); eq((await tabs()).at(-2), '空の一覧1問');
+    await p.push('[data-action=delete-row]'); await p.push('[data-action=modal-confirm]'); await p.csv({ 'w.csv': '丁,4\r\n' }); await p.pick(); eq((await tabs()).at(-1), '空の一覧1問');
     /* 移す・コピーする。新しい一覧へも */
-    await p.push('#list-tabs button', '練習用'); await p.push('#select-all-checkbox'); await p.push('[data-action=bulk-transfer]');
+    await p.push('.qm-list-open', '練習用'); await p.push('#select-all-checkbox'); await p.push('[data-action=bulk-transfer]');
     await p.click('.qm-choice:nth-child(1) span'); await p.push('[data-action=modal-copy]'); eq([(await tabs())[0], (await tabs())[1]], ['大会用3問', '練習用2問'], 'コピー');
     await p.push('.qm-row-checkbox'); await p.push('[data-action=bulk-transfer]'); await p.click('#transfer-new-name'); await p.type('決勝'); await p.push('[data-action=modal-confirm]');
-    eq([(await tabs())[1], (await tabs()).at(-2)], ['練習用1問', '決勝1問'], '移す');
-    await p.push('#list-tabs button', '大会用'); await p.push('#select-all-checkbox'); await p.push('[data-action=bulk-transfer]'); await p.ev(() => [...document.querySelectorAll('.qm-choice')].find(e => e.textContent.startsWith('練習用')).click()); eq((await p.texts('#transfer-note')), ['']); await p.push('[data-action=modal-confirm]');
+    eq([(await tabs())[1], (await tabs()).at(-1)], ['練習用1問', '決勝1問'], '移す');
+    await p.push('.qm-list-open', '大会用'); await p.push('#select-all-checkbox'); await p.push('[data-action=bulk-transfer]'); await p.ev(() => [...document.querySelectorAll('.qm-choice')].find(e => e.textContent.startsWith('練習用')).click()); eq((await p.texts('#transfer-note')), ['']); await p.push('[data-action=modal-confirm]');
     eq([(await tabs())[0], (await tabs())[1]], ['大会用0問', '練習用3問'], '同じ問題は重ならない');
     /* 出題は、選んだ一覧から。途中は切り替えられない。quiznote からの問題でも出題できる */
     await p.ev(() => localStorage.setItem('quizstudio.quiznote', JSON.stringify({ v: 1, items: [{ id: 'qn-1', question: '届いた問', answer: 'Q' }] }))); await p.load(); await p.push('[data-list=quiznote]'); await p.push('#tab-create-btn');
@@ -356,14 +356,23 @@ const T = {
     ok((await p.texts('#solve-root'))[0].includes('届いた問')); ok(await p.ev(() => [...document.querySelectorAll('#list-tabs button')].every(b => b.disabled)));
     await p.push('[data-action=solve-back-to-mode]'); ok(await p.ev(() => [...document.querySelectorAll('#list-tabs button')].every(b => !b.disabled)));
     /* 削除。最後の 1 つは空の「メイン」に戻る */
-    const n = (await tabs()).length; await p.push('#list-tabs button', '練習用'); const gone = await p.ev(() => document.querySelector('#list-tabs .active').dataset.list); await p.push('#delete-list-btn'); ok((await p.texts('.qm-modal'))[0].includes('入っている3問も消えます')); await p.push('[data-action=modal-confirm]');
-    eq((await tabs()).length, n - 1); eq(await key('quizstudio.list.' + gone), null); ok(!(await tabs()).some(t => t.startsWith('練習用')));
+    const before = await tabs(), gone = await p.ev(() => [...document.querySelectorAll('.qm-list-open')].find(b => b.title === '練習用').dataset.list), left = before.filter(t => !t.startsWith('練習用'));
+    ok((await close('練習用', 'modal-cancel')).includes('入っている3問はこのブラウザから消えます')); eq(await tabs(), before, 'キャンセルすれば閉じない');
+    await p.push('.qm-list-open', '決勝'); await p.ev(() => { window.__made.length = 0; }); await close('練習用', 'modal-save-close');
+    eq(await tabs(), left); eq(await key('quizstudio.list.' + gone), null); eq(await rows(), ['練1'], '見ている一覧は変わらない');
+    await p.csv(null); await p.pick('new'); eq([(await tabs()).filter(t => !left.includes(t)), await rows()], [['練習用3問'], ['練2', '前からの問', '練1']], '保存した CSV で、また開ける');
+    ok((await close('空の一覧')).includes('1問')); ok(!(await tabs()).some(t => t.startsWith('空の一覧')));
+    /* quiznote からの一覧も閉じられる。閉じると消え、もう一度届けば出る。確かめている間に届いたものは消さない */
+    await p.push('.qm-list-close[aria-label="「quiznote から」を閉じる"]'); ok((await p.texts('.qm-modal'))[0].includes('quiznote にある元の問題は消えません'));
+    const w = await studio(B); await w.ev(() => { const d = JSON.parse(localStorage.getItem('quizstudio.quiznote')); d.items.push({ id: 'qn-2', question: 'あとから', answer: 'R' }); localStorage.setItem('quizstudio.quiznote', JSON.stringify(d)); }); await wait(150); await w.close();
+    await p.push('[data-action=modal-confirm]'); eq((await p.inbox()).map(x => x.id), ['qn-2']); eq((await tabs()).at(-1), '📝 quiznote から1問');
+    await close('quiznote から'); eq((await tabs()).filter(t => t.includes('quiznote')), []);
     /* 2 つのタブ。片方で作った・消した一覧が、もう片方にも出る */
     const r = await studio(B); await r.push('#new-btn'); await r.ev(() => { document.querySelector('#modal-text-input').value = '別のタブの一覧'; }); await r.push('[data-action=modal-confirm]');
-    await p.until(() => document.querySelector('#list-tabs').textContent.includes('別のタブの一覧')); await p.push('#list-tabs button', '別のタブの一覧'); await r.push('#delete-list-btn'); await r.push('[data-action=modal-confirm]');
+    await p.until(() => document.querySelector('#list-tabs').textContent.includes('別のタブの一覧')); await p.push('.qm-list-open', '別のタブの一覧'); await r.push('.qm-list-close[aria-label="「別のタブの一覧」を閉じる"]'); await r.push('[data-action=modal-confirm]');
     await p.until(() => !document.querySelector('#list-tabs').textContent.includes('別のタブの一覧')); ok(await p.ev(() => !!document.querySelector('#list-tabs .active')), '見ていた一覧が消えたら、最初の一覧に移る'); await r.close();
-    for (let i = (await tabs()).length - 1; i > 0; i--) { await p.push('#list-tabs button'); await p.push('#delete-list-btn'); await p.push('[data-action=modal-confirm]'); }
-    eq(await tabs(), ['メイン0問', '📝 quiznote から1問']);
+    for (let i = (await tabs()).length; i > 0; i--) { await p.push('.qm-list-close'); await p.push('[data-action=modal-confirm]'); }
+    eq(await tabs(), ['メイン0問'], '最後の 1 つを閉じると、空のメインが残る'); eq((await p.texts('.qm-list-close')).length, 0);
     /* 見出しから外れた一覧は、失わずに戻す */
     await p.ev(() => localStorage.setItem('quizstudio.list.lost', JSON.stringify([{ id: 'l', question: '迷子', answer: 'x' }]))); await p.load(); eq((await tabs())[1], '復元した一覧1問');
     /* 保存できないときは、知らせて、切り替えで失わせない。CSV に残せば切り替えられる */

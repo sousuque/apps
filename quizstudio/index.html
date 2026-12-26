@@ -307,28 +307,25 @@ body { margin: 0; }
 .qm-lists { display: flex; gap: 6px; padding: 0 14px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .qm-list-tab {
   flex: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  max-width: 240px;
-  padding: 9px 16px;
+  max-width: 260px;
   border: 1px solid var(--border);
   border-bottom: none;
   border-radius: 12px 12px 0 0;
-  background: transparent;
   color: var(--muted);
-  font-family: 'Yusei Magic', sans-serif;
-  font-size: 14px;
-  cursor: pointer;
-  transition: color 0.15s ease;
 }
-.qm-list-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qm-list-tab small { flex: none; font-size: 12px; }
-.qm-list-tab:hover { color: var(--text); }
 .qm-list-tab.active { background: var(--panel); color: var(--gold); box-shadow: inset 0 3px 0 var(--gold); }
-.qm-list-tab:focus-visible { outline: 2px solid var(--gold); outline-offset: -3px; }
-.qm-list-tab:disabled { opacity: 0.45; cursor: not-allowed; }
-.qm-list-tab.active:disabled { opacity: 1; }
+.qm-list-tab button { border: none; background: none; color: inherit; font-family: 'Yusei Magic', sans-serif; cursor: pointer; transition: color 0.15s ease; }
+.qm-list-tab button:hover { color: var(--text); }
+.qm-list-tab button:focus-visible { outline: 2px solid var(--gold); outline-offset: -3px; border-radius: 10px; }
+.qm-list-tab button:disabled { opacity: 0.45; cursor: not-allowed; }
+.qm-list-tab.active .qm-list-open:disabled { opacity: 1; }
+.qm-list-open { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 14px; font-size: 14px; }
+.qm-list-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qm-list-open small { flex: none; font-size: 12px; }
+.qm-list-close { flex: none; width: 28px; height: 28px; margin: 0 6px 0 -8px; padding: 0; border-radius: 8px; font-size: 12px; line-height: 1; }
+.qm-list-tab .qm-list-close:hover { color: #ff8385; background: var(--panel-alt); }
 .qm-choices { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; max-height: 300px; overflow-y: auto; }
 .qm-choice {
   display: flex;
@@ -423,7 +420,7 @@ body { margin: 0; }
 .qm-modal { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 24px; max-width: 360px; width: 100%; }
 .qm-modal-title { font-family: 'Yusei Magic', sans-serif; font-size: 16px; margin-bottom: 10px; }
 .qm-modal-text { font-size: 13px; color: var(--muted); margin-bottom: 20px; line-height: 1.6; }
-.qm-modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.qm-modal-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 
 .qm-modal-preview-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; max-height: 220px; overflow-y: auto; }
 .qm-modal-preview-row {
@@ -488,7 +485,8 @@ body { margin: 0; }
 @media (max-width: 600px) {
   .qm-header { flex-direction: column; align-items: flex-start; }
   .qm-tabs { width: 100%; }
-  .qm-list-tab { max-width: 200px; padding: 9px 12px; }
+  .qm-list-tab { max-width: 220px; }
+  .qm-list-close { width: 40px; height: 40px; margin: 0 0 0 -10px; font-size: 14px; }
   .qm-buzzer { flex: 1; justify-content: center; }
   .qm-row { flex-direction: column; }
   .qm-row-actions { width: 100%; justify-content: flex-end; }
@@ -793,7 +791,6 @@ body { margin: 0; }
         <button id="export-btn" class="qm-btn qm-btn-primary" type="button">⭳ 保存</button>
       </div>
       <span id="count-span" class="qm-count">0問</span>
-      <button id="delete-list-btn" class="qm-icon-btn danger" type="button" aria-label="この一覧を削除" title="この一覧を削除">🗑</button>
     </div>
     <p class="qm-hint">CSVは「question, answer, genre, status」の列に対応しています（1行目は見出し行でも可、genre・statusは省略可）。見出し行があれば「yomi（読み）, alts（別解）, explanation（解説）」も読み込めます。複数のCSVファイルを選択、またはドラッグ＆ドロップすると、それぞれを別の一覧として開けます（1つにまとめることもできます）。</p>
     <input type="file" id="file-input" accept=".csv" class="qm-hidden" multiple />
@@ -1032,7 +1029,6 @@ body { margin: 0; }
     formAlts: document.getElementById('form-alts'),
     formExplanation: document.getElementById('form-explanation'),
     listTabs: document.getElementById('list-tabs'),
-    deleteListBtn: document.getElementById('delete-list-btn'),
     createCard: document.getElementById('create-card'),
     createBoxNote: document.getElementById('create-box-note'),
     createTarget: document.getElementById('create-target'),
@@ -1175,16 +1171,38 @@ body { margin: 0; }
     var unique = uniqueName(name, id);
     if (writeIndex(readIndex().map(function (l) { return l.id === id ? { id: id, name: unique } : l; }))) list.name = unique;
   }
-  function deleteList(id) {
-    var index = readIndex();
-    var at = index.map(function (l) { return l.id; }).indexOf(id);
-    if (at === -1) return;
-    index.splice(at, 1);
-    var last = index.length === 0;
-    state.saveFailed = false;
-    writeIndex(last ? [{ id: MAIN_LIST_ID, name: DEFAULT_LIST_NAME }] : index);
-    removeKey(listKey(id));
-    showList(last ? MAIN_LIST_ID : index[Math.min(at, index.length - 1)].id);
+  // Closing a list removes its questions from this browser. One list always stays open.
+  // boxIds: for the quiznote list, the questions that were there when the user was asked.
+  function closeList(id, boxIds) {
+    var next = null;
+    if (id === BOX_LIST_ID) {
+      removeQuizzes(id, boxIds);
+    } else {
+      var index = readIndex();
+      var at = index.map(function (l) { return l.id; }).indexOf(id);
+      if (at !== -1) {
+        index.splice(at, 1);
+        if (index.length === 0) index.push({ id: MAIN_LIST_ID, name: DEFAULT_LIST_NAME });
+        writeIndex(index);
+        removeKey(listKey(id));
+        next = index[Math.min(at, index.length - 1)].id;
+      }
+    }
+    if (id === state.listId) {
+      state.saveFailed = false; // what was not stored goes with the list
+      showList(next || readIndex()[0].id);
+    } else if (!state.saveFailed || saveToStorage()) { // the space just freed may be enough now
+      loadLists();
+      renderLists();
+      renderRows();
+    } else {
+      state.lists = state.lists.filter(function (l) { return l.id !== id || id === BOX_LIST_ID; });
+      renderLists();
+    }
+  }
+  function canClose(list) {
+    var lists = state.lists.filter(function (l) { return l.id !== BOX_LIST_ID; });
+    return list.id === BOX_LIST_ID || lists.length > 1 || list.quizzes.length > 0 || list.name !== DEFAULT_LIST_NAME;
   }
   function showList(id) {
     if (hasUnsaved()) return;
@@ -1390,16 +1408,21 @@ body { margin: 0; }
   // ---- open lists ----
   function renderLists() {
     var playing = state.activeTab === 'solve' && state.solve.screen === 'play';
-    el.listTabs.innerHTML = state.lists.map(function (l) {
+    var off = playing ? ' disabled title="出題が終わるまで切り替えられません"' : '';
+    el.listTabs.innerHTML = state.lists.filter(function (l) {
+      // the quiznote list shows up when something arrives
+      return l.id !== BOX_LIST_ID || l.quizzes.length > 0 || l.id === state.listId;
+    }).map(function (l) {
       var active = l.id === state.listId;
-      var box = l.id === BOX_LIST_ID;
-      return '<button class="qm-list-tab' + (active ? ' active' : '') + '" type="button" data-list="' + l.id + '" aria-pressed="' + active + '"' +
-        (playing ? ' disabled title="出題が終わるまで切り替えられません"' : ' title="' + escapeHtml(l.name) + '"') + '>' +
-        '<span>' + (box ? '📝 ' : '') + escapeHtml(l.name) + '</span><small>' + l.quizzes.length + '問</small></button>';
+      var name = escapeHtml(l.name);
+      return '<div class="qm-list-tab' + (active ? ' active' : '') + '">' +
+        '<button class="qm-list-open" type="button" data-list="' + l.id + '" aria-pressed="' + active + '"' + (off || ' title="' + name + '"') + '>' +
+        '<span>' + (l.id === BOX_LIST_ID ? '📝 ' : '') + name + '</span><small>' + l.quizzes.length + '問</small></button>' +
+        (canClose(l) ? '<button class="qm-list-close" type="button" data-close="' + l.id + '" aria-label="「' + name + '」を閉じる"' + (off || ' title="閉じる"') + '>✕</button>' : '') +
+        '</div>';
     }).join('');
     if (document.activeElement !== el.filenameInput) el.filenameInput.value = isBox() ? 'quiznote' : currentList().name;
     el.filenameInput.disabled = isBox();
-    el.deleteListBtn.classList.toggle('qm-hidden', isBox());
     el.sourceHint.classList.toggle('qm-hidden', !isBox());
     el.createCard.classList.toggle('qm-hidden', isBox());
     el.createBoxNote.classList.toggle('qm-hidden', !isBox());
@@ -1714,6 +1737,26 @@ body { margin: 0; }
       return;
     }
 
+    if (action.type === 'list-close') {
+      var closing = action.list; // kept here: another tab may close it while the user is being asked
+      var count = action.quizzes.length;
+      el.modalRoot.innerHTML =
+        '<div class="qm-modal-backdrop" data-action="modal-cancel">' +
+        '<div class="qm-modal qm-modal-wide" data-stop="1">' +
+        '<div class="qm-modal-title">「' + escapeHtml(closing.name) + '」を閉じますか？</div>' +
+        '<div class="qm-modal-text">' + (count === 0 ? '空の一覧です。'
+          : '閉じると、入っている' + count + '問はこのブラウザから消えます。' + (closing.id === BOX_LIST_ID
+            ? 'quiznote にある元の問題は消えません。quiznote からもう一度送ると、また出ます。'
+            : 'CSVに保存しておけば、読み込んでまた開けます。')) + 'ほかの一覧は変わりません。</div>' +
+        '<div class="qm-modal-actions">' +
+        '<button class="qm-btn" type="button" data-action="modal-cancel">キャンセル</button>' +
+        (count === 0 ? '<button class="qm-btn qm-btn-primary" type="button" data-action="modal-confirm">閉じる</button>'
+          : '<button class="qm-btn qm-btn-danger" type="button" data-action="modal-confirm">保存せずに閉じる</button>' +
+            '<button class="qm-btn qm-btn-primary" type="button" data-action="modal-save-close">⭳ CSVに保存して閉じる</button>') +
+        '</div></div></div>';
+      return;
+    }
+
     if (action.type === 'transfer') {
       el.modalRoot.innerHTML =
         '<div class="qm-modal-backdrop" data-action="modal-cancel">' +
@@ -1772,14 +1815,11 @@ body { margin: 0; }
     }
 
     var isDelete = action.type === 'delete';
-    var isListDelete = action.type === 'list-delete';
     var isBoxDelete = action.type === 'box-delete';
-    var title = isListDelete ? '「' + currentList().name + '」を削除しますか？'
-      : isBoxDelete ? '「quiznote から」の' + action.ids.length + '問を削除しますか？'
+    var title = isBoxDelete ? '「quiznote から」の' + action.ids.length + '問を削除しますか？'
       : isDelete ? '問題を削除しますか？'
       : '選択した' + action.count + '件の問題を削除しますか？';
-    var text = isListDelete ? (state.quizzes.length > 0 ? '入っている' + state.quizzes.length + '問も消えます。この操作は取り消せません。残すときは、先に「保存」でCSVにしてください。ほかの一覧は変わりません。' : '空の一覧です。ほかの一覧は変わりません。')
-      : isBoxDelete ? 'quiznote にある元の問題は消えません。必要なら、quiznote からもう一度送れます。'
+    var text = isBoxDelete ? 'quiznote にある元の問題は消えません。必要なら、quiznote からもう一度送れます。'
       : 'この操作は取り消せません。';
     var confirmLabel = '削除する';
     el.modalRoot.innerHTML =
@@ -2318,7 +2358,13 @@ body { margin: 0; }
 
   el.listTabs.addEventListener('click', function (e) {
     var tab = e.target.closest('[data-list]');
+    var close = e.target.closest('[data-close]');
     if (tab) showList(tab.getAttribute('data-list'));
+    if (close) {
+      var id = close.getAttribute('data-close');
+      state.confirmAction = { type: 'list-close', list: findList(id), quizzes: id === state.listId ? state.quizzes : readQuizzes(id) };
+      renderModal();
+    }
   });
   el.filenameInput.addEventListener('change', function () {
     renameList(state.listId, el.filenameInput.value);
@@ -2330,11 +2376,6 @@ body { margin: 0; }
   el.filenameInput.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) el.filenameInput.blur();
   });
-  el.deleteListBtn.addEventListener('click', function () {
-    state.confirmAction = { type: 'list-delete' };
-    renderModal();
-  });
-
   // changes made in other tabs, by quizstudio itself or by quiznote
   window.addEventListener('storage', function (e) {
     var known = e.key === null || e.key === LISTS_STORAGE_KEY || state.lists.some(function (l) { return listKey(l.id) === e.key; });
@@ -2360,25 +2401,28 @@ body { margin: 0; }
     renderModal();
   });
 
-  el.exportBtn.addEventListener('click', function () {
-    if (state.quizzes.length === 0) {
-      showStatus('error', 'エクスポートする問題がありません。');
-      return;
-    }
+  function exportList(list, quizzes) {
     var rows = [['question', 'answer', 'genre', 'status', 'yomi', 'alts', 'explanation']].concat(
-      state.quizzes.map(function (q) { return [q.question, q.answer, q.genre || '', q.status || STATUS_OPTIONS[0], q.yomi || '', getAlts(q).join('\n'), q.explanation || '']; })
+      quizzes.map(function (q) { return [q.question, q.answer, q.genre || '', q.status || STATUS_OPTIONS[0], q.yomi || '', getAlts(q).join('\n'), q.explanation || '']; })
     );
     var csv = unparseCSV(rows);
     var blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
-    var name = (isBox() ? 'quiznote' : currentList().name).replace(/[\\/:*?"<>|]/g, '_');
+    var name = (list.id === BOX_LIST_ID ? 'quiznote' : list.name).replace(/[\\/:*?"<>|]/g, '_');
     a.href = url;
     a.download = name + '.csv';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  }
+  el.exportBtn.addEventListener('click', function () {
+    if (state.quizzes.length === 0) {
+      showStatus('error', 'エクスポートする問題がありません。');
+      return;
+    }
+    exportList(currentList(), state.quizzes);
     state.saveFailed = false; // what could not be stored is in the file now
     showStatus('success', 'CSVをエクスポートしました。');
   });
@@ -2853,7 +2897,7 @@ body { margin: 0; }
     if (action === 'modal-cancel') {
       state.confirmAction = null;
       renderModal();
-    } else if (action === 'modal-confirm' || action === 'modal-copy') {
+    } else if (action === 'modal-confirm' || action === 'modal-copy' || action === 'modal-save-close') {
       var closeModal = true;
       if (state.confirmAction.type === 'delete') {
         deleteQuiz(state.confirmAction.id);
@@ -2862,16 +2906,23 @@ body { margin: 0; }
         var transferAction = state.confirmAction;
         var targetId = transferAction.target;
         if (targetId === NEW_LIST) targetId = createList(document.getElementById('transfer-new-name').value, []);
+        else if (!findList(targetId)) {
+          targetId = null;
+          showStatus('error', '移し先の一覧は、別のタブで閉じられました。');
+        }
         if (targetId !== null) transfer(transferAction.ids, targetId, action === 'modal-copy');
       } else if (state.confirmAction.type === 'box-delete') {
         removeQuizzes(BOX_LIST_ID, state.confirmAction.ids);
         clearSelection();
         syncFromStorage(true);
         showStatus('success', state.confirmAction.ids.length + '件の問題を削除しました。');
-      } else if (state.confirmAction.type === 'list-delete') {
-        var deletedName = currentList().name;
-        deleteList(state.listId);
-        showStatus('success', '「' + deletedName + '」を削除しました。');
+      } else if (state.confirmAction.type === 'list-close') {
+        var closed = state.confirmAction;
+        var closedList = closed.list;
+        var saved = action === 'modal-save-close';
+        if (saved) exportList(closedList, closed.quizzes);
+        closeList(closedList.id, closed.quizzes.map(function (q) { return q.id; }));
+        showStatus('success', (saved ? 'CSVに保存して、' : '') + '「' + closedList.name + '」を閉じました。');
       } else if (state.confirmAction.type === 'list-add') {
         var newListId = createList(document.getElementById('modal-text-input').value, []);
         if (newListId !== null) {
