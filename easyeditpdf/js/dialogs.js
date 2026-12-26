@@ -20,8 +20,8 @@ export const askRight = name => dialog({ title: "編集の制限", cls: "confirm
 /** 画像をページにするときの紙 */
 export async function askPaper(n) {
   const o = ls.get("paper", { size: "a4", margin: 0 }), S = (k) => ({ get: () => o[k], set: v => { o[k] = v; } });
-  const ok = await dialog({ title: "画像をページにする", small: `${n} 枚`, body: [field("紙の大きさ", chips({ opts: [["a4", "A4"], ["letter", "Letter"], ["fit", "画像に合わせる"]], ...S("size") }).el), field("余白", chips({ opts: [[0, "なし"], [28.35, "10 mm"]], ...S("margin") }).el), h("p", { class: "hint" }, "紙の向きは画像に合わせます。撮影場所などの情報は外します。")], acts: [{ ...cancelAct }, { label: "読み込む", cls: "pri", value: true }] });
-  if (ok) ls.set("paper", o); return ok && o;
+  const ok = await dialog({ title: "画像をページにする", small: `${n} 枚`, body: [field("紙の大きさ", chips({ opts: [["a4", "A4"], ["letter", "Letter"], ["fit", "画像に合わせる"]], ...S("size") }).el), field("余白", chips({ opts: [[0, "なし"], [28.35, "10 mm"]], ...S("margin") }).el), h("p", { class: "hint" }, "紙の向きは画像に合わせます。撮影場所などの情報は外します。書類を撮った写真は、Scandia で傾きと影を直せます。")], acts: [{ ...cancelAct }, { label: "傾きと影を直す…", value: "scan" }, { label: "読み込む", cls: "pri", value: true }] });
+  if (ok === "scan") return ok; if (ok) ls.set("paper", o); return ok && o;
 }
 
 /* ---------- 書き出し ---------- */

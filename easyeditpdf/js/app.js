@@ -1,5 +1,5 @@
 // 起動・命令・キー・起動画面
-import { $, $$, h, icon, uid, clamp, pickFiles, fmtBytes, fmtDate, normalizeImage, keyLabel } from "./util.js";
+import { $, $$, h, icon, uid, clamp, pickFiles, fmtBytes, fmtDate, normalizeImage, keyLabel, DATE_FORMATS } from "./util.js";
 import { ls, idb, deleteDoc } from "./store.js";
 import { D, on, emit, commit, newDoc, loadDoc, closeDoc, addSource, addAsset, blankPage, flush, travel, canUndo, canRedo, pageIdx } from "./doc.js";
 import { V, initViewer, resetViewer, clearThumbs, sync, setZoom, applyFit, goPage, setSingle, Thumbs, targetPages, movePages, repaintAll } from "./viewer.js";
@@ -24,9 +24,17 @@ async function readPdf(file) {
   const perm = await pdf.getPermissions().catch(() => null); if (perm && !perm.has(8) && !await askRight(file.name)) { pdf.loadingTask.destroy(); return null; }
   return { ...await addSource(bytes, file.name, pw ?? (perm ? "" : undefined), pdf), title: stem(file.name) };
 }
+/** Scandia（写真の傾きと影を直す）。使うときだけ読み込む */
+async function openScandia(opt) { try { return await (await import("./scandia/ui.js")).scan(opt); } catch (e) { console.error(e); toast("Scandia を開けませんでした。通信を確かめて、もう一度試してください", true); return null; } }
+/** Scandia で作ったページを読み込む。あとから直せるように、元の写真と四隅をページに持たせる */
+async function scanPart(r) {
+  const n = r.pages.length, p = await addSource(r.bytes, n > 1 ? `スキャン ${n} 枚` : "スキャン"), assets = [];
+  for (const [i, g] of p.pages.entries()) { const { blob, w, h: hh, quad, mode, rot, paper } = r.pages[i], id = "a" + uid(), a = { bytes: new Uint8Array(await blob.arrayBuffer()), type: "image/jpeg", w, h: hh }; D.assets.set(id, a); assets.push([id, a]); p.pages[i] = { ...g, scan: { asset: id, quad, mode, rot, paper } }; }
+  await r.done?.(); return { ...p, title: "", assets };
+}
 /** 画像を 1 枚 1 ページの PDF にする */
 async function readImages(files, bad) {
-  const o = await askPaper(files.length); if (!o) return null; const doc = await PDFDocument.create({ updateMetadata: false }); let n = 0;
+  const o = await askPaper(files.length); if (!o) return null; if (o === "scan") { const r = await openScandia({ files, embed: true }); return r && scanPart(r); } const doc = await PDFDocument.create({ updateMetadata: false }); let n = 0;
   for (const f of files) try {
     const a = await normalizeImage(f), im = a.type === "image/png" ? await doc.embedPng(a.bytes) : await doc.embedJpg(a.bytes), m = o.margin, land = a.w > a.h, iw = a.w * .75, ih = a.h * .75; let W, H; if (o.size === "fit") { const k = Math.min(1, 1190 / Math.max(iw, ih)); W = iw * k + m * 2; H = ih * k + m * 2; } else { [W, H] = o.size === "a4" ? [595.28, 841.89] : [612, 792]; if (land) [W, H] = [H, W]; }
     const k = Math.min((W - m * 2) / iw, (H - m * 2) / ih), w = iw * k, hh = ih * k; doc.addPage([W, H]).drawImage(im, { x: (W - w) / 2, y: (H - hh) / 2, width: w, height: hh }); n++;
@@ -41,12 +49,30 @@ async function readFiles(files) {
 const wait = on_ => { $("#busy").hidden = !on_; };
 /** 新しい作品として開く。今の作品は保存してから閉じる */
 async function openFiles(files) {
-  if (!files.length) return; if (inEditor()) { endText(); await flush(); } wait(true); const keepS = new Map(D.srcs), keepA = new Map(D.assets), had = D.id; 
-  try { const parts = await readFiles(files); if (!parts.length) return; const mine = parts.map(p => [p.id, D.srcs.get(p.id)]); for (const [k] of mine) D.srcs.delete(k); if (had) closeDoc(); mine.forEach(([k, v]) => D.srcs.set(k, v)); newDoc(stem(files.find(f => isPdf(f) || isImg(f)).name) || "無題", parts); enter(); } finally { wait(false); }
+  if (!files.length) return; if (inEditor()) { endText(); await flush(); } wait(true);
+  try { const parts = await readFiles(files); if (parts.length) openParts(stem(files.find(f => isPdf(f) || isImg(f)).name) || "無題", parts); } finally { wait(false); }
 }
+/** 読み込んだものを新しい作品にする。前の作品を閉じると部品も消えるので、先に取り出しておく */
+function openParts(name, parts) { const mine = parts.map(p => [p.id, D.srcs.get(p.id)]), pics = parts.flatMap(p => p.assets || []); for (const [k] of mine) D.srcs.delete(k); if (D.id) closeDoc(); mine.forEach(([k, v]) => D.srcs.set(k, v)); pics.forEach(([k, v]) => D.assets.set(k, v)); newDoc(name, parts); enter(); }
 async function importFiles(files) {
   if (!files.length) return; wait(true); const id = D.id;
-  try { const parts = await readFiles(files); if (!parts.length || D.id !== id) return; const add = parts.flatMap(p => p.pages), at = V.cur + 1, st = D.state, pages = [...st.pages.slice(0, at), ...add, ...st.pages.slice(at)], ol = parts.flatMap(p => p.title ? [{ id: uid(), title: p.title, page: p.pages[0].id, children: p.outline }] : []), i = st.outline.findIndex(n => pageIdx(n.page) >= at), outline = [...st.outline]; outline.splice(i < 0 ? outline.length : i, 0, ...ol); V.sel = new Set(add.map(p => p.id)); commit("ページの読み込み", { ...st, pages, outline }); goPage(at); emit("pagesel"); toast(`${add.length} ページを読み込みました`); } finally { wait(false); }
+  try { const parts = await readFiles(files); if (parts.length && D.id === id) insertParts(parts, V.cur + 1, "ページの読み込み"); } finally { wait(false); }
+}
+function insertParts(parts, at, label) {
+  const add = parts.flatMap(p => p.pages), st = D.state, pages = [...st.pages.slice(0, at), ...add, ...st.pages.slice(at)], ol = parts.flatMap(p => p.title ? [{ id: uid(), title: p.title, page: p.pages[0].id, children: p.outline }] : []), i = st.outline.findIndex(n => pageIdx(n.page) >= at), outline = [...st.outline]; outline.splice(i < 0 ? outline.length : i, 0, ...ol); V.sel = new Set(add.map(p => p.id)); commit(label, { ...st, pages, outline }); goPage(at); emit("pagesel"); toast(`${add.length} ページを読み込みました`);
+}
+/** 書類を撮る。起動画面からは新しい作品に、編集中は開いている PDF にも足せる */
+async function scanDocs() {
+  const id = D.id, r = await openScandia({ doc: inEditor() ? { n: D.state.pages.length, cur: V.cur } : null }); if (!r) return; wait(true);
+  try { const p = await scanPart(r); if (r.to === "add" && D.id === id) return insertParts([p], r.at, "スキャンを追加"); if (inEditor()) { endText(); await flush(); } openParts(`スキャン ${DATE_FORMATS.dot(new Date())}`, [p]); } catch (e) { console.error(e); toast("スキャンを読み込めませんでした", true); } finally { wait(false); }
+}
+/** スキャンしたページの四隅や見やすさを直す。置いた注釈と、ページの回転は残す */
+async function rescan() {
+  const L = targetPages().filter(p => p.scan && D.assets.has(p.scan.asset)); if (!L.length) return; const id = D.id, r = await openScandia({ edit: L.map(({ scan: { asset, ...s } }) => { const a = D.assets.get(asset); return { ...s, w: a.w, h: a.h, blob: new Blob([a.bytes], { type: a.type }) }; }) }); if (!r?.bytes || D.id !== id) return; wait(true);
+  try {
+    const ch = r.pages.map((p, i) => [p, L[i]]).filter(a => a[0]), p = await scanPart({ bytes: r.bytes, pages: ch.map(a => a[0]) }), to = new Map(ch.map(([q, old], i) => { const g = p.pages[i], scan = q.same ? { ...g.scan, asset: old.scan.asset } : g.scan; if (q.same) D.assets.delete(g.scan.asset); return [old.id, { src: g.src, index: g.index, w: g.w, h: g.h, box: g.box, scan }]; }));
+    commit("スキャンの直し", { ...D.state, pages: D.state.pages.map(q => to.has(q.id) ? { ...q, ...to.get(q.id) } : q) }); if (V.fit) applyFit(); emit("pagesel"); toast(`${to.size} ページを直しました`);
+  } catch (e) { console.error(e); toast("スキャンを直せませんでした", true); } finally { wait(false); }
 }
 async function putImages(files, at) { const bad = []; for (const f of files) try { placeImage(await addAsset(f), at); } catch (e) { console.warn(e); bad.push(f.name); } if (bad.length) toast(`画像を開けませんでした：${bad.join("、")}`, true); }
 async function openSaved(id) { wait(true); try { if (await loadDoc(id, askPassword)) enter(); } catch (e) { console.error(e); toast("作品を開けませんでした（保存した中身が見つかりません）", true); } finally { wait(false); } }
@@ -68,7 +94,7 @@ function status() {
 const rotPages = d => { const ids = new Set(targetPages().map(p => p.id)); commit("ページの回転", { ...D.state, pages: D.state.pages.map(p => ids.has(p.id) ? { ...p, rot: (p.rot + d + 360) % 360 } : p) }); if (V.fit) applyFit(); };
 const pick = async () => openFiles(await pickFiles(ACCEPT));
 const C = {
-  open: ["開く…", "Ctrl+O", pick], import: ["ページを読み込む…", "", async () => importFiles(await pickFiles(ACCEPT))], save: ["保存", "Ctrl+S", async () => { endText(); if (await flush()) toast("この端末に保存しました"); else toast("保存できませんでした（保存領域を確認してください）", true); }],
+  open: ["開く…", "Ctrl+O", pick], import: ["ページを読み込む…", "", async () => importFiles(await pickFiles(ACCEPT))], scan: ["書類を撮る…（Scandia）", "", scanDocs], rescan: ["スキャンを直す…", "", rescan, () => targetPages().some(p => p.scan)], save: ["保存", "Ctrl+S", async () => { endText(); if (await flush()) toast("この端末に保存しました"); else toast("保存できませんでした（保存領域を確認してください）", true); }],
   export: ["書き出し…", "Ctrl+E", () => exportDialog()], split: ["分割して書き出し…", "", () => exportDialog({ range: "all", split: "every" })], extract: ["選んだページを書き出し…", "", () => { if (!V.sel.size) V.sel = new Set([D.state.pages[V.cur].id]); emit("pagesel"); exportDialog({ range: "sel", split: "none" }); }], print: ["印刷…", "Ctrl+P", printDialog], info: ["文書の情報…", "", infoDialog], close: ["閉じる", "", leave],
   undo: ["取り消し", "Ctrl+Z", () => { if (canUndo()) travel(-1); }, () => canUndo()], redo: ["やり直し", "Ctrl+Shift+Z", () => { if (canRedo()) travel(1); }, () => canRedo()], cut: ["切り取り", "Ctrl+X", () => { if (copySel()) deleteSel(); }, () => T.sel.ids.size], copy: ["コピー", "Ctrl+C", copySel, () => T.sel.ids.size], paste: ["貼り付け", "Ctrl+V", () => pasteObjs(), hasClip], dup: ["複製", "Ctrl+D", () => T.mode === "page" ? C.dupPage.run() : pasteObjs(true), () => T.mode === "page" || T.sel.ids.size], all: ["すべてを選択", "Ctrl+A", () => { if (T.mode === "page") { V.sel = new Set(D.state.pages.map(p => p.id)); emit("pagesel"); } else selectAll(); }], del: ["削除", "Delete", () => T.mode === "page" ? C.delPage.run() : deleteSel(), () => T.mode === "page" || T.sel.ids.size],
   rotR: ["右に回転", "Ctrl+]", () => rotPages(90)], rotL: ["左に回転", "Ctrl+[", () => rotPages(-90)],
@@ -82,7 +108,7 @@ const C = {
 };
 for (const k in C) { const [label, key, run, able, on_] = C[k]; C[k] = { label, key, run, able, on: on_ }; }
 const item = k => { if (k === "-") return k; const c = C[k], o = { label: c.label, key: c.key, run: () => { endText(); c.run(); }, off: c.able && !c.able() }; if (c.on) o.on = c.on(); return o; }, items = L => () => L.map(item);
-const PAGEMENU = ["rotR", "rotL", "dupPage", "blank", "-", "extract", "-", "delPage"];
+const PAGEMENU = ["rotR", "rotL", "dupPage", "blank", "-", "rescan", "extract", "-", "delPage"];
 
 /* ---------- パネルの開閉。狭い画面では引き出しにする ---------- */
 const narrow = matchMedia("(max-width:1023px)"), panelOn = s => narrow.matches ? $("#editor").classList.contains("open-" + s) : !$("#editor").classList.contains("no-" + s);
@@ -135,7 +161,7 @@ function main() {
   document.head.append(h("link", { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap" }));
   initTheme(); initViewer(); const menu = (x, y) => openMenu(PAGEMENU.map(item), x, y);
   thumbs = new Thumbs($("#thumbs"), { onOpen: i => { goPage(i); }, menu }); grid = new Thumbs($("#grid"), { grid: true, onOpen: (i, dbl) => { V.cur = i; emit("cur"); if (dbl) setMode("note"); }, menu });
-  menuBar($("#menus"), [["ファイル", items(["open", "import", "-", "save", "export", "split", "print", "-", "info", "-", "close"])], ["編集", items(["undo", "redo", "-", "cut", "copy", "paste", "dup", "-", "all", "del"])], ["ページ", items(["rotR", "rotL", "dupPage", "blank", "-", "allPage", "extract", "-", "delPage"])], ["表示", items(["zoomIn", "zoomOut", "zoom1", "fitW", "fitP", "-", "cont", "single", "-", "left", "right", "-", "snap"])], ["ヘルプ", items(["tour", "keys"])]]);
+  menuBar($("#menus"), [["ファイル", items(["open", "import", "scan", "-", "save", "export", "split", "print", "-", "info", "-", "close"])], ["編集", items(["undo", "redo", "-", "cut", "copy", "paste", "dup", "-", "all", "del"])], ["ページ", items(["rotR", "rotL", "dupPage", "blank", "-", "scan", "rescan", "-", "allPage", "extract", "-", "delPage"])], ["表示", items(["zoomIn", "zoomOut", "zoom1", "fitW", "fitP", "-", "cont", "single", "-", "left", "right", "-", "snap"])], ["ヘルプ", items(["tour", "keys"])]]);
   initTools({ onNote: () => { if (narrow.matches && !panelOn("r")) panel("r"); requestAnimationFrame(() => $("#noteIn")?.focus()); }, onSign: () => signDialog() }); initPanels(C);
   for (const [m, [t]] of Object.entries(MODES)) $("#modes").append(h("button", { class: "tab", role: "tab", type: "button", "data-m": m, onclick: e => { setMode(m); e.currentTarget.blur(); } }, t));
   on("mode", modes); on("tool", tool); for (const ev of ["cur", "zoom", "sel", "change", "pagesel"]) on(ev, status); on("save", saveState); on("travel", () => { $("#dname").value = D.state.name; title(); }); modes();
@@ -143,7 +169,7 @@ function main() {
   $("#scroll").addEventListener("contextmenu", e => { const id = e.target.closest?.("[data-id]")?.dataset.id; e.preventDefault(); if (id && T.sel.ids.has(id)) openMenu([...["cut", "copy", "dup"].map(item), "-", item("del")], e.clientX, e.clientY); else openMenu([...["paste", "all", "-", "rotR", "rotL", "-", "zoom1", "fitW", "fitP"].map(item)], e.clientX, e.clientY); });
   const dn = $("#dname"); dn.addEventListener("change", () => { const n = dn.value.trim() || "無題"; dn.value = n; commit("名前", { ...D.state, name: n }); title(); }); dn.addEventListener("keydown", e => { if ((e.key === "Enter" && !e.isComposing) || e.key === "Escape") dn.blur(); });
   const pn = $("#pno"); pn.addEventListener("focus", () => pn.select()); pn.addEventListener("change", () => { const n = parseInt(pn.value); if (n) goPage(n - 1); pn.blur(); status(); }); pn.addEventListener("keydown", e => { if (e.key === "Enter") pn.blur(); });
-  const bind = { "#brand": leave, "#exp": C.export.run, "#zin": C.zoomIn.run, "#zout": C.zoomOut.run, "#zoom": C.fitW.run, "#layout": () => setSingle(!V.single), "#pl": () => panel("l"), "#pr": () => panel("r"), "#openBtn": pick, "#imgBtn": async () => openFiles(await pickFiles("image/png,image/jpeg,image/webp")), "#blankBtn": () => { newDoc("無題", [{ pages: [blankPage()] }]); enter(); }, "#shade": drawers }; for (const [q, f] of Object.entries(bind)) $(q).addEventListener("click", e => { if (e.detail) e.currentTarget.blur(); endText(); f(); });
+  const bind = { "#brand": leave, "#exp": C.export.run, "#zin": C.zoomIn.run, "#zout": C.zoomOut.run, "#zoom": C.fitW.run, "#layout": () => setSingle(!V.single), "#pl": () => panel("l"), "#pr": () => panel("r"), "#openBtn": pick, "#imgBtn": async () => openFiles(await pickFiles("image/png,image/jpeg,image/webp")), "#scanBtn": scanDocs, "#blankBtn": () => { newDoc("無題", [{ pages: [blankPage()] }]); enter(); }, "#shade": drawers }; for (const [q, f] of Object.entries(bind)) $(q).addEventListener("click", e => { if (e.detail) e.currentTarget.blur(); endText(); f(); });
   initSplit($("#spl"), "--lw", "lw", 1, 200, 420); initSplit($("#spr"), "--rw", "rw", -1, 240, 520); for (const s of ["l", "r"]) if (!ls.get("panel-" + s, true)) $("#editor").classList.add("no-" + s);
   addEventListener("keydown", keydown); initDrop(); loadSigns().then(() => emit("signs")); recents(); document.body.classList.add("ready");
 }

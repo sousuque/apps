@@ -1,6 +1,6 @@
 // 受け入れ条件の自動テスト：npm test [名前の一部]
 process.env.PORT ||= "0";
-import { launch, sample, file, start, load, ready, D, exportAs, inspect, pixels, rawHas, OUT, L } from "./util.mjs"; import assert from "node:assert/strict"; import path from "node:path"; import { writeFile } from "node:fs/promises";
+import { launch, sample, file, start, load, ready, D, exportAs, inspect, pixels, rawHas, OUT, L } from "./util.mjs"; import assert from "node:assert/strict"; import path from "node:path"; import { writeFile } from "node:fs/promises"; import scandia from "./scandia.mjs";
 const { server } = await import("../tools/serve.mjs"); await new Promise(r => server.listening ? r() : server.on("listening", r));
 const { b, open } = await launch(server.address().port), T = {}, chip = (d, n) => d.getByRole("button", { name: n, exact: true }).click();
 /** 見た目の座標（pt）→ 画面の座標 */
@@ -86,6 +86,7 @@ T["落とす・貼り付ける・ペンの線"] = async () => {
   await p.locator("[data-tab=outline]").click(); await p.getByRole("button", { name: "今のページを追加" }).click(); await p.locator("dialog[open] input").fill("新しい章"); await p.getByRole("button", { name: "追加", exact: true }).click(); await p.locator("#llist .nm", { hasText: "新しい章" }).waitFor(); const q = await inspect(p, (await exportAs(p)).bytes); assert.ok(q.outline.some(o => o.title === "新しい章" && o.page === 1), JSON.stringify(q.outline)); await drop("#scroll", "broken.pdf", "application/pdf", btoa("not a pdf")); await p.getByText("開けませんでした：broken.pdf").waitFor(); p.errs = []; return p;
 };
 
+scandia(T, open);
 const names = Object.keys(T).filter(n => !process.argv[2] || n.includes(process.argv[2])); let bad = 0; const t0 = Date.now(), Q = [...names];
 await Promise.all([0, 1, 2].map(async () => { for (let n; (n = Q.shift());) { const t = Date.now(); try { const p = await T[n](); assert.deepEqual(p.errs, [], "ページのエラー"); const out = p.reqs.filter(u => !/^(http:\/\/localhost|blob:|data:|https:\/\/fonts\.(googleapis|gstatic)\.com)/.test(u)); assert.deepEqual(out, [], "外部への通信"); await p.context().close(); console.log(`○ ${n}（${((Date.now() - t) / 1000).toFixed(1)}s）`); } catch (e) { bad++; for (const c of b.contexts()) for (const q of c.pages()) if (process.argv[2]) await q.screenshot({ path: path.join(OUT, "fail.png") }).catch(() => {}); console.log(`× ${n}\n  ${String(e.message).slice(0, 700)}\n  ${(e.stack || "").split("\n").filter(l => l.includes("run.mjs")).slice(0, 2).join("\n")}`); } } }));
 console.log(`${names.length - bad} / ${names.length} 成功（${((Date.now() - t0) / 1000).toFixed(0)}s）`); await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(bad ? 1 : 0);

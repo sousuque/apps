@@ -6,6 +6,7 @@
 - `index.html` の CSP をゆるめない。外部への通信を止めている要。
 - ページに置くものの描画は `js/prims.js` の 1 か所で作り、画面（SVG）と書き出し（PDF）の両方が読む。片方だけ直さない。
 - 座標は「回転前のページの左上が原点、pt、下向きが正」。変換は `js/geom.js`。
+- Scandia（写真から PDF）は `js/scandia/` に分け、`js/app.js` から使うときだけ `import()` する。画素の計算は `core.js` だけに書き、Web Worker で動かす。
 - 変更したら `npm test`。`npm test -- 注釈` のように名前の一部で絞れる。
 
 ## 公開先

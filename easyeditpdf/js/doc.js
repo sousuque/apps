@@ -118,7 +118,7 @@ addEventListener("pagehide", flush);
 /** 保存した作品を開く。askPw(name, wrong) はパスワードを聞き、やめたら null */
 export async function loadDoc(id, askPw) {
   const rec = await idb.get("docs", id); if (!rec) throw new Error("作品が見つかりません");
-  const st = rec.state, need = new Set(); st.pages.forEach(p => { if (p.src) need.add(p.src); p.objs.forEach(o => o.asset && need.add(o.asset)); });
+  const st = rec.state, need = new Set(); st.pages.forEach(p => { if (p.src) need.add(p.src); if (p.scan) need.add(p.scan.asset); p.objs.forEach(o => o.asset && need.add(o.asset)); });
   const srcs = new Map(), assets = new Map();
   for (const k of need) {
     const b = await idb.get("blobs", k); if (!b) throw new Error("作品の中身が見つかりません");

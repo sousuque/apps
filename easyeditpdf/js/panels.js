@@ -21,7 +21,7 @@ export function initPanels(commands) {
 }
 /** 選んでいるもの・道具が変わったら作り直し、同じなら値だけ合わせる */
 export function refresh() {
-  if (!D.state) return; const ed = editingObj(), O = ed ? [ed] : selObjs(), k = [T.mode, T.tool, O.map(o => o.id + styKey(o)).join(), !!ed, T.mode === "page" ? V.sel.size : "", !O.length && T.tool === "sign" ? T.sign?.id : ""].join("|");
+  if (!D.state) return; const ed = editingObj(), O = ed ? [ed] : selObjs(), k = [T.mode, T.tool, O.map(o => o.id + styKey(o)).join(), !!ed, T.mode === "page" ? V.sel.size + "/" + targetPages().some(p => p.scan) : "", !O.length && T.tool === "sign" ? T.sign?.id : ""].join("|");
   if (k === key) { ctl.forEach(c => c.refresh()); marks(); return; } key = k; ctl = [];
   const b = $("#props"); b.replaceChildren(...(O.length ? forObjs(O, !!ed) : T.mode === "page" ? forPages() : T.tool !== "select" && T.tool !== "hand" && T.tool !== "eraser" ? forTool() : forDoc())); marks();
 }
@@ -91,8 +91,8 @@ function signList() {
 
 function forPages() {
   const n = V.sel.size, s = n ? `${n} ページ` : `${V.cur + 1} ページ目`;
-  return [section("pg", "選んだページ", s, [h("div", { class: "row" }, btn("右に回転", run("rotR")), btn("左に回転", run("rotL")), btn("複製", run("dupPage")), btn("書き出す…", run("extract")), btn("削除", run("delPage"), "del")), hint("クリックで選択。Shift で範囲、Ctrl で追加。ドラッグで並べ替え。")], true),
-    section("pgadd", "ページを追加", "Insert", [h("div", { class: "row" }, btn("ファイルから…", run("import")), btn("白紙", run("blank"))), hint("今のページの後ろに入ります。PDF と画像（PNG・JPEG・WebP）を読み込めます。")], true),
+  return [section("pg", "選んだページ", s, [h("div", { class: "row" }, btn("右に回転", run("rotR")), btn("左に回転", run("rotL")), btn("複製", run("dupPage")), targetPages().some(p => p.scan) && btn("スキャンを直す…", run("rescan")), btn("書き出す…", run("extract")), btn("削除", run("delPage"), "del")), hint("クリックで選択。Shift で範囲、Ctrl で追加。ドラッグで並べ替え。")], true),
+    section("pgadd", "ページを追加", "Insert", [h("div", { class: "row" }, btn("ファイルから…", run("import")), btn("書類を撮る…", run("scan")), btn("白紙", run("blank"))), hint("今のページの後ろに入ります。PDF と画像（PNG・JPEG・WebP）を読み込めます。「書類を撮る」は、写真の傾きと影を直します。")], true),
     section("pgsplit", "分割", "Split", [h("div", { class: "row" }, btn("分割して書き出す…", run("split"))), hint("ページ数ごと、範囲ごと、しおりごとに分けられます。")], true)];
 }
 
