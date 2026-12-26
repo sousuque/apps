@@ -4406,8 +4406,11 @@ function confirmBox(title, msg, okLabel) {
    moviedit・Moxion・atelia との受け渡し（../applink.js）
    ・moviedit と Moxion には、写真のほかに、写真の色だけも渡せる（opts.make が "color"）
    ・atelia の写真を直すときは、写真そのもの（it.file）と合言葉（it.key）が届く。キーは "ln:合言葉" にする
+   ・Folia（写真集）の写真も、atelia と同じように届く
    ========================================================= */
 const Link = window.AppLink?.ok ? window.AppLink : null;
+/* 置いてある写真を直して戻す相手。大きさは元のまま、透かし・枠は付けない */
+const placed = to => to === "atelia" || to === "folia";
 Link?.init({
   app: "imagedit", slot: "#exportBtn", toast,
   current: () => S && S.key ? { doc: S.key, name: S.name, key: S.key.startsWith("ln:") ? S.key.slice(3) : undefined } : null,
@@ -4431,9 +4434,9 @@ Link?.init({
     await openFile(file, { key: doc, name: doc.startsWith("cp:") ? ((await idbGet("edits", doc)) || {}).name : undefined });
     return S && S.key === doc ? { doc } : false;
   },
-  lut: (to, o) => to !== "atelia" && o.make === "color",
+  lut: (to, o) => !placed(to) && o.make === "color",
   options: (last, to) => [
-    ...(to === "atelia" ? [] : [{ k: "make", label: "渡すもの", v: last.make || "photo", list: [["photo", "写真"], ["color", "写真の色", hasColor() ? "" : "色の補正をしていません"]] }]),
+    ...(placed(to) ? [] : [{ k: "make", label: "渡すもの", v: last.make || "photo", list: [["photo", "写真"], ["color", "写真の色", hasColor() ? "" : "色の補正をしていません"]] }]),
     { k: "size", label: "大きさ", v: last.size ?? 3840, when: o => o.make !== "color", list: [[0, "元のまま"], [3840, "長辺 3840"], [1920, "長辺 1920"]] }],
   note(to, o) {
     if (o.make !== "color") return [];
@@ -4442,9 +4445,9 @@ Link?.init({
   },
   // 書き出しと同じ処理を使う。書き出しの設定は、終わったら元に戻す
   async render(q, job) {
-    if (q.to !== "atelia" && q.opts.make === "color") { job.tick(0.3); await keepLinked(S.root || S.key); return { lut: colorLut() }; }
-    // atelia に渡すときは、大きさの指定がなければ元のまま。透かし・枠は付けない。PNG は PNG のまま返す
-    const design = q.to === "atelia", size = [0, 1920, 3840].includes(q.opts.size) ? q.opts.size : design ? 0 : 3840;
+    if (!placed(q.to) && q.opts.make === "color") { job.tick(0.3); await keepLinked(S.root || S.key); return { lut: colorLut() }; }
+    // atelia と Folia に渡すときは、大きさの指定がなければ元のまま。透かし・枠は付けない。PNG は PNG のまま返す
+    const design = placed(q.to), size = [0, 1920, 3840].includes(q.opts.size) ? q.opts.size : design ? 0 : 3840;
     const fmt = S.alpha || design && S.mime === "image/png" ? "png" : "jpeg", base = S.name.replace(/\.[^.]+$/, "");
     await keepLinked(S.root || S.key);
     // 何も変えていなければ、画質を落とさないように写真をそのまま渡す

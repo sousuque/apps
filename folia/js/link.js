@@ -25,12 +25,18 @@ async function receive(it) {
   S.have?.add(q.hash); const edit = q.hash === p.hash ? null : { hash: q.hash, type: q.type, w: q.w, h: q.h, orient: q.orient, icc: q.icc, comps: q.comps, bits: q.bits, bytes: q.bytes, at: Date.now() }; if ((p.edit?.hash || null) !== (edit?.hash || null)) change({ ...S.book, photos: S.book.photos.map(x => x.id === p.id ? { ...x, edit, ...(q.alpha ? { alpha: true } : {}) } : x) }, "Imagedit で直す");
   toast(`「${p.name}」を差し替えました`); return await save() !== false;
 }
+/* 裏のタブは返事が遅れて、送った側が待たずに置いていくことがある。知らせが来たとき・タブに戻ったときに、届いているものを受け取る。
+   受け取れなかったものを何度も試さないように、1 つにつき 1 度だけにする（タブに戻ったときは、もう一度試す） */
+const tried = new Set(); let canTake = () => false;
+async function pickUp() { if (!S.book) return; const L = (await Link.inbox().catch(() => [])).filter(it => !tried.has(it.id) && canTake(it)); if (!L.length) return; for (const it of L) tried.add(it.id); Link.drain(); }
 export function init({ home, reopen, afterRestore, busy }) {
+  canTake = it => !!S.book && !busy() && it.kind === "update" && it.project === S.book.id;
+  if (Link) document.addEventListener("visibilitychange", () => { if (!document.hidden) { tried.clear(); pickUp(); } });
   Link?.init({
     app: "folia", slot: "#exp", toast, current: () => S.book ? { doc: S.book.id, name: S.book.name } : null, check: () => S.book?.pages.length ? "" : "先にページを作ってください", save, open: () => false,
     options: last => [{ k: "unit", label: "単位", v: last.unit || "single", list: [["single", "1 ページずつ"], ["spread", "見開き"]] }, { k: "bleed", label: "塗り足し", v: last.bleed ?? 0, list: [[0, "なし"], [3, "3 mm"]] }],
     render: async (q, job) => { const r = await linkPdf(q.opts, job); if (r.blob.size > 300e6) toast("300 MB を超えています。PrintFit PDF で開けないことがあります"); return r; },
-    canTake: it => !!S.book && !busy() && it.kind === "update" && it.project === S.book.id, receive,
+    canTake, receive, changed: pickUp,
   });
   Keep?.init({
     app: "folia", toast, words: [["別の作品", "別の本"], ["作品", "本"]], current: () => S.book ? { doc: S.book.id, name: S.book.name } : null, save: async () => { const r = await save(); return r !== false; },

@@ -20,7 +20,7 @@
 
 ## アプリどうしの受け渡し（`applink.js`）
 
-Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。ScanScore で読み取った楽譜は、ScoreNoter と Melodix に送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。Palettia で写真から取り出した配色は、atelia のブランドカラーに送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
+Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。ScanScore で読み取った楽譜は、ScoreNoter と Melodix に送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Folia の写真も Imagedit で直して戻せ、Folia で作った印刷用の PDF は PrintFit PDF に送れる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。Palettia で写真から取り出した配色は、atelia のブランドカラーに送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
 
 - ScanScore だけは、CSP をゆるめないために、`applink.js` を `index.html` に組み込んで使う。`applink.js` を直したら `node scanscore/tools/build.mjs` で作り直す。
 - `applink.js` を消したり動かしたりしない。ただし、読み込めなくても各アプリが単独で動く形を保つ（`window.AppLink?.ok` を見て、なければメニューも出さない）。
@@ -48,10 +48,12 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 - ScanScore → ScoreNoter・Melodix も `score` で渡す。Melodix には、ほかの楽譜と同じ形なので、特別な扱いはない（作る側は `scanscore/src/52-song.js` の `toSong`）。ScoreNoter には、声部・連符・スラー・くり返しが残るように、MusicXML を `xml` で付ける。
   - ScoreNoter は、`xml` があれば `score` の代わりに使う（`scorenoter/src/36-scan.js`）。`score` は、どのパートかの印（`parts[].id`。`xml` のパートと同じ順）と、`xml` を知らない版のためのもの。
   - 作品には `link.scan` の印と、届いた楽譜の要点（`scanMark`）を `base` として持つ。直して戻ってきたら、`mergeScan` が小節・声部ごとに `base` と比べて、変わったところだけを替える。
+- Folia → PrintFit PDF は、`media` の `file` に PDF を入れて渡すだけで、戻ってこない（`applink.js` の渡し方 `pdf`）。PrintFit PDF は、`?take=(id)` で届いた 1 つを開く。
 - まだ作品がない相手に頼むときは、`edit` の `doc` を空にして `key`（合言葉）を渡す。受けた側の `open` は、同じ `key` の作品があれば続け、なければ作り、`{ doc }` を返す。戻るときの `back.media` も同じ `key` にする。
-- atelia → Imagedit の `edit` には、いつも写真そのもの `file` と `photo: { orig }` を付ける。`orig` は、まだ一度も直していない写真かどうか。`key` は、はじめに送った画像の ID で、何度直しても変えない。
+- atelia・Folia → Imagedit の `edit` には、いつも写真そのもの `file` と `photo: { orig }` を付ける。`orig` は、まだ一度も直していない写真かどうか。`key` は、はじめに送った画像の ID で、何度直しても変えない。
   - Imagedit は、写真を `ln:(key)` の名前で覚える。元の写真が残っていれば、`file` は使わず、元の写真を前の補正の続きから開く。残っていなければ `file`（今の見た目）から始める。直したあとの写真に、前の補正をもう一度かけないため。
   - 戻ってきた画像は、atelia の `asset.link`（`from` と `key`）に相手を持つ。`key` が同じ画像を使っている所を、まとめて差し替える。
+  - Folia は、写真の `edit`（直したもの）に入れ、元の写真は残す。`key` は `folia:(本):(写真)`、`back.media` は写真の ID。Imagedit の `placed` に入っている相手（atelia・Folia）には、大きさを変えず、透かしと枠を付けずに返す。
   - 透明なところのある写真は PNG で渡す。何も変えていなければ、届いたファイルをそのまま返す。
 - Imagedit → moviedit・Moxion は、写真（`file`）のほかに、写真の色（`lut`）だけも渡せる（`opts.make` が `color`）: `{ name, size, data }`。`data` は `[r,g,b]`（0〜65535 の `Uint16Array`）を、赤・緑・青の順に速く変わるように `size`³ 個並べたもの。入力も出力も sRGB。使う前に `AppLink.lut()` で形を確かめる。
   - 作る側は `imagedit/index.html` の `colorLut`。画面と同じ本処理を、すべての色を並べた小さな絵にかけて読み取る。場所で効き方が変わる補正（明瞭度・マスクなど）は入れない。`COLOR_KEYS` に色の補正を足したら、`notColor` も見直す。
@@ -70,7 +72,7 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 
 ## 作品の保護（`keep.js`）
 
-atelia・Imagedit・moviedit・Moxion・Melodix・ScoreNoter は、直下の `keep.js` を `<script src="../keep.js"></script>` で読み込み、次の 2 つに使う。使い方は `keep.js` の `init` の前の説明にある。
+atelia・Imagedit・moviedit・Moxion・Melodix・ScoreNoter・Folia は、直下の `keep.js` を `<script src="../keep.js"></script>` で読み込み、次の 2 つに使う。使い方は `keep.js` の `init` の前の説明にある。
 
 - **編集するタブを 1 つにする**: 作品ごとの Web Locks（`apps-keep:doc:(アプリ):(作品)`）を持つタブだけが保存できる。ほかのタブで開くと「別のタブで編集中」を出し、「このタブで編集する」で、もう一方に保存してもらってから読み込み直す。
   - 作品を開くところで `enter(ID, { fresh })`、起動画面に戻るところで `leave()` を呼ぶ。

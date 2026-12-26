@@ -1036,7 +1036,7 @@ function toSong(doc,{repeat=true,name=''}={}){
 const ok = /^https?:$/.test(location.protocol) && 'indexedDB' in window && 'BroadcastChannel' in window && !!navigator.locks;
 /* ScanScore は、CSP をゆるめないために、このファイルを index.html に組み込んで使う（src がない） */
 const SRC = document.currentScript.src, ROOT = new URL(SRC ? './' : '../', SRC || location.href).href;
-const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter', scanscore: 'ScanScore', palettia: 'Palettia' };
+const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter', scanscore: 'ScanScore', palettia: 'Palettia', folia: 'Folia', printfitpdf: 'PrintFit PDF' };
 const KEEP = 30 * 864e5; // 受け取られなかったものは 30 日で消す
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const TAB = uid();
@@ -1144,14 +1144,21 @@ const WORDS = {
   melodix: [['moviedit', 'Melodix'], ['素材', '楽譜'], ['プロジェクト', '作品']],
   scorenoter: [['moviedit', 'ScoreNoter'], ['素材', '曲'], ['プロジェクト', '楽譜']],
   atelia: [['moviedit', 'atelia'], ['の素材ビンに入りました', 'に入りました'], ['素材ビン', 'アートボード'], ['に曲を入れました', 'の写真を差し替えました'], ['曲が入ります', '差し替わります'], ['素材', '写真'], ['プロジェクト', '作品']],
+  folia: [['moviedit', 'Folia'], ['の素材ビンに入りました', 'に入りました'], ['素材ビン', 'ページ'], ['に曲を入れました', 'の写真を差し替えました'], ['曲が入ります', '差し替わります'], ['素材', '写真'], ['プロジェクト', '本']],
+  printfitpdf: [['moviedit', 'PrintFit PDF'], ['素材', 'PDF']],
 };
-/* 渡し方：file 書き出した 1 つのファイル / scene レイヤーに分ける / score パートごとの音符 / lut 写真の色 / palette 配色 */
-const wayOf = (to, opts = {}) => (cfg.palette?.(to) ? 'palette' : cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : cfg.lut?.(to, opts) ? 'lut' : 'file');
+/* 渡し方：file 書き出した 1 つのファイル / pdf 印刷用の PDF（戻ってこない） / scene レイヤーに分ける / score パートごとの音符 / lut 写真の色 / palette 配色 */
+const wayOf = (to, opts = {}) => (to === 'printfitpdf' ? 'pdf' : cfg.palette?.(to) ? 'palette' : cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : cfg.lut?.(to, opts) ? 'lut' : 'file');
 const TEXT = {
   file: {
     note: '素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。',
     took: 'moviedit の「{}」の素材ビンに入りました。',
     wait: '送りました。moviedit でプロジェクトを開くか作ると、素材ビンに入ります。',
+  },
+  pdf: {
+    note: '印刷用の PDF を作って渡します。冊子の面付け・用紙に合わせた拡大縮小・ページの選び出しができます。',
+    took: '開いている moviedit のタブに、PDF が届きました。',
+    wait: '送りました。moviedit を開くと、この PDF が出ます。',
   },
   scene: {
     note: '文字や図形をレイヤーに分けたコンポジションにして渡します。あとから Moxion で「{} で直す」を選ぶと、ここに戻って直せます。',
@@ -1310,7 +1317,7 @@ async function send(to = 'moviedit') {
     try { localStorage.setItem(cfg.app + '.link', JSON.stringify({ ...last, ...opts })); } catch { }
     const r = await make(d, { sub: null, opts: Object.fromEntries(F.filter(used).map(f => [f.k, opts[f.k]])) }, { kind: way() === 'palette' ? 'palette' : 'media' });
     const T = TEXT[way()];
-    result(d, r, way() === 'score' ? { take: r.id } : null, { took: n => L(T.took, n), wait: () => L(T.wait) }, form);
+    result(d, r, way() === 'score' || way() === 'pdf' ? { take: r.id } : null, { took: n => L(T.took, n), wait: () => L(T.wait) }, form);
   };
   form();
 }

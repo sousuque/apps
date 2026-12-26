@@ -202,6 +202,7 @@ html{scroll-padding-top:100px}
 <div id="pick">
 <button class="drop" id="drop" type="button"><span class="drop-t">PDF をここにドロップ</span><small>またはクリックして選ぶ</small></button>
 <p class="hint">ファイルはこのブラウザの中だけで処理され、どこにも送信されません。</p>
+<div class="row" id="got" style="margin-top:20px" hidden></div>
 <ul class="rows" style="margin-top:40px">
 <li class="sub"><div class="hd"><span>印刷用に整える</span><small>Print</small></div><p class="note">用紙サイズに合わせて拡大縮小し、余白やとじしろを付ける。1 枚に 2・4・6 ページなどの割り付けもできる。</p></li>
 <li class="sub"><div class="hd"><span>冊子にする</span><small>Booklet</small></div><p class="note">中綴じ冊子になるようにページを並べ替えて 2 ページずつ面付けする。左綴じ・右綴じ、折丁、クリープ補正に対応。</p></li>
@@ -323,6 +324,7 @@ html{scroll-padding-top:100px}
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 <noscript><p class="w">このアプリを使うには JavaScript を有効にしてください。</p></noscript>
 
+<script src="../applink.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" integrity="sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI" crossorigin="anonymous"></script>
 <script>
 /* テーマ切り替えと固定ナビ（ライブラリの読み込みに関係なく動かす） */
@@ -1050,6 +1052,32 @@ $("#pr").addEventListener("click", e => withBusy(e.currentTarget, async () => {
 
 syncUI();
 setExportEnabled(false);
+
+/* ---------- ほかのアプリ（Folia）から届いた PDF（../applink.js） ----------
+   URL の ?take= で届いた 1 つを開く。開かずに残っているものは、はじめの画面に出す */
+const Link = window.AppLink?.ok ? window.AppLink : null;
+async function showGot() {
+  const L = await Link.inbox().catch(() => []), box = $("#got");
+  box.hidden = !L.length;
+  box.replaceChildren(...L.slice(-3).reverse().map(it => {
+    const b = document.createElement("button");
+    b.className = "link"; b.type = "button"; b.textContent = `届いた PDF を開く：${it.file?.name || "名前なし"}`;
+    b.addEventListener("click", () => Link.take(it.id));
+    return b;
+  }));
+}
+Link?.init({
+  app: "printfitpdf", toast,
+  current: () => ({ doc: S.name || "start", name: S.name || "", solo: true }),
+  canTake: () => false,
+  changed: showGot,
+  async receive(it) {
+    if (it.kind !== "media" || !(it.file instanceof Blob)) return;
+    S.name = ""; await openFile(it.file);
+    return S.name === it.file.name; // 開けなかったら、届いたものを残す
+  },
+});
+if (Link) showGot();
 window.__pfReady = true;
 </script>
 </body>
