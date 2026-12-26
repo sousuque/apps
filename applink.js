@@ -10,7 +10,7 @@
 const ok = /^https?:$/.test(location.protocol) && 'indexedDB' in window && 'BroadcastChannel' in window && !!navigator.locks;
 /* ScanScore は、CSP をゆるめないために、このファイルを index.html に組み込んで使う（src がない） */
 const SRC = document.currentScript.src, ROOT = new URL(SRC ? './' : '../', SRC || location.href).href;
-const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter', scanscore: 'ScanScore', palettia: 'Palettia', folia: 'Folia', printfitpdf: 'PrintFit PDF' };
+const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter', scanscore: 'ScanScore', palettia: 'Palettia', folia: 'Folia', printfitpdf: 'PrintFit PDF', audios: 'Audios', wavision: 'Wavision' };
 const KEEP = 30 * 864e5; // 受け取られなかったものは 30 日で消す
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const TAB = uid();
@@ -120,6 +120,9 @@ const WORDS = {
   atelia: [['moviedit', 'atelia'], ['の素材ビンに入りました', 'に入りました'], ['素材ビン', 'アートボード'], ['に曲を入れました', 'の写真を差し替えました'], ['曲が入ります', '差し替わります'], ['素材', '写真'], ['プロジェクト', '作品']],
   folia: [['moviedit', 'Folia'], ['の素材ビンに入りました', 'に入りました'], ['素材ビン', 'ページ'], ['に曲を入れました', 'の写真を差し替えました'], ['曲が入ります', '差し替わります'], ['素材', '写真'], ['プロジェクト', '本']],
   printfitpdf: [['moviedit', 'PrintFit PDF'], ['素材', 'PDF']],
+  /* Wavision には、作品の音源として渡す。作品を開いていれば、新しい作品にするか差し替えるかを、届いた側で選ぶ */
+  wavision: [['素材ビンに入ります', '作品の音源になります'], ['の素材ビンに入りました', 'を開いているタブに届きました'], ['でプロジェクトを開くか作ると、作品の音源になります', 'を開くと、新しい作品になります'], ['素材', '音源'],
+    ['It goes to the media bin', 'It becomes the audio of a work'], ['Added to the media bin of “{}” in moviedit', 'Delivered to the tab where “{}” is open in Wavision'], ['Open or create a project in moviedit to add it to the media bin', 'Open Wavision to turn it into a new work'], ['moviedit', 'Wavision'], ['プロジェクト', '作品']],
 };
 /* 渡し方：file 書き出した 1 つのファイル / pdf 印刷用の PDF（戻ってこない） / scene レイヤーに分ける / score パートごとの音符 / lut 写真の色 / palette 配色 */
 const wayOf = (to, opts = {}) => (to === 'printfitpdf' ? 'pdf' : cfg.palette?.(to) ? 'palette' : cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : cfg.lut?.(to, opts) ? 'lut' : 'file');
@@ -291,7 +294,7 @@ async function send(to = 'moviedit') {
     try { localStorage.setItem(cfg.app + '.link', JSON.stringify({ ...last, ...opts })); } catch { }
     const r = await make(d, { sub: null, opts: Object.fromEntries(F.filter(used).map(f => [f.k, opts[f.k]])) }, { kind: way() === 'palette' ? 'palette' : 'media' });
     const T = TEXT[way()];
-    result(d, r, way() === 'score' || way() === 'pdf' ? { take: r.id } : null, { took: n => L(T.took, n), wait: () => L(T.wait) }, form);
+    result(d, r, way() === 'score' || way() === 'pdf' || to === 'wavision' ? { take: r.id } : null, { took: n => L(T.took, n), wait: () => L(T.wait) }, form);
   };
   form();
 }

@@ -8,7 +8,7 @@ for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.test.mjs')).sort())
     R.group = `${f.replace('.test.mjs', '')} / ${name}`; if (want.length && !want.some(w => R.group.includes(w))) continue;
     console.log('■', R.group); const pages = []; let ctx = null; const open = async (u, o) => { B ??= await start(); ctx ??= (await B.send('Target.createBrowserContext')).browserContextId; const p = await B.open(u, { ...o, ctx }); // 1 件ごとに、保存領域を分ける
       pages.push(p); return p; };
-    try { await fn(R, open); for (const p of pages) R.eq('コンソールにエラーが出ない', p.errors, []); } catch (e) { R.is('最後まで動く', false, e.stack || String(e)); for (const [i, p] of pages.entries()) { console.log('  エラー：', p.errors); try { console.log('  画面：', await p.shot('fail-' + i)); } catch { } } }
+    try { await fn(R, open); for (const p of pages) R.eq('コンソールにエラーが出ない', p.errors, []); } catch (e) { R.is('最後まで動く', false, e.stack || String(e)); for (const [i, p] of pages.entries()) { console.log('  エラー：', p.errors); try { console.log('  画面：', await Promise.race([p.shot('fail-' + i), new Promise(r => setTimeout(r, 5000, '撮れません'))])); } catch { } } }
     for (const p of pages) try { await p.close(); } catch { } if (ctx) await B.send('Target.disposeBrowserContext', { browserContextId: ctx }).catch(() => { });
   }
 }

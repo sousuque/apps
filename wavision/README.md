@@ -28,6 +28,14 @@
 
 作品は端末の中（IndexedDB）に自動で保存します。「作品ファイルに保存」で `.wavision` にすると、ほかの端末でも開けます。音源を端末に残すか、ファイルに入れるかは選べます。
 
+## ほかのアプリとつなぐ
+
+- [Melodix](https://apps.sousuque.com/melodix/) の曲と [Audios](https://apps.sousuque.com/audios/) の音声を、「Wavision に送る…」で音源にできます。「Melodix で直す」「Audios で直す」で元の作品に戻り、直した音だけを入れ替えられます
+- できた映像は「moviedit に送る…」で [moviedit](https://apps.sousuque.com/moviedit/) の素材になります。あとから「Wavision で直す」で作り直せます
+- [Palettia](https://apps.sousuque.com/palettia/) で書き出した配色（JSON）を読み込めます
+
+受け渡しは同じブラウザの中だけで行い、外には送りません。
+
 ## 動くブラウザ
 
 PC の Chrome と Edge を基準にしています。MP4 を作れないブラウザでは WebM で書き出します。スマホでは 5 分までの音源を想定しています。

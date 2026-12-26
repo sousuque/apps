@@ -18,8 +18,8 @@ test('コードと画面の文が、すべて辞書にある', () => {
   miss.delete('日本語'); assert.deepEqual([...miss], []);
 });
 test('共通の部品（applink.js・keep.js）が Melodix で出す文も、辞書にある', () => {
-  // ほかのアプリでだけ使う文（素材・レイヤー・写真の色・PDF）と、言葉の置き換えの表は除く
-  const other = /コンポジション|Moxion|写真|色|アートボード|^素材|^プロジェクト$|^作品$|^楽譜$|^曲$|^の|^に|^曲が|^差し替わ|PDF|^ページ$|^本$/, miss = [];
+  // ほかのアプリでだけ使う文（素材・レイヤー・写真の色・音源・PDF）と、言葉の置き換えの表は除く
+  const other = /コンポジション|Moxion|写真|色|音源|^を|^でプロ|アートボード|^素材|^プロジェクト$|^作品$|^楽譜$|^曲$|^の|^に|^曲が|^差し替わ|PDF|^ページ$|^本$/, miss = [];
   for (const f of ['applink.js', 'keep.js']) for (const { s } of jsStrings(fs.readFileSync(new URL('../../' + f, import.meta.url), 'utf8'))) if (JA.test(s) && !(s in WORDS) && !other.test(s)) miss.push(s); assert.deepEqual([...new Set(miss)], []); assert.ok('素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。' in WORDS);
 });
 test('差し込みの数が、日本語と英語で合う。英語に日本語が残っていない', () => {

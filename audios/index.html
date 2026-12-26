@@ -851,6 +851,7 @@ if(typeof AudioWorkletProcessor!=="undefined"){
 }
 })(globalThis);
 </script>
+<script src="../applink.js"></script>
 <script type="module">
 "use strict";
 const{db2a,a2db,FX,BL}=DSP;
@@ -1377,6 +1378,26 @@ async function doExport(o,name){const v=vw(),F=FMT[o.fmt],opt=o.opt[o.fmt]||F.de
     if(!blob)return;download(blob,name+"."+F.ext);toast(`書き出しました：${name}.${F.ext}`);const m=o.norm&&missed(fin.stats,o.target);if(m)toast(m)}
   catch(e){console.warn(e);toast(e.message==="silent"?"無音なのでラウドネスを合わせられません":e.message==="big"?"書き出せませんでした（4GB を超えます。FLAC を選んでください）":"書き出せませんでした（別の形式か、短い範囲で試してください）",true)}}
 
+/* ===== ほかのアプリとの受け渡し（../applink.js） =====
+   Wavision に、書き出しと同じ処理をした WAV を渡す。「Audios で直す」で戻ってきたら、送ったときと同じ所（opts）を渡し直す */
+const Link=window.AppLink?.ok?window.AppLink:null;
+/* 送ったときのモードと素材に切り替えて fn を呼び、すぐ戻す */
+function asSent(o,fn){const m=U.mode,f=U.file;U.mode=o.mode;if(o.mode==="wave")U.file=o.file;try{return fn()}finally{U.mode=m;U.file=f}}
+async function renderLink(q,job){if(PL.on)PL.stop();const o=q.opts;
+  if(o.mode!=="wave"&&o.mode!=="multi"){o.mode=U.mode;o.file=multi()?"":U.file;const s=o.range==="sel"&&vw().sel;if(s)[o.a,o.b]=s;else o.range="all"}
+  if(o.mode==="wave"&&!fileOf(o.file))throw Link.fail("送った素材が、この作品にありません");
+  const r=asSent(o,()=>{const L=docLen(),sel=o.range==="sel",a=sel?clamp(+o.a||0,0,L):0,b=sel?clamp(+o.b||0,0,L):L,ch=!multi()&&curFile().ch===1?1:2;return{name:multi()?P.name:curFile().name,ch,cfg:cfg(),mx:mixer(),a,b,tail:!sel}});
+  if(r.b-r.a<P.sr*.05)throw Link.fail("送る範囲に音がありません");
+  const blob=await encode("wav","16",48000,r.ch,render({...r,signal:job.signal,onP:job.tick,post:{down:r.ch===1,mono:r.ch===1,to:48000}}));return{blob,name:safeName(r.name)+".wav"}}
+const startLink=()=>Link?.init({app:"audios",slot:"#btnExport",toast,current:()=>P?{doc:P.id,name:P.name}:null,render:renderLink,
+  /* 戻すときは、送ったときの素材を渡すので、今の画面が空でもよい */
+  check:()=>REC?"録音を止めてから操作してください":docLen()||S.files.length&&$(".alk-bar")?"":NEEDF,note:()=>[multi()?"マルチトラックのミックスを渡します。エフェクトも反映します。":"今の素材を渡します。エフェクトラックも反映します。"],
+  options:()=>[{k:"range",label:"範囲",v:"all",list:[["all","全体"],["sel","選択範囲",vw().sel?"":"範囲が選ばれていません"]]}],
+  async save(){Store.dirty=true;await Store.save()},
+  async open(it){if(P?.id!==it.doc){try{await Store.root.getDirectoryHandle(it.doc)}catch(e){return false}if(P)await closeProject();
+      /* 読み込み直したときや閉じた直後は、前のページの印（ロック）が少し残っているので、外れるのを待つ */
+      for(let i=0;i<12&&(await navigator.locks.query()).held.some(l=>l.name==="audios."+it.doc);i++)await sleep(100);await loadProject(it.doc)}return P?.id===it.doc?{doc:P.id}:false}});
+
 /* ===== マウスと指 ===== */
 const evX=(e,t)=>e.clientX-t.getBoundingClientRect().left;
 const snapList=ex=>{const l=[0,vw().cur,...S.markers.map(m=>m.t)];for(const c of clipsAll())if(!ex||!ex.has(c.id))l.push(c.at,c.at+c.dur);return l};
@@ -1426,7 +1447,7 @@ function setLoop(){U.loop=!U.loop;ui()}
 function showSpec(k){U[k]=!U[k];if(!U.wave&&!U.spec)U[k==="wave"?"spec":"wave"]=true;ui();draw()}
 const toggleRec=()=>REC?recStop():recStart(),goto=e=>{const v=vw();v.sel=null;seek(e?docLen():0,true);if(!e){v.start=0;draw()}};
 const MENUS={
-  file:()=>[["新しい作品","",async()=>{await closeProject();newProject()}],["作品を開く…","Ctrl+O",pickProj],["作品ファイルに保存","Ctrl+S",saveFile],"-",["音声・動画を読み込む…","Ctrl+I",pick],["書き出し…","Ctrl+E",exportDlg],"-",["起動画面へ","",closeProject]],
+  file:()=>[["新しい作品","",async()=>{await closeProject();newProject()}],["作品を開く…","Ctrl+O",pickProj],["作品ファイルに保存","Ctrl+S",saveFile],"-",["音声・動画を読み込む…","Ctrl+I",pick],["書き出し…","Ctrl+E",exportDlg],...(Link?[["Wavision に送る…","",()=>Link.send("wavision")]]:[]),"-",["起動画面へ","",closeProject]],
   edit:()=>[["取り消し","Ctrl+Z",undo,{off:hi<=0}],["やり直し","Ctrl+Shift+Z",redo,{off:hi>=H.length-1}],"-",["切り取り","Ctrl+X",cut],["コピー","Ctrl+C",copy],["貼り付け","Ctrl+V",paste,{off:!U.clip}],["削除","Delete",()=>del()],["すべてを選択","Ctrl+A",selAll],"-",["トリミング","Ctrl+T",trimCmd,{off:multi()}],["選択範囲から新しい素材","",newFromSel,{off:multi()}],["再生位置で分割","Ctrl+K",split,{off:!multi()}],["トラックを追加","",addTrack,{off:!multi()}],"-",["マーカーを追加","M",addMark]],
   proc:()=>{const o={off:multi()};return[["ゲイン…","",gainDlg,o],["フェードイン","",()=>fadeCmd(false),o],["フェードアウト","",()=>fadeCmd(true),o],["無音化","",silenceCmd,o],["無音を挿入…","",insSilence,o],["逆再生","",reverse,o],"-",["ピークを正規化…","",normPeak,o],["ラウドネスを正規化…","",normLoud,o],["ラウドネスを測る","",loudDlg],"-",["エフェクトラックを適用","",applyRack,o],"-",["モノラルにする","",()=>setCh(1),o],["ステレオにする","",()=>setCh(2),o]]},
   view:()=>[["波形モード","9",()=>setMode("wave"),{on:!multi()}],["マルチトラックモード","0",()=>setMode("multi"),{on:multi()}],"-",["波形","",()=>showSpec("wave"),{on:U.wave}],["スペクトログラム","Shift+D",()=>showSpec("spec"),{on:U.spec}],"-",["拡大","=",()=>zoomAt(.5)],["縮小","-",()=>zoomAt(2)],["全体を表示","Ctrl+0",zoomFit],["選択範囲を表示","",zoomSel],"-",["スナップ","S",tglSnap,{on:U.snap}],["くり返し","Ctrl+L",setLoop,{on:U.loop}],"-",["左のパネル","",()=>toggle("hideL"),{on:shown("hideL")}],["右のパネル","",()=>toggle("hideR"),{on:shown("hideR")}],["下のパネル","",()=>toggle("hideB"),{on:shown("hideB")}]],
@@ -1477,7 +1498,7 @@ function bind(){$$("[data-theme-toggle]").forEach(b=>b.onclick=()=>{theme=THEMES
   $("#ed").addEventListener("click",e=>{const b=e.target.closest("button");if(b&&e.detail&&document.activeElement===b)b.blur()});addEventListener("blur",closeMenu);bindCanvas();bindDrop()}
 async function main(){U.open=new Set(pref("open")||[...U.open]);bind();applyTheme();document.fonts.ready.then(()=>draw());const miss=[["AudioWorklet","AudioWorkletNode"],["WebCodecs","AudioDecoder"]].filter(m=>!(m[1]in window)).map(m=>m[0]);await Store.init();const w=$("#homeWarn");
   if(miss.length){w.hidden=false;w.textContent=`このブラウザでは一部の機能が使えません（${miss.join("・")}）。Chrome / Edge などの Chromium 系ブラウザの最新版でお使いください。`}else if(!Store.root){w.hidden=false;w.textContent="この環境では作品を自動で保存できません。「作品ファイルに保存」を使ってください。"}
-  await showHome();(window.requestIdleCallback||setTimeout)(()=>MB().catch(()=>{}))}
+  await showHome();startLink();(window.requestIdleCallback||setTimeout)(()=>MB().catch(()=>{}))}
 main();
 </script>
 </body>

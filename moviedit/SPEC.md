@@ -341,7 +341,7 @@
 
 ### 4.0 ほかのアプリから届く素材
 
-Moxion（透過 WebM か MP4）・Melodix（WAV）・atelia（PNG）・Imagedit（JPEG。透明なところのある写真は PNG。写真の色だけも届く。§4.0.2）・ScoreNoter（PNG か、楽譜動画の MP4・透過 WebM）の「moviedit に送る」で届いた素材を受け取る。しくみは `../applink.js` にあり、決まりはリポジトリ直下の `CLAUDE.md` を見る。
+Moxion（透過 WebM か MP4）・Melodix（WAV）・atelia（PNG）・Imagedit（JPEG。透明なところのある写真は PNG。写真の色だけも届く。§4.0.2）・ScoreNoter（PNG か、楽譜動画の MP4・透過 WebM）・Wavision（音の映像の MP4。作れない環境では WebM）の「moviedit に送る」で届いた素材を受け取る。しくみは `../applink.js` にあり、決まりはリポジトリ直下の `CLAUDE.md` を見る。
 
 - プロジェクトを開いていれば、そのまま素材ビンに入る。開いていなければ起動画面に出し、プロジェクトを開くか作ったときに入れる。「受け取らない」で捨てられる
 - 素材は作ったアプリと作品を覚えている（`media.link`）。素材ビンに「Moxion で作成」のように出す
