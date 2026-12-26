@@ -38,7 +38,7 @@ export default {
   },
   async 続けて選ぶと後のものだけ(R, open) { const p = await open(); await p.ev(async () => { const mk = async (h, n) => { const c = new OffscreenCanvas(2400, 1600), x = c.getContext('2d'); x.fillStyle = h; x.fillRect(0, 0, 2400, 1600); return new File([await c.convertToBlob()], n); }; const [a, b] = [await mk('#d94f30', 'a.png'), await mk('#2f6fb0', 'b.png')]; openPhoto(a); await openPhoto(b); await __wait(700); }); const s = await now(p); R.eq('後の写真', [s.name, s.colors[0].hex], ['b', '#2f6fb0']); },
   async 外に送らない(R, open) {
-    const p = await open(), seen = []; await p.send('Network.enable'); await p.ev(() => { window.__csp = []; addEventListener('securitypolicyviolation', e => __csp.push(e.violatedDirective)); }); await pic(p, FIVE);
-    R.eq('読み込んだもの', await p.ev(() => performance.getEntriesByType('resource').map(e => e.name).filter(u => !/^(blob:|data:|https:\/\/fonts\.)/.test(u))), seen); R.eq('CSP の違反', await p.ev(() => __csp), []); R.is('通信は止められる', await p.ev(() => fetch('/blank').then(() => false, () => true)));
+    const p = await open(); await p.ev(() => { window.__csp = []; addEventListener('securitypolicyviolation', e => __csp.push(e.violatedDirective)); }); await pic(p, FIVE);
+    R.eq('読み込んだもの', await p.ev(() => performance.getEntriesByType('resource').map(e => e.name).filter(u => !/^(blob:|data:|https:\/\/fonts\.)|\/applink\.js$/.test(u))), []); R.eq('CSP の違反', await p.ev(() => __csp), []); R.is('通信は止められる', await p.ev(() => fetch('/blank').then(() => false, () => true)));
   },
 };

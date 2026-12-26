@@ -20,7 +20,7 @@
 
 ## アプリどうしの受け渡し（`applink.js`）
 
-Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。ScanScore で読み取った楽譜は、ScoreNoter と Melodix に送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
+Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。ScanScore で読み取った楽譜は、ScoreNoter と Melodix に送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。Palettia で写真から取り出した配色は、atelia のブランドカラーに送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
 
 - ScanScore だけは、CSP をゆるめないために、`applink.js` を `index.html` に組み込んで使う。`applink.js` を直したら `node scanscore/tools/build.mjs` で作り直す。
 - `applink.js` を消したり動かしたりしない。ただし、読み込めなくても各アプリが単独で動く形を保つ（`window.AppLink?.ok` を見て、なければメニューも出さない）。
@@ -30,6 +30,7 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 | kind | 向き | 中身 |
 |---|---|---|
 | `media` | 送る側 → moviedit・Moxion・Melodix・ScoreNoter・atelia（`to`） | 新しい素材。`file` と `from: { app, doc, docName, sub, opts }`。曲には `music` も付く |
+| `palette` | Palettia → atelia | 配色。`palette: { name, colors: ['#rrggbb'…] }` と `from`。使う前に `AppLink.palette()` で形を確かめる |
 | `edit` | 受けた側 → 元のアプリ | 編集の依頼。`doc`・`sub`・`opts` と戻り先 `back`（`app`・`project`・`media`）。URL は `(アプリ)/?link=(id)` |
 | `update` | 元のアプリ → 依頼した側 | 直した中身。`project` と `media` の素材を入れ替える |
 
@@ -58,6 +59,9 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 - moviedit → Melodix の `edit` には、見本の動画 `file` と `video: { name, dur, w, h, marks: [{ t: ミリ秒, name }] }` が付く。受け取ったあと `file` は置き場から消す。
 - `music` は曲の拍と音の時刻: `{ bpm, sig, dur, lines: [{ id, name, t: [ミリ秒], v: [強さ 1〜100] }] }`。`id` は `bar`（小節の頭）・`beat`（拍）・`pad:36`（打楽器。GM の番号）・`ly`（歌詞の音節）・`tr:(トラックかパートの ID)`。作る側は Melodix の `musicOf` と ScoreNoter の `filmMusic`。曲を直しても同じ音は同じ `id` になる。使う前に `AppLink.music()` で形を確かめる。
 - `applink.js` の文は moviedit 向けに書き、ほかの送り先では `WORDS` で用語（素材ビン → 素材、プロジェクト → 作品）を置き換える。
+- `palette` は作品に入れるものではないので、atelia は作品を開いていなくても受け取る（`deliver` も、作品を開いていないタブに届ける）。ほかの受けるアプリを足すときも、作品がなくても使えるものだけにする。
+  - atelia は、配色ごとにブランドカラーの組を 1 つ作り、`link`（`app`・`doc`・送ったときの `name` と色 `got`）を持たせる。同じ `doc` が届いたら入れ替えるが、atelia で色を変えた組は残して、別の組にする。付け替えた名前も残す（`receivePalette`）。
+  - Palettia は、CSP の `script-src` に `'self'` を足して `applink.js` を読む。`connect-src 'none'` はそのままなので、写真は外に出ない。
 - 送る側を増やすときは、`AppLink.init` に `current`・`check`・`options`・`render`・`save`・`open` を渡し（受ける側は `canTake`・`receive`・`changed` も）、`applink.js` の `NAMES` に足す。新しい渡し方を足すときは、`applink.js` の `TEXT` に文も足す。
 - 受け取りの後片づけは、作品そのものを保存できたあとにする。`receive` が `false` を返すと、届いたものは残る。見本の画像づくりなど、遅れることのある処理は待たない。
 - 送る前の画面で、ほかの項目しだいで使わない項目は、`options` の `when(選んだ値)` で隠す。隠した項目は `opts` に入らない。

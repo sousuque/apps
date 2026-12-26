@@ -89,7 +89,7 @@ async function openPage(B, pathname, { width = 1440, height = 900, mobile = fals
     async goto(u) {
       await send('Page.navigate', { url: B.url + u });
       await wait(100);
-      for (let i = 0; i < 300; i++) { try { if (await p.ev(() => document.readyState === 'complete' && (typeof Pal !== 'undefined' || location.pathname === '/blank'))) return; } catch { } await wait(100); }
+      for (let i = 0; i < 300; i++) { try { if (await p.ev(() => document.readyState === 'complete' && (typeof Pal !== 'undefined' || !location.pathname.startsWith('/palettia/')) && (!location.pathname.startsWith('/atelia/') || !!window.AppLink))) return; } catch { } await wait(100); }
       throw new Error('開けません ' + u + ' ' + errors.join('\n'));
     },
     async mouse(type, x, y, o = {}) { at = [x, y]; await send('Input.dispatchMouseEvent', { type, x, y, modifiers: o.mods ?? mods, button: o.button || (type === 'mouseMoved' && !o.down ? 'none' : 'left'), buttons: o.down || type === 'mousePressed' ? (o.button === 'right' ? 2 : 1) : 0, clickCount: o.count || (type === 'mouseMoved' ? 0 : 1), deltaX: o.dx || 0, deltaY: o.dy || 0 }); },

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Palettia</title>
 <meta name="description" content="写真の主な色と割合、テーマカラーの候補を調べるアプリ。">
 <meta name="theme-color" content="#ecedef">
@@ -342,7 +342,7 @@ dialog .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margi
 .cr.on{background:var(--acc);color:var(--bg)}
 .cr.on .ln i{background:var(--bg)}
 .cr .ib{position:relative;justify-self:end;color:inherit;grid-column:4}
-.pft{flex:none;display:flex;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--line)}
+.pft{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
 /* 読みやすさ */
 .cxv{padding:14px 16px;border:1px solid var(--line);line-height:1.6}
 .cxv p{font-size:16px}.cxv p+p{font-size:24px;line-height:1.4}
@@ -478,7 +478,7 @@ dialog [data-o]>span{min-width:5em;font-size:13px;color:var(--mute)}
 <div class="cxl"><button class="link" type="button" id="cxW">文字と背景を入れ替える</button><button class="link" type="button" id="cxM">すべての組み合わせ</button></div>
 </div></div></div></div>
 </div></div>
-<div class="pft"><button class="btn" type="button" id="eSave">配色を保存</button></div></aside>
+<div class="pft"><button class="btn" type="button" id="eSend" hidden>atelia に送る</button><button class="btn" type="button" id="eSave">配色を保存</button></div></aside>
 <section id="shelf" aria-labelledby="shT"><div class="hd"><h2 id="shT">Saved<small>保存した配色</small></h2></div><div id="sl"></div></section>
 </div>
 
@@ -489,6 +489,7 @@ dialog [data-o]>span{min-width:5em;font-size:13px;color:var(--mute)}
 <input type="file" id="fShot" hidden accept="image/*" capture="environment">
 <input type="file" id="fJson" hidden accept=".json,application/json">
 <dialog id="dlg" aria-labelledby="dlgT"></dialog>
+<script src="../applink.js"></script>
 <script id="engine">
 /* 色の計算。画面にも Worker にも Node のテストにも同じものを使うので、DOM に触れない。
    数値の根拠は README の「しくみ」にある。変えたら tests/engine.test.mjs を動かす */
@@ -822,6 +823,7 @@ function dialog({ title, sub = '', body = '', ok = 'OK', warn = false, cancel = 
 }
 dlg.addEventListener('pointerdown', e => { if (e.target !== dlg || dlgBusy) return; const r = dlg.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close(); });
 dlg.addEventListener('cancel', e => { if (dlgBusy) e.preventDefault(); });
+const modal = () => !!document.querySelector('dialog[open]');
 const press = (box, v) => $$('.chip', box).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))));
 const chips = (box, fn) => box.addEventListener('click', e => { const b = e.target.closest('.chip'); if (b?.dataset.v) { press(box, b.dataset.v); fn(b.dataset.v); } });
 
@@ -965,7 +967,7 @@ function askName(title, name, ok, fn) { dialog({ title, ok, body: `<label class=
 function saveAs() {
   if (!cur) return;
   askName(cur.ent.saved ? '別の配色として保存' : '配色を保存', cur.name, '保存する', async name => {
-    const old = cur.ent, was = old.saved, now = Date.now(), ent = { id: uid(), saved: true, createdAt: now };
+    const old = cur.ent, was = old.saved, now = Date.now(), ent = { id: was ? uid() : old.id, saved: true, createdAt: now }; // 下書きは同じ ID のまま保存する。atelia に送ってあれば、次もその組を入れ替えられる
     if (was) await flush();
     const r = { ...rec(cur), id: ent.id, name, createdAt: now, updatedAt: now };
     try { await tx('palettes', 'readwrite', s => s.put(r)); if (!was) await tx('draft', 'readwrite', s => s.delete('now')); } catch (e) { failed(e); $('#dlgMsg').textContent = '保存できませんでした（空き容量を確認してください）'; return false; }
@@ -996,7 +998,7 @@ const urls = new Map();
 const strip = colors => { const s = el('span', { class: 'strip', 'aria-hidden': 'true' }); for (const c of colors) { const i = el('i', { bg: c.hex }); i.style.flex = `${Math.max(c.share, .001)} 1 6px`; s.append(i); } return s; };
 function shelf() {
   const pic = r => { if (!r.thumb) return el('span', { class: 'th' }); if (!urls.has(r.id)) urls.set(r.id, URL.createObjectURL(r.thumb)); return el('img', { class: 'th', src: urls.get(r.id), alt: '', draggable: 'false' }); };
-  const ops = (r, d) => d ? [['続ける', '', () => openRec(r, false)], ['書き出し…', '', () => exportDlg(r)], '-', ['削除…', '', () => remove(r, true)]] : [['開く', '', () => openRec(r, true)], ['複製', '', () => copyRec(r)], ['名前を変更…', '', () => rename(r)], ['書き出し…', '', () => exportDlg(r)], '-', ['削除…', '', () => remove(r)]];
+  const ops = (r, d) => d ? [['続ける', '', () => openRec(r, false)], ['書き出し…', '', () => exportDlg(r)], ...sendItem(r), '-', ['削除…', '', () => remove(r, true)]] : [['開く', '', () => openRec(r, true)], ['複製', '', () => copyRec(r)], ['名前を変更…', '', () => rename(r)], ['書き出し…', '', () => exportDlg(r)], ...sendItem(r), '-', ['削除…', '', () => remove(r)]];
   const all = [...(draft ? [[draft, true]] : []), ...list.map(r => [r, false])], open = (r, d) => { if (cur?.ent.id === r.id && !$('#ed').hidden) return; openRec(r, !d); };
   const had = $('#sl').contains(document.activeElement) && document.activeElement.closest('.pt')?.dataset.id;
   $('#sl').replaceChildren(...(all.length ? all.map(([r, d]) => {
@@ -1191,6 +1193,23 @@ async function importFile(file) {
 }
 
 /* =========================================================
+   atelia に送る（../applink.js。端末の中だけで渡す）
+   送る配色は sending。下の段から選んだときは、開いているものとは限らない
+   ========================================================= */
+const Link = window.AppLink?.ok ? window.AppLink : null; let sending = null;
+const sendItem = r => Link ? [['atelia に送る…', '', () => sendTo(r)]] : [];
+function sendTo(r) { sending = r || null; closeMenu(); Link.send('atelia'); }
+if (Link) {
+  const p = () => sending || (cur ? rec(cur) : null), inks = (p, set) => set === 'theme' ? MARK.map(([k]) => p.theme[k]).filter(i => i != null).map(i => p.colors[i].hex) : [...(set === 'picks' ? [] : p.colors), ...(set === 'main' ? [] : p.picks)].map(c => c.hex);
+  const count = (p, set) => new Set(inks(p, set)).size;
+  Link.init({ app: 'palettia', slot: '#eName', toast, palette: () => true, open: () => false,
+    current: () => { const x = p(); return x && { doc: x.id, name: x.name }; }, check: () => p() ? '' : '先に写真を開いてください', save: flush,
+    options() { const x = p(), n = s => count(x, s); return [{ k: 'set', label: '入れる色', v: 'all', list: [['all', `すべて（${n('all')} 色）`], ...(x.picks.length ? [['main', `主な色だけ（${n('main')} 色）`], ['picks', `採った色だけ（${n('picks')} 色）`]] : []), ...(n('theme') > 1 && n('theme') < n('all') ? [['theme', `候補だけ（${n('theme')} 色）`]] : [])] }]; },
+    async render(q) { const x = p(); return { palette: Link.palette({ name: x.name, colors: inks(x, ['main', 'picks', 'theme'].includes(q.opts.set) ? q.opts.set : 'all') }) }; } });
+  $('#eSend').hidden = false; $('#eSend').addEventListener('click', () => sendTo());
+}
+
+/* =========================================================
    操作をつなぐ
    ========================================================= */
 const openFiles = (L, name) => { const a = [...L]; if (!a.length) return; const j = a.find(f => /\.json$/i.test(f.name) || f.type === 'application/json'); if (j) return importFile(j); if (a.length > 1) toast('1 枚目だけを読み込みました'); return openPhoto(a[0], name); };
@@ -1215,7 +1234,7 @@ function frame() { $('#ed').style.setProperty('--rw', clamp(+pane.w || 348, 240,
 $('#split').addEventListener('pointerdown', e => { const s = e.currentTarget, w0 = pane.w, x0 = e.clientX; e.preventDefault(); s.setPointerCapture(e.pointerId); s.classList.add('drag'); const mv = v => { pane.w = clamp(w0 + x0 - v.clientX, 240, 520); frame(); }, up = () => { s.classList.remove('drag'); s.removeEventListener('pointermove', mv); mem.set('panel', pane); }; s.addEventListener('pointermove', mv); s.addEventListener('pointerup', up, { once: true }); s.addEventListener('pointercancel', up, { once: true }); });
 
 const MENUS = {
-  file: () => [['写真を開く…', 'Ctrl+O', openPick], ...(coarse.matches ? [['撮影する…', '', click('#fShot')]] : []), ['配色を読み込む…', '', click('#fJson')], '-', [cur.ent.saved ? '別の配色として保存…' : '配色を保存…', cur.ent.saved ? '' : 'Ctrl+S', saveAs], ['書き出し…', '', () => exportDlg()], ['すべての配色をファイルに保存…', '', backup, { off: !list.length }], '-', ['起動画面へ', '', showHome]],
+  file: () => [['写真を開く…', 'Ctrl+O', openPick], ...(coarse.matches ? [['撮影する…', '', click('#fShot')]] : []), ['配色を読み込む…', '', click('#fJson')], '-', [cur.ent.saved ? '別の配色として保存…' : '配色を保存…', cur.ent.saved ? '' : 'Ctrl+S', saveAs], ['書き出し…', '', () => exportDlg()], ...sendItem(), ['すべての配色をファイルに保存…', '', backup, { off: !list.length }], '-', ['起動画面へ', '', showHome]],
   edit: () => [['取り消し', 'Ctrl+Z', () => go(-1), { off: at < 1 }], ['やり直し', 'Ctrl+Shift+Z', () => go(1), { off: at >= hist.length - 1 }], '-', ['選んだ色をコピー', 'Ctrl+C', () => copyCode(all()[sel]), { off: sel == null }], ['すべての HEX をコピー', '', copyAll], '-', ['採った色を外す', 'Delete', () => drop(sel - cur.colors.length), { off: sel == null || sel < cur.colors.length }]],
   view: () => [['写真', '1', () => setMode('photo'), { on: mode === 'photo' }], ['組み合わせ', '2', () => setMode('mx'), { on: mode === 'mx' }], '-', ['設定のパネル', '', () => { if (innerWidth <= 1023) return $('#ed').classList.toggle('pn-open'); pane.on = !pane.on; mem.set('panel', pane); frame(); }, { on: innerWidth <= 1023 ? $('#ed').classList.contains('pn-open') : pane.on }], ['保存した配色', '', () => { shelfOn = !shelfOn; mem.set('shelf', shelfOn); frame(); }, { on: shelfOn }], '-', ['テーマ：' + TNAME[theme], '', () => $('[data-theme-toggle]').click()]],
   help: () => [['ショートカット一覧', '?', keysDlg]],
@@ -1225,7 +1244,7 @@ function keysDlg() {
   dialog({ title: 'ショートカット一覧', cancel: '', ok: '閉じる', body: `<table class="kt"><tbody>${K.map(([l, k]) => `<tr><td>${l}</td><td>${esc(keyTxt(k))}</td></tr>`).join('')}</tbody></table>` });
 }
 document.addEventListener('keydown', e => {
-  if (e.isComposing || dlg.open || OPEN) return;
+  if (e.isComposing || modal() || OPEN) return;
   const ed = !$('#ed').hidden && cur, t = e.target, typing = t.matches?.('input:not([type=range]),textarea,select'), k = e.key.toLowerCase(), done = fn => { e.preventDefault(); fn(); };
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     if (k === 'o') return done(openPick); if (!ed) return;
@@ -1243,13 +1262,13 @@ document.addEventListener('keydown', e => {
   if ((k === 'delete' || k === 'backspace') && sel >= cur.colors.length && sel != null) return done(() => drop(sel - cur.colors.length));
 });
 document.addEventListener('paste', e => {
-  if (dlg.open || e.target.matches?.('input,textarea')) return; const f = [...e.clipboardData?.files || []].find(f => f.type.startsWith('image/')); e.preventDefault();
+  if (modal() || e.target.matches?.('input,textarea')) return; const f = [...e.clipboardData?.files || []].find(f => f.type.startsWith('image/')); e.preventDefault();
   if (f) openPhoto(f, /^image\.\w+$/.test(f.name) ? '' : undefined); else toast('貼り付けられる画像がありません');
 });
 /* 画面のどこに落としても受け取る */
 let over = 0; const files = e => [...e.dataTransfer?.types || []].includes('Files'), lift = on => { $('#dropov').hidden = !on || $('#ed').hidden; $('#hDrop').classList.toggle('over', on); };
-addEventListener('dragenter', e => { if (files(e) && !dlg.open) { e.preventDefault(); over++; lift(true); } }); addEventListener('dragover', e => { if (files(e)) e.preventDefault(); });
-addEventListener('dragleave', e => { if (files(e) && --over <= 0) { over = 0; lift(false); } }); addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); over = 0; lift(false); if (!dlg.open) openFiles(e.dataTransfer.files); });
+addEventListener('dragenter', e => { if (files(e) && !modal()) { e.preventDefault(); over++; lift(true); } }); addEventListener('dragover', e => { if (files(e)) e.preventDefault(); });
+addEventListener('dragleave', e => { if (files(e) && --over <= 0) { over = 0; lift(false); } }); addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); over = 0; lift(false); if (!modal()) openFiles(e.dataTransfer.files); });
 
 frame(); applyTheme(); reload();
 </script>

@@ -1835,6 +1835,9 @@ const I18N=EN?{
 "よく使う色を覚えておき、どの作品でも色を選ぶ画面から使えます。この端末のブラウザに保存します。":"Keeps the colors you use often, available in the color picker of every project. They are saved in this browser.",
 "保存する":"Save",
 "ブランドカラーを保存しました":"Saved brand colors",
+"{}「{}」の {} 色を、ブランドカラーに追加しました":"Added {} “{}” ({} colors) to brand colors",
+"{}「{}」の {} 色に、ブランドカラーを入れ替えました":"Updated brand colors from {} “{}” ({} colors)",
+"{} の配色を読み込めませんでした":"Couldn't read the palette from {}",
 "この作品には、まだ色がありません":"This project has no colors yet",
 "{} の新しい色":"New color for {}",
 "{} か所":"{} uses",
@@ -7487,7 +7490,7 @@ function startKeep(){
 /* 別のタブで編集している作品は、一覧から変えられない */
 async function heldElsewhere(id){const b=!!await Keep?.busy(id);if(b)toast('別のタブで編集しています。先にそのタブで閉じてください',true);return b}
 
-/* ---------- moviedit・Moxion・Imagedit との受け渡し（../applink.js） ---------- */
+/* ---------- moviedit・Moxion・Imagedit・Palettia との受け渡し（../applink.js） ---------- */
 const Link=window.AppLink?.ok?window.AppLink:null;
 /* 自動保存の途中なら、終わってから保存し直す */
 async function saveSure(){for(let i=0;i<50&&S.saving;i++)await new Promise(r=>setTimeout(r,100));S.dirty=true;await autosave()}
@@ -7548,7 +7551,7 @@ async function receivePhoto(it){
 }
 /* ホーム画面に、まだ受け取っていないものを出す */
 async function drawInbox(){
-  const box=$('#inbox'),L=Link?await Link.inbox().catch(()=>[]):[],names=new Map(L.length?(await dbAllMeta().catch(()=>[])).map(m=>[m.id,m.name]):[]);
+  const box=$('#inbox'),L=Link?(await Link.inbox().catch(()=>[])).filter(x=>x.kind!=='palette'):[],names=new Map(L.length?(await dbAllMeta().catch(()=>[])).map(m=>[m.id,m.name]):[]);
   box.hidden=!L.length;box.textContent='';if(!L.length)return;
   box.append(el('p',{class:'note'},L.some(x=>x.kind==='media')?T`ほかのアプリから届いた写真が ${L.length} 件あります。作品を開くか作ると、アートボードに入ります。`:T`ほかのアプリから届いた写真が ${L.length} 件あります。`));
   const link=(t,fn,del)=>el('button',{class:'link'+(del?' del':''),type:'button',onclick:fn},t);
@@ -7567,8 +7570,8 @@ function startLink(){
     current:()=>S.doc?{doc:S.doc.id,name:S.doc.name}:null,
     check:()=>{exitSymbol(true);finishTextEdit();endCrop();return artboards().length?'':'書き出すものがありません'},
     save:saveSure,
-    canTake:it=>!!S.doc&&S.ready&&!drag&&!S.editing&&!document.querySelector('dialog[open]')&&(it.kind==='media'||it.kind==='update'&&it.project===S.doc.id),
-    receive:receivePhoto,changed(){if(!S.doc)drawInbox()},
+    canTake:it=>it.kind==='palette'?!document.querySelector('dialog[open]'):!!S.doc&&S.ready&&!drag&&!S.editing&&!document.querySelector('dialog[open]')&&(it.kind==='media'||it.kind==='update'&&it.project===S.doc.id),
+    receive:it=>it.kind==='palette'?receivePalette(it):receivePhoto(it),changed(){if(!S.doc)drawInbox()},
     async open(it){if(S.doc?.id===it.doc)return true;const r=await dbGet(it.doc);if(!r)return false;await flushSave();loadDoc(r.doc);return true},
     scene:to=>to==='moxion',
     /* 動きのうち、送れないものを先に知らせる */
@@ -7590,6 +7593,8 @@ function startLink(){
     }});
   /* 文字の編集中などで受け取れなかったものは、この画面に戻ったときに受け取る */
   addEventListener('focus',()=>Link.drain());
+  /* 配色は、作品を開いていなくても受け取る */
+  Link.drain();
   const u=new URL(location.href),pid=u.searchParams.get('project');if(pid){u.searchParams.delete('project');history.replaceState(history.state,'',u);openFromDb(pid)}
 }
 
@@ -16980,7 +16985,8 @@ async function makeVariants(){
 
 /* =========================================================
    ブランドカラーと、色の置き換え
-   ブランドカラーは作品をまたいで使うので、ブラウザに覚える：{ cur, sets:[{ id, name, colors:['#rrggbb'] }] }
+   ブランドカラーは作品をまたいで使うので、ブラウザに覚える：{ cur, sets:[{ id, name, colors:['#rrggbb'], link? }] }
+   link は Palettia から届いた組だけが持つ：{ app, doc, name, got }（送ったときの名前と色。手を加えたかどうかを見分ける）
    ========================================================= */
 function brand(){const b=LS.get('brand',null);return b&&Array.isArray(b.sets)?b:{cur:null,sets:[]}}
 const brandSet=(b=brand())=>b.sets.find(s=>s.id===b.cur)||b.sets[0]||null;
@@ -17007,8 +17013,18 @@ function mainColors(im,max=6){
   for(const p of L){const near=out.find(o=>Math.hypot(o.c[0]-p.c[0],o.c[1]-p.c[1],o.c[2]-p.c[2])<56);if(near)near.n+=p.n;else out.push({...p})}
   return out.sort((a,b)=>b.n-a.n).slice(0,max).map(p=>rgbToHex(...p.c.map(Math.round)));
 }
+/* Palettia から届いた配色を、ブランドカラーの組にして、選べる状態にする。作品には触れない。
+   同じ配色が届いたら前の組を入れ替えるが、ここで色を変えた組は残し、別の組にする。付け替えた名前も残す */
+function receivePalette(it){
+  const app=Link.NAMES[it.from?.app]||'',p=Link.palette(it.palette);if(!p){toast(T`${app} の配色を読み込めませんでした`,true);return true}
+  const b=brand(),got=p.colors.join(' '),name=p.name||tr('配色'),old=b.sets.find(s=>s.link&&s.link.app===it.from.app&&s.link.doc===it.from.doc&&s.colors.join(' ')===s.link.got),s=old||{id:uid(),name:''};
+  if(!old||old.name===old.link.name){let n=name,i=2;while(b.sets.some(x=>x!==s&&x.name===n))n=`${name.slice(0,36)} ${i++}`;s.name=n}
+  s.colors=p.colors;s.link={app:it.from.app,doc:it.from.doc,name:s.name,got};if(!old)b.sets.push(s);b.cur=s.id;LS.set('brand',b);closeFloating();
+  if(brand().cur!==s.id){toast(T`${app} の配色を読み込めませんでした`,true);return true}
+  toast(old?T`${app}「${s.name}」の ${p.colors.length} 色に、ブランドカラーを入れ替えました`:T`${app}「${s.name}」の ${p.colors.length} 色を、ブランドカラーに追加しました`);return true;
+}
 async function brandDialog(){
-  closeFloating();const b=clone(brand());if(!b.sets.length){const s={id:uid(),name:tr('ブランド'),colors:[]};b.sets.push(s);b.cur=s.id}if(!b.sets.some(s=>s.id===b.cur))b.cur=b.sets[0].id;
+  closeFloating();const b=clone(brand()),had=new Set(b.sets.map(s=>s.id));if(!b.sets.length){const s={id:uid(),name:tr('ブランド'),colors:[]};b.sets.push(s);b.cur=s.id}if(!b.sets.some(s=>s.id===b.cur))b.cur=b.sets[0].id;
   const cur=()=>b.sets.find(s=>s.id===b.cur),box=el('div'),btn=(l,f,del)=>el('button',{class:'link'+(del?' del':''),type:'button',onclick:f},l),img=S.doc?selNodes().find(n=>n.type==='image'):null;
   const add=list=>{for(const c of list)if(!cur().colors.includes(c)&&cur().colors.length<40)cur().colors.push(c);draw()};
   const draw=()=>{
@@ -17026,7 +17042,8 @@ async function brandDialog(){
   };
   draw();
   const ok=await showDlg({title:'ブランドカラー',body:[el('p',{class:'hint'},'よく使う色を覚えておき、どの作品でも色を選ぶ画面から使えます。この端末のブラウザに保存します。'),box],actions:[{label:'キャンセル',value:false},{label:'保存する',value:true,pri:true}]});
-  if(ok){LS.set('brand',b);toast('ブランドカラーを保存しました')}
+  /* 開いている間に、別のタブに届いた組をなくさない */
+  if(ok){b.sets.push(...brand().sets.filter(s=>!had.has(s.id)&&!b.sets.some(x=>x.id===s.id)));LS.set('brand',b);toast('ブランドカラーを保存しました')}
 }
 async function swapColors(){
   closeFloating();finishTextEdit();const L=allColors();if(!L.length){toast('この作品には、まだ色がありません');return}

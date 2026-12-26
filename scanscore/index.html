@@ -1036,7 +1036,7 @@ function toSong(doc,{repeat=true,name=''}={}){
 const ok = /^https?:$/.test(location.protocol) && 'indexedDB' in window && 'BroadcastChannel' in window && !!navigator.locks;
 /* ScanScore は、CSP をゆるめないために、このファイルを index.html に組み込んで使う（src がない） */
 const SRC = document.currentScript.src, ROOT = new URL(SRC ? './' : '../', SRC || location.href).href;
-const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter', scanscore: 'ScanScore' };
+const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter', scanscore: 'ScanScore', palettia: 'Palettia' };
 const KEEP = 30 * 864e5; // 受け取られなかったものは 30 日で消す
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const TAB = uid();
@@ -1145,8 +1145,8 @@ const WORDS = {
   scorenoter: [['moviedit', 'ScoreNoter'], ['素材', '曲'], ['プロジェクト', '楽譜']],
   atelia: [['moviedit', 'atelia'], ['の素材ビンに入りました', 'に入りました'], ['素材ビン', 'アートボード'], ['に曲を入れました', 'の写真を差し替えました'], ['曲が入ります', '差し替わります'], ['素材', '写真'], ['プロジェクト', '作品']],
 };
-/* 渡し方：file 書き出した 1 つのファイル / scene レイヤーに分ける / score パートごとの音符 / lut 写真の色 */
-const wayOf = (to, opts = {}) => (cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : cfg.lut?.(to, opts) ? 'lut' : 'file');
+/* 渡し方：file 書き出した 1 つのファイル / scene レイヤーに分ける / score パートごとの音符 / lut 写真の色 / palette 配色 */
+const wayOf = (to, opts = {}) => (cfg.palette?.(to) ? 'palette' : cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : cfg.lut?.(to, opts) ? 'lut' : 'file');
 const TEXT = {
   file: {
     note: '素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。',
@@ -1170,6 +1170,13 @@ const TEXT = {
     took: 'moviedit の「{}」に、「写真の色」として入りました。',
     wait: '送りました。moviedit でプロジェクトを開くか作ると、「写真の色」として入ります。',
     back: ['moviedit の「{}」の色を差し替えました。', 'できました。moviedit で「{}」を開くと、色が差し替わります。'],
+  },
+  /* 配色は作品に入れるものではないので、作品を開いていない画面でも受け取れる */
+  palette: {
+    note: 'ブランドカラーに、配色の名前の組として入ります。どの作品でも、色を選ぶ画面から使えます。同じ配色をもう一度送ると、その組を入れ替えます。',
+    making: 'moviedit に配色を渡しています',
+    took: 'moviedit のブランドカラーに、配色が入りました。',
+    wait: '送りました。moviedit を開くと、ブランドカラーに配色が入ります。',
   },
 };
 const L = (s, ...a) => {
@@ -1212,7 +1219,7 @@ async function make(d, req, item) {
   const job = new AbortController(), bar = el('i'), note = para('', true);
   const stop = btn(L('止める'), () => { job.abort(); stop.disabled = true; });
   d.lock = true; d.job = job; busy = true;
-  d.show_([para(L('moviedit に渡す素材を作っています')), el('div', { class: 'alk-p' }, bar), note], stop);
+  d.show_([para(L(TEXT[wayOf(dest, req.opts)].making || 'moviedit に渡す素材を作っています')), el('div', { class: 'alk-p' }, bar), note], stop);
   try {
     const r = await cfg.render({ ...req, to: dest }, { signal: job.signal, tick: p => { bar.style.width = p * 100 + '%'; note.textContent = Math.floor(p * 100) + '%'; } });
     if (job.signal.aborted) throw new Error('stop');
@@ -1220,7 +1227,7 @@ async function make(d, req, item) {
     const cur = cfg.current(), it = {
       id: uid(), at: Date.now(), to: dest, ...item,
       from: { app: cfg.app, doc: cur.doc, docName: cur.name, sub: r.sub ?? null, opts: req.opts },
-      ...(r.score ? { score: r.score } : r.lut ? { lut: r.lut } : r.scene ? { scene: r.scene, files: r.files } : { file: new File([r.blob], r.name, { type: r.blob.type }) }),
+      ...(r.palette ? { palette: r.palette } : r.score ? { score: r.score } : r.lut ? { lut: r.lut } : r.scene ? { scene: r.scene, files: r.files } : { file: new File([r.blob], r.name, { type: r.blob.type }) }),
       ...(r.music ? { music: r.music } : {}), ...(r.xml ? { xml: r.xml } : {}),
     };
     await put(it);
@@ -1233,7 +1240,7 @@ async function make(d, req, item) {
 }
 /* 受け取れるタブがあれば知らせて、受け取ったという返事を待つ */
 async function deliver(it) {
-  const tabs = (await who(it.to)).filter(t => t.doc && (it.kind === 'update' ? t.doc === it.project : !t.home && !t.solo)).sort((a, b) => b.seen - a.seen);
+  const tabs = (await who(it.to)).filter(t => it.kind === 'palette' || t.doc && (it.kind === 'update' ? t.doc === it.project : !t.home && !t.solo)).sort((a, b) => b.seen - a.seen);
   if (!tabs.length) { post({ t: 'mail', to: it.to }); return { state: 'wait' }; }
   const tab = tabs[0].tab;
   const name = await new Promise(res => {
@@ -1301,7 +1308,7 @@ async function send(to = 'moviedit') {
   };
   const go = async () => {
     try { localStorage.setItem(cfg.app + '.link', JSON.stringify({ ...last, ...opts })); } catch { }
-    const r = await make(d, { sub: null, opts: Object.fromEntries(F.filter(used).map(f => [f.k, opts[f.k]])) }, { kind: 'media' });
+    const r = await make(d, { sub: null, opts: Object.fromEntries(F.filter(used).map(f => [f.k, opts[f.k]])) }, { kind: way() === 'palette' ? 'palette' : 'media' });
     const T = TEXT[way()];
     result(d, r, way() === 'score' ? { take: r.id } : null, { took: n => L(T.took, n), wait: () => L(T.wait) }, form);
   };
@@ -1399,10 +1406,16 @@ function lut(m) {
   return Number.isInteger(n) && n >= 2 && n <= 65 && d && d.length === n ** 3 * 3 ? { name: String(m.name || '').slice(0, 80), size: n, data: d } : null;
 }
 
+/* 配色（Palettia → atelia）。使う前に形を確かめる。{ name, colors: ['#rrggbb'…]（40 色まで。同じ色は 1 つにする） } */
+function palette(m) {
+  const colors = m && Array.isArray(m.colors) ? [...new Set(m.colors.filter(c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).map(c => c.toLowerCase()))].slice(0, 40) : [];
+  return colors.length ? { name: String(m.name || '').replace(/\s+/g, ' ').trim().slice(0, 40), colors } : null;
+}
+
 /* ---------- 使い始める ----------
    共通   app, current() → { doc, name, home?, solo?, key? } か null（solo は、開いている作品に新しいものを足せないアプリ）, toast(文, 失敗か)
-   送る側 slot, check(送り先), options(前回, 送り先) → [{ k, label, v, list: [[値, 名前, 選べない理由]], when(選んだ値) → 出すか }], scene(送り先) → レイヤーに分けて送るか, score(送り先) → 音符で送るか, lut(送り先, 選んだ値) → 色だけを送るか,
-          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score, xml? } か { lut }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先, 選んだ値) → 文か文の並び
+   送る側 slot, check(送り先), options(前回, 送り先) → [{ k, label, v, list: [[値, 名前, 選べない理由]], when(選んだ値) → 出すか }], scene(送り先) → レイヤーに分けて送るか, score(送り先) → 音符で送るか, lut(送り先, 選んだ値) → 色だけを送るか, palette(送り先) → 配色を送るか,
+          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score, xml? } か { lut } か { palette }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先, 選んだ値) → 文か文の並び
    受け側 canTake(もの), receive(もの), changed() */
 function init(c) {
   cfg = c;
@@ -1414,7 +1427,7 @@ function init(c) {
 }
 /* 画面に出す文つきの失敗 */
 const fail = msg => Object.assign(new Error(msg), { userMsg: msg });
-window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, take, inbox, discard: del, urlOf, fail, music, score, lut };
+window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, take, inbox, discard: del, urlOf, fail, music, score, lut, palette };
 })();
 
 </script>

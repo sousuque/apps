@@ -2,7 +2,7 @@
 
 - `index.html` 1 つを直接直す（ビルドなし、外部ライブラリなし）。中は、ガイドの CSS（`<style id="app-css">`。写しなので変えない）→ Palettia だけの CSS → 画面 → `<script id="engine">`（色の計算）→ 画面の動き、の順。
 - `<script id="engine">` は、画面・Worker・Node のテストで同じものを使う。DOM に触れない。
-- CSP をゆるめない（`connect-src 'none'`）。写真を外に送らないための要。`fetch` は使えないので、data URL は `atob` で戻す。
+- CSP の `connect-src 'none'` をゆるめない。写真を外に送らないための要。`script-src` の `'self'` は、`../applink.js` を読むためのもの。`fetch` は使えないので、data URL は `atob` で戻す。
 - 保存名は `palettia.`（localStorage）と `palettia`（IndexedDB。`palettes` と、1 件だけの `draft`）。
 
 ## 色の取り出し
@@ -16,6 +16,12 @@
 - `cur` の中の配列は書き換えず、新しく作って入れ替える（履歴と中身を共有しているため）。変えたら `commit(名前)`。
 - `cur.ent`（`id`・`saved`）は、同じ配色の履歴どうしで共有する。保存したあとに取り消しても、保存前には戻らない。
 - 名前は読み込んだファイルから来ることがある。HTML に入れるときは `el()` の子として渡すか、`esc()` を通す。
+
+## atelia への受け渡し
+
+- `../applink.js` の `palette` で渡す。決まりは、リポジトリ直下の `CLAUDE.md` の「アプリどうしの受け渡し」にある。読み込めないときは、送るボタンもメニューも出さない。
+- 送る配色は `sending`（なければ `cur`）。下の段から送るときは、開いている配色とは限らない。
+- 下書きを保存しても `id` は変えない。atelia が、同じ配色かどうかを `id` で見分けるため。
 
 ## 公開先
 
