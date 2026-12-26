@@ -22,13 +22,8 @@ function h(tag, props, ...kids) {
   el.append(...kids.flat().filter(x => x != null && x !== false));
   return el;
 }
-const SVG = 'http://www.w3.org/2000/svg';
-function icon(n) {
-  const s = document.createElementNS(SVG, 'svg'), u = document.createElementNS(SVG, 'use');
-  s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n);
-  s.append(u);
-  return s;
-}
+const SIGN = { more: '⋮', back: '←', next: '→', up: '↑', down: '↓', x: '✕', link: '↗', trash: '🗑' };
+const icon = n => h('span', { 'aria-hidden': 'true' }, SIGN[n]);
 const btn = (label, onclick, cls = 'btn', more) => h('button', { type: 'button', class: cls, onclick, ...more }, label);
 const press = (el, on) => el.setAttribute('aria-pressed', !!on);
 const composing = e => e.isComposing || e.keyCode === 229;
@@ -148,9 +143,9 @@ const inLane = (hit, k) => (k === 'all' ? hit : hit.filter(q => q.stage === k));
 /* first: 見える分だけを先に出し、残りは手が止まってから足す（検索で 1 文字打つたびに、すべてを並べ直さない） */
 let rest = 0;
 function fit(qs) {
-  const w = (wide.matches ? board.clientWidth / 4 : board.clientWidth) - 70; // 13px の文字が 1 行に入る幅
+  const w = (wide.matches ? board.clientWidth / 4 : board.clientWidth) - 80; // 15px の文字が 1 行に入る幅
   let y = 0, i = 0;
-  for (; i < qs.length && y < board.clientHeight; i++) y += 30 + 21 * Math.min(3, Math.ceil((qs[i].question || qs[i].memo).length * 13.5 / w)) + (qs[i].answer ? 22 : 0);
+  for (; i < qs.length && y < board.clientHeight; i++) y += 40 + 25 * Math.min(3, Math.ceil((qs[i].question || qs[i].memo).length * 15 / w)) + (qs[i].answer ? 66 : 0);
   return i + 1;
 }
 function renderList(first) {
@@ -159,17 +154,17 @@ function renderList(first) {
   if (first) rest = setTimeout(() => { if (!view.open) renderList(); }, 150);
   const { all, dup, used, hit } = hits(), keep = document.activeElement?.closest?.('.card')?.dataset.id, onMore = document.activeElement?.closest?.('.card .ib');
   const cut = view.q.trim() || conds();
-  $('#count').textContent = !all.length ? '' : (cut ? `${num(all.length)} 問中 ${num(hit.length)} 問` : `${num(all.length)} 問`) + (view.dup && (scan || dirty.size > 50) ? '（調べています…）' : '');
+  $('#count').textContent = !all.length ? '' : (cut ? `${num(all.length)}問中${num(hit.length)}問` : `${num(all.length)}問`) + (view.dup && (scan || dirty.size > 50) ? '（調べています…）' : '');
   $('#clear').hidden = !conds();
   $('#more').textContent = conds() ? '絞り込み ' + conds() : '絞り込み';
   renderConds(used);
-  $('#tabs').replaceChildren(...['all', ...C.STAGES].map(k => h('button', { type: 'button', class: 'tab', role: 'tab', 'data-tab': k, 'aria-selected': String(view.tab === k), tabindex: view.tab === k ? 0 : -1, 'aria-controls': 'board' },
+  $('#tabs').replaceChildren(...['all', ...C.STAGES].map(k => h('button', { type: 'button', class: 'buzzer', role: 'tab', 'data-tab': k, 'aria-selected': String(view.tab === k), tabindex: view.tab === k ? 0 : -1, 'aria-controls': 'board' },
     k === 'all' ? 'すべて' : C.STAGE_NAME[k], h('small', null, num(inLane(hit, k).length)))));
 
   const ks = lanes();
   if (board.dataset.ks !== ks.join()) { board.dataset.ks = ks.join(); board.replaceChildren(...ks.map(column)); }
   board.classList.toggle('wide', wide.matches);
-  board.style.setProperty('--cols', ks.map(k => (view.hide.has(k) ? '44px' : 'minmax(0,1fr)')).join(' '));
+  board.style.setProperty('--cols', ks.map(k => (view.hide.has(k) ? '48px' : 'minmax(0,1fr)')).join(' '));
   for (const [i, k] of ks.entries()) {
     const col = board.children[i], cards = col.querySelector('.cards'), mine = inLane(hit, k), shut = wide.matches && view.hide.has(k);
     col.classList.toggle('shut', shut);
@@ -191,7 +186,7 @@ function place(ul, els) {
   els.forEach((e, i) => { if (ul.children[i] !== e) ul.insertBefore(e, ul.children[i] ?? null); });
 }
 const column = k => h('section', { class: 'col', 'data-stage': k, 'aria-label': C.STAGE_NAME[k] ?? 'すべて' },
-  h('button', { type: 'button', class: 'chd', title: 'この段階を隠す・表示する', onclick() { view.hide.has(k) ? view.hide.delete(k) : view.hide.add(k); renderList(); } }, C.STAGE_NAME[k] ?? 'すべて', h('small')),
+  h('button', { type: 'button', class: 'buzzer chd', title: 'この段階を隠す・表示する', onclick() { view.hide.has(k) ? view.hide.delete(k) : view.hide.add(k); renderList(); } }, C.STAGE_NAME[k] ?? 'すべて', h('small')),
   h('ul', { class: 'cards', onscroll(e) { const c = e.target; if (c.scrollTop + c.clientHeight > c.scrollHeight - 400 && c.childElementCount >= (limit[k] ?? PAGE)) { limit[k] = (limit[k] ?? PAGE) + PAGE; renderList(); } } }));
 function empty(all, cut, k) {
   if (!all.length && (k === 'seed' || k === 'all')) return h('li', { class: 'none' }, '思いついたことを入力欄に書いて Enter を押すと、「種」として保存します。メモはこのブラウザの中だけに置き、外へは送りません。');
@@ -208,16 +203,16 @@ function card(q, dup, withStage) {
 }
 function makeCard(q, dup, withStage) {
   const miss = C.missing(q), sent = [];
-  if (withStage) sent.push(C.STAGE_NAME[q.stage]);
-  if (q.genre) sent.push(q.genre);
-  if (q.level) sent.push('難易度 ' + q.level);
+  if (withStage) sent.push([C.STAGE_NAME[q.stage], ' ' + q.stage]);
+  if (q.genre) sent.push([q.genre]);
+  if (q.level) sent.push(['難易度 ' + q.level]);
   return h('li', { class: 'card', 'data-id': q.id },
     h('button', { type: 'button', class: 'go', onclick: () => openEdit(q.id) },
       h('span', { class: 'tx' }, (q.question.trim() || q.memo.trim() || q.answer || '（空の問題）').slice(0, 300)),
-      q.answer && h('span', { class: 'an' }, q.answer)),
-    h('div', { class: 'mt' }, sent.map(s => h('span', null, s)),
+      q.answer && h('span', { class: 'pill' }, q.answer)),
+    h('div', { class: 'mt' }, sent.map(([s, k = '']) => h('span', { class: 'badge' + k }, s)),
       miss.length > 0 && btn('不足 ' + miss.length, () => toast('足りないもの：' + miss.join('、')), 'badge', { title: '足りないもの：' + miss.join('、') }),
-      dup && h('span', { class: 'badge', title: '答えが同じか、よく似た問題があります' }, '重複')),
+      dup && h('span', { class: 'badge dup', title: '答えが同じか、よく似た問題があります' }, '重複')),
     h('button', { type: 'button', class: 'ib sm', 'aria-label': '段階と削除', title: '段階と削除', 'aria-haspopup': 'true', onclick: e => openMenu(e.currentTarget, cardMenu(q.id)) }, icon('more')));
 }
 const cardMenu = id => [
@@ -229,7 +224,7 @@ function renderConds(used) {
   const sel = $('#genre'), sig = used.join('\n');
   if (sel.dataset.sig !== sig) {
     sel.dataset.sig = sig;
-    sel.replaceChildren(h('option', { value: '' }, 'すべての分野'), ...used.map(x => h('option', { value: x }, x)), h('option', { value: C.NO_GENRE }, '分野なし'));
+    sel.replaceChildren(h('option', { value: '' }, '分野: すべて'), ...used.map(x => h('option', { value: x }, x)), h('option', { value: C.NO_GENRE }, '分野: なし'));
   }
   if (view.genre && view.genre !== C.NO_GENRE && !used.includes(view.genre)) view.genre = '';
   sel.value = view.genre;
@@ -244,7 +239,7 @@ const clearConds = () => { view.genre = ''; view.levels.clear(); view.dup = fals
 const clearAll = () => { clearConds(); view.q = $('#q').value = ''; reset(); renderList(); };
 $('#clear').onclick = () => { clearConds(); reset(); renderList(); $('#q').focus(); };
 $('#more').onclick = e => e.currentTarget.setAttribute('aria-expanded', String($('#cond').classList.toggle('open')));
-const setTab = k => { view.tab = k; delete limit[k]; renderList(); board.querySelector('.cards').scrollTop = 0; };
+const setTab = k => { view.tab = k; delete limit[k]; renderList(); board.querySelector('.cards').scrollTop = 0; $('#tabs [aria-selected=true]').scrollIntoView({ block: 'nearest', inline: 'center' }); };
 $('#tabs').onclick = e => { const k = e.target.closest('[data-tab]')?.dataset.tab; if (k) setTab(k); };
 $('#tabs').onkeydown = e => {
   const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
@@ -340,7 +335,7 @@ function openEdit(id, { push = true, focus = true } = {}) {
   list.hidden = true; edit.hidden = false; app.classList.add('editing');
   buildEdit();
   refresh();
-  if (focus) (touch.matches ? edit.querySelector('.ehd .link') : ed.els.question).focus({ preventScroll: true }); // 指の画面では、読むだけで文字盤が出ないように
+  if (focus) (touch.matches ? edit.querySelector('.back') : ed.els.question).focus({ preventScroll: true }); // 指の画面では、読むだけで文字盤が出ないように
 }
 /* 一覧に戻る。開いたときに履歴を足していれば、それを戻す（スマホの「戻る」と同じ動きになる） */
 function closeEdit() {
@@ -378,7 +373,7 @@ function buildEdit() {
     return h('label', { class: 'fl' }, h('span', null, label), t);
   };
   els.pos = h('span'); els.prev = btn(icon('up'), () => goTo(-1), 'ib sm', { 'aria-label': '前の問題', title: '前の問題（Alt+↑）' }); els.next = btn(icon('down'), () => goTo(1), 'ib sm', { 'aria-label': '次の問題', title: '次の問題（Alt+↓）' });
-  els.stage = h('div', { class: 'chips', role: 'group', 'aria-label': '段階' }, C.STAGES.map(s => btn(C.STAGE_NAME[s], () => move(view.open, s), 'chip', { 'data-v': s })));
+  els.stage = h('div', { class: 'chips', role: 'group', 'aria-label': '段階' }, C.STAGES.map(s => btn(C.STAGE_NAME[s], () => move(view.open, s), 'buzzer', { 'data-v': s })));
   els.stat = h('div', { class: 'stat' });
   els.qbox = h('div', null, area('question', '問題文', 'q', C.MAX.question), els.stat);
   els.buzz = h('div', { hidden: true });
@@ -390,19 +385,19 @@ function buildEdit() {
   els.genres = h('datalist', { id: 'genres' });
   edit.replaceChildren(
     h('div', { class: 'ehd' },
-      h('button', { type: 'button', class: 'link', onclick: closeEdit, title: '一覧に戻る（Esc）' }, icon('back'), '一覧'),
+      h('button', { type: 'button', class: 'btn sm back', onclick: closeEdit, title: '一覧に戻る（Esc）' }, icon('back'), '一覧'),
       h('span', { class: 'pos' }, els.prev, els.next, els.pos), els.stage, h('span', { class: 'sp' }),
-      btn('削除', () => remove(view.open), 'link del')),
+      btn(icon('trash'), () => remove(view.open), 'ib del', { 'aria-label': '削除', title: '削除（ごみ箱に移す）' })),
     h('div', { class: 'ebody' },
       h('div', { class: 'side' },
         area('memo', '最初のメモ', '', C.MAX.question, btn('問題文に写す', copyMemo, 'link')),
         els.qbox, els.buzz, els.dups),
       h('div', { class: 'side' },
         h('div', { class: 'two' }, line('answer', '答え', C.MAX.answer), line('yomi', '読み', C.MAX.answer)),
-        h('div', null, h('div', { class: 'lab' }, h('span', null, '別解'), btn('別解を足す', () => addRow(altRow, els.alts, ''), 'link')), els.alts,
+        h('div', null, h('div', { class: 'lab' }, h('span', null, '別解'), btn('＋ 別解を足す', () => addRow(altRow, els.alts, ''), 'link')), els.alts,
           h('label', { class: 'chk' }, els.altsChecked, '別解を確認した（ない場合も）')),
         h('div', { class: 'two' }, line('genre', '分野', C.MAX.genre, { list: 'genres' }), h('div', { class: 'fl' }, h('span', null, '難易度'), els.level)),
-        h('div', null, h('div', { class: 'lab' }, h('span', null, '出典'), btn('出典を足す', () => addRow(srcRow, els.sources, { title: '', url: '', checked: '' }), 'link')), els.sources),
+        h('div', null, h('div', { class: 'lab' }, h('span', null, '出典'), btn('＋ 出典を足す', () => addRow(srcRow, els.sources, { title: '', url: '', checked: '' }), 'link')), els.sources),
         area('explanation', '解説', '', C.MAX.explanation), els.lead, els.genres)));
   edit.querySelectorAll('.side').forEach(s => { s.scrollTop = 0; });
   edit.scrollTop = 0;
@@ -444,7 +439,7 @@ function rows(force) {
 function addRow(make, ul, v) {
   const max = ul === ed.els.alts ? C.MAX.alts : C.MAX.sources, last = ul.lastElementChild?.querySelector('input');
   if (last && !last.value && ![...ul.lastElementChild.querySelectorAll('input')].some(i => i.value)) { last.focus(); return; }
-  if (ul.children.length >= max) { toast(`${max} 件までです`); return; }
+  if (ul.children.length >= max) { toast(`${max}件までです`); return; }
   ul.append(make(v)); ul.lastElementChild.querySelector('input').focus();
 }
 const dropRow = (li, k) => { const ul = li.parentNode, n = li.nextElementSibling ?? li.previousElementSibling; serial++; li.remove(); saveRows(k); if (!ul.children.length) rows(true); (n ?? ul.firstElementChild)?.querySelector('input').focus(); };
@@ -462,7 +457,7 @@ const srcRow = s => {
   link.hidden = !C.isLink(s.url); if (!link.hidden) link.href = s.url;
   const li = h('li', { class: 'src' },
     h('input', { class: 'tf t', value: s.title, maxlength: 200, placeholder: '題名（本・ページ・番組など）', 'aria-label': '出典の題名', autocomplete: 'off', oninput: save }),
-    url, link, date, btn('今日', () => { date.value = today(); save(); }, 'link', { title: '確認日を今日にする' }),
+    url, link, date, btn('今日', () => { date.value = today(); save(); }, 'btn sm', { title: '確認日を今日にする' }),
     btn(icon('x'), () => dropRow(li, 'sources'), 'ib sm del', { 'aria-label': 'この出典を外す', title: '外す' }));
   return li;
 };
@@ -485,22 +480,23 @@ function renderEdit() {
   const g = C.genreList(live()).all;
   if (els.genres.dataset.sig !== g.join('\n')) { els.genres.dataset.sig = g.join('\n'); els.genres.replaceChildren(...g.map(v => h('option', { value: v }))); }
   const n = C.countChars(q.question);
-  els.stat.replaceChildren(h('span', null, `${num(n)} 字・約 ${C.readTime(q.question, speed()).toFixed(1)} 秒`),
+  els.stat.replaceChildren(h('span', null, `${num(n)}字・約${C.readTime(q.question, speed()).toFixed(1)}秒`),
     ...(q.point ? [h('span', null, '印は ', q.question.slice(0, q.point).split('\n').at(-1).slice(-8), h('b', { class: 'pt' }, '／'), ' ', ptText(q))] : []),
-    btn('早押しを確認', openBuzz, 'btn sm', n ? null : { disabled: true, title: '先に問題文を書いてください' }));
+    btn('🎯 早押しを確認', openBuzz, 'btn sm', n ? null : { disabled: true, title: '先に問題文を書いてください' }));
   const next = C.nextStage(q.stage), now = C.missing(q), more = next ? C.missing(q, next) : [];
+  els.lead.classList.toggle('ok', !more.length && !now.length);
   els.lead.replaceChildren(...[
     now.length > 0 && h('p', null, `「${C.STAGE_NAME[q.stage]}」に足りないもの：${now.join('、')}`),
     next && more.length > 0 && more.length !== now.length && h('p', null, `次の「${C.STAGE_NAME[next]}」に足りないもの：${more.filter(m => !now.includes(m)).join('、')}`),
     next && !more.length && h('p', null, `「${C.STAGE_NAME[next]}」に必要なものがそろいました`),
-    next && !more.length && btn(C.STAGE_NAME[next] + 'へ進める', () => move(view.open, next), 'btn sm'),
+    next && !more.length && btn(C.STAGE_NAME[next] + 'へ進める', () => move(view.open, next), 'btn sm pri'),
     !next && !now.length && h('p', null, '必要なものがそろっています'),
   ].filter(Boolean));
   title();
 }
 const ptText = (q, end = q.point) => {
   const s = C.schedule(q.question, speed()), c = s.findLast(x => x.end <= end), all = s.at(-1);
-  return c ? `${num(c.n)} 字・約 ${(c.at / 1000).toFixed(1)} 秒（全体の ${Math.round(c.n / all.n * 100)}%）` : '';
+  return c ? `${num(c.n)}字・約${(c.at / 1000).toFixed(1)}秒（全体の ${Math.round(c.n / all.n * 100)}%）` : '';
 };
 
 /* 似た問題 */
@@ -514,7 +510,7 @@ function dupsNow() {
   if (!found.length) { box.replaceChildren(); return; }
   const acc = h('div', { class: 'acc' + (ed.dupOpen ? ' open' : '') });
   const head = h('button', { type: 'button', class: 'grp', 'aria-expanded': String(ed.dupOpen), onclick() { ed.dupOpen = !ed.dupOpen; acc.classList.toggle('open', ed.dupOpen); head.setAttribute('aria-expanded', String(ed.dupOpen)); } },
-    h('span', null, `似た問題 ${num(found.length)} 件`), h('small', null, DUP[found[0].kind]), h('i', { class: 'ic', 'aria-hidden': 'true' }));
+    h('span', null, `似た問題 ${num(found.length)}件`), h('small', null, DUP[found[0].kind]), h('i', { class: 'ic', 'aria-hidden': 'true' }));
   acc.append(h('h3', null, head), h('div', { class: 'pn' }, h('div', null, h('ul', { class: 'dl' }, found.slice(0, 20).map(({ q, kind }) => h('li', null,
     h('button', { type: 'button', onclick: () => openEdit(q.id) }, h('small', null, `${DUP[kind]}・${C.STAGE_NAME[q.stage]}`), (q.question.trim() || q.memo).slice(0, 200), q.answer && h('small', null, '答え：' + q.answer))))))));
   const had = box.contains(document.activeElement);
@@ -534,21 +530,23 @@ function openBuzz() {
   const range = h('input', { type: 'range', id: 'speed', min: C.SPEED.min, max: C.SPEED.max, step: C.SPEED.step, value: speed(), oninput(e) { ls.set('speed', e.target.value); if (bz.state === 'play') pause('stop'); bz.plan = C.schedule(cur().question, speed()); drawBuzz(); renderEdit(); } });
   bz = { state: 'ready', i: plan.length, plan, spans, text, range, raf: 0, t0: 0 };
   Object.assign(bz, {
-    info: h('div', { class: 'stat', role: 'status' }), ms: h('span', { class: 'mono' }),
-    go: btn('', toggleBuzz, 'btn sm pri', { title: '始める・止める（Space）' }), mk: btn('ここに印を付ける', () => mark(bz.plan[bz.i - 1]?.end), 'btn sm', { title: '印を付ける（Enter）' }),
-    top: btn('初めから', () => { bz.i = 0; play(); }, 'btn sm'),
-    l: btn(icon('back'), () => nudge(-1), 'ib sm', { 'aria-label': '印を 1 字前へ', title: '印を 1 字前へ（←）' }), r: btn(icon('next'), () => nudge(1), 'ib sm', { 'aria-label': '印を 1 字後ろへ', title: '印を 1 字後ろへ（→）' }),
-    off: btn('印を外す', () => { serial++; set({ point: null }, 'point'); drawBuzz(); }, 'link'),
+    info: h('div', { class: 'stat', role: 'status' }), ms: h('span'),
+    go: btn('', toggleBuzz, 'circle', { title: '始める・止める（Space）' }), mk: btn('ここに印を付ける', () => mark(bz.plan[bz.i - 1]?.end), 'btn sm pri', { title: '印を付ける（Enter）' }),
+    top: btn('↺ 初めから', () => { bz.i = 0; play(); }, 'btn sm'),
+    l: btn(icon('back'), () => nudge(-1), 'ib', { 'aria-label': '印を1字前へ', title: '印を1字前へ（←）' }), r: btn(icon('next'), () => nudge(1), 'ib', { 'aria-label': '印を1字後ろへ', title: '印を1字後ろへ（→）' }),
+    off: btn('印を外す', () => { serial++; set({ point: null }, 'point'); drawBuzz(); }, 'btn sm'),
   });
-  bz.box = h('div', { class: 'buzz', tabindex: -1, role: 'group', 'aria-label': '早押しの確認' }, text, bz.info,
-    h('div', { class: 'row' }, bz.go, bz.mk, bz.top, bz.l, bz.r, bz.off, h('span', { class: 'sp' }), btn('閉じる', () => { stopBuzz(); ed.els.question.focus(); }, 'link', { title: '閉じる（Esc）' })),
-    h('div', { class: 'sl' }, h('label', { for: 'speed' }, '1 字の間隔'), range, bz.ms),
-    h('p', { class: 'hint' }, '文字を押しても、その直後に印が付きます。'));
+  bz.box = h('div', { class: 'buzz', tabindex: -1, role: 'group', 'aria-label': '早押しの確認' },
+    h('div', { class: 'speed' }, h('label', { for: 'speed' }, '表示スピード（1文字ごとの間隔: ', bz.ms, '）'), range, h('div', null, h('span', null, '速い'), h('span', null, '遅い'))),
+    text, bz.info, bz.go,
+    h('div', { class: 'row' }, bz.mk, bz.l, bz.r, bz.top, bz.off, btn('✕ 閉じる', () => { stopBuzz(); ed.els.question.focus(); }, 'btn sm', { title: '閉じる（Esc）' })),
+    h('p', { class: 'hint' }, '問題文の文字を押しても、その直後に印が付きます。'),
+    h('div', { class: 'keys' }, h('p', null, '⌨ ショートカットキー'), h('ul', null, [['スペース', '始める・止める・続ける'], ['Enter', '止めたところに印を付ける'], ['← →', '印を1字動かす']].map(([k, t]) => h('li', null, h('kbd', null, k), t)))));
   bz.box.addEventListener('click', e => { if (e.detail && e.target !== range) bz?.box.focus({ preventScroll: true }); }); // 押したボタンが Space で二度押しにならないように
   els.qbox.hidden = true; els.buzz.hidden = false; els.buzz.replaceChildren(bz.box);
   drawBuzz();
   bz.box.focus({ preventScroll: true });
-  bz.box.scrollIntoView({ block: 'nearest' });
+  bz.box.scrollIntoView({ block: 'start' });
 }
 function stopBuzz() {
   if (!bz) return;
@@ -582,34 +580,32 @@ function drawBuzz() {
   bz.text.replaceChildren(...(pt ? [...spans.slice(0, at + 1), pt, ...spans.slice(at + 1)] : spans));
   bz.info.textContent = state === 'ready' || state === 'end' ? (p ? '印は ' + ptText(q) : '答えが決まるところで止めて、印を付けます') : i ? 'ここまで ' + ptText(q, plan[i - 1].end) : '';
   bz.info.setAttribute('aria-live', state === 'play' ? 'off' : 'polite');
-  bz.go.textContent = { ready: '始める', play: '止める', stop: '続ける', end: 'もう一度' }[state];
+  const [sign, word] = { ready: ['▶', '始める'], play: ['●', '止める'], stop: ['▶', '続ける'], end: ['↺', 'もう一度'] }[state];
+  if (bz.go.dataset.v !== state) { bz.go.dataset.v = state; bz.go.replaceChildren(h('b', { 'aria-hidden': 'true' }, sign), word); }
   bz.mk.disabled = state !== 'stop' || !i; bz.top.disabled = state === 'ready'; bz.off.hidden = !p;
   bz.l.disabled = bz.r.disabled = state === 'play' || (!p && state !== 'stop');
   bz.ms.textContent = speed() + 'ms';
-  const v = x => (x - C.SPEED.min) / (C.SPEED.max - C.SPEED.min) * 100, a = v(speed()), d = v(C.SPEED.def);
-  bz.range.style.setProperty('--a', Math.min(a, d) + '%'); bz.range.style.setProperty('--b', Math.max(a, d) + '%');
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && bz?.state === 'play') pause('stop'); });
 
 /* ---------- メニュー ---------- */
 let menu = null;
-function openMenu(at, items, bar) {
+function openMenu(at, items) {
   closeMenu(true);
   const el = h('div', { class: 'menu', role: 'menu' }, items.map(m => m === null ? h('div', { class: 'msep', role: 'separator' })
-    : h('button', { type: 'button', class: 'mi', role: m.checked === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': m.checked === undefined ? null : String(m.checked), disabled: m.disabled || !m.run, onclick: () => { closeMenu(); at.focus({ preventScroll: true }); m.run(); } }, m.label, m.key && h('kbd', null, m.key))));
+    : h('button', { type: 'button', class: 'mi', role: m.check !== undefined ? 'menuitemcheckbox' : m.checked !== undefined ? 'menuitemradio' : 'menuitem', 'aria-checked': (m.check ?? m.checked)?.toString(), disabled: m.disabled || !m.run, onclick: () => { closeMenu(); at.focus({ preventScroll: true }); m.run(); } }, m.label, m.key && h('kbd', null, m.key))));
   document.body.append(el);
   const r = at.getBoundingClientRect(), b = el.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(r.left + b.width > innerWidth - 8 ? r.right - b.width : r.left, innerWidth - b.width - 8)) + 'px';
   el.style.top = Math.max(8, r.bottom + b.height > innerHeight - 8 && r.top > b.height ? r.top - b.height : Math.min(r.bottom, innerHeight - b.height - 8)) + 'px';
   at.setAttribute('aria-expanded', 'true');
-  menu = { el, at, bar };
+  menu = { el, at };
   el.querySelector('.mi:not(:disabled)')?.focus();
   el.onkeydown = e => {
     const all = [...el.querySelectorAll('.mi:not(:disabled)')], i = all.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus(); }
     else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); all.at(e.key === 'Home' ? 0 : -1)?.focus(); }
     else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); closeMenu(); at.focus(); }
-    else if (bar && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { const bs = [...$('#menus').children]; const n = bs[(bs.indexOf(at) + (e.key === 'ArrowRight' ? 1 : -1) + bs.length) % bs.length]; if (bs.includes(at)) openMenu(n, MENUS[n.dataset.menu](), true); }
   };
 }
 function closeMenu(now) {
@@ -623,28 +619,24 @@ addEventListener('pointerdown', e => { if (menu && !menu.el.contains(e.target) &
 addEventListener('resize', () => closeMenu(true));
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform), key = s => (mac ? s.replace('Ctrl+Shift+', '⌘⇧').replace('Ctrl+', '⌘') : s);
-const THEMES = { auto: '自動', light: 'ライト', dark: 'ダーク' }, theme = () => document.documentElement.dataset.theme ?? 'auto';
-function setTheme(t) {
-  if (t === 'auto') { delete document.documentElement.dataset.theme; ls.del('theme'); } else { document.documentElement.dataset.theme = t; ls.set('theme', t); }
-  $('#theme').textContent = 'テーマ：' + THEMES[theme()];
+const isLight = () => document.documentElement.dataset.theme === 'light';
+function setLight(on) {
+  if (on) { document.documentElement.dataset.theme = 'light'; ls.set('theme', 'light'); } else { delete document.documentElement.dataset.theme; ls.del('theme'); }
+  $('meta[name=theme-color]').content = on ? '#f3f1ea' : '#12162a';
 }
 const setSort = s => { view.sort = s; ls.set('sort', s); reset(); if (!view.open) renderList(); };
-const MENUS = {
-  file: () => {
-    const n = [...db.values()].filter(q => q.deleted).length, last = +ls.get('exported');
-    return [{ label: '読み込む…', key: key('Ctrl+O'), run: () => $('#file').click() }, { label: '書き出し…', run: exportDialog }, { label: '控えを書き出す（JSON）', key: key('Ctrl+S'), run: backup }, null,
-      { label: `ごみ箱（${num(n)}）…`, run: trashDialog }, null, { label: '最後の書き出し：' + (last ? day(last).join('.') : 'なし') }];
-  },
-  edit: () => [{ label: '取り消し', key: key('Ctrl+Z'), disabled: !past.length, run: undo }, { label: 'やり直し', key: key('Ctrl+Shift+Z'), disabled: !future.length, run: redo }],
-  view: () => [{ label: '更新の新しい順', checked: view.sort === 'updated', run: () => setSort('updated') }, { label: '作成の新しい順', checked: view.sort === 'created', run: () => setSort('created') }, null, { label: 'キーの一覧…', key: '?', run: keysDialog }],
-  all: () => [...MENUS.edit(), null, ...MENUS.file(), null, ...MENUS.view().slice(0, 2), null, { label: 'テーマ：' + THEMES[theme()], run: nextTheme }],
-};
-const nextTheme = () => { const ks = Object.keys(THEMES); setTheme(ks[(ks.indexOf(theme()) + 1) % 3]); };
-for (const b of document.querySelectorAll('[data-menu]')) {
-  b.onclick = () => { if (menu?.at === b) { closeMenu(); return; } openMenu(b, MENUS[b.dataset.menu](), b.dataset.menu !== 'all'); };
-  b.onpointerenter = e => { if (e.pointerType === 'mouse' && menu?.bar && menu.at !== b && b.dataset.menu !== 'all') openMenu(b, MENUS[b.dataset.menu](), true); };
+const pickFile = () => $('#file').click();
+function mainMenu() {
+  const n = [...db.values()].filter(q => q.deleted).length, last = +ls.get('exported');
+  return [
+    { label: '取り消し', key: key('Ctrl+Z'), disabled: !past.length, run: undo }, { label: 'やり直し', key: key('Ctrl+Shift+Z'), disabled: !future.length, run: redo }, null,
+    ...(small.matches ? [{ label: '読み込む…', run: pickFile }, { label: '書き出す…', run: exportDialog }] : []),
+    { label: '控えを書き出す（JSON）', key: key('Ctrl+S'), run: backup }, { label: '最後の書き出し：' + (last ? day(last).join('.') : 'なし') }, { label: `ごみ箱（${num(n)}）…`, run: trashDialog }, null,
+    { label: '更新の新しい順', checked: view.sort === 'updated', run: () => setSort('updated') }, { label: '作成の新しい順', checked: view.sort === 'created', run: () => setSort('created') }, null,
+    { label: '明るい配色', check: isLight(), run: () => setLight(!isLight()) }, ...(touch.matches ? [] : [{ label: 'キーの一覧…', key: '?', run: keysDialog }])];
 }
-$('#theme').onclick = nextTheme;
+$('#menuAll').onclick = e => (menu ? closeMenu() : openMenu(e.currentTarget, mainMenu()));
+$('#import').onclick = pickFile;
 $('#brand').onclick = () => (view.open ? closeEdit() : clearAll());
 $('#export').onclick = () => exportDialog();
 
@@ -692,17 +684,17 @@ function backup() {
   const name = `quiznote-${today()}.json`;
   save(name, C.toJSON([...db.values()].sort(C.sorter('created'))), 'application/json');
   ls.set('exported', Date.now());
-  toast(`${num(live().length)} 問を書き出しました：${name}`);
+  toast(`${num(live().length)}問を書き出しました：${name}`);
 }
 function exportDialog() {
   const { all, hit } = hits();
   if (!db.size) { toast('書き出す問題がありません'); return; }
   let fmt = 'json', range = hit.length < all.length && hit.length ? 'hit' : 'all';
-  const hint = h('p', { class: 'hint' }), box = h('div', { class: 'field' }, h('span', null, '範囲'), chips([['all', `すべて（${num(all.length)} 問）`], ['hit', `今の絞り込み（${num(hit.length)} 問）`, !hit.length || hit.length === all.length]], () => range, v => { range = v; draw(); }));
+  const hint = h('p', { class: 'hint' }), box = h('div', { class: 'field' }, h('span', null, '範囲'), chips([['all', `すべて（${num(all.length)}問）`], ['hit', `今の絞り込み（${num(hit.length)}問）`, !hit.length || hit.length === all.length]], () => range, v => { range = v; draw(); }));
   const draw = () => {
     box.hidden = fmt === 'json';
-    hint.textContent = fmt === 'json' ? `${num(all.length)} 問${db.size > all.length ? `と、ごみ箱の ${num(db.size - all.length)} 問` : ''}を、控えとして書き出します。ほかの端末で読み込むと、そこの問題と 1 つにまとまります。`
-      : `${num(range === 'all' ? all.length : hit.length)} 問を、表計算ソフトで開ける形で書き出します。ごみ箱の問題は含みません。`;
+    hint.textContent = fmt === 'json' ? `${num(all.length)}問${db.size > all.length ? `と、ごみ箱の ${num(db.size - all.length)}問` : ''}を、控えとして書き出します。ほかの端末で読み込むと、そこの問題と1つにまとまります。`
+      : `${num(range === 'all' ? all.length : hit.length)}問を、表計算ソフトで開ける形で書き出します。ごみ箱の問題は含みません。`;
   };
   const d = dialog('書き出し', null, h('div', null, h('div', { class: 'field' }, h('span', null, '形式'), chips([['json', 'JSON'], ['csv', 'CSV']], () => fmt, v => { fmt = v; draw(); })), box, hint), [
     btn('キャンセル', () => d.close()),
@@ -712,7 +704,7 @@ function exportDialog() {
       const out = range === 'all' ? all : hit, name = `quiznote-${today()}.csv`;
       if (!out.length) { toast('書き出す問題がありません'); return; }
       save(name, C.toCSV(out), 'text/csv;charset=utf-8');
-      toast(`${num(out.length)} 問を書き出しました：${name}`);
+      toast(`${num(out.length)}問を書き出しました：${name}`);
     }, 'btn pri')]);
   draw();
 }
@@ -729,10 +721,10 @@ async function importFiles(files) {
     } catch (e) { toast(`${f.name} を読み込めませんでした（${e.message}）`, { err: true }); if (files.length === 1) return; }
   }
   const plan = C.planImport(items, db), gone = plan.add.filter(q => q.deleted).length, n = plan.add.length + plan.update.length;
-  const tail = bad ? `${num(bad)} 件は読み込めませんでした（問題文も答えもメモもない）` : '';
-  if (!n) { toast(tail || (plan.skip ? `新しい問題はありませんでした（${num(plan.skip)} 問は、もうあります）` : '問題が見つかりませんでした')); return; }
-  const row = (k, v) => v > 0 && [h('dt', null, k), h('dd', null, num(v) + ' 問')];
-  const d = dialog('読み込み', files.length > 1 ? `${files.length} 個のファイル` : files[0].name, h('div', null,
+  const tail = bad ? `${num(bad)}件は読み込めませんでした（問題文も答えもメモもない）` : '';
+  if (!n) { toast(tail || (plan.skip ? `新しい問題はありませんでした（${num(plan.skip)}問は、もうあります）` : '問題が見つかりませんでした')); return; }
+  const row = (k, v) => v > 0 && [h('dt', null, k), h('dd', null, num(v) + '問')];
+  const d = dialog('読み込み', files.length > 1 ? `${files.length}個のファイル` : files[0].name, h('div', null,
     h('dl', { class: 'kv' }, row('足す', plan.add.length - gone), row('ごみ箱に足す', gone), row('新しくする', plan.update.length), row('変わらない', plan.skip), row('読めない', bad)),
     h('p', { class: 'hint' }, '今ある問題は消えません。取り消しで元に戻せます。')), [
     btn('キャンセル', () => d.close()),
@@ -740,7 +732,7 @@ async function importFiles(files) {
       d.close();
       change([...plan.add.map(made => ({ made })), ...plan.update], { keep: true });
       if (ed) dupsSoon();
-      toast(`${num(n)} 問を読み込みました`, { act: '取り消し', run: undo });
+      toast(`${num(n)}問を読み込みました`, { act: '取り消し', run: undo });
     }, 'btn pri')]);
 }
 $('#file').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
@@ -751,12 +743,12 @@ function trashDialog() {
     const qs = [...db.values()].filter(q => q.deleted).sort((a, b) => b.deleted - a.deleted);
     all.hidden = !qs.length;
     ul.replaceChildren(...qs.map(q => h('li', null, h('div', null, (q.question.trim() || q.memo || q.answer).slice(0, 120)), h('div', { class: 'row' },
-      h('small', null, `あと ${Math.max(0, Math.ceil((q.deleted + C.TRASH_LIFE - Date.now()) / 864e5))} 日で消えます`),
+      h('small', null, `あと ${Math.max(0, Math.ceil((q.deleted + C.TRASH_LIFE - Date.now()) / 864e5))}日で消えます`),
       h('span', { class: 'row' }, btn('戻す', () => { change([{ id: q.id, patch: { deleted: null } }]); draw(); }, 'link'), btn('完全に削除する…', () => purge([q]), 'link del'))))),
     ...(qs.length ? [] : [h('li', null, h('small', null, 'ごみ箱は空です'))]));
   };
   const purge = qs => {
-    const name = qs.length > 1 ? `ごみ箱の ${num(qs.length)} 問` : `「${(qs[0].question.trim() || qs[0].memo || qs[0].answer).slice(0, 40)}」`;
+    const name = qs.length > 1 ? `ごみ箱の ${num(qs.length)}問` : `「${(qs[0].question.trim() || qs[0].memo || qs[0].answer).slice(0, 40)}」`;
     const no = btn('キャンセル', () => c.close()), c = dialog('完全に削除', null, h('p', null, `${name}を削除します。この操作は元に戻せません。書き出したファイルは消えません。`), [no,
       btn('削除する', () => { store.save(qs.map(q => drop(q.id)), 0); c.close(); draw(); refresh(); }, 'btn warn')], 'confirm');
     no.focus();
@@ -765,12 +757,12 @@ function trashDialog() {
   draw();
 }
 function keysDialog() {
-  const sec = (name, rs) => [h('tr', null, h('th', { colspan: 2 }, name)), ...rs.map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v)))];
+  const sec = (name, rs) => [h('tr', null, h('th', { colspan: 2 }, name)), ...rs.map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, h('span', null, v))))];
   const d = dialog('キーの一覧', null, h('table', { class: 'kt' }, h('tbody', null,
     sec('どこでも', [['入力欄へ', 'N'], ['検索へ', '/'], ['取り消し／やり直し', key('Ctrl+Z') + ' ／ ' + key('Ctrl+Shift+Z')], ['読み込む', key('Ctrl+O')], ['控えを書き出す（JSON）', key('Ctrl+S')], ['手前から 1 つずつ閉じる', 'Esc']]),
     sec('入力欄', [['種として保存', 'Enter'], ['改行', 'Shift+Enter']]),
     sec('編集', [['前／次の問題', 'Alt+↑ ／ Alt+↓']]),
-    sec('早押しの確認', [['始める・止める・続ける', 'Space'], ['ここに印を付ける', 'Enter'], ['印を 1 字動かす', '← ／ →']]))), [btn('閉じる', () => d.close())]);
+    sec('早押しの確認', [['始める・止める・続ける', 'Space'], ['ここに印を付ける', 'Enter'], ['印を1字動かす', '← ／ →']]))), [btn('閉じる', () => d.close())]);
 }
 
 /* ファイルは画面のどこに落としても受け取る */
@@ -788,7 +780,7 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey) {
     if (e.altKey) return;
     if (k === 's') hit(() => { store.flush(); backup(); });
-    else if (k === 'o') hit(() => $('#file').click());
+    else if (k === 'o') hit(pickFile);
     else if (k === 'z' && !typing) hit(e.shiftKey ? redo : undo);
     else if (k === 'y' && !typing) hit(redo);
     return;
@@ -796,12 +788,12 @@ addEventListener('keydown', e => {
   if (e.altKey) { if (view.open && (k === 'arrowup' || k === 'arrowdown')) hit(() => goTo(k === 'arrowup' ? -1 : 1)); return; }
   if (k === 'escape') {
     if (bz) hit(() => { stopBuzz(); ed.els.question.focus(); });
-    else if (typing) hit(() => { t.blur(); if (view.open) edit.querySelector('.ehd .link').focus(); });
+    else if (typing) hit(() => { t.blur(); if (view.open) edit.querySelector('.back').focus(); });
     else if (view.open) hit(closeEdit);
     return;
   }
   if (typing) return;
-  if (bz && !t.closest?.('.abar,.ehd')) {
+  if (bz && !t.closest?.('.hd,.ehd')) {
     const onBtn = t.closest?.('button'), range = t.type === 'range';
     if (k === ' ' && !onBtn) return hit(toggleBuzz);
     if (k === 'enter' && !onBtn && !range) return hit(() => { if (bz.state === 'stop') mark(bz.plan[bz.i - 1]?.end); });
@@ -831,7 +823,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) store
 addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
 /* ---------- 起動 ---------- */
-setTheme(theme());
+setLight(isLight());
 memo.value = ls.get('draft') ?? '';
 memo.addEventListener('focus', () => { memo.selectionStart = memo.value.length; }, { once: true });
 if (!location.hash) memo.focus();
@@ -845,7 +837,7 @@ if (location.hash) { route(); if (!view.open) { history.replaceState(null, '', l
 watchDup();
 document.documentElement.dataset.ready = '1';
 /* 書体は、画面を出すのを待たせないように後から読む。通信がなければ端末の書体のまま */
-document.head.append(h('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap' }));
+document.head.append(h('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Yusei+Magic&display=swap' }));
 
 /* ---------- 通信がないときの用意（sw.js） ---------- */
 if ('serviceWorker' in navigator && isSecureContext) {

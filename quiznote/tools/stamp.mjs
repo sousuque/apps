@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const at = f => new URL('../' + f, import.meta.url);
-export const FILES = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'css/app.css', 'css/quiznote.css', 'js/theme.js', 'js/core.js', 'js/store.js', 'js/app.js'];
+export const FILES = ['index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'css/quiznote.css', 'js/theme.js', 'js/core.js', 'js/store.js', 'js/app.js'];
 export function stamped() {
   const body = readFileSync(at('sw.js'), 'utf8').replace(/\r\n/g, '\n');
   const rest = body.replace(/^const VERSION = .*$/m, '').replace(/^const FILES = .*$/m, '');

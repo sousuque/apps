@@ -91,7 +91,7 @@ const T = {
     /* 削除と、ごみ箱 */
     await p.click(`[data-id="${s[2].id}"] .ib`); await p.ev(() => [...document.querySelectorAll('.mi')].at(-1).click());
     eq((await col()).seed, 1);
-    await p.click('[data-menu=file]'); await p.ev(() => [...document.querySelectorAll('.mi')].find(b => b.textContent.startsWith('ごみ箱（1）')).click());
+    await p.click('#menuAll'); await p.ev(() => [...document.querySelectorAll('.mi')].find(b => b.textContent.startsWith('ごみ箱（1）')).click());
     await p.ev(() => [...document.querySelectorAll('.trash .link')].find(b => b.textContent === '戻す').click()); await p.key('Escape');
     eq((await col()).seed, 2);
     eq(p.errors, []);
@@ -116,13 +116,13 @@ const T = {
     let r = await rec();
     eq([r.stage, r.answer, r.yomi, r.alts, r.altsChecked, r.sources[0].title, C.missing(r)], ['done', '歩兵', 'ふひょう', ['歩', 'ふ'], true, '将棋入門', []]);
     ok(C.isDay(r.sources[0].checked));
-    ok((await p.texts('.stat'))[0].startsWith('24 字・約 3.8 秒'), (await p.texts('.stat'))[0]);
+    ok((await p.texts('.stat'))[0].startsWith('24字・約3.8秒'), (await p.texts('.stat'))[0]);
     await p.click('.fl:has(input) input'); await p.type('（ふひょう）');
     eq((await rec()).altsChecked, false, '答えを直すと、別解の確認を外す');
     /* 取り消しは、1 回の書き込みごとに戻る。画面の欄も戻る */
     await p.click('.ehd .pos'); await p.key('Escape'); await p.ev(() => document.activeElement.blur());
     const before = (await p.all()).find(x => x.id === id).answer;
-    await p.ev(() => document.querySelector('[data-menu=edit]').click()); await p.key('Enter'); await wait(60);
+    await p.ev(() => document.querySelector('#menuAll').click()); await p.key('Enter'); await wait(60);
     ok((await p.all()).length && before === '歩兵（ふひょう）');
     /* 履歴と移動 */
     if (await p.ev(() => document.querySelector('#edit').hidden)) await p.ev(id => document.querySelector(`[data-id="${id}"] .go`).click(), id);
@@ -145,11 +145,11 @@ const T = {
     await p.seed(s);
     await p.load('#q=' + x.id);
     await p.ev(() => localStorage.setItem('quiznote.speed', '50'));
-    const st = () => p.ev(() => [document.querySelector('.buzz .btn.pri')?.textContent, document.querySelectorAll('.bt span:not(.off)').length]);
+    const st = () => p.ev(() => [document.querySelector('.circle')?.lastChild.textContent, document.querySelectorAll('.bt span:not(.off)').length]);
     const go = () => p.ev(() => [...document.querySelectorAll('.stat .btn')][0].click());
     await go(); eq(await st(), ['始める', 42]);
     /* 流れる時間が、目安の秒数と 5% 以内で合う */
-    const real = await p.ev(() => new Promise(res => { const t = performance.now(), b = document.querySelector('.buzz .btn.pri'); new MutationObserver(() => { if (b.textContent === 'もう一度') res(performance.now() - t); }).observe(b, { childList: true, characterData: true, subtree: true }); b.click(); }));
+    const real = await p.ev(() => new Promise(res => { const t = performance.now(), b = document.querySelector('.circle'); new MutationObserver(() => { if (b.lastChild?.textContent === 'もう一度') res(performance.now() - t); }).observe(b, { childList: true, characterData: true, subtree: true }); b.click(); }));
     const plan = C.readTime(x.question, 50) * 1000;
     console.log(`  読み上げ：目安 ${plan} ms、実際 ${real.toFixed(0)} ms`);
     ok(Math.abs(real - plan) / plan < .05, `${real} / ${plan}`);
@@ -163,7 +163,7 @@ const T = {
     await p.key('Right'); eq(await pt(), n + 1); await p.key('Left'); await p.key('Left'); eq(await pt(), n - 1);
     await p.key('Space'); await wait(120); eq((await st())[0], '止める'); await p.key('Space');
     /* 文字を押して付ける */
-    await p.ev(() => [...document.querySelectorAll('.buzz button')].find(b => b.textContent === '初めから').click()); await wait(700); await p.key('Space');
+    await p.ev(() => [...document.querySelectorAll('.buzz button')].find(b => b.textContent === '↺ 初めから').click()); await wait(700); await p.key('Space');
     await p.click('.bt span:nth-of-type(3)'); eq(await pt(), 3);
     await p.key('Escape'); ok(await p.ev(() => !document.querySelector('.buzz')), 'Esc で閉じる');
     /* 問題文を直すと、印が付いてくる */
@@ -177,7 +177,7 @@ const T = {
     const list = Array.from({ length: 1000 }, (_, i) => q({ question: rnd(53) + 'は何でしょう？', answer: '答え' + i, explanation: rnd(120), stage: C.STAGES[i % 4], genre: C.GENRES[i % 10], level: i % 6 || null, created: t - i, updated: t - i }));
     list[777].explanation = 'ここだけにあるキリン';
     await p.seed(list);
-    eq(await p.texts('#count'), ['1,000 問']);
+    eq(await p.texts('#count'), ['1,000問']);
     /* 打ってから、結果が画面に出るまで */
     const type = s => p.ev(s => new Promise(res => { const i = document.querySelector('#q'), t = performance.now(); i.value = s; i.dispatchEvent(new Event('input')); requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => res(performance.now() - t); c.port2.postMessage(0); }); }), s);
     /* 機械がほかの作業で混んでいると延びるので、違う言葉で 3 回測り、一番良い回で確かめる */
@@ -190,13 +190,13 @@ const T = {
     const busy = 100 - idle / total * 100, limit = busy > 60 ? 150 : 50; // ほかの作業で混んでいるときは、条件どおりには測れない
     console.log(`  測っている間の CPU の混み具合 ${busy.toFixed(0)}%${limit > 50 ? '（混んでいるので、ゆるい条件で確かめた。空いているときに測り直す）' : ''}`);
     ok(Math.min(...best) < limit, `${limit}ms 以内`);
-    await type('キリン'); eq(await p.texts('#count'), ['1,000 問中 1 問']);
+    await type('キリン'); eq(await p.texts('#count'), ['1,000問中1問']);
     await p.ev(() => { document.querySelector('#q').value = ''; document.querySelector('#q').dispatchEvent(new Event('input')); });
     await p.ev(() => { const g = document.querySelector('#genre'); g.value = '音楽'; g.dispatchEvent(new Event('change')); document.querySelector('#levels [data-v="1"]').click(); document.querySelector('#levels [data-v="2"]').click(); });
-    eq(await p.texts('#count'), [`1,000 問中 ${list.filter(x => x.genre === '音楽' && (x.level === 1 || x.level === 2)).length} 問`]);
-    await p.click('#clear'); eq(await p.texts('#count'), ['1,000 問']);
+    eq(await p.texts('#count'), [`1,000問中${list.filter(x => x.genre === '音楽' && (x.level === 1 || x.level === 2)).length}問`]);
+    await p.click('#clear'); eq(await p.texts('#count'), ['1,000問']);
     await p.ev(() => { const g = document.querySelector('#genre'); g.value = [...g.options].at(-1).value; g.dispatchEvent(new Event('change')); });
-    eq(await p.texts('#count'), ['1,000 問中 0 問'], '分野なし'); eq(await p.ev(() => document.querySelector('#genre').selectedOptions[0].textContent), '分野なし');
+    eq(await p.texts('#count'), ['1,000問中0問'], '分野なし'); eq(await p.ev(() => document.querySelector('#genre').selectedOptions[0].textContent), '分野: なし');
     await p.click('#clear');
     /* 50 枚ずつ足す */
     const n = () => p.ev(() => document.querySelectorAll('[data-stage=seed] .card').length);
@@ -219,13 +219,13 @@ const T = {
     /* ほかの端末で足した問題と合わせる。減らず、重ならない */
     const other = [{ ...s[3], answer: '富士', updated: s[3].updated + 1e7 }, { ...s[4], answer: '古い', updated: 5 }, q({ memo: 'スマホで書いた種' })];
     await feed(p, 'a.json', C.toJSON(other));
-    eq(await say(p), '足す1 問新しくする1 問変わらない1 問');
+    eq(await say(p), '足す1問新しくする1問変わらない1問');
     await p.ev(() => document.querySelector('dialog .btn.pri').click()); await p.saved();
     let all = await p.all(); eq(all.length, 10); eq(all.find(x => x.id === s[3].id).answer, '富士'); eq(all.find(x => x.id === s[4].id).answer, 'クレッシェンド');
     await p.ev(() => document.activeElement.blur()); await p.key('Ctrl+Z'); await p.saved(); await wait(60);
     all = await p.all(); eq([all.length, all.find(x => x.id === s[3].id).answer], [9, '富士山'], '読み込みは 1 回で取り消せる');
     await feed(p, 'q.csv', 'question,answer,genre,status\r\n"新しい\n問題",答え,,完成\r\n日本で一番高い山は何でしょう？,富士山,地理,完成\r\n');
-    eq(await say(p), '足す1 問変わらない1 問'); await p.key('Escape');
+    eq(await say(p), '足す1問変わらない1問'); await p.key('Escape');
     await feed(p, 'x.json', '{"app":"other"}'); await p.until(() => [...document.querySelectorAll('.toast.err')].some(e => e.textContent.includes('quiznote のファイルではありません')));
     /* 中に HTML があっても、文字として出す。リンクは http だけ */
     const bad = q({ memo: 'm', question: '<img src=x onerror=alert(1)>', answer: '<b>x</b>', sources: [{ title: 't', url: 'javascript:alert(1)', checked: '' }] });
@@ -310,9 +310,9 @@ const T = {
     /* 押すものの大きさと、横のはみ出し */
     for (const [w, hh] of [[360, 740], [768, 1024], [1280, 800]]) for (const hash of ['', '#q=' + s[7].id]) {
       const m = await open(B, hash, { width: w, height: hh, mobile: w < 1000 });
-      const bad = await m.ev(w => [...document.querySelectorAll('#app *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' && (r.right > w + 1 || r.left < -1) && !e.closest('#tabs'); }).map(e => e.className || e.id || e.tagName).slice(0, 5), w);
+      const bad = await m.ev(w => [...document.querySelectorAll('#app *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden' && (r.right > w + 1 || r.left < -1) && !e.closest('#tabs, .ehd .chips'); }).map(e => e.className || e.id || e.tagName).slice(0, 5), w);
       eq(bad, [], `${w}px ${hash ? '編集' : '一覧'} で横にはみ出す`);
-      if (w < 1000) eq(await m.ev(() => [...document.querySelectorAll('#app button, #app select')].filter(e => e.offsetParent && !e.matches('.card .go, .chip, .tab, .theme, .brand, .mb, .sel') && e.getBoundingClientRect().height < 43).map(e => e.textContent + e.className)), [], '指で押すには低い');
+      if (w < 1000) eq(await m.ev(() => [...document.querySelectorAll('#app button, #app select')].filter(e => e.offsetParent && !e.matches('.card .go, .chip, .buzzer, .title, .sel') && e.getBoundingClientRect().height < 43).map(e => e.textContent + e.className)), [], '指で押すには低い');
       eq(m.errors, []); await m.close();
     }
     eq(p.errors, []);

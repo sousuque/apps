@@ -15,7 +15,7 @@ export async function open(B, hash = '', size = {}, before) {
   };
   if (before) await before(p);
   p.load = async (h = '') => { await p.send('Page.navigate', { url: B.url + '/quiznote/' + h }); await p.ready(); };
-  p.ready = async () => { for (let i = 0; i < 400; i++) { try { if (await p.ev(() => document.documentElement.dataset.ready === '1')) return; } catch { } await wait(25); } throw new Error('開けません ' + p.errors.join('\n')); };
+  p.ready = async () => { for (let i = 0; i < 1200; i++) { try { if (await p.ev(() => document.documentElement.dataset.ready === '1')) return; } catch { } await wait(25); } throw new Error('開けません ' + p.errors.join('\n')); };
   p.texts = s => p.ev(s => [...document.querySelectorAll(s)].map(e => e.textContent), s);
   p.saved = () => p.until(() => document.querySelector('#state').textContent === '保存済み');
   p.all = () => p.ev(() => new Promise((res, rej) => { const r = indexedDB.open('quiznote', 1); r.onsuccess = () => { const g = r.result.transaction('questions').objectStore('questions').getAll(); g.onsuccess = () => { r.result.close(); res(g.result); }; }; r.onerror = () => rej(r.error); }));

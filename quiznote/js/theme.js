@@ -1,2 +1,2 @@
-/* 画面が出る前にテーマを決める（明るい画面が一瞬出るのを防ぐ） */
-try { const t = localStorage.getItem('quiznote.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { }
+/* 画面が出る前に配色を決める。ふだんは quizstudio と同じ暗い配色で、選んだときだけ明るくする */
+try { if (localStorage.getItem('quiznote.theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch { }

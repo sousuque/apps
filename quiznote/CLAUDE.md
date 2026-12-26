@@ -1,7 +1,7 @@
 # quiznote メモ
 
 - 仕様は `SPEC.md`。動きを変えたら、ここも直す。リポジトリ全体の決まりは、直下の `CLAUDE.md` を見る。
-- `css/app.css` はガイドの標準 CSS の写し。変更しない。このアプリだけの見た目は `css/quiznote.css` に書く。
+- 見た目は quizstudio にそろえている（`SPEC.md` の §2.4）。`css/quiznote.css` の値は `../quizstudio/index.html` の `.qm-*` から写したもの。どちらかを変えたら、もう一方も合わせる。Sousuqué アプリ用スタイルガイドには従わない。
 - `js/core.js` は計算だけ（画面にも保存にも触れない）、`js/store.js` は保存、`js/app.js` は画面。
 
 ## 直したあとに必ずすること
