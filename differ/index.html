@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; manifest-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Differ</title>
+<meta name="description" content="2つの文章の違いを色と記号で示し、文字数も数えるアプリ。">
+<meta name="theme-color" content="#ecedef">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="js/boot.js"></script>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/differ.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&amp;display=swap">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div id="app" class="ed">
+<header class="abar">
+<h1 class="brand">Differ</h1>
+<input class="dname tx" id="name" placeholder="無題" aria-label="作品名" title="作品名（書き出すファイルの名前）" maxlength="80" spellcheck="false" autocomplete="off">
+<span class="sstate" id="state" role="status"></span>
+<div class="menus" role="group" aria-label="メニュー"><button class="mb" type="button" data-menu="file" aria-haspopup="menu" aria-expanded="false">ファイル</button><button class="mb" type="button" data-menu="edit" aria-haspopup="menu" aria-expanded="false">編集</button><button class="mb" type="button" data-menu="help" aria-haspopup="menu" aria-expanded="false">ヘルプ</button></div>
+<span class="sp"></span>
+<button class="theme" type="button" id="theme"></button>
+<button class="btn pri" type="button" id="export" aria-haspopup="menu" aria-expanded="false">書き出す</button>
+</header>
+<div class="obar" id="tools">
+<div class="chips" role="group" aria-label="表示" id="views"><button class="chip" type="button" data-view="input">入力</button><button class="chip" type="button" data-view="side">左右に並べる</button><button class="chip" type="button" data-view="uni">1つにまとめる</button><button class="chip" type="button" data-view="done">仕上がり</button></div>
+<div class="chips opt"><span class="lb" id="lu">単位</span><span class="chips" role="group" aria-labelledby="lu" id="units"><button class="chip" type="button" data-unit="char">文字</button><button class="chip" type="button" data-unit="word">語</button><button class="chip" type="button" data-unit="line">行</button></span>
+<span class="lb" id="li">無視する</span><span class="chips" role="group" aria-labelledby="li" id="igs"><button class="chip" type="button" data-ig="space">空白</button><button class="chip" type="button" data-ig="newline">改行</button><button class="chip" type="button" data-ig="width">全角と半角</button><button class="chip" type="button" data-ig="case">大文字と小文字</button></span></div>
+</div>
+<div class="stats" id="stats">
+<section class="st" data-of="a" aria-label="左の文字数"></section>
+<section class="st" data-of="b" aria-label="右の文字数"></section>
+<section class="st" data-of="c" aria-label="仕上がりの文字数" hidden></section>
+<button class="link" type="button" id="more" aria-expanded="false">段落・文・原稿用紙も見る</button>
+</div>
+<main id="work">
+<div id="input">
+<textarea class="tx" id="ta" data-side="a" aria-label="左：元の文章" placeholder="元の文章&#10;ここに貼り付けるか、書き始めてください。TXT と Markdown のファイルも置けます&#10;&#10;片方だけなら、文字数を数える道具として使えます。文章はどこにも送りません" spellcheck="false"></textarea>
+<textarea class="tx" id="tb" data-side="b" aria-label="右：直した文章" placeholder="直した文章&#10;左と比べる文章を入れてください" spellcheck="false"></textarea>
+</div>
+<div id="diff" class="tx" tabindex="0" role="region" aria-label="違い" hidden></div>
+<div id="done" class="tx" tabindex="0" role="region" aria-label="仕上がり" hidden></div>
+<p class="busy" id="busy" hidden>比べています…</p>
+</main>
+<footer class="mbar" id="bar">
+<div class="nav"><button class="ib" type="button" id="prev" aria-label="前の違い" title="前の違い（P）"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button><button class="ib" type="button" id="next" aria-label="次の違い" title="次の違い（N）"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><span class="mono" id="pos"></span></div>
+<p class="now tx" id="now" role="status"></p>
+<div class="pick" role="group" aria-label="この違い"><button class="btn" type="button" id="pa" title="左を採る（←）">左を採る</button><button class="btn" type="button" id="pb" title="右を採る（→）">右を採る</button></div>
+<div class="all"><button class="link" type="button" id="alla">すべて左</button><button class="link" type="button" id="allb">すべて右</button><span class="quiet" id="quiet" role="group" aria-label="無視した違い" hidden><span id="qn"></span><button class="link" type="button" id="qa">左</button><button class="link" type="button" id="qb">右</button></span></div>
+<div class="go"><button class="btn" type="button" id="see">違いを見る</button><button class="btn" type="button" id="copy">コピー</button><button class="btn" type="button" id="refill" title="仕上がりを左に入れて、続けて直す">左の文章にする</button></div>
+</footer>
+</div>
+<input type="file" id="file" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
+<div class="dropov" id="dropov" hidden><p data-side="a">左に読み込む</p><p data-side="b">右に読み込む</p></div>
+<div class="toasts" id="toasts" role="status"></div>
+<dialog id="goal" aria-labelledby="gh"><form method="dialog"><h2 id="gh">目標の文字数</h2>
+<div class="g2"><label class="field"><span>下限（字）</span><input class="in" id="lo" inputmode="numeric" autocomplete="off"></label><label class="field"><span>上限（字）</span><input class="in" id="hi" inputmode="numeric" autocomplete="off"></label></div>
+<label class="chk"><input type="checkbox" id="solid">空白を除いて数える</label>
+<p class="hint">どちらか片方だけでも決められます。空にすると、目標を外します。</p><p class="hint err" id="gerr" role="alert"></p>
+<div class="acts"><button class="btn" type="button" data-close>キャンセル</button><button class="btn pri" type="submit">決める</button></div></form></dialog>
+<dialog id="how" aria-labelledby="hh"><h2 id="hh">数え方</h2>
+<dl class="kv"><dt>文字</dt><dd>見た目の 1 文字を 1 と数えます。絵文字も、濁点の付いた字も 1 文字です。改行は数えません。</dd><dt>空白</dt><dd>半角の空白、全角の空白、タブ。</dd><dt>段落</dt><dd>改行で区切った、空でない行の数。</dd><dt>文</dt><dd>「。」「！」「？」などで終わるまとまり。かっこの中では区切らず、見出しのように記号で終わらない行も 1 文と数えます。</dd><dt>原稿用紙</dt><dd>20字 × 20行で 1 枚。1 文字に 1 マスを使い、改行したら次の行に移ります。空いたマスと途中の空の行も含めた行数を 20 で割り、端数は 1 枚に切り上げます。最後の空の行は含めず、句読点を行の終わりに収める調整はしません。</dd></dl>
+<div class="acts"><button class="btn" type="button" data-close>閉じる</button></div></dialog>
+<dialog id="keys" aria-labelledby="kh"><h2 id="kh">キーの一覧</h2>
+<table class="kt"><tbody><tr><td>次の違い／前の違い</td><td>N ／ P（Alt+↓ ／ Alt+↑）</td></tr><tr><td>左を採る／右を採る</td><td>← ／ →</td></tr><tr><td>選択を外す</td><td>Delete</td></tr><tr><td>表示を切り替える</td><td>Alt+1 〜 Alt+4</td></tr><tr><td>取り消し／やり直し</td><td>Ctrl+Z ／ Ctrl+Shift+Z</td></tr><tr><td>左に読み込む</td><td>Ctrl+O</td></tr><tr><td>仕上げた文章を書き出す（TXT）</td><td>Ctrl+S</td></tr><tr><td>この一覧</td><td>?</td></tr></tbody></table>
+<div class="acts"><button class="btn" type="button" data-close>閉じる</button></div></dialog>
+<p class="old">このブラウザでは Differ を使えません。新しい版に更新してください</p>
+<noscript>Differ を使うには、JavaScript を有効にしてください</noscript>
+</body>
+</html>
