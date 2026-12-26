@@ -3,11 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="robots" content="noindex, nofollow">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Intone</title>
 <meta name="description" content="チューニング用マイクをつなぎ、合奏の中でも自分の音程を測れる吹奏楽用チューナー">
 <meta name="theme-color" content="#ecedef">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cstyle%3Epath%7Bstroke:%231f4d5c%7D@media(prefers-color-scheme:dark)%7Bpath%7Bstroke:%238ec5d3%7D%7D%3C/style%3E%3Cpath d='M10 4v9a6 6 0 0 0 12 0V4M16 19v9' fill='none' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap">
@@ -471,6 +473,7 @@ canvas.tone{display:block;width:100%;height:280px}.sc{margin-left:auto}.sc b{mar
 <button class="btn pri" type="button" id="btnGo">測定を始める</button>
 <dl class="kv"><dt>楽器</dt><dd id="hIns"></dd><dt>基準の高さ</dt><dd id="hA4"></dd><dt>マイク</dt><dd id="hMic"></dd></dl>
 <p class="hint" id="hWarn" hidden></p>
+<p class="hint" id="hIos" hidden>iPhone・iPad では、共有ボタンの「ホーム画面に追加」で入れて、そこから開くと記録が消えにくくなります。ブラウザで開いたままだと、しばらく使わないうちに消えることがあります。記録はブラウザとホーム画面とで別になるので、移すときは「記録を書き出す」と「記録を読み込む」を使ってください。</p>
 </div></section>
 <section class="sec" id="hRecent" hidden><h2>Recent</h2><div><div class="recs" id="hRecs"></div><button class="link" type="button" id="hAll">すべての記録を見る</button></div></section>
 <section class="sec"><h2>Mic</h2><div>
@@ -833,7 +836,7 @@ function say(text, label, fn) {
   if (S.alert) fill($('#alert')); $('#alert').hidden = !/diag|long/.test(tab) || !S.alert;
 }
 function note() {
-  const n = S.notes, t = S.loudAt && performance.now() - S.loudAt < 3000 && S.run === 'on' ? '音が大きすぎます。入力を下げてください' : [n.other, n.lost, n.fix].filter(Boolean).join('／'), e = $('#note');
+  const n = S.notes, t = S.loudAt && performance.now() - S.loudAt < 3000 && S.run === 'on' ? '音が大きすぎます。入力を下げてください' : [n.other, n.lost, n.fix, R.bad && 'このブラウザでは記録が残りません'].filter(Boolean).join('／'), e = $('#note');
   if (e.textContent !== t) { e.textContent = t; e.hidden = !t; }
 }
 
@@ -1367,10 +1370,30 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape') { if (isFull()) full(false); else if ($('#ed').classList.contains('pn-open')) $('#ed').classList.remove('pn-open'); else if (tab === 'recs' && R.at !== 'list') goRecs('list'); }
 });
 
+/* ---------- 通信なしで使う ----------
+   sw.js がファイルを端末に残す。新しい版は裏で用意され、次に開いた直後、まだ何もしていないうちに替える。測っている途中では替えない */
+let touched = false; for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { touched = true; }, { once: true, capture: true });
+const tabs = window.BroadcastChannel ? new BroadcastChannel('intone') : null; let others = false;
+if (tabs) tabs.onmessage = ({ data }) => { if (data === '?') tabs.postMessage('here'); else others = true; };
+async function offline() {
+  const sw = navigator.serviceWorker; let going = false;
+  if (!sw || location.protocol !== 'https:' && !/[?&]sw\b/.test(location.search)) return; // 手元で直すときは、古いファイルが残らないように使わない
+  try { if (sessionStorage.getItem('intone.new')) { sessionStorage.removeItem('intone.new'); toast('新しい版にしました'); } } catch { }
+  sw.addEventListener('controllerchange', () => { if (!going || S.run !== 'off') return; try { sessionStorage.setItem('intone.new', '1'); } catch { } location.reload(); });
+  try {
+    const reg = await sw.register('sw.js', { updateViaCache: 'none' });
+    if (!reg.waiting || !sw.controller) return;
+    // ほかのタブで測っているかもしれないので、開いている画面がないかを確かめてから替える
+    tabs?.postMessage('?'); await new Promise(r => setTimeout(r, 400));
+    if (reg.waiting && !others && !touched) { going = true; reg.waiting.postMessage('go'); }
+  } catch (e) { console.warn(e); }
+}
+
 /* ---------- はじめ ---------- */
 for (let c = -50; c <= 50; c += 10) { const s = document.createElement('s'); s.style.left = c + 50 + '%'; if (c % 50 === 0) s.className = 'l'; $('#gauge .ax').after(s); }
 for (const c of [-50, 0, 50]) { const e = document.createElement('em'); e.style.left = c + 50 + '%'; e.textContent = signed(c); $('#gauge').append(e); }
-applyTheme(); showSet(); setGate(GATE); setTone(); setMetro(); listOuts(); showRange(); setRun('off'); meter(-120, -120); showView(); showHome();
+applyTheme(); showSet(); setGate(GATE); setTone(); setMetro(); listOuts(); showRange(); setRun('off'); meter(-120, -120); showView(); showHome(); offline();
+$('#hIos').hidden = navigator.standalone !== false; // iPhone・iPad のブラウザで開いているときだけ false になる
 if (!can()) { $('#btnGo').disabled = true; $('#hWarn').hidden = false; $('#hWarn').textContent = window.isSecureContext ? 'このブラウザでは測れません（Chrome か Edge で開いてください）' : 'このアドレスではマイクを使えません（https:// か localhost で開いてください）'; }
 </script>
 </body>

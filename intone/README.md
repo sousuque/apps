@@ -1,10 +1,14 @@
 # Intone
 
+公開ページ: https://apps.sousuque.com/intone/
+
 吹いている音の高さとずれを大きく表示する、吹奏楽用のチューナー。楽譜に書いてある音（記譜音）と、実際に鳴る音（実音）を並べて出します。
 
 音は端末の中だけで調べます。どこにも送らず、録音も残しません。
 
-**作っている途中です。** いまはチューナー、基準音、メトロノーム、くせ診断、ロングトーン、記録が動きます。通信のない所では、まだ開けません。続きの予定は [SPEC.md](SPEC.md) の §18 と §20 にあります。
+1 度開けば、通信のない所でも使えます。
+
+**実際のマイクと楽器での確認は、これからです。** 検出の値は合成音で決めました。確かめたことと残りは [SPEC.md](SPEC.md) の §5.4・§19・§20 にあります。
 
 ## 使い方
 
@@ -55,11 +59,19 @@ Android のスマホで試すときは、USB でつないで次を実行し、�
 adb reverse tcp:8137 tcp:8137
 ```
 
+## 直すとき
+
+ビルドはありません。ファイルを直したら、コミットの前に次を実行します。通信なしで開くためのファイルの版を付け直します。忘れると、使っている人に新しい版が届きません（テストが知らせます）。
+
+```
+node intone/tools/version.mjs
+```
+
 ## テスト
 
 ```
-node --test intone/tests/engine.test.mjs intone/tests/sound.test.mjs intone/tests/survey.test.mjs intone/tests/long.test.mjs intone/tests/records.test.mjs intone/tests/sweep.test.mjs intone/tests/noise.test.mjs intone/tests/range-44100.test.mjs intone/tests/range-48000.test.mjs
-node --test --test-force-exit --test-concurrency=1 intone/tests/ui.test.mjs intone/tests/ui-mic.test.mjs intone/tests/ui-sound.test.mjs intone/tests/ui-practice.test.mjs intone/tests/ui-records.test.mjs intone/tests/ui-layout.test.mjs
+node --test intone/tests/engine.test.mjs intone/tests/sound.test.mjs intone/tests/survey.test.mjs intone/tests/long.test.mjs intone/tests/records.test.mjs intone/tests/version.test.mjs intone/tests/sweep.test.mjs intone/tests/noise.test.mjs intone/tests/range-44100.test.mjs intone/tests/range-48000.test.mjs
+node --test --test-force-exit --test-concurrency=1 intone/tests/ui.test.mjs intone/tests/ui-mic.test.mjs intone/tests/ui-sound.test.mjs intone/tests/ui-practice.test.mjs intone/tests/ui-records.test.mjs intone/tests/ui-offline.test.mjs intone/tests/ui-layout.test.mjs
 ```
 
 上は計算（合成音の検出、拍の間隔など）、下は画面のテストです。画面のテストは、ヘッドレスの Chrome に合成音を仮のマイクとして聞かせます。`SHOT=1` を付けると、一時フォルダーの `intone-test` に画面を残します。

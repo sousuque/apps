@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript' };
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 export const TMP = path.join(os.tmpdir(), 'intone-test'), wait = ms => new Promise(r => setTimeout(r, ms));
 fs.mkdirSync(TMP, { recursive: true });
 const CHROME = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome'].find(p => p && fs.existsSync(p));
@@ -30,9 +30,11 @@ const PRE = `window.__asked = []; window.__streams = []; window.__files = [];
 
 export async function browser(file) {
   for (const d of fs.readdirSync(TMP)) if (d.startsWith('chrome-') && Date.now() - fs.statSync(path.join(TMP, d)).mtimeMs > 6e5) try { fs.rmSync(path.join(TMP, d), { recursive: true, force: true }); } catch { }
+  const net = { down: false, edit: null }; // down で通信を切り、edit(ファイル, 中身) で配る中身を変える
   const srv = http.createServer((q, r) => {
+    if (net.down) return q.socket.destroy();
     const p = new URL(q.url, 'http://x').pathname, f = path.join(ROOT, p.endsWith('/') ? p + 'index.html' : p);
-    try { const d = fs.readFileSync(f); r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); r.end(d); } catch { r.writeHead(404); r.end(); }
+    try { let d = fs.readFileSync(f); if (net.edit) d = net.edit(path.relative(ROOT, f), d); r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); r.end(d); } catch { r.writeHead(404); r.end(); }
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${srv.address().port}/`, dir = fs.mkdtempSync(path.join(TMP, 'chrome-'));
@@ -45,7 +47,7 @@ export async function browser(file) {
   sock.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) { const [ok, ng] = calls.get(m.id); calls.delete(m.id); m.error ? ng(new Error(m.error.message)) : ok(m.result); } else for (const f of subs) f(m); };
   const send = (method, params = {}, sessionId) => new Promise((a, b) => { calls.set(++id, [a, b]); sock.send(JSON.stringify({ id, method, params, sessionId })); });
   const pages = new Set();
-  async function open({ width = 1280, height = 800, mobile = false, store = {} } = {}) {
+  async function open({ width = 1280, height = 800, mobile = false, store = {}, query = '' } = {}) {
     for (const q of pages) await q.close(); // 失敗したテストのページが残っていたら閉じる
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' }), { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }), to = (m, p) => send(m, p, sessionId), errors = [];
     const sub = m => { if (m.sessionId !== sessionId) return; if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); if (m.method === 'Runtime.consoleAPICalled' && /error|warning/.test(m.params.type)) errors.push(m.params.args.map(a => a.description || a.value).join(' ')); };
@@ -66,7 +68,7 @@ export async function browser(file) {
     pages.add(p);
     await p.size(width, height, mobile);
     await to('Page.addScriptToEvaluateOnNewDocument', { source: PRE });
-    const go = async () => { const ready = new Promise(r => { const f = m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') { subs.delete(f); r(); } }; subs.add(f); }); await to('Page.navigate', { url }); await ready; };
+    const go = async () => { const ready = new Promise(r => { const f = m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') { subs.delete(f); r(); } }; subs.add(f); }); await to('Page.navigate', { url: url + query }); await ready; };
     await to('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'all' }); // 前のテストの記録と設定を消す（このテストの Chrome の中だけ）
     p.reload = go; await go();
     if (Object.keys(store).length) { await p.ev(s => { for (const k in s) localStorage.setItem('intone.' + k, JSON.stringify(s[k])); }, store); await go(); }
@@ -77,5 +79,5 @@ export async function browser(file) {
     try { await Promise.race([send('Browser.close'), wait(1500)]); } catch { }
     sock.close(); proc.kill(); proc.stderr.destroy(); proc.unref(); srv.close(); srv.closeAllConnections();
   };
-  return { open, close };
+  return { open, close, net };
 }
