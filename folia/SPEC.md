@@ -528,8 +528,8 @@ Item  = { id, type: 'photo', slot, x, y, w, h, moved, photo: null|id,
 
 ### 13.3 Palettia の配色
 
-- Palettia が書き出した JSON を、背景色の小窓の「配色を読み込む」から読む。JSON の中の `#RRGGBB` を順に 24 色まで拾うだけにし、Palettia 側の形に縛られないようにする
-- Palettia はまだ仕様の段階（2026-12-26）。できあがって applink に対応したら、直接受け取れるようにする
+- Palettia が書き出した JSON を、背景色の小窓の「配色を読み込む」から読む。Palettia のファイル（`app: "palettia"`）は、配色ごとに名前と `colors[].hex` を読む。ほかの JSON は、中の `#RRGGBB` を順に 24 色まで拾って 1 つの配色にする
+- Palettia は 2026-12-26 に公開された。まだ applink に対応していないので、ファイルで渡す。対応したら、直接受け取れるようにする
 
 ### 13.4 ほかのアプリで変えるもの
 
@@ -629,7 +629,7 @@ tests/                自動テスト（node --test と、Playwright + 端末の
 | 本文の入力 | 紙面の上ではなく、右のパネルで書く | 画面と PDF の折り返しを確実に合わせるため、紙面は自前の文字組みで描く |
 | 検査 | 書き出しは止めない。空の枠・あふれた文字・ノドなどを足す | 簡易仕様書の「知らせる」に合わせる。どれも刷ってから気付くと困るもの |
 | 切り抜いた部分 | PDF に残さない | 写り込みを隠すための切り抜きが、受け取った人に見えてしまうのを防ぐ |
-| 連携 | Imagedit と PrintFit PDF は v1 で作る。Palettia は JSON の読み込みだけ | Palettia がまだないため |
+| 連携 | Imagedit と PrintFit PDF は v1 で作る。Palettia は JSON の読み込みだけ | Palettia がまだ applink に対応していないため |
 | PrintFit PDF への送り方 | 中とじの面付けは PrintFit PDF の「冊子にする」に任せる | すでにある機能を二重に作らない |
 
 ### 確かめて決めたこと（2026-12-26）

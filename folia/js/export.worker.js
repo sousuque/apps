@@ -12,7 +12,7 @@ let stop = false, live = 0, peak = 0;
 const check = () => { if (stop) throw new Error("stop"); };
 /** 書き先。ファイルに直接書くか、Blob にためて返す */
 async function sinkOf(handle) {
-  if (handle) { const w = await handle.createWritable(); return { write: d => w.write(d), end: async () => { await w.close(); return null; }, abort: () => w.abort().catch(() => { }) }; }
+  if (handle) { const w = await handle.createWritable(); return { write: d => w.write(d), end: async () => { await w.close(); return null; }, abort: async () => { try { await w.abort(); if (!(await handle.getFile()).size) await handle.remove?.(); } catch { /* 消せなくても困らない */ } } }; }
   let parts = [], n = 0, big = [];
   return { write(d) { parts.push(d); n += d.size ?? d.length; if (n > 16e6) { big.push(new Blob(parts)); parts = []; n = 0; } }, end: type => new Blob([...big, ...parts], { type }), abort() { parts = big = []; } };
 }
