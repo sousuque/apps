@@ -23,7 +23,7 @@ function draw(c) {
 export function render() {
   const box = $("#over"); box.style.setProperty("--pw", pw + "px"); box.style.setProperty("--pa", `${S.book.size.w}/${S.book.size.h}`); box.style.setProperty("--pan", S.book.size.w / S.book.size.h);
   if (!S.book.pages.length) { box.replaceChildren(h("div", { class: "empty" }, S.book.photos.length ? h("p", {}, "まだページがありません。写真の縦横と枚数から、最初の並びを作れます。") : h("p", {}, "まだページがありません。先に写真を読み込んでください。"), edit() && h("div", { class: "row" }, S.book.photos.length ? h("button", { class: "btn", type: "button", onclick: acts.auto }, "自動で並べる…") : h("button", { class: "btn", type: "button", onclick: acts.add }, "写真を読み込む"), h("button", { class: "btn", type: "button", onclick: acts.blank }, "白ページを足す")))); return; }
-  let grid = box.querySelector(".osp"); if (!grid) box.replaceChildren(grid = h("div", { class: "osp", role: "listbox", "aria-label": "ページの一覧", "aria-multiselectable": "true" })); grid.classList.toggle("rtl", S.book.bind === "right"); const L = spreads();
+  let grid = box.querySelector(".osp"); if (!grid) box.replaceChildren(h("p", { class: "pconly" }, "ページの編集はパソコンで開いてください。押すと、大きく見られます。"), grid = h("div", { class: "osp", role: "listbox", "aria-label": "ページの一覧", "aria-multiselectable": "true" })); grid.classList.toggle("rtl", S.book.bind === "right"); const L = spreads();
   while (grid.children.length > L.length) grid.lastChild.remove(); while (grid.children.length < L.length) grid.append(h("div", { class: "sp2" }));
   L.forEach((sp, i) => {
     const row = grid.children[i], want = [sp.wide && ["wide", sp.wide], sp.L && ["L", sp.L], sp.R && ["R", sp.R]].filter(Boolean), old = new Map([...row.children].map(c => [c.dataset.page, c])); const els = want.map(([side, s]) => {

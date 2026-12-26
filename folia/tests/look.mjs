@@ -10,3 +10,4 @@ try {
   await p.ev(() => { __folia.Edit.goPage(__folia.S.book.pages[0].id, __folia.S.book.pages[0].items[0].id); __folia.redraw(); }); await wait(400); await shot('10-text'); await p.key('Ctrl+e'); await wait(500); await shot('11-export'); await p.key('Escape'); await p.key('f'); await p.key('PageDown'); await wait(500); await shot('12-view'); await p.key('Escape');
   console.log('エラー', p.errors);
 } finally { await B.stop(); }
+process.exit(0);
