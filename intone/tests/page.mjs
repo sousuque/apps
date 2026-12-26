@@ -5,6 +5,8 @@ import { browser, wav } from './browser.mjs';
 
 export let B;
 const rnd = random(1), rate = 48000;
+/* 聞かせる音を自分で作るとき */
+export const openWith = async (name, x) => { B = await browser(wav(name, x)); };
 export const open = async (quiet = 3) => { B = await browser(wav('tone' + quiet, join(synth(rnd, { f: freqOf(53, 442, 7), rate, n: rate * 4, snr: 40, amp: .1 }), synth(rnd, { rate, n: rate * quiet, snr: 0, amp: 10 ** (-72 / 20) })))); };
 export const close = () => B?.close();
 const name = () => document.querySelector('#tn').dataset.s === 'on' && document.querySelector('#wName').textContent;

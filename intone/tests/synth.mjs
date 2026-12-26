@@ -42,7 +42,12 @@ export const once = (rnd, ins, rate, o) => { const pl = plan(ins, rate); return 
 // 続けて届く音を、Worker と同じように 20ms ごとに調べる
 export function follow(x, ins, gate = -55, rate = 48000) {
   const pl = plan(ins, rate), y = filter(x, rate, pl), tr = new Tracker(), out = [];
-  for (let e = pl.need; e <= y.length; e += pl.hop) { const w = y.subarray(e - pl.need, e), lv = level(w, pl); out.push({ ...tr.push(detect(w, pl), lv > gate), lv }); }
+  for (let e = pl.need; e <= y.length; e += pl.hop) { const w = y.subarray(e - pl.need, e), lv = level(w, pl), loud = lv > gate, r = detect(w, pl); out.push({ ...tr.push(r, loud), raw: r.f, c: r.c, loud, lv, at: e / pl.sr }); }
   return out;
 }
 export const join = (...a) => { const x = new Float32Array(a.reduce((s, v) => s + v.length, 0)); let o = 0; for (const v of a) { x.set(v, o); o += v.length; } return x; };
+/* 高さと大きさが時間で変わる音。f・amp は、時刻（秒）から周波数と実効値を返す関数 */
+export function sing({ rate = 48000, sec, f, amp = () => .1, tone = 'サックス風' }) {
+  const h = TONES[tone], g = 1 / Math.sqrt(power(h)); let p = 0;
+  return Float32Array.from({ length: Math.round(sec * rate) }, (_, i) => { const t = i / rate; p += f(t) / rate; let s = 0; for (let k = 0; k < h.length; k++) s += h[k] * Math.sin(2 * Math.PI * p * (k + 1) + k); return s * g * amp(t); });
+}

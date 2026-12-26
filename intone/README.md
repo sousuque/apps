@@ -4,7 +4,7 @@
 
 音は端末の中だけで調べます。どこにも送らず、録音も残しません。
 
-**作っている途中です。** いまはチューナー、基準音、メトロノームが動きます。続きの予定は [SPEC.md](SPEC.md) の §18 と §20 にあります。
+**作っている途中です。** いまはチューナー、基準音、メトロノーム、くせ診断、ロングトーンが動きます。診断とロングトーンの結果は端末の中に残りますが、見返す画面はまだありません。続きの予定は [SPEC.md](SPEC.md) の §18 と §20 にあります。
 
 ## 使い方
 
@@ -27,6 +27,14 @@
 
 基準音を鳴らしている間は測りません。イヤホンか、楽器に付けたマイクを使うときは「鳴らしながら測る」を入れると、続けて測れます。根音を鳴らしながら、自分は長3度を吹く、といった練習に使えます。
 
+### くせ診断
+
+低い音から半音ずつ吹くと、音ごとのずれを一覧にします。測っている間は、ずれを見せません。見て直すと、くせが出ないためです。結果は「全体のずれ」（管の抜き差しなどで動かせる分の目安）と「音ごとのくせ」に分けて出します。`←` で前の音に戻り、`→` で飛ばします。
+
+### ロングトーン
+
+「始める」のあと、1 つの音を 3 秒以上のばします。音程と音量の揺れを線で描き、安定度（0〜100）を出します。
+
 ## 手元で動かす
 
 マイクは `https://` か `localhost` でしか使えません。リポジトリの直下で次を実行し、http://localhost:8137/intone/ を Chrome で開きます。
@@ -44,8 +52,8 @@ adb reverse tcp:8137 tcp:8137
 ## テスト
 
 ```
-node --test intone/tests/engine.test.mjs intone/tests/sound.test.mjs intone/tests/sweep.test.mjs intone/tests/noise.test.mjs intone/tests/range-44100.test.mjs intone/tests/range-48000.test.mjs
-node --test --test-force-exit --test-concurrency=1 intone/tests/ui.test.mjs intone/tests/ui-mic.test.mjs intone/tests/ui-sound.test.mjs intone/tests/ui-layout.test.mjs
+node --test intone/tests/engine.test.mjs intone/tests/sound.test.mjs intone/tests/survey.test.mjs intone/tests/long.test.mjs intone/tests/sweep.test.mjs intone/tests/noise.test.mjs intone/tests/range-44100.test.mjs intone/tests/range-48000.test.mjs
+node --test --test-force-exit --test-concurrency=1 intone/tests/ui.test.mjs intone/tests/ui-mic.test.mjs intone/tests/ui-sound.test.mjs intone/tests/ui-practice.test.mjs intone/tests/ui-layout.test.mjs
 ```
 
 上は計算（合成音の検出、拍の間隔など）、下は画面のテストです。画面のテストは、ヘッドレスの Chrome に合成音を仮のマイクとして聞かせます。`SHOT=1` を付けると、一時フォルダーの `intone-test` に画面を残します。

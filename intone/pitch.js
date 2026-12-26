@@ -14,7 +14,7 @@ function take({ data: { d, peak, at } }) {
   if (lag - base > 80) return;
   const t0 = performance.now(), lv = level(buf, pl), loud = lv > gate, r = loud ? detect(buf, pl) : { f: 0, c: 0 };
   const s = track.push(r, loud);
-  postMessage({ state: s.state, f: s.f, c: r.c, lv, peak: peak > 0 ? 20 * Math.log10(peak) : -120, ms: performance.now() - t0 });
+  postMessage({ state: s.state, f: s.f, held: s.held, raw: r.f, c: r.c, loud, lv, at, peak: peak > 0 ? 20 * Math.log10(peak) : -120, ms: performance.now() - t0 });
 }
 
 onmessage = ({ data }) => {

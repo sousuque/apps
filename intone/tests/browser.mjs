@@ -64,8 +64,9 @@ export async function browser(file) {
     await p.size(width, height, mobile);
     await to('Page.addScriptToEvaluateOnNewDocument', { source: PRE });
     const go = async () => { const ready = new Promise(r => { const f = m => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') { subs.delete(f); r(); } }; subs.add(f); }); await to('Page.navigate', { url }); await ready; };
+    await to('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'all' }); // 前のテストの記録と設定を消す（このテストの Chrome の中だけ）
     p.reload = go; await go();
-    await p.ev(s => { localStorage.clear(); for (const k in s) localStorage.setItem('intone.' + k, JSON.stringify(s[k])); }, store); await go(); // このテストの Chrome だけの保存領域なので、消してよい
+    if (Object.keys(store).length) { await p.ev(s => { for (const k in s) localStorage.setItem('intone.' + k, JSON.stringify(s[k])); }, store); await go(); }
     return p;
   }
   // 負荷が高いと、終わらせた Chrome が OS からなかなか消えない。待たずに終わり、残ったフォルダは次のときに消す
