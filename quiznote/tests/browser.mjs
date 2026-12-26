@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { run, clear, open, q, sample, wait, C } from './lib.mjs';
+import { run, clear, open, studio, q, sample, wait, C } from './lib.mjs';
 
 const eq = assert.deepEqual, ok = assert.ok;
 const focus = p => p.ev(() => { const e = document.activeElement; return e.id || e.getAttribute('aria-label') || e.className; });
@@ -234,6 +234,92 @@ const T = {
     await p.ev(id => document.querySelector(`[data-id="${id}"] .go`).click(), bad.id);
     ok(await p.ev(() => document.querySelector('.src a').hidden && !document.querySelector('.src a').getAttribute('href')));
     eq(p.errors, []);
+  },
+  /* quiznote から送り、quizstudio の置き場に入り、メインに移すまで */
+  async send(B) {
+    const old = [{ id: 'old-1', question: '前からある問題', answer: 'A', genre: '歴史', status: '完成' }], s = sample();
+    s[7].alts = ['漱石', '夏目金之助']; s[7].explanation = '解説\n"2行目" <b>é à ç</b> 👩‍🚀𠮷';
+    const st = await studio(B, { list: old }), p = await open(B);
+    await p.seed(s);
+    await p.click('#send'); ok((await p.texts('dialog .hint'))[0].startsWith('2問を'), '完成の 2 問'); await p.ev(() => document.querySelector('dialog .btn.pri').click()); await p.saved();
+    /* 開いていた quizstudio に届く。メインは変わらない */
+    await st.until(() => document.querySelector('#source-quiznote-btn').textContent.includes('2問'));
+    ok((await st.texts('#status-area'))[0].includes('quiznote から2問が届きました'));
+    eq(await st.main(), old);
+    const box = await st.box(), a = box.find(x => x.id === 'qn-' + s[7].id);
+    eq(a, { id: 'qn-' + s[7].id, question: s[7].question, answer: '夏目 漱石', yomi: 'なつめそうせき', alts: ['漱石', '夏目金之助'], explanation: s[7].explanation, genre: '文学', status: '完成' });
+    /* quiznote の札。更新日時は変わらず、送る中身を直したときだけ「変更あり」になる */
+    const tag = id => p.ev(id => [...document.querySelectorAll(`[data-id="${id}"] .badge`)].map(e => e.textContent).filter(t => /送信|変更/.test(t)).join(), id);
+    eq([await tag(s[7].id), await tag(s[3].id)], ['送信済み', '']);
+    eq((await p.all()).find(x => x.id === s[7].id).updated, s[7].updated);
+    await p.ev(id => document.querySelector(`[data-id="${id}"] .go`).click(), s[7].id);
+    ok((await p.texts('.lead .to'))[0].includes('送りました'));
+    await p.fill('[aria-label=最初のメモ]', 'メモは送らない'); ok((await p.texts('.lead .to'))[0].includes('quizstudio へ送りました'), 'メモを直しても変更とみなさない');
+    await p.fill('[aria-label=問題文]', '直した問題文'); ok((await p.texts('.lead .to'))[0].includes('直しました'));
+    /* 1 問だけ、もう一度送る。前のものと入れ替わり、増えない */
+    await st.push('#source-quiznote-btn'); await st.push('[data-id="qn-' + s[8].id + '"] [data-action=move-row]');
+    await p.ev(() => [...document.querySelectorAll('.lead .btn')].find(b => b.textContent.includes('quizstudio へ送る')).click()); await p.saved();
+    eq((await st.box()).map(x => x.question), ['直した問題文']);
+    await st.until(() => document.querySelector('#list-rows').textContent.includes('直した問題文'));
+    /* 出題と CSV は、メインにあるものだけ */
+    eq((await st.main()).map(x => x.id), ['old-1', 'qn-' + s[8].id]);
+    /* 移した問題を quiznote で直して送ると、移すときに確かめる */
+    await p.load('#q=' + s[8].id); await p.fill('[aria-label=解説]', 'あとで足した解説'); await p.saved();
+    await p.ev(() => [...document.querySelectorAll('.lead .btn')].find(b => b.textContent.includes('quizstudio へ送る')).click()); await p.saved();
+    await st.until(() => document.querySelector('#list-rows').textContent.includes('メインと内容が違う'));
+    eq((await st.main())[1].explanation, '', '送っただけでは、メインは変わらない');
+    await st.push('#select-all-checkbox'); await st.push('[data-action=bulk-move]');
+    ok((await st.texts('.qm-modal'))[0].includes('そのうち1問は')); await st.push('[data-action=modal-confirm]');
+    eq((await st.main()).map(x => [x.id, x.question, x.explanation]), [['old-1', '前からある問題', undefined], ['qn-' + s[8].id, s[8].question, 'あとで足した解説'], ['qn-' + s[7].id, '直した問題文', s[7].explanation]]);
+    eq(await st.box(), []);
+    ok(await st.ev(() => !document.querySelector('#list-rows b')), 'HTML は文字として出す');
+    /* 知らせのボタンで、置き場を開く */
+    await st.load('#quiznote'); ok(await st.ev(() => document.querySelector('#source-quiznote-btn').classList.contains('active') && location.hash === ''));
+    eq([p.errors, st.errors], [[], []]);
+  },
+  /* quizstudio だけの動き。前からあるデータ、項目が消えないこと、2 つのタブ、容量不足 */
+  async studio(B) {
+    const old = [{ id: 'a', question: '問1', answer: '答1', genre: '歴史', status: '完成' }, { id: 'b', question: '問2', answer: '答2', genre: '', status: '作成途中', yomi: 'よみ2', alts: ['別1', '別2'], explanation: '解説2' }];
+    const p = await studio(B, { list: old }), row = async () => (await p.main())[1];
+    eq((await p.texts('.qm-a-pill')), ['答え: 答1', '答え: 答2（よみ2）']); eq(await p.texts('.qm-alt-pill'), ['別解: 別1、別2']);
+    /* ジャンルとステータスの一括変更で、読みや別解が消えない */
+    await p.push('#select-all-checkbox'); await p.ev(() => { document.querySelector('#bulk-genre-select').value = '歴史'; }); await p.push('[data-action=bulk-apply-genre]');
+    await p.ev(() => { document.querySelector('#bulk-status-select').value = '裏取り中'; }); await p.push('[data-action=bulk-apply-status]');
+    eq(await row(), { ...old[1], genre: '歴史', status: '裏取り中' });
+    /* 編集と作成 */
+    await p.push('[data-id=b] [data-action=edit-row]'); await p.ev(() => { document.querySelector('.qm-edit-answer').value = '新2'; document.querySelector('.qm-edit-alts').value = '別1\n\n 別3 '; }); await p.push('[data-action=save-row]');
+    eq([(await row()).answer, (await row()).yomi, (await row()).alts], ['新2', 'よみ2', ['別1', '別3']]);
+    await p.ev(() => { for (const [k, v] of Object.entries({ question: '問3', answer: '答3', yomi: 'よみ3', alts: '別', explanation: '1\n2' })) document.querySelector('#form-' + k).value = v; document.querySelector('#add-form').requestSubmit(); });
+    const { id, ...made } = (await p.main())[2]; eq(made, { question: '問3', answer: '答3', genre: '', status: '作成途中', yomi: 'よみ3', alts: ['別'], explanation: '1\n2' });
+    /* CSV の往復。é が続いても化けない */
+    await p.ev(() => { document.querySelector('#form-question').value = 'é à è ê ç ô û ï'; document.querySelector('#form-answer').value = 'アクサン'; document.querySelector('#add-form').requestSubmit(); });
+    const before = (await p.main()).map(({ id, ...x }) => ({ yomi: '', alts: [], explanation: '', ...x }));
+    await p.push('#export-btn');
+    const feed = async back => { await p.ev(async back => { const f = window.__made.at(-1), d = new DataTransfer(); d.items.add(back ? new File([back], 'x.csv') : f); const i = document.querySelector('#file-input'); i.files = d.files; i.dispatchEvent(new Event('change')); }, back); await p.until(() => document.querySelector('.qm-modal')); await p.push('[data-action=modal-confirm]'); };
+    await feed(); eq((await p.main()).map(({ id, ...x }) => x), before);
+    await feed('問,答,地理,完成\r\n'); eq((await p.main()).map(({ id, ...x }) => x), [{ question: '問', answer: '答', genre: '地理', status: '完成', yomi: '', alts: [], explanation: '' }], '見出しのない 4 列');
+    /* 置き場は、CSV の読み込みでも新規作成でも消えない。同じ文の別の問題は、両方とも移る */
+    const item = (id, o) => ({ id: 'qn-' + id, question: '同じ文', answer: id, yomi: '', alts: [], explanation: '', genre: '', status: '完成', ...o });
+    await p.ev(items => localStorage.setItem('quizstudio.quiznote', JSON.stringify({ v: 1, items })), [item('x'), item('y'), item('z', { question: '問' }), { id: '"><b>', question: 'q', answer: 'a' }]);
+    await p.load(); await feed('問,答\r\n'); await p.push('#new-btn'); ok((await p.texts('.qm-modal'))[0].includes('「quiznote から」の3問は、そのまま残ります')); await p.push('[data-action=modal-cancel]');
+    eq((await p.box()).length, 4);
+    await p.push('#source-quiznote-btn'); await p.push('#select-all-checkbox'); await p.push('[data-action=bulk-move]'); await p.push('[data-action=modal-confirm]');
+    eq((await p.main()).map(x => [x.id, x.question]), [['qn-z', '問'], ['qn-x', '同じ文'], ['qn-y', '同じ文']], '番号を失った同じ文の問題は、入れ替える');
+    /* 容量が足りないときは、置き場に残す */
+    await p.ev(items => localStorage.setItem('quizstudio.quiznote', JSON.stringify({ v: 1, items })), [item('w', { question: '移せない' })]); await p.load('#quiznote');
+    await p.ev(() => { const o = Storage.prototype.setItem; window.__o = o; Storage.prototype.setItem = function (k, v) { if (k === 'quiz-manager-data-v1') throw new DOMException('', 'QuotaExceededError'); return o.call(this, k, v); }; });
+    await p.push('[data-action=move-row]'); ok((await p.texts('#status-area'))[0].includes('移せませんでした')); eq([(await p.box()).length, (await p.main()).length], [1, 3]);
+    await p.ev(() => { Storage.prototype.setItem = window.__o; });
+    /* 2 つのタブ。片方で足したものを、もう片方の保存で消さない。書きかけの行も消さない */
+    await p.push('#source-main-btn'); await p.push('[data-id=qn-x] [data-action=edit-row]'); await p.ev(() => { document.querySelector('.qm-edit-answer').value = '書きかけ'; });
+    const r = await studio(B); await r.ev(() => { document.querySelector('#form-question').value = '別のタブ'; document.querySelector('#form-answer').value = 'B'; document.querySelector('#add-form').requestSubmit(); });
+    await p.until(() => document.querySelector('#count-span').textContent === '4問'); eq(await p.ev(() => document.querySelector('.qm-edit-answer').value), '書きかけ');
+    await p.push('[data-action=save-row]'); eq((await p.main()).map(x => x.answer), ['z', '書きかけ', 'y', 'B']);
+    /* 答えを出したときに、読み・別解・解説が見える */
+    await p.ev(() => { const l = JSON.parse(localStorage.getItem('quiz-manager-data-v1')); l[0] = { ...l[0], yomi: 'よみ', alts: ['別'], explanation: '解説' }; localStorage.setItem('quiz-manager-data-v1', JSON.stringify(l)); }); await p.load();
+    await p.push('#tab-solve-btn'); for (const x of ['[data-type=host]', '[data-order=sequential]']) await p.push(x);
+    ok((await p.texts('#solve-root'))[0].includes('答え: z（よみ）別解: 別解説'), (await p.texts('#solve-root'))[0]);
+    eq([p.errors, r.errors], [[], []]);
   },
   /* 2 つのタブで同じ問題の違う項目を直しても、両方が残る */
   async tabs(B) {

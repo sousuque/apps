@@ -275,8 +275,33 @@ export function fromCSV(text, now = Date.now()) {
   return { items, bad };
 }
 
+/* ---------- quizstudio へ送る ----------
+   同じドメインなので、quizstudio の「quiznote から」の置き場（localStorage）に直接入れる。
+   メインの一覧には触れない。形を変えるときは、quizstudio の readBox も合わせる（SPEC.md の §9） */
+export const STUDIO_KEY = 'quizstudio.quiznote';
+export const canSend = q => !!(q.question.trim() && q.answer.trim());
+export const toStudio = q => ({ id: 'qn-' + q.id, question: q.question.trim(), answer: q.answer.trim(), yomi: q.yomi.trim(), alts: q.alts, explanation: q.explanation.trim(), genre: q.genre, status: STATUS[q.stage] });
+/* 送る中身の印。メモや出典のように、送らないものを直しても変わらない */
+export function stamp(q) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (const c of JSON.stringify(toStudio(q))) { const x = c.codePointAt(0); a = Math.imul(a ^ x, 2654435761); b = Math.imul(b ^ x, 1597334677); }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+/* '' 送っていない、sent 送信済み、changed 送ったあとに直した */
+export const sentState = q => (!q.sent ? '' : q.sent.key === stamp(q) ? 'sent' : 'changed');
+/* 置き場の今の中身に加える。前に送った問題は、その場所で新しい内容に替える */
+export function putStudio(raw, list) {
+  let d = null;
+  try { d = JSON.parse(raw); } catch { }
+  if (d?.v > 1) throw new Error('quizstudio のほうが新しい版です。ページを読み込み直してください');
+  const m = new Map((Array.isArray(d?.items) ? d.items : []).filter(x => x?.id).map(x => [x.id, x]));
+  for (const q of list) m.set('qn-' + q.id, toStudio(q));
+  return JSON.stringify({ v: 1, items: [...m.values()] });
+}
+
 /* ---------- JSON ---------- */
-export const toJSON = (list, now = new Date()) => JSON.stringify({ app: 'quiznote', format: 1, exported: now.toISOString(), questions: list }, null, 1);
+/* 送った印（sent）は、このブラウザの quizstudio のことなので、ファイルには入れない */
+export const toJSON = (list, now = new Date()) => JSON.stringify({ app: 'quiznote', format: 1, exported: now.toISOString(), questions: list.map(({ sent, ...q }) => q) }, null, 1);
 export function fromJSON(text, now = Date.now()) {
   let d;
   try { d = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { throw new Error('JSON として読めません'); }

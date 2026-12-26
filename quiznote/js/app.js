@@ -202,7 +202,7 @@ function card(q, dup, withStage) {
   return el;
 }
 function makeCard(q, dup, withStage) {
-  const miss = C.missing(q), sent = [];
+  const miss = C.missing(q), state = C.sentState(q), sent = [];
   if (withStage) sent.push([C.STAGE_NAME[q.stage], ' ' + q.stage]);
   if (q.genre) sent.push([q.genre]);
   if (q.level) sent.push(['難易度 ' + q.level]);
@@ -212,12 +212,13 @@ function makeCard(q, dup, withStage) {
       q.answer && h('span', { class: 'pill' }, q.answer)),
     h('div', { class: 'mt' }, sent.map(([s, k = '']) => h('span', { class: 'badge' + k }, s)),
       miss.length > 0 && btn('不足 ' + miss.length, () => toast('足りないもの：' + miss.join('、')), 'badge', { title: '足りないもの：' + miss.join('、') }),
+      state && h('span', { class: 'badge' + (state === 'changed' ? ' checked' : ''), title: state === 'changed' ? 'quizstudio へ送ったあとに直しました' : 'quizstudio へ送りました' }, state === 'changed' ? '変更あり' : '送信済み'),
       dup && h('span', { class: 'badge dup', title: '答えが同じか、よく似た問題があります' }, '重複')),
     h('button', { type: 'button', class: 'ib sm', 'aria-label': '段階と削除', title: '段階と削除', 'aria-haspopup': 'true', onclick: e => openMenu(e.currentTarget, cardMenu(q.id)) }, icon('more')));
 }
 const cardMenu = id => [
   ...C.STAGES.map(s => ({ label: C.STAGE_NAME[s], checked: db.get(id).stage === s, run: () => move(id, s) })),
-  null, { label: '削除', run: () => remove(id) },
+  null, { label: 'quizstudio へ送る', disabled: !C.canSend(db.get(id)), run: () => send([db.get(id)]) }, null, { label: '削除', run: () => remove(id) },
 ];
 
 function renderConds(used) {
@@ -257,6 +258,33 @@ function move(id, stage) {
   const miss = C.missing(db.get(id)), name = C.STAGE_NAME[stage];
   if (miss.length) toast(`${name}に移しました（足りないもの：${miss.join('、')}）`);
   else if (!view.open && !wide.matches && view.tab !== 'all') toast(name + 'に移しました');
+}
+/* quizstudio へ送る。送った印は中身の変更ではないので、更新日時を進めず、取り消しの対象にもしない */
+function send(qs) {
+  qs = qs.filter(C.canSend);
+  if (!qs.length) return;
+  try { localStorage.setItem(C.STUDIO_KEY, C.putStudio(localStorage.getItem(C.STUDIO_KEY), qs)); } catch (e) {
+    toast(`quizstudio へ送れませんでした（${e.name === 'QuotaExceededError' ? 'ブラウザの保存領域が足りません' : e.message}）`, { err: true });
+    return;
+  }
+  const at = Date.now();
+  store.save(qs.map(q => lay(q.id, { sent: { at, key: C.stamp(q) }, updated: q.updated })), 0);
+  refresh();
+  toast(`${num(qs.length)}問を quizstudio へ送りました`, { act: 'quizstudio を開く', run: () => window.open('../quizstudio/#quiznote', 'quizstudio') });
+}
+function sendDialog() {
+  const { all, hit } = hits(), done = all.filter(q => q.stage === 'done'), sets = { fresh: done.filter(q => C.sentState(q) !== 'sent'), done, hit };
+  let range = sets.fresh.some(C.canSend) ? 'fresh' : done.some(C.canSend) ? 'done' : 'hit';
+  const hint = h('p', { class: 'hint' }), n = k => sets[k].filter(C.canSend).length, go = btn('送る', () => { d.close(); send(sets[range]); }, 'btn pri');
+  const draw = () => {
+    const skip = sets[range].length - n(range);
+    go.disabled = !n(range);
+    hint.textContent = `${num(n(range))}問を、quizstudio の「quiznote から」に入れます。quizstudio のメインの一覧には、quizstudio で移すまで入りません。前に送った問題は、新しい内容に替わります。` + (skip ? `問題文か答えのない${num(skip)}問は送りません。` : '');
+  };
+  const d = dialog('quizstudio へ送る', null, h('div', null, h('div', { class: 'field' }, h('span', null, '送る問題'),
+    chips([['fresh', `完成で、まだのもの（${num(n('fresh'))}問）`, !n('fresh')], ['done', `完成すべて（${num(n('done'))}問）`, !n('done')], ['hit', `今の絞り込み（${num(n('hit'))}問）`, !n('hit')]], () => range, v => { range = v; draw(); })), hint),
+  [btn('キャンセル', () => d.close()), go]);
+  draw();
 }
 function remove(id) {
   if (view.open === id) closeEdit();
@@ -491,6 +519,8 @@ function renderEdit() {
     next && !more.length && h('p', null, `「${C.STAGE_NAME[next]}」に必要なものがそろいました`),
     next && !more.length && btn(C.STAGE_NAME[next] + 'へ進める', () => move(view.open, next), 'btn sm pri'),
     !next && !now.length && h('p', null, '必要なものがそろっています'),
+    C.canSend(q) && h('div', { class: 'to' }, h('span', null, { '': 'quizstudio へ、まだ送っていません', sent: `quizstudio へ送りました（${day(q.sent?.at).join('.')}）`, changed: 'quizstudio へ送ったあとに直しました' }[C.sentState(q)]),
+      btn(C.sentState(q) === 'sent' ? '↗ もう一度送る' : '↗ quizstudio へ送る', () => send([cur()]), 'btn sm')),
   ].filter(Boolean));
   title();
 }
@@ -625,13 +655,14 @@ function mainMenu() {
   const n = [...db.values()].filter(q => q.deleted).length, last = +ls.get('exported');
   return [
     { label: '取り消し', key: key('Ctrl+Z'), disabled: !past.length, run: undo }, { label: 'やり直し', key: key('Ctrl+Shift+Z'), disabled: !future.length, run: redo }, null,
-    ...(small.matches ? [{ label: '読み込む…', run: pickFile }, { label: '書き出す…', run: exportDialog }] : []),
+    ...(small.matches ? [{ label: '読み込む…', run: pickFile }, { label: '書き出す…', run: exportDialog }, { label: 'quizstudio へ送る…', run: sendDialog }] : []),
     { label: '控えを書き出す（JSON）', key: key('Ctrl+S'), run: backup }, { label: '最後の書き出し：' + (last ? day(last).join('.') : 'なし') }, { label: `ごみ箱（${num(n)}）…`, run: trashDialog }, null,
     { label: '更新の新しい順', checked: view.sort === 'updated', run: () => setSort('updated') }, { label: '作成の新しい順', checked: view.sort === 'created', run: () => setSort('created') },
     ...(touch.matches ? [] : [null, { label: 'キーの一覧…', key: '?', run: keysDialog }])];
 }
 $('#menuAll').onclick = e => (menu ? closeMenu() : openMenu(e.currentTarget, mainMenu()));
 $('#import').onclick = pickFile;
+$('#send').onclick = sendDialog;
 $('#brand').onclick = () => (view.open ? closeEdit() : clearAll());
 $('#export').onclick = () => exportDialog();
 

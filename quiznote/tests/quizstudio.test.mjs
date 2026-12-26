@@ -19,8 +19,8 @@ const read = new Function([
 
 test('quiznote の CSV を quizstudio で読む', () => {
   const Q = ['1行目\n2行目', '空行\n\nあり', '"引用"と""', 'カンマ, と、読点', '👩‍🚀と𠮷野家', '=1+1 は？', '-2 は？', 'タブ\tあり', 'é à è ê ç', "'一重' と `", '<b>&amp;</b>'];
-  const list = Q.map((question, i) => ({ ...C.fresh('メモ, "' + i), question, answer: '答え"' + i + ',𠮷', genre: '言,葉', stage: C.STAGES[i % 4], alts: ['別\t1', '別2'], explanation: '解説\n"長い"' }));
+  const list = Q.map((question, i) => ({ ...C.fresh('メモ, "' + i), question, answer: '答え"' + i + ',𠮷', genre: '言,葉', stage: C.STAGES[i % 4], yomi: 'よ,み', alts: ['別 1', '別2'], explanation: '解説\n"長い"' }));
   const got = read(new TextDecoder().decode(new TextEncoder().encode(C.toCSV(list))));
-  assert.deepEqual(got.map(({ question, answer, genre, status }) => ({ question, answer, genre, status })),
-    list.map(q => ({ question: q.question, answer: q.answer, genre: q.genre, status: { seed: '作成途中', draft: '作成途中', checked: '裏取り中', done: '完成' }[q.stage] })));
+  assert.deepEqual(got.map(({ id, ...q }) => q),
+    list.map(q => ({ question: q.question, answer: q.answer, genre: q.genre, yomi: q.yomi, alts: ['別 1', '別2'], explanation: q.explanation, status: { seed: '作成途中', draft: '作成途中', checked: '裏取り中', done: '完成' }[q.stage] })));
 });

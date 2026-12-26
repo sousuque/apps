@@ -6,17 +6,29 @@ export const { wait } = chrome;
 export { C };
 
 /* CSP で eval が使えないので、ページの中の処理は直接渡す */
-export async function open(B, hash = '', size = {}, before) {
-  const p = await B.open(null, size);
-  p.ev = async (fn, ...args) => {
+const wire = p => { p.ev = async (fn, ...args) => {
     const r = await p.send('Runtime.evaluate', { expression: `(${fn})(${args.map(a => JSON.stringify(a) ?? 'undefined').join(',')})`, awaitPromise: true, returnByValue: true, userGesture: true });
     if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception?.description || r.exceptionDetails.text) + '\n  ← ' + String(fn).slice(0, 160));
     return r.result.value;
   };
+  p.texts = s => p.ev(s => [...document.querySelectorAll(s)].map(e => e.textContent), s);
+  return p; };
+/* quizstudio を開く。list を渡すと、メインの一覧にそれを入れておく */
+export async function studio(B, { hash = '', size = {}, list } = {}) {
+  const p = wire(await B.open(null, size));
+  p.load = async (h = '') => { await p.send('Page.navigate', { url: 'about:blank' }); await wait(30); await p.send('Page.navigate', { url: B.url + '/quizstudio/' + h }); for (let i = 0; i < 1200; i++) { try { if (await p.ev(() => document.readyState !== 'loading' && !!document.querySelector('#list-rows')?.children.length)) return; } catch { } await wait(25); } throw new Error('quizstudio を開けません ' + p.errors.join('\n')); };
+  p.main = () => p.ev(() => JSON.parse(localStorage.getItem('quiz-manager-data-v1') ?? '[]'));
+  p.box = () => p.ev(() => JSON.parse(localStorage.getItem('quizstudio.quiznote') ?? '{"items":[]}').items);
+  p.push = (sel, text) => p.ev((sel, text) => { const b = [...document.querySelectorAll(sel)].find(e => !text || e.textContent.includes(text)); if (!b) throw new Error('ない：' + sel + ' ' + text); b.click(); }, sel, text);
+  await p.load(hash);
+  if (list) { await p.ev(l => localStorage.setItem('quiz-manager-data-v1', JSON.stringify(l)), list); await p.load(hash); }
+  return p;
+}
+export async function open(B, hash = '', size = {}, before) {
+  const p = wire(await B.open(null, size));
   if (before) await before(p);
   p.load = async (h = '') => { await p.send('Page.navigate', { url: B.url + '/quiznote/' + h }); await p.ready(); };
   p.ready = async () => { for (let i = 0; i < 1200; i++) { try { if (await p.ev(() => document.documentElement.dataset.ready === '1')) return; } catch { } await wait(25); } throw new Error('開けません ' + p.errors.join('\n')); };
-  p.texts = s => p.ev(s => [...document.querySelectorAll(s)].map(e => e.textContent), s);
   p.saved = () => p.until(() => document.querySelector('#state').textContent === '保存済み');
   p.all = () => p.ev(() => new Promise((res, rej) => { const r = indexedDB.open('quiznote', 1); r.onsuccess = () => { const g = r.result.transaction('questions').objectStore('questions').getAll(); g.onsuccess = () => { r.result.close(); res(g.result); }; }; r.onerror = () => rej(r.error); }));
   /* 用意した問題を入れてから開き直す */

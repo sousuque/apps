@@ -70,6 +70,13 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 - `opts` はプロジェクトファイルから来ることもあるので、使う側で決まった値だけを受け付ける。
 - atelia の画面に出る文を足したら、`atelia/index.html` の英語の辞書にも足す。Melodix も英語の表示があるので、Melodix でも出る文なら `melodix/index.html` の `WORDS` にも足す（`melodix/tests/i18n.test.mjs` が確かめる）。
 
+## quiznote → quizstudio
+
+quiznote で作った問題を、quizstudio の「quiznote から」に送る。`applink.js` は使わず、localStorage の `quizstudio.quiznote` に入れる。決まりは `quiznote/SPEC.md` の §9 にある。
+
+- quizstudio だけを直すときも、`node quiznote/tests/browser.mjs send studio` と `node --test quiznote/tests/quizstudio.test.mjs` で確かめる（quizstudio のテストはここにまとめてある）。
+- 見た目は 2 つでそろえている。色や部品の形を変えたら、もう一方の CSS も合わせる。
+
 ## 作品の保護（`keep.js`）
 
 atelia・Imagedit・moviedit・Moxion・Melodix・ScoreNoter・Folia は、直下の `keep.js` を `<script src="../keep.js"></script>` で読み込み、次の 2 つに使う。使い方は `keep.js` の `init` の前の説明にある。

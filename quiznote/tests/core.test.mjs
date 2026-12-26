@@ -188,3 +188,21 @@ test('重複：全問をまとめて調べた結果が、1 組ずつ比べた結
   assert.ok(want.length > 20);
   assert.deepEqual(got.sort(), want.sort());
 });
+
+test('quizstudio へ送る：前に送ったものは入れ替え、ほかは残す', () => {
+  const a = { ...full(), stage: 'done' }, b = q({ question: ' 問 ', answer: '答' }), other = { id: 'qn-other', question: 'x', answer: 'y' };
+  const once = C.putStudio(JSON.stringify({ v: 1, items: [other, C.toStudio(a)] }), [{ ...a, answer: '直した' }, b]), items = JSON.parse(once).items;
+  assert.deepEqual(items.map(x => [x.id, x.answer]), [['qn-other', 'y'], ['qn-' + a.id, '直した'], ['qn-' + b.id, '答']]);
+  assert.deepEqual([items[2].question, items[2].status, items[1].alts, items[1].explanation], ['問', '作成途中', a.alts, a.explanation]);
+  for (const raw of [null, '', '{', '{"items":3}', '[null]']) assert.equal(JSON.parse(C.putStudio(raw, [b])).items.length, 1, String(raw));
+  assert.throws(() => C.putStudio('{"v":2,"items":[]}', [b]));
+  assert.ok(C.canSend(b) && !C.canSend(q({ question: '問' })) && !C.canSend(q({ memo: 'm' })));
+});
+test('quizstudio へ送る：送る中身が変わったときだけ「変更あり」。印はファイルに入れない', () => {
+  const a = full(), s = { ...a, sent: { at: 1, key: C.stamp(a) } };
+  assert.deepEqual([C.sentState(a), C.sentState(s)], ['', 'sent']);
+  assert.equal(C.sentState({ ...s, memo: '別', sources: [], level: 5, point: null, updated: 9e12 }), 'sent');
+  for (const p of [{ question: 'x' }, { answer: 'x' }, { yomi: 'x' }, { alts: [] }, { explanation: 'x' }, { genre: 'x' }, { stage: 'done' }]) assert.equal(C.sentState({ ...s, ...p }), 'changed', Object.keys(p)[0]);
+  assert.ok(!C.toJSON([s]).includes('"sent"'));
+  assert.equal(C.clean(s).sent, undefined);
+});
