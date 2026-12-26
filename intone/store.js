@@ -19,3 +19,10 @@ export async function save(rec) {
 }
 /* 新しい順 */
 export const all = async () => (await run('readonly', s => s.index('at').getAll())).reverse();
+export const remove = id => run('readwrite', s => s.delete(id));
+/* まとめて足す。同じ id のものは足さず、今あるものは変えない。足した数を返す */
+export async function merge(recs) {
+  const have = new Set((await all()).map(r => r.id)), add = recs.filter(r => !have.has(r.id));
+  if (add.length) await run('readwrite', s => { for (const r of add) s.put(r); return {}; });
+  return add.length;
+}

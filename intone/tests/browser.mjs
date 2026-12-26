@@ -19,8 +19,11 @@ export function wav(name, x, rate = 48000) {
   const f = path.join(TMP, name + '.wav'); fs.writeFileSync(f, b); return f;
 }
 
-// ページより先に動かすもの。マイクを頼んだ条件を残し、つながった流れに触れるようにする。鳴らした音は __an で横から取り出す
-const PRE = `window.__asked = []; window.__streams = [];
+// ページより先に動かすもの。書き出したファイルは、保存せずに __files に残す。
+// マイクを頼んだ条件を残し、つながった流れに触れるようにする。鳴らした音は __an で横から取り出す
+const PRE = `window.__asked = []; window.__streams = []; window.__files = [];
+{ const mk = URL.createObjectURL, click = HTMLAnchorElement.prototype.click, m = new Map(); URL.createObjectURL = b => { const u = mk.call(URL, b); m.set(u, b); return u; };
+  HTMLAnchorElement.prototype.click = function () { if (this.download) __files.push({ name: this.download, blob: m.get(this.href) }); else click.call(this); }; }
 { const m = navigator.mediaDevices, get = m?.getUserMedia.bind(m);
   if (m) m.getUserMedia = async c => { __asked.push(c.audio); if (window.__deny) throw new DOMException('x', window.__deny); const s = await get(c); __streams.push(s); return s; }; }
 { const con = AudioNode.prototype.connect; AudioNode.prototype.connect = function (d, ...a) { if (d instanceof AudioDestinationNode && !this.numberOfInputs) con.call(this, window.__an = new AnalyserNode(this.context, { fftSize: 8192 })); return con.call(this, d, ...a); }; }`;
