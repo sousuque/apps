@@ -14,6 +14,6 @@
 
 - 問題（`db` の中身）は書き換えずに、`change()` で新しいものに替える。比べるための値を、問題そのものに結び付けて覚えている（`core.js` の `keys`）ため、直接書き換えると検索と重複が古いままになる。
 - 入力のたびに `localStorage` の `quiznote.pending.(id)` に書いてから IndexedDB に書く。閉じた瞬間の文字を失わないための順番なので、入れ替えない。
-- 同期は、直下の `quizsync.js` と `SYNC.md`。`quizsync.js` か `app.js` の「同期」を直したら、`tests/sync.mjs` でも確かめる。
+- 同期は、直下の `quizsync.js` と `SYNC.md`。`quizsync.js` か `app.js` の「同期」を直したら、`tests/sync.mjs` でも確かめる。`quizsync.js` は quizstudio も使うので、`tests/studiosync.mjs` も動かす（同時には動かさない）。
 - CSP で、外への通信と `eval`・インラインのスクリプトを止めている。HTML の中に `style=` や `onclick=` を書いても動かない。
 - quizstudio へは、置き場 `quizstudio.quiznote`（localStorage）に入れて渡す（`SPEC.md` の §9）。quizstudio のほかの一覧（`quiz-manager-data-v1`、`quizstudio.list.(id)`）には書き込まない。`core.js` の `toStudio` か quizstudio の `readBox` を変えたら、もう一方も合わせ、`browser.mjs send studio lists` で確かめる。

@@ -14,7 +14,7 @@ if (process.argv[2] !== 'run') {
   fs.writeFileSync(path.join(dir, 'firebase.json'), JSON.stringify({ firestore: { rules: 'firestore.rules' }, emulators: { auth: { host: '127.0.0.1', port: 9099 }, firestore: { host: '127.0.0.1', port: 8080 }, ui: { enabled: false }, singleProjectMode: true } }));
   spawn(`firebase emulators:exec --project demo-sousuque --only auth,firestore "node ${fileURLToPath(import.meta.url).replaceAll('\\', '/')} run"`, { cwd: dir, stdio: 'inherit', shell: true }).on('exit', c => process.exit(c ?? 1));
 } else {
-  setTimeout(() => { console.log('時間切れ'); process.exit(1); }, 85000).unref();
+  setTimeout(() => { console.log('時間切れ'); process.exit(1); }, 240000).unref();
   const { run, open, q, wait, C } = await import('./lib.mjs');
   const who = (sub, email) => JSON.stringify({ sub, email, email_verified: true }), OWNER = who('owner', 'owner@sousuque.test');
   const step = m => console.log('✔', m);
@@ -67,7 +67,10 @@ if (process.argv[2] !== 'run') {
       eq([await get(own), await get()], [200, 403]);
       const write = (rev, id = 'r1') => a.ev(async (rev, id, uid) => { const { F, db } = await (await import('/quizsync.js')).connect(); return F.setDoc(F.doc(db, 'users', uid, 'notes', id), { data: '{}', rev, changed: 1, gone: true, at: F.serverTimestamp() }).then(() => 'ok', e => e.code); }, rev, id, uid);
       eq([await write(2), await write(1), await write(1), await write(3), await write(2)], ['permission-denied', 'ok', 'permission-denied', 'permission-denied', 'ok']);
-      await b2.menu('同期'); await b2.ev(() => [...document.querySelectorAll('dialog button')].find(b => b.textContent === 'ログアウト').click()); await wait(300); await b2.shut(); eq((await b2.all()).length, n); ok(await b2.ev(() => document.querySelector('#sync').hidden));
+      await b2.menu('同期'); const press = async t => { await b2.ev(t => [...document.querySelectorAll('dialog button')].find(b => b.textContent === t && !b.hidden).click(), t); await wait(300); };
+      /* 止めても、ログインは残る。もう一度押すだけで続きができる。ログアウトは、quizstudio も止まることを確かめてから */
+      await press('同期を止める'); ok(await b2.ev(() => document.querySelector('#sync').hidden)); await press('この端末で同期する'); await b2.done(); step('止めても、ログインし直さずに続けられる');
+      await press('ログアウト…'); ok((await b2.texts('dialog p'))[0].includes('quizstudio の同期も止まります')); await press('戻る'); await b2.done(); await press('ログアウト…'); await press('ログアウトする'); await b2.shut(); eq((await b2.all()).length, n); ok(await b2.ev(() => document.querySelector('#sync').hidden));
       await b2.ev(a => localStorage.setItem('quizsync.test', a), who('other', 'other@sousuque.test')); await b2.login(); await b2.until(() => [...document.querySelectorAll('.toast.err')].some(e => e.textContent.includes('このアカウントでは同期できません'))); eq((await b2.all()).length, n); step('ほかの人は読み書きできない。ログアウトしても問題は残る');
       eq([a.errors, b2.errors].flat().filter(e => !/Firestore|INTERNET_DISCONNECTED|permission/.test(e)), []);
       async function same0(p, r) { eq((await p.all()).map(v => v.id).sort(), (await r.all()).map(v => v.id).sort()); }

@@ -259,8 +259,8 @@ const T = {
     /* 1 問だけ、もう一度送る。前のものと入れ替わり、増えない */
     await st.push('[data-list=quiznote]'); await st.push('[data-id="qn-' + s[8].id + '"] [data-action=transfer-row]'); await st.push('[data-action=modal-confirm]');
     await p.ev(() => [...document.querySelectorAll('.lead .btn')].find(b => b.textContent.includes('quizstudio へ送る')).click()); await p.saved();
-    eq((await st.inbox()).map(x => x.question), ['直した問題文']);
     await st.until(() => document.querySelector('#list-rows').textContent.includes('直した問題文'));
+    eq((await st.inbox()).map(x => x.question), ['直した問題文']);
     /* ほかの一覧は、移すまで変わらない */
     eq((await st.main()).map(x => x.id), ['old-1', 'qn-' + s[8].id]);
     /* 移した問題を quiznote で直して送ると、移すときに確かめる */

@@ -107,6 +107,8 @@ body { margin: 0; }
   padding: 16px 20px;
   margin-bottom: 8px;
 }
+#sync-btn.on { color: var(--gold); }
+#sync-btn.err { color: #ff8385; border-color: var(--red); }
 .qm-hint { font-size: 12px; color: var(--muted); margin: 0 0 24px 4px; }
 
 .qm-btn {
@@ -420,6 +422,9 @@ body { margin: 0; }
 .qm-modal { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 24px; max-width: 360px; width: 100%; }
 .qm-modal-title { font-family: 'Yusei Magic', sans-serif; font-size: 16px; margin-bottom: 10px; }
 .qm-modal-text { font-size: 13px; color: var(--muted); margin-bottom: 20px; line-height: 1.6; }
+.qm-modal-text p { margin: 0 0 8px; }
+.qm-modal-text .qm-sync-error { color: #ff8385; }
+.qm-closed-title { font-size: 13px; margin: 20px 0 8px; padding-top: 16px; border-top: 1px solid var(--border); }
 .qm-modal-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 
 .qm-modal-preview-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; max-height: 220px; overflow-y: auto; }
@@ -791,6 +796,7 @@ body { margin: 0; }
         <button id="export-btn" class="qm-btn qm-btn-primary" type="button">⭳ 保存</button>
       </div>
       <span id="count-span" class="qm-count">0問</span>
+      <button id="sync-btn" class="qm-btn" type="button" title="ほかの端末と問題をそろえる">⇅ 同期</button>
     </div>
     <p class="qm-hint">CSVは「question, answer, genre, status」の列に対応しています（1行目は見出し行でも可、genre・statusは省略可）。見出し行があれば「yomi（読み）, alts（別解）, explanation（解説）」も読み込めます。複数のCSVファイルを選択、またはドラッグ＆ドロップすると、それぞれを別の一覧として開けます（1つにまとめることもできます）。</p>
     <input type="file" id="file-input" accept=".csv" class="qm-hidden" multiple />
@@ -898,6 +904,11 @@ body { margin: 0; }
   var BOX_LIST_ID = 'quiznote';
   var DEFAULT_LIST_NAME = 'メイン';
   var NEW_LIST = '__new__';
+  // Used only while syncing with other devices (see "10." in ../quiznote/SYNC.md)
+  var SYNC_STORAGE_KEY = 'quizstudio.sync'; // '1', or 'new' until the first round after turning it on is finished
+  var CHANGED_STORAGE_KEY = 'quizstudio.changed'; // when each question ("list~question") or list was edited here
+  var REMOVED_STORAGE_KEY = 'quizstudio.removed'; // what was deleted on purpose, so that lost data is never taken for a deletion
+  var HIDDEN_STORAGE_KEY = 'quizstudio.hidden'; // lists closed on this device only: [id]
   var QUESTION_TOKENS = ['question', '問題', '問題文', 'q'];
   var ANSWER_TOKENS = ['answer', '答え', '解答', 'a'];
   var GENRE_TOKENS = ['genre', 'category', 'ジャンル', 'カテゴリ', '分類'];
@@ -912,6 +923,7 @@ body { margin: 0; }
     lists: [], // every open list: { id, name, quizzes }
     listId: null, // the list being shown
     quizzes: [], // the questions of that list
+    loaded: null, // while syncing: those questions as they were last read or stored
     lastTarget: null, // where questions were moved or copied last
     saveFailed: false,
     editingId: null,
@@ -1028,6 +1040,7 @@ body { margin: 0; }
     formYomi: document.getElementById('form-yomi'),
     formAlts: document.getElementById('form-alts'),
     formExplanation: document.getElementById('form-explanation'),
+    syncBtn: document.getElementById('sync-btn'),
     listTabs: document.getElementById('list-tabs'),
     createCard: document.getElementById('create-card'),
     createBoxNote: document.getElementById('create-box-note'),
@@ -1080,6 +1093,20 @@ body { margin: 0; }
     return lists.length > 0 ? lists : [{ id: MAIN_LIST_ID, name: DEFAULT_LIST_NAME }];
   }
   function writeIndex(lists) {
+    var before = isSyncOn() ? readIndex() : null;
+    var ok = storeIndex(lists);
+    if (ok && before) {
+      var names = Object.create(null);
+      before.forEach(function (l) { names[l.id] = l.name; });
+      var edited = lists.filter(function (l) { return names[l.id] !== l.name; }).map(function (l) { return l.id; });
+      lists.forEach(function (l) { delete names[l.id]; });
+      var removed = Object.keys(names);
+      removed.slice().forEach(function (id) { readQuizzes(id).forEach(function (q) { removed.push(id + '~' + q.id); }); });
+      noteChanges(edited, removed);
+    }
+    return ok;
+  }
+  function storeIndex(lists) {
     return writeJson(LISTS_STORAGE_KEY, { v: 1, lists: lists.map(function (l) { return { id: l.id, name: l.name }; }) });
   }
   function readBox() {
@@ -1105,7 +1132,54 @@ body { margin: 0; }
     return Array.isArray(quizzes) ? quizzes : [];
   }
   function writeQuizzes(id, quizzes) {
+    var before = isSyncOn() ? readQuizzes(id) : null;
+    var ok = storeQuizzes(id, quizzes);
+    if (ok && before) {
+      var was = snapshotOf(before);
+      var edited = quizzes.filter(function (q) { return was[q.id] !== JSON.stringify(q); }).map(function (q) { return id + '~' + q.id; });
+      quizzes.forEach(function (q) { delete was[q.id]; });
+      noteChanges(edited, Object.keys(was).map(function (k) { return id + '~' + k; }), quizzes.map(function (q) { return id + '~' + q.id; }));
+    }
+    return ok;
+  }
+  function storeQuizzes(id, quizzes) {
     return writeJson(listKey(id), id === BOX_LIST_ID ? { v: 1, items: quizzes } : quizzes);
+  }
+
+  // ---- what sync needs to know about each change ----
+  // Every change goes through writeQuizzes and writeIndex, which compare with what was stored before.
+  // What sync itself writes goes through storeQuizzes and storeIndex and is not noted.
+  function isSyncOn() {
+    try { return !!window.localStorage.getItem(SYNC_STORAGE_KEY); } catch (e) { return false; }
+  }
+  function readNotes(key) {
+    var data = readJson(key);
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  }
+  function readHidden() {
+    var data = isSyncOn() ? readJson(HIDDEN_STORAGE_KEY) : null;
+    return Array.isArray(data) ? data : [];
+  }
+  function snapshotOf(quizzes) {
+    var was = Object.create(null);
+    quizzes.forEach(function (q) { was[q.id] = JSON.stringify(q); });
+    return was;
+  }
+  function noteChanges(edited, removed, present) {
+    var now = Date.now();
+    var gone = readNotes(REMOVED_STORAGE_KEY);
+    var back = (present || edited).filter(function (k) { return gone[k] !== undefined; });
+    if (edited.length > 0) {
+      var changed = readNotes(CHANGED_STORAGE_KEY);
+      edited.forEach(function (k) { changed[k] = now; });
+      writeJson(CHANGED_STORAGE_KEY, changed);
+    }
+    if (removed.length > 0 || back.length > 0) {
+      back.forEach(function (k) { delete gone[k]; });
+      removed.forEach(function (k) { gone[k] = now; });
+      writeJson(REMOVED_STORAGE_KEY, gone);
+    }
+    if (syncer) syncer.poke();
   }
   function findList(id) {
     return state.lists.filter(function (l) { return l.id === id; })[0] || null;
@@ -1115,10 +1189,18 @@ body { margin: 0; }
 
   function loadLists() {
     state.lists = readIndex().concat([{ id: BOX_LIST_ID, name: 'quiznote から' }]);
-    state.lists.forEach(function (l) { l.quizzes = readQuizzes(l.id); });
-    if (!findList(state.listId)) state.listId = state.lists[0].id;
+    var hidden = readHidden();
+    state.lists.forEach(function (l) { l.quizzes = readQuizzes(l.id); l.hidden = hidden.indexOf(l.id) !== -1; });
+    if (!openLists().length) { // every list is closed on this device: open an empty one
+      var id = findList(MAIN_LIST_ID) ? genId() : MAIN_LIST_ID;
+      storeIndex(readIndex().concat([{ id: id, name: DEFAULT_LIST_NAME }]));
+      state.lists.splice(state.lists.length - 1, 0, { id: id, name: DEFAULT_LIST_NAME, quizzes: [], hidden: false });
+    }
+    if (!findList(state.listId) || findList(state.listId).hidden) state.listId = openLists()[0].id;
     state.quizzes = currentList().quizzes;
+    state.loaded = isSyncOn() ? snapshotOf(state.quizzes) : null;
   }
+  function openLists() { return state.lists.filter(function (l) { return !l.hidden && l.id !== BOX_LIST_ID; }); }
   // Questions whose list is missing from the index (it could not be saved, or an old version of this
   // page wrote to the first list after it was deleted) come back as a list instead of being lost.
   function adoptLostLists() {
@@ -1132,12 +1214,32 @@ body { margin: 0; }
         if (id && known.indexOf(id) === -1 && readQuizzes(id).length > 0) found.push({ id: id, name: '復元した一覧' });
       }
     } catch (e) { /* storage disabled */ }
-    if (found.length > 0) writeIndex(index.concat(found));
+    if (found.length > 0) storeIndex(index.concat(found)); // not a rename by the user: sync brings the real name back
   }
   function saveToStorage() {
+    if (state.loaded) state.quizzes = mergeStored(state.quizzes, state.loaded, readQuizzes(state.listId));
     currentList().quizzes = state.quizzes;
     state.saveFailed = !writeQuizzes(state.listId, state.quizzes);
+    if (state.loaded && !state.saveFailed) state.loaded = snapshotOf(state.quizzes);
     return !state.saveFailed;
+  }
+  // While syncing, questions can arrive in storage before this page has read them. Saving the page's copy as it
+  // is would erase them, and that would be sent to the other devices as a deletion. So only what was changed
+  // here since it was loaded is put on top of what is stored.
+  function mergeStored(mine, loaded, stored) {
+    var now = Object.create(null);
+    var kept = Object.create(null);
+    stored.forEach(function (q) { now[q.id] = q; });
+    var result = mine.filter(function (q) { return now[q.id] || loaded[q.id] !== JSON.stringify(q); }).map(function (q) {
+      kept[q.id] = true;
+      return now[q.id] && loaded[q.id] === JSON.stringify(q) ? now[q.id] : q;
+    });
+    stored.forEach(function (q, i) {
+      if (kept[q.id] || loaded[q.id] === JSON.stringify(q)) return; // still here, or deleted here
+      var before = i === 0 ? -1 : result.map(function (x) { return x.id; }).indexOf(stored[i - 1].id);
+      result.splice(before === -1 ? (i === 0 ? 0 : result.length) : before + 1, 0, q);
+    });
+    return result;
   }
 
   function uniqueName(name, exceptId) {
@@ -1183,6 +1285,7 @@ body { margin: 0; }
       if (at !== -1) {
         index.splice(at, 1);
         if (index.length === 0) index.push({ id: MAIN_LIST_ID, name: DEFAULT_LIST_NAME });
+        if (isSyncOn()) writeQuizzes(id, []); // notes the questions as deleted, even when "main" is closed and stays
         writeIndex(index);
         removeKey(listKey(id));
         next = index[Math.min(at, index.length - 1)].id;
@@ -1200,9 +1303,27 @@ body { margin: 0; }
       renderLists();
     }
   }
+  // While syncing, a list can be closed on this device only: it stays stored and keeps syncing.
+  function hideList(id) {
+    if (hasUnsaved()) return false;
+    if (!writeJson(HIDDEN_STORAGE_KEY, readHidden().filter(function (x) { return x !== id; }).concat([id]))) {
+      showStatus('error', '閉じられませんでした（ブラウザの保存領域が足りません）。');
+      return false;
+    }
+    if (id === state.listId) {
+      var open = openLists().map(function (l) { return l.id; });
+      showList(open[open.indexOf(id) + 1] || open[open.indexOf(id) - 1] || id);
+    } else syncFromStorage(true);
+    return true;
+  }
+  function reopenList(id) {
+    if (hasUnsaved()) return;
+    writeJson(HIDDEN_STORAGE_KEY, readHidden().filter(function (x) { return x !== id; }));
+    showList(id);
+    setActiveTab('list');
+  }
   function canClose(list) {
-    var lists = state.lists.filter(function (l) { return l.id !== BOX_LIST_ID; });
-    return list.id === BOX_LIST_ID || lists.length > 1 || list.quizzes.length > 0 || list.name !== DEFAULT_LIST_NAME;
+    return list.id === BOX_LIST_ID || openLists().length > 1 || list.quizzes.length > 0 || list.name !== DEFAULT_LIST_NAME;
   }
   function showList(id) {
     if (hasUnsaved()) return;
@@ -1226,8 +1347,7 @@ body { margin: 0; }
   // Another tab changed a list. Without this, the tab that saves last would erase the other's changes.
   var pendingSync = false;
   function syncFromStorage(force) {
-    var solving = state.activeTab === 'solve' && (state.solve.screen === 'play' || state.solve.screen === 'done');
-    if (solving && !force) { pendingSync = true; return; } // don't swap questions in the middle of a session
+    if (isPlaying() && !force) { pendingSync = true; return; } // don't swap questions in the middle of a session
     if (state.saveFailed && !saveToStorage()) return;
     pendingSync = false;
     loadLists();
@@ -1411,7 +1531,7 @@ body { margin: 0; }
     var off = playing ? ' disabled title="出題が終わるまで切り替えられません"' : '';
     el.listTabs.innerHTML = state.lists.filter(function (l) {
       // the quiznote list shows up when something arrives
-      return l.id !== BOX_LIST_ID || l.quizzes.length > 0 || l.id === state.listId;
+      return !l.hidden && (l.id !== BOX_LIST_ID || l.quizzes.length > 0 || l.id === state.listId);
     }).map(function (l) {
       var active = l.id === state.listId;
       var name = escapeHtml(l.name);
@@ -1500,6 +1620,7 @@ body { margin: 0; }
   }
 
   function renderRows() {
+    holdEditing();
     var filtered = getFiltered();
     var term = el.searchInput.value.trim();
     var hasActiveFilter = term !== '' || el.genreFilter.value !== '' || el.statusFilter.value !== '';
@@ -1691,11 +1812,19 @@ body { margin: 0; }
     return '<label class="qm-choice"><input type="radio" name="' + group + '" value="' + escapeHtml(value) + '"' + (checked ? ' checked' : '') + ' />' +
       '<span>' + escapeHtml(label) + '</span>' + (note ? '<small>' + escapeHtml(note) + '</small>' : '') + (extra || '') + '</label>';
   }
+  function closedListsHtml() {
+    var closed = state.lists.filter(function (l) { return l.hidden; });
+    return closed.length === 0 ? '' : '<div class="qm-closed-title">閉じた一覧</div><div class="qm-choices">' + closed.map(function (l) {
+      return '<div class="qm-choice"><span>' + escapeHtml(l.name) + '</span><small>' + l.quizzes.length + '問</small>' +
+        '<button class="qm-btn qm-btn-sm" type="button" data-action="reopen-list" data-id="' + l.id + '">開く</button></div>';
+    }).join('') + '</div>';
+  }
   function transferNote(action) {
     var replaced = countReplaced(action.ids, action.target);
     return replaced === 0 ? '' : 'そのうち' + replaced + '問は、内容の違うものが「' + findList(action.target).name + '」にあります。ここの内容に替わります。';
   }
   function renderModal() {
+    if (asking && state.confirmAction !== asking) asking.answer(null); // replaced by another dialog: ask again later
     if (!state.confirmAction) { el.modalRoot.innerHTML = ''; return; }
     var action = state.confirmAction;
 
@@ -1740,6 +1869,25 @@ body { margin: 0; }
     if (action.type === 'list-close') {
       var closing = action.list; // kept here: another tab may close it while the user is being asked
       var count = action.quizzes.length;
+      if (isSyncOn() && (count > 0 || closing.name !== DEFAULT_LIST_NAME)) {
+        var inBox = closing.id === BOX_LIST_ID;
+        el.modalRoot.innerHTML =
+          '<div class="qm-modal-backdrop" data-action="modal-cancel">' +
+          '<div class="qm-modal qm-modal-wide" data-stop="1">' +
+          '<div class="qm-modal-title">「' + escapeHtml(closing.name) + '」を閉じますか？</div>' +
+          '<div class="qm-modal-text">' + (inBox
+            ? '同期しているので、入っている' + count + '問は、すべての端末から消えます。quiznote にある元の問題は消えません。'
+            : '「この端末でだけ閉じる」では、' + count + '問はそのまま残り、「＋ 新しい一覧」からまた開けます。「すべての端末から消す」では、同期しているどの端末からも、この一覧と' + count + '問が消えます。') + '</div>' +
+          '<div class="qm-modal-actions">' +
+          '<button class="qm-btn" type="button" data-action="modal-cancel">キャンセル</button>' +
+          '<button class="qm-btn qm-btn-danger" type="button" data-action="modal-confirm">すべての端末から消す</button>' +
+          (count === 0 ? '' : '<button class="qm-btn' + (inBox ? ' qm-btn-primary' : ' qm-btn-danger') + '" type="button" data-action="modal-save-close">⭳ CSVに保存して、すべての端末から消す</button>') +
+          (inBox ? '' : '<button class="qm-btn qm-btn-primary" type="button" data-action="modal-hide">この端末でだけ閉じる</button>') +
+          '</div></div></div>';
+        var first = el.modalRoot.querySelector('[data-action="modal-hide"]');
+        if (first) first.focus();
+        return;
+      }
       el.modalRoot.innerHTML =
         '<div class="qm-modal-backdrop" data-action="modal-cancel">' +
         '<div class="qm-modal qm-modal-wide" data-stop="1">' +
@@ -1757,6 +1905,21 @@ body { margin: 0; }
       return;
     }
 
+    if (action.type === 'sync') { renderSync(action); return; }
+
+    if (action.type === 'sync-ask') {
+      el.modalRoot.innerHTML =
+        '<div class="qm-modal-backdrop">' +
+        '<div class="qm-modal qm-modal-wide" data-stop="1">' +
+        '<div class="qm-modal-title">同期の確認</div>' +
+        '<div class="qm-modal-text">この端末から' + action.count + '問がなくなっています。ほかの端末からも消しますか？ 心当たりがなければ、戻してください。</div>' +
+        '<div class="qm-modal-actions">' +
+        '<button class="qm-btn qm-btn-danger" type="button" data-action="modal-confirm">ほかの端末からも消す</button>' +
+        '<button class="qm-btn qm-btn-primary" type="button" data-action="modal-cancel">消さずに戻す</button>' +
+        '</div></div></div>';
+      return;
+    }
+
     if (action.type === 'transfer') {
       el.modalRoot.innerHTML =
         '<div class="qm-modal-backdrop" data-action="modal-cancel">' +
@@ -1764,7 +1927,7 @@ body { margin: 0; }
         '<div class="qm-modal-title">' + action.ids.length + '問の移し先</div>' +
         '<div class="qm-choices">' + action.others.map(function (id) {
           var l = findList(id);
-          return choiceHtml('transfer-target', id, action.target === id, l.name, l.quizzes.length + '問');
+          return choiceHtml('transfer-target', id, action.target === id, l.name + (l.hidden ? '（閉じています）' : ''), l.quizzes.length + '問');
         }).join('') +
         choiceHtml('transfer-target', NEW_LIST, action.target === NEW_LIST, '＋ 新しい一覧', '', '<input id="transfer-new-name" class="qm-input" maxlength="40" placeholder="名前（例: 大会用）" aria-label="新しい一覧の名前" />') +
         '</div>' +
@@ -1793,7 +1956,7 @@ body { margin: 0; }
         '<div class="qm-modal-actions">' +
         '<button class="qm-btn" type="button" data-action="modal-cancel">キャンセル</button>' +
         '<button class="qm-btn qm-btn-primary" type="button" data-action="modal-confirm">' + (isListAdd ? '作る' : isEdit ? '保存' : '追加する') + '</button>' +
-        '</div></div></div>';
+        '</div>' + (isListAdd ? closedListsHtml() : '') + '</div></div>';
       setTimeout(function () {
         var inp = document.getElementById('modal-text-input');
         if (inp) { inp.focus(); inp.select(); }
@@ -2378,8 +2541,10 @@ body { margin: 0; }
   });
   // changes made in other tabs, by quizstudio itself or by quiznote
   window.addEventListener('storage', function (e) {
-    var known = e.key === null || e.key === LISTS_STORAGE_KEY || state.lists.some(function (l) { return listKey(l.id) === e.key; });
+    if (e.key === SYNC_STORAGE_KEY || e.key === null) { if (isSyncOn()) wakeSync(); else haltSync(); }
+    var known = e.key === null || e.key === SYNC_STORAGE_KEY || e.key === HIDDEN_STORAGE_KEY || e.key === LISTS_STORAGE_KEY || state.lists.some(function (l) { return listKey(l.id) === e.key; });
     if (!known) return;
+    if (syncer) syncer.poke(e.key !== BOX_STORAGE_KEY); // quiznote writes to its list directly and tells nobody
     var had = findList(BOX_LIST_ID).quizzes.length;
     syncFromStorage();
     var now = findList(BOX_LIST_ID).quizzes.length;
@@ -2545,6 +2710,16 @@ body { margin: 0; }
     });
   }
 
+  // Replacing a list with a CSV: the same question keeps its id, so that other devices see it as the same one.
+  function keepIds(quizzes, old) {
+    var textOf = function (q) { return JSON.stringify([String(q.question || '').trim(), String(q.answer || '').trim()]); };
+    var ids = Object.create(null);
+    old.forEach(function (q) { (ids[textOf(q)] = ids[textOf(q)] || []).push(q.id); });
+    return quizzes.map(function (q) {
+      var same = ids[textOf(q)];
+      return same && same.length > 0 ? patchQuiz(q, { id: same.shift() }) : q;
+    });
+  }
   function applyImport(action) {
     var merged = action.quizzes;
     var mode = action.mode;
@@ -2564,7 +2739,7 @@ body { margin: 0; }
       if (mode === 'add' && state.quizzes.length === 0 && action.files.length === 1 && currentList().name === DEFAULT_LIST_NAME) {
         renameList(state.listId, action.files[0].name);
       }
-      state.quizzes = mode === 'add' ? state.quizzes.concat(merged) : merged;
+      state.quizzes = mode === 'add' ? state.quizzes.concat(merged) : isSyncOn() ? keepIds(merged, state.quizzes) : merged;
       state.editingId = null;
       clearSelection();
       saveToStorage();
@@ -2894,12 +3069,27 @@ body { margin: 0; }
     if (!actionEl) return;
     if (stopEl && !stopEl.contains(actionEl)) return; // clicked inside the modal box, not on its buttons or the backdrop
     var action = actionEl.getAttribute('data-action');
-    if (action === 'modal-cancel') {
+    if (state.confirmAction && state.confirmAction.type === 'sync' && action !== 'modal-cancel') {
+      syncAction(action);
+    } else if (action === 'reopen-list') {
+      state.confirmAction = null;
+      renderModal();
+      reopenList(actionEl.getAttribute('data-id'));
+    } else if (action === 'modal-hide') {
+      var hiding = state.confirmAction.list;
+      state.confirmAction = null;
+      renderModal();
+      if (findList(hiding.id) && hideList(hiding.id)) showStatus('success', '「' + hiding.name + '」を、この端末でだけ閉じました。「＋ 新しい一覧」から、また開けます。');
+    } else if (action === 'modal-cancel') {
+      var answer = state.confirmAction && state.confirmAction.answer;
+      if (answer) answer(false);
       state.confirmAction = null;
       renderModal();
     } else if (action === 'modal-confirm' || action === 'modal-copy' || action === 'modal-save-close') {
       var closeModal = true;
-      if (state.confirmAction.type === 'delete') {
+      if (state.confirmAction.type === 'sync-ask') {
+        state.confirmAction.answer(true);
+      } else if (state.confirmAction.type === 'delete') {
         deleteQuiz(state.confirmAction.id);
         showStatus('success', '削除しました。');
       } else if (state.confirmAction.type === 'transfer') {
@@ -3052,6 +3242,285 @@ body { margin: 0; }
     }
   });
 
+  // ---- sync with other devices (../quizsync.js; the rules are in ../quiznote/SYNC.md) ----
+  // Nothing here runs, and nothing is requested, until sync is turned on or its dialog is opened.
+  var SYNC_TEXT = { busy: '同期中…', done: '同期済み', offline: 'オフライン', error: '同期できません', denied: '同期できません', out: '同期にログインしてください', full: '保存領域が足りません', big: '大きすぎる問題があります' };
+  var quizsync = null; // the module, once loaded
+  var syncer = null; // the running sync
+  var syncUser = null;
+  var watchingUser = false;
+  var asking = null; // the question about missing questions, while it is on the screen
+  var syncStatus = { name: 'busy', count: 0, total: 0 };
+
+  function syncText() {
+    var s = syncStatus;
+    if (s.name === 'busy' && s.total > 1) return '同期中…（' + (s.total - s.count).toLocaleString() + ' / ' + s.total.toLocaleString() + '件）';
+    return SYNC_TEXT[s.name] + (s.count > 0 && (s.name === 'offline' || s.name === 'error') ? '（' + s.count.toLocaleString() + '件は未送信）' : '');
+  }
+  function setSyncStatus(name, count, total) {
+    var was = syncStatus.name;
+    syncStatus = { name: name, count: count || 0, total: total || 0 };
+    if (name === 'denied') {
+      stopSync();
+      quizsync.logout();
+      showStatus('error', 'このアカウントでは同期できません。');
+    } else if (name === 'full' && was !== 'full') {
+      showStatus('error', 'この端末の保存領域が足りません。届いた問題を入れられないので、同期を止めています。使わない一覧をCSVに保存して消すと、続きます。');
+    } else if (name === 'big' && was !== 'big') {
+      showStatus('error', '大きすぎて同期できない問題が' + syncStatus.count + '問あります（1問で約20万字まで）。この端末には残っています。');
+    }
+    renderSyncState();
+  }
+  function renderSyncState() {
+    var on = isSyncOn();
+    el.syncBtn.textContent = '⇅ ' + (on ? syncText() : '同期');
+    el.syncBtn.classList.toggle('on', on);
+    el.syncBtn.classList.toggle('err', on && ['error', 'denied', 'out', 'full', 'big'].indexOf(syncStatus.name) !== -1);
+    if (state.confirmAction && state.confirmAction.type === 'sync') renderSync(state.confirmAction);
+  }
+
+  // A row being edited is not to be replaced by what arrives, in any tab. The lock goes away with the tab.
+  var editing = { key: null, release: null };
+  function editingKey() { return isSyncOn() && state.editingId ? state.listId + '~' + state.editingId : null; }
+  function holdEditing() {
+    var key = editingKey();
+    if (key === editing.key) return;
+    if (editing.release) editing.release();
+    editing = { key: key, release: null };
+    if (key && navigator.locks) {
+      navigator.locks.request('quizstudio.editing:' + key, { mode: 'shared' }, function () {
+        return editing.key !== key ? null : new Promise(function (resolve) { editing.release = resolve; });
+      });
+    }
+    if (!key && syncer) syncer.poke();
+  }
+
+  function cleanQuiz(listId, id, q) {
+    if (!q || typeof q !== 'object' || (listId === BOX_LIST_ID && !/^qn-/.test(id))) return null;
+    var text = function (v) { return v == null ? '' : String(v); };
+    var patch = { id: id, question: text(q.question), answer: text(q.answer), genre: text(q.genre), status: STATUS_OPTIONS.indexOf(q.status) !== -1 ? q.status : STATUS_OPTIONS[0] };
+    ['yomi', 'explanation'].forEach(function (k) { if (q[k] !== undefined || listId === BOX_LIST_ID) patch[k] = text(q[k]); });
+    if (q.alts !== undefined || listId === BOX_LIST_ID) patch.alts = getAlts(q).map(String);
+    return patchQuiz(q, patch);
+  }
+
+  var syncApp = {
+    kind: 'studio',
+    // Everything stored here, read anew each time. Questions from old data without a usable id get one.
+    read: function () {
+      var ok = true;
+      var lists = readIndex().concat([{ id: BOX_LIST_ID, name: 'quiznote から', fixed: true }]);
+      lists.forEach(function (l) {
+        var seen = Object.create(null);
+        var raw = readQuizzes(l.id);
+        l.quizzes = raw.filter(function (q) { return q && typeof q === 'object' && !(l.fixed && seen[q.id]) && (!l.fixed || (seen[q.id] = true)); }).map(function (q) {
+          if (l.fixed) return q; // readBox has checked the ids
+          var good = typeof q.id === 'string' && /^[\w-]{1,200}$/.test(q.id) && !seen[q.id];
+          var fixed = good ? q : patchQuiz(q, { id: genId() });
+          seen[fixed.id] = true;
+          return fixed;
+        });
+        if (l.quizzes.length !== raw.length || l.quizzes.some(function (q, i) { return q !== raw[i]; })) {
+          if (storeQuizzes(l.id, l.quizzes)) setTimeout(syncFromStorage, 0); else ok = false;
+        }
+        l.blank = l.quizzes.length === 0 && l.name === DEFAULT_LIST_NAME;
+      });
+      return ok ? { lists: lists, changed: readNotes(CHANGED_STORAGE_KEY), removed: readNotes(REMOVED_STORAGE_KEY) } : null;
+    },
+    clean: function (key, data) {
+      if (!data || typeof data !== 'object') return null;
+      var at = key.indexOf('~');
+      if (at === -1) return key === BOX_LIST_ID ? null : { name: String(data.name || '無題'), pos: data.pos };
+      var q = cleanQuiz(key.slice(0, at), key.slice(at + 1), data.q);
+      return q && { q: q, pos: data.pos };
+    },
+    // What arrived. Lists that gain questions are written before anything is taken away.
+    write: function (w) {
+      var known = readIndex().map(function (l) { return l.id; });
+      var made = [];
+      var put = function (s) {
+        if (known.indexOf(s.id) === -1 && s.id !== BOX_LIST_ID) made.push(s.id);
+        return storeQuizzes(s.id, s.quizzes);
+      };
+      var ok = w.sets.filter(function (s) { return s.more; }).every(put) && (!w.index || storeIndex(w.index));
+      if (!ok) { made.forEach(function (id) { removeKey(listKey(id)); }); syncFromStorage(); return false; }
+      ok = w.sets.filter(function (s) { return !s.more; }).every(put);
+      w.drops.forEach(function (id) { removeKey(listKey(id)); });
+      if (w.moved) {
+        [CHANGED_STORAGE_KEY, REMOVED_STORAGE_KEY].forEach(function (name) {
+          var notes = readNotes(name);
+          var next = {};
+          Object.keys(notes).forEach(function (k) { var id = k.split('~')[0]; next[w.moved[id] ? w.moved[id] + k.slice(id.length) : k] = notes[k]; });
+          if (Object.keys(notes).length > 0) writeJson(name, next);
+        });
+        if (w.moved[state.listId]) state.listId = w.moved[state.listId];
+      }
+      if (w.copies) {
+        var hidden = readHidden();
+        if (hidden.indexOf(quizsync.COPIES) !== -1) writeJson(HIDDEN_STORAGE_KEY, hidden.filter(function (id) { return id !== quizsync.COPIES; }));
+        showStatus('success', 'ほかの端末でも直していた問題があります。替わった前の内容は、「' + quizsync.COPIES_NAME + '」に残しました。');
+      }
+      syncFromStorage();
+      return ok;
+    },
+    held: function () {
+      var own = editingKey() ? [editingKey()] : [];
+      if (!navigator.locks) return Promise.resolve(new Set(own));
+      return navigator.locks.query().then(function (all) {
+        return new Set(own.concat(all.held.filter(function (l) { return l.name.indexOf('quizstudio.editing:') === 0; }).map(function (l) { return l.name.slice(19); }), editingKey() || []));
+      });
+    },
+    busy: function () { return !!state.editingId || isPlaying(); },
+    fresh: function () { try { return window.localStorage.getItem(SYNC_STORAGE_KEY) === 'new'; } catch (e) { return false; } },
+    stamp: function (keys) {
+      var changed = readNotes(CHANGED_STORAGE_KEY);
+      keys.forEach(function (k) { if (changed[k] === undefined) changed[k] = Date.now(); });
+      writeJson(CHANGED_STORAGE_KEY, changed);
+    },
+    settle: function (keys) {
+      [CHANGED_STORAGE_KEY, REMOVED_STORAGE_KEY].forEach(function (name) {
+        var notes = readNotes(name);
+        var left = {};
+        keys.forEach(function (k) { if (notes[k] !== undefined) left[k] = notes[k]; });
+        if (Object.keys(left).length > 0) writeJson(name, left); else removeKey(name);
+      });
+      if (syncApp.fresh()) { try { window.localStorage.setItem(SYNC_STORAGE_KEY, '1'); } catch (e) { /* next time */ } }
+    },
+    ask: function (count) {
+      if (state.confirmAction || isPlaying()) return Promise.resolve(null); // busy with something else: ask later
+      return new Promise(function (resolve) {
+        state.confirmAction = asking = { type: 'sync-ask', count: count, answer: function (yes) { asking = null; resolve(yes); } };
+        renderModal();
+      });
+    },
+    newId: genId,
+    state: setSyncStatus
+  };
+  function isPlaying() { return state.activeTab === 'solve' && (state.solve.screen === 'play' || state.solve.screen === 'done'); }
+
+  // A failed import can be remembered by the browser, so make sure the file can be fetched first.
+  function loadSync() {
+    return (quizsync ? Promise.resolve() : window.fetch('../quizsync.js', { cache: 'no-cache' }).then(function () { return import('../quizsync.js'); }).then(function (m) { quizsync = m; }))
+      .then(function () { return quizsync.connect(); })
+      .then(function () {
+        if (watchingUser) return;
+        watchingUser = true;
+        return quizsync.onUser(function (user) {
+          syncUser = user;
+          if (isSyncOn()) wakeSync();
+          renderSyncState();
+        });
+      });
+  }
+  function wakeSync() {
+    renderSyncState();
+    if (!isSyncOn()) return;
+    if (!watchingUser) {
+      setSyncStatus(navigator.onLine ? 'busy' : 'offline');
+      loadSync().catch(function (e) { console.warn('sync', e); setSyncStatus(navigator.onLine ? 'error' : 'offline'); });
+      return;
+    }
+    if (syncer && (!syncUser || syncer.uid !== syncUser.uid)) { syncer.stop(); syncer = null; }
+    if (!syncUser) { setSyncStatus('out'); return; }
+    if (syncer) return;
+    syncer = quizsync.start(syncUser.uid, syncApp);
+    syncer.uid = syncUser.uid;
+  }
+  window.addEventListener('online', function () { if (!watchingUser) wakeSync(); });
+  function haltSync() {
+    if (syncer) syncer.stop();
+    syncer = null;
+    syncStatus = { name: 'busy', count: 0, total: 0 };
+    renderSyncState();
+  }
+  // Only quizstudio stops. The questions stay, and lists closed on this device only come back as tabs.
+  // What was noted as changed or deleted is kept for the next time.
+  function stopSync() {
+    removeKey(SYNC_STORAGE_KEY);
+    removeKey(HIDDEN_STORAGE_KEY);
+    haltSync();
+    syncFromStorage();
+  }
+  function beginSync() {
+    if (!isSyncOn() && !writeSyncFlag()) return;
+    syncStatus = { name: 'busy', count: 0, total: 0 };
+    syncFromStorage(); // from now on, saving compares with what was read
+    wakeSync();
+  }
+  function writeSyncFlag() {
+    try { window.localStorage.setItem(SYNC_STORAGE_KEY, 'new'); return true; } catch (e) { showStatus('error', 'ブラウザの保存領域が足りないので、同期を始められません。'); return false; }
+  }
+
+  function openSyncDialog() {
+    state.confirmAction = { type: 'sync', ready: false, error: '', leaving: false };
+    var action = state.confirmAction;
+    renderModal();
+    loadSync().then(function () { action.ready = true; }, function (e) {
+      console.warn('sync', e);
+      action.error = '同期の準備ができませんでした（通信を確認してください）。';
+    }).then(function () { if (state.confirmAction === action) renderModal(); });
+  }
+  function renderSync(action) {
+    var on = isSyncOn();
+    var lists = state.lists.filter(function (l) { return l.quizzes.length > 0; });
+    var count = lists.reduce(function (n, l) { return n + l.quizzes.length; }, 0);
+    var button = function (name, label, cls, off) { return '<button class="qm-btn' + (cls ? ' ' + cls : '') + '" type="button" data-action="' + name + '"' + (off ? ' disabled' : '') + '>' + label + '</button>'; };
+    var text, buttons;
+    if (action.leaving) {
+      text = '<p>ログアウトすると、このブラウザでは <b>quiznote の同期も止まります</b>。quizstudio だけを止めるなら、「同期を止める」を使ってください。</p><p>この端末の問題は、どちらも残ります。</p>';
+      buttons = button('sync-stay', '戻る') + button('sync-logout-yes', 'ログアウトする', 'qm-btn-danger');
+    } else if (on && syncUser) {
+      text = '<p>' + escapeHtml(syncUser.email) + ' で同期しています：<b id="sync-state">' + escapeHtml(syncText()) + '</b></p>' +
+        '<p>問題を直す・消すと、ほかの端末でもそうなります。止めても、この端末の問題は残ります。</p>';
+      buttons = button('sync-logout', 'ログアウト…') + button('sync-stop', '同期を止める') + button('modal-cancel', '閉じる', 'qm-btn-primary');
+    } else {
+      text = '<p>' + (on ? '同期を続けるには、もう一度ログインしてください。' : 'ほかの端末の quizstudio と、一覧と問題をそろえます。') + '</p>' +
+        '<p>この端末の' + lists.length + '個の一覧・' + count.toLocaleString() + '問を、Google のサーバー（Firebase）の、あなただけが読める場所に置きます。ほかの端末の問題と合わせるだけで、消しません。先に CSV で控えを取っておくと安心です。</p>' +
+        '<p>参加者と得点は送りません。</p>';
+      buttons = (count > 0 ? button('sync-export', '⭳ すべての一覧を CSV で保存') : '') + (on ? button('sync-stop', '同期を止める') : '') + button('modal-cancel', '閉じる') +
+        (syncUser ? button('sync-start', 'この端末で同期する', 'qm-btn-primary', !action.ready) : button('sync-login', 'Google でログイン', 'qm-btn-primary', !action.ready));
+      if (syncUser) text = '<p>' + escapeHtml(syncUser.email) + ' でログインしています。</p>' + text;
+    }
+    el.modalRoot.innerHTML =
+      '<div class="qm-modal-backdrop" data-action="modal-cancel">' +
+      '<div class="qm-modal qm-modal-wide" data-stop="1">' +
+      '<div class="qm-modal-title">' + (action.leaving ? 'ログアウトしますか？' : '同期') + '</div>' +
+      '<div class="qm-modal-text">' + text + (action.error ? '<p class="qm-sync-error">' + escapeHtml(action.error) + '</p>' : !action.ready && !action.leaving && !(on && syncUser) ? '<p>準備しています…</p>' : '') + '</div>' +
+      '<div class="qm-modal-actions">' + buttons + '</div></div></div>';
+  }
+  function syncAction(name) {
+    var action = state.confirmAction;
+    action.error = '';
+    if (name === 'sync-login') {
+      quizsync.login().then(beginSync, function (e) {
+        if (!/popup-closed|cancelled/.test(e.code)) {
+          console.warn('sync', e);
+          action.error = 'ログインできませんでした（' + (e.code === 'auth/popup-blocked' ? '別の窓を開くのを、ブラウザが止めました' : e.code || e.message) + '）';
+        }
+        renderSyncState();
+      });
+      return;
+    }
+    if (name === 'sync-start') beginSync();
+    else if (name === 'sync-stop') stopSync();
+    else if (name === 'sync-export') exportAll();
+    else if (name === 'sync-logout') action.leaving = true;
+    else if (name === 'sync-stay') action.leaving = false;
+    else if (name === 'sync-logout-yes') {
+      action.leaving = false;
+      stopSync();
+      quizsync.logout();
+    }
+    renderModal();
+  }
+  // One file per list, spaced out so that the browser takes them all.
+  function exportAll() {
+    state.lists.filter(function (l) { return l.quizzes.length > 0; }).forEach(function (l, i) {
+      setTimeout(function () { exportList(l, l.quizzes); }, i * 400);
+    });
+  }
+  el.syncBtn.addEventListener('click', openSyncDialog);
+
   // ---- init ----
   try { state.listId = window.localStorage.getItem(ACTIVE_STORAGE_KEY); } catch (e) { /* start with the first list */ }
   adoptLostLists();
@@ -3059,6 +3528,7 @@ body { margin: 0; }
   loadParticipants();
   renderAll();
   openFromHash();
+  wakeSync();
 })();
 </script>
 </body>

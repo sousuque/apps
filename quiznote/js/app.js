@@ -895,8 +895,10 @@ function wakeSync() {
 }
 addEventListener('online', () => { if (!watching) wakeSync(); });
 function syncDialog() {
-  let err = '', ready = false;
+  let err = '', ready = false, leaving = false;
   const text = h('p'), hint = h('p', { class: 'hint' });
+  /* quizstudio でログインしてあれば、ログインし直さずに始める */
+  const start = btn('この端末で同期する', () => { ls.set('sync', '1'); stopSync(); syncState('busy'); sync = Q.start(me.uid, syncApp); draw(); }, 'btn pri');
   const go = btn('Google でログイン', async () => {
     err = ''; go.disabled = true;
     ls.set('sync', '1');
@@ -906,14 +908,19 @@ function syncDialog() {
     }
     draw();
   }, 'btn pri');
-  const out = btn('ログアウト', async () => { ls.del('sync'); stopSync(); syncState('busy'); await Q.logout(); draw(); }), keep = btn('控えを書き出す', backup);
-  const d = dialog('同期', null, h('div', null, text, hint), [keep, out, go, btn('閉じる', () => d.close())]);
+  /* 止めるのは quiznote だけ。ログアウトは、同じログインを使う quizstudio の同期も止まるので確かめる */
+  const halt = () => { ls.del('sync'); stopSync(); syncState('busy'); };
+  const off = btn('同期を止める', () => { halt(); draw(); }), out = btn('ログアウト…', () => { leaving = true; draw(); back.focus(); }), keep = btn('控えを書き出す', backup);
+  const back = btn('戻る', () => { leaving = false; draw(); }), yes = btn('ログアウトする', async () => { halt(); leaving = false; await Q.logout(); draw(); }, 'btn warn');
+  const shut = btn('閉じる', () => d.close()), d = dialog('同期', null, h('div', null, text, hint), [back, yes, keep, out, off, start, go, shut]);
   const draw = () => {
-    const on = !!(me && ls.get('sync'));
-    text.textContent = on ? `${me.email} で同期しています：${$('#sync').textContent}` : 'Google でログインすると、ほかの端末と問題をそろえます。';
-    hint.textContent = err || (on ? 'ログアウトしても、この端末の問題は残ります。片方で消した問題は、もう片方でも消えます。' : `この端末の${num(db.size)}問（ごみ箱も）を、Google のサーバー（Firebase）の、あなただけが読める場所に置きます。ほかの端末の問題と合わせるだけで、消しません。先に控えを書き出しておくと安心です。`);
+    const want = !!ls.get('sync'), on = !!(me && want);
+    text.textContent = leaving ? 'ログアウトすると、このブラウザでは quizstudio の同期も止まります。' : on ? `${me.email} で同期しています：${$('#sync').textContent}` : me ? `${me.email} でログインしています。この端末の quiznote も、ほかの端末とそろえられます。` : 'Google でログインすると、ほかの端末と問題をそろえます。';
+    hint.textContent = leaving ? 'quiznote だけを止めるなら、「同期を止める」を使ってください。この端末の問題は、どちらも残ります。' : err || (on ? '止めても、この端末の問題は残ります。片方で消した問題は、もう片方でも消えます。' : `この端末の${num(db.size)}問（ごみ箱も）を、Google のサーバー（Firebase）の、あなただけが読める場所に置きます。ほかの端末の問題と合わせるだけで、消しません。先に控えを書き出しておくと安心です。`);
     hint.style.marginTop = '10px';
-    go.hidden = on; keep.hidden = on; out.hidden = !on; go.disabled = !ready;
+    back.hidden = yes.hidden = !leaving; shut.hidden = leaving;
+    keep.hidden = on || leaving; out.hidden = !on || leaving; off.hidden = !want || leaving;
+    start.hidden = !me || want || leaving; go.hidden = !!me || leaving; go.disabled = !ready;
   };
   drawSync = draw;
   d.addEventListener('close', () => { drawSync = () => { }; });
