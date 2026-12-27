@@ -16,6 +16,11 @@
 - `on`（拍の位置）・`v`（声部）・`tu`（連符）は `solveOne` が決める。長さを直したら必ず解き直す。利用者が決めた長さは `fix`、声部は `vd`、連符は `tuFix`。`fix` のある小節では、長さを勝手に直さない。
 - 高さ（`step`・`midi`）は `resolve(doc)` が、音部記号・調号・臨時記号・タイから毎回求める。
 
+## 音名（ドレミ）
+
+- 何と読むかは `src/55-names.js`（`resolve` のあとの `step`・`al` と調から求める）、どこに置くかは `src/65-names.js` の `layoutNames`。作品には入れず、表示の設定として `scanscore.names` に覚える。
+- 音名入りの PDF は、ページを JPEG に描いて `src/56-pdf.js` の `toPDF` で並べる。確かめるのは `node tests/run.mjs names`。
+
 ## ほかのアプリへの受け渡し
 
 - `src/52-song.js` の `toSong` が Melodix に渡す曲（`../applink.js` の `score()` の形）を、`src/50-export.js` の `toMusicXML` が ScoreNoter に渡す楽譜を作る。画面側は `src/95-link.js`。

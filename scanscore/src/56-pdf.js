@@ -1,0 +1,7 @@
+/* ページごとの JPEG を並べた PDF を作る。長い辺を A4 の縦に合わせる */
+function toPDF(pages,title){const te=new TextEncoder(),out=[],off=[];let n=0;const put=b=>{if(typeof b==='string')b=te.encode(b);out.push(b);n+=b.length},obj=(i,...L)=>{off[i]=n;put(`${i} 0 obj\n`);L.forEach(put);put('\nendobj\n')};
+  const hex='FEFF'+[...Array(String(title||'').length)].map((_,i)=>title.charCodeAt(i).toString(16).padStart(4,'0')).join('').toUpperCase();
+  put('%PDF-1.4\n');put(new Uint8Array([37,226,227,207,211,10]));obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_,i)=>`${4+i*3} 0 R`).join(' ')}]>>`);obj(3,`<</Title<${hex}>/Producer(ScanScore)>>`);
+  pages.forEach((p,i)=>{const a=4+i*3,k=841.89/Math.max(p.w,p.h),w=(p.w*k).toFixed(2),h=(p.h*k).toFixed(2),c=`q ${w} 0 0 ${h} 0 0 cm /I Do Q`;
+    obj(a,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Resources<</XObject<</I ${a+2} 0 R>>>>/Contents ${a+1} 0 R>>`);obj(a+1,`<</Length ${c.length}>>\nstream\n${c}\nendstream`);obj(a+2,`<</Type/XObject/Subtype/Image/Width ${p.w}/Height ${p.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${p.data.length}>>\nstream\n`,p.data,'\nendstream')});
+  const at=n;put(`xref\n0 ${off.length}\n0000000000 65535 f \n`+off.slice(1).map(v=>String(v).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<</Size ${off.length}/Root 1 0 R/Info 3 0 R>>\nstartxref\n${at}\n%%EOF\n`);return concat(out)}
