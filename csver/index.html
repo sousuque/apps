@@ -202,6 +202,23 @@ body.dragging #dropOverlay{display:flex}
 .tvc{color:var(--mute);font-variant-numeric:tabular-nums;font-size:12px}
 .loadingTxt{color:var(--mute);padding:24px 0;text-align:center}
 
+/* ファイルのタブ */
+#tabs{display:flex;align-items:stretch;height:36px;flex:none;border-top:1px solid var(--line);background:var(--bg)}
+#tabList{display:flex;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+#tabList::-webkit-scrollbar{display:none}
+.tab{position:relative;display:flex;align-items:center;gap:4px;flex:none;max-width:240px;padding:0 6px 0 16px;border-right:1px solid var(--line);color:var(--mute);font-size:13px;cursor:pointer;user-select:none;transition:color .3s}
+.tab:hover{color:var(--acc)}
+.tab.on{color:var(--acc);background:var(--accent-weak);box-shadow:inset 0 1px 0 var(--acc)}
+.tab.err{color:var(--warn)}
+.tab:focus-visible,#tabs .tbtn:focus-visible{outline-offset:-3px}
+.tname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tclose{flex:none;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:none;color:var(--mute);font-size:11px;cursor:pointer;transition:color .3s}
+.tclose:hover{color:var(--ink)}
+.tprog{position:absolute;left:0;bottom:0;height:2px;width:0;background:var(--acc)}
+#tabs .tbtn{flex:none;width:40px;padding:0;border:0;background:none;color:var(--mute);font-size:16px;cursor:pointer;transition:color .3s}
+#tabs .tbtn:hover{color:var(--acc)}
+#tabAll{border-left:1px solid var(--line)!important;margin-left:auto;font-size:11px!important}
+
 /* 下の帯 */
 #status{display:flex;align-items:center;gap:16px;height:30px;padding:0 20px;background:var(--bg);border-top:1px solid var(--line);font-size:12px;letter-spacing:.06em;color:var(--mute);white-space:nowrap;overflow:hidden}
 #stProg{color:var(--acc)}
@@ -209,9 +226,11 @@ body.dragging #dropOverlay{display:flex}
 #stSel b{color:var(--ink);font-weight:300}
 
 /* メニュー・ダイアログ・トースト：地と同じ色、1px の枠、角は 0、影なし */
-#menu{position:fixed;z-index:60;min-width:220px;background:var(--bg);border:1px solid var(--line);padding:6px 0}
+#menu{position:fixed;z-index:60;min-width:220px;max-width:min(420px,96vw);max-height:80vh;overflow-y:auto;background:var(--bg);border:1px solid var(--line);padding:6px 0}
 #menu button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:16px;border:0;background:transparent;padding:7px 16px;cursor:pointer;text-align:left;font-size:13px;transition:color .3s}
 #menu button:hover:not(:disabled){color:var(--acc)}
+#menu button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#menu button.on{color:var(--acc)}
 #menu button:disabled{opacity:.4;cursor:default}
 #menu button kbd{color:var(--mute);font-family:var(--font);font-size:11px;border:0;padding:0}
 #menu hr{border:0;border-top:1px solid var(--line);margin:6px 0}
@@ -226,7 +245,7 @@ code{font-family:var(--mono);font-size:12px;padding:0 4px;border:1px solid var(-
 .mbox input{width:100%;height:38px;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:0;background:none;outline:none;font-size:16px}
 .mbox input:focus{border-color:var(--acc)}
 .mrow{display:flex;gap:10px;justify-content:flex-end;margin-top:20px}
-#toasts{position:fixed;bottom:44px;left:50%;transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+#toasts{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
 .toast{background:var(--ink);color:var(--bg);padding:10px 22px;font-size:14px;letter-spacing:.06em;animation:tin .55s var(--ease);max-width:80vw}
 .toast.error{background:var(--warn)}
 @keyframes tin{from{opacity:0;transform:translateY(12px)}}
@@ -240,10 +259,10 @@ code{font-family:var(--mono);font-size:12px;padding:0 4px;border:1px solid var(-
 <div id="app">
   <header id="top">
     <div class="brand" title="CSVer"><b>CSVer<span class="brand-sub"> — CSVビューア</span></b><small>csver</small></div>
-    <button class="btn primary" id="openBtn" title="ファイルを開く (Ctrl+O)">
+    <button class="btn primary" id="openBtn" title="ファイルを開く（複数選べます） (Ctrl+O)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>開く
     </button>
-    <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.tab,.dat,text/csv,text/plain" hidden>
+    <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.tab,.dat,text/csv,text/plain" multiple hidden>
     <div id="fileInfo"></div>
     <div class="grow"></div>
     <div class="search hidden" id="searchBox">
@@ -298,7 +317,7 @@ code{font-family:var(--mono);font-size:12px;padding:0 4px;border:1px solid var(-
         <div class="drop">
           <svg width="56" height="56" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M7 10h18M7 16h18M7 22h18M13 7v18" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
           <h1>CSVファイルをここにドロップ</h1>
-          <p>数百MB〜GB級のCSVでも、必要な部分だけを描画するのでスムーズに閲覧できます。</p>
+          <p>数百MB〜GB級のCSVでも、必要な部分だけを描画するのでスムーズに閲覧できます。複数のファイルをまとめて開くと、画面の下のタブで切り替えられます。</p>
           <div class="acts">
             <button class="btn primary" id="openBtn2">ファイルを選択</button>
             <button class="btn" data-sample="10000">サンプル（1万行）</button>
@@ -325,6 +344,11 @@ code{font-family:var(--mono);font-size:12px;padding:0 4px;border:1px solid var(-
       <div id="pbody"></div>
     </aside>
   </main>
+  <nav id="tabs" class="hidden" aria-label="開いているファイル">
+    <div id="tabList" role="tablist"></div>
+    <button class="tbtn" id="tabAdd" title="ファイルを追加で開く (Ctrl+O)" aria-label="ファイルを追加で開く">＋</button>
+    <button class="tbtn hidden" id="tabAll" title="すべてのタブを一覧で表示" aria-label="すべてのタブを一覧で表示">▲</button>
+  </nav>
   <footer id="status">
     <span id="stInfo">CSVファイルを開いてください</span>
     <span id="stProg"></span>
@@ -1118,7 +1142,7 @@ function workerMain(self){
     const fail = err => post({type:'error', message:(err && err.message) || String(err)});
     try {
       switch (m.type) {
-        case 'open': open(m).catch(fail); break;
+        case 'open': open(m).catch(err => post({type:'error', fatal:true, message:'ファイルを読み込めませんでした（' + ((err && err.message) || err) + '）'})); break;
         case 'rows': rowsReq(m); break;
         case 'row': rowReq(m); break;
         case 'query': query(m).catch(fail); break;
@@ -1158,56 +1182,76 @@ function fmtDate(ms){ const d = new Date(ms), iso = d.toISOString(); return (d.g
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]));
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
-const S = {
-  open:false, loading:false, fileName:'', fileSize:0, encoding:'utf-8', delimiter:',', header:true,
-  cols:0, names:[], types:[], hints:[], widths:[], userW:[], colX:new Float64Array(1),
-  total:0, count:0, identity:true, ver:0, cache:new Map(), pending:new Set(),
-  realTop:0, realMax:0, lastDom:0, ratio:1, vw:0, vh:0, GW:56,
-  sel:{v:-1, c:-1}, sort:{col:-1, dir:0}, filter:{text:'', col:-1, regex:false, cs:false},
-  panel:null, pfilter:'', busy:{}, loadPct:0, loadMs:null, doneAt:0, stats:null, statsReq:null, justResized:false
-};
-
-/* ---------- Worker ---------- */
-let worker = null, workerAlive = false, lastOpen = null;
-function createInline(){
-  const fake = {onmessage:null, postMessage(m){ setTimeout(() => onMsg(m), 0); }};
-  workerMain(fake);
-  return {postMessage(m){ setTimeout(() => fake.onmessage({data:m}), 0); }};
+// ファイル（タブ）ごとの状態。S はいま表示しているファイルを指し、タブを切り替えると差し替わる
+let docSeq = 0;
+function newDoc(file){
+  return {
+    id:++docSeq, file, label:'', tab:null, worker:null, alive:false, closed:false, error:null,
+    open:!!file, loading:!!file, fileName:file ? file.name : '', fileSize:file ? file.size : 0, encoding:'utf-8', delimiter:',', header:true, converted:false,
+    cols:0, names:[], types:[], hints:[], widths:[], userW:[], colX:new Float64Array(1),
+    total:0, count:0, identity:true, ver:0, cache:new Map(), pending:new Set(),
+    realTop:0, realMax:0, lastDom:0, ratio:1, scrollLeft:0,
+    sel:{v:-1, c:-1}, sort:{col:-1, dir:0}, filter:{text:'', col:-1, regex:false, cs:false}, querying:false, queryErr:null,
+    busy:{}, loadPct:0, loadMs:null, doneAt:0, stats:null, statsReq:null
+  };
 }
-function createWorker(){
+const BLANK = newDoc(null), docs = [];
+let S = BLANK;
+// すべてのファイルに共通の画面の状態
+const UI = {panel:null, pfilter:'', justResized:false, vw:0, vh:0, GW:56};
+
+/* ---------- Worker（ファイルごとに1つ。閉じると止めてメモリを解放する） ---------- */
+const MAX_LOADS = 2; // 裏のタブを同時に読み込む数
+let workerUrl = null;
+function createInline(d){
+  const fake = {onmessage:null, postMessage(m){ setTimeout(() => onMsg(d, m), 0); }};
+  workerMain(fake);
+  return {postMessage(m){ setTimeout(() => { if (!d.closed) fake.onmessage({data:m}); }, 0); }, terminate(){}};
+}
+function createWorker(d, openMsg){
   try {
-    const url = URL.createObjectURL(new Blob(['(' + workerMain.toString() + ')(self);'], {type:'text/javascript'}));
-    const w = new Worker(url);
-    w.onmessage = e => { workerAlive = true; onMsg(e.data); };
+    if (!workerUrl) workerUrl = URL.createObjectURL(new Blob(['(' + workerMain.toString() + ')(self);'], {type:'text/javascript'}));
+    const w = new Worker(workerUrl);
+    w.onmessage = e => { d.alive = true; onMsg(d, e.data); };
     w.onerror = e => {
-      if (!workerAlive) { if (e.preventDefault) e.preventDefault(); worker = createInline(); if (lastOpen) worker.postMessage(lastOpen); }
+      if (!d.alive) { if (e.preventDefault) e.preventDefault(); d.worker = createInline(d); d.worker.postMessage(openMsg); }
       else toast('内部エラー: ' + (e.message || ''), 'error');
     };
     return w;
-  } catch (err) { return createInline(); }
+  } catch (err) { return createInline(d); }
 }
-worker = createWorker();
-function send(m){ if (m.type === 'open') lastOpen = m; worker.postMessage(m); }
+function startLoad(d){
+  if (d.worker || d.closed || !d.file) return;
+  const m = {type:'open', file:d.file, encoding:'auto', delimiter:'auto', header:d.header};
+  d.worker = createWorker(d, m); d.worker.postMessage(m);
+}
+// 読み込み待ちのファイルを順に始める。表示中のファイルは activate がすぐに始める
+function pumpLoads(){
+  let n = docs.filter(d => d.worker && d.loading).length;
+  for (const d of docs) { if (n >= MAX_LOADS) break; if (!d.worker) { startLoad(d); n++; } }
+}
+function send(m){ if (S.worker) S.worker.postMessage(m); }
 
 /* ---------- 列の幅 ---------- */
 const mctx = document.createElement('canvas').getContext('2d');
 const bodyFont = getComputedStyle(document.body).fontFamily;
 function measure(t, font){ mctx.font = font || ('13px ' + bodyFont); return mctx.measureText(t).width; }
-function colName(c){ const n = S.header ? S.names[c] : null; return n != null && n.trim() !== '' ? n : '列' + (c + 1); }
-function calcWidth(c){
-  const hw = measure(colName(c), '600 12.5px ' + bodyFont) + measure(TYPE_BADGE[S.types[c] || 'text'], '700 10px ' + bodyFont) + 54;
-  const dw = (S.hints[c] || 6) * 7.4 + 20;
+function colName(c, d = S){ const n = d.header ? d.names[c] : null; return n != null && n.trim() !== '' ? n : '列' + (c + 1); }
+function calcWidth(c, d = S){
+  const hw = measure(colName(c, d), '600 12.5px ' + bodyFont) + measure(TYPE_BADGE[d.types[c] || 'text'], '700 10px ' + bodyFont) + 54;
+  const dw = (d.hints[c] || 6) * 7.4 + 20;
   return Math.round(clamp(Math.max(Math.min(hw, 260), dw), 60, 420));
 }
-function computeColX(){
-  const n = S.cols, x = new Float64Array(n + 1);
-  for (let c = 0; c < n; c++) x[c + 1] = x[c] + S.widths[c];
-  S.colX = x;
+function computeColX(d = S){
+  const n = d.cols, x = new Float64Array(n + 1);
+  for (let c = 0; c < n; c++) x[c + 1] = x[c] + d.widths[c];
+  d.colX = x;
 }
-function ensureCols(n){
-  if (n <= S.cols) return;
-  for (let c = S.cols; c < n; c++) S.widths[c] = S.hints[c] ? calcWidth(c) : 120;
-  S.cols = n; computeColX(); rebuildSearchCols();
+function ensureCols(d, n){
+  if (n <= d.cols) return;
+  for (let c = d.cols; c < n; c++) d.widths[c] = d.hints[c] ? calcWidth(c, d) : 120;
+  d.cols = n; computeColX(d);
+  if (d === S) rebuildSearchCols();
 }
 function colAt(x){
   const X = S.colX; let lo = 0, hi = S.cols - 1;
@@ -1218,11 +1262,11 @@ function colAt(x){
 /* ---------- サイズとスクロール ---------- */
 function updateSizes(){
   const gw = Math.max(48, String(Math.max(S.total, 1)).length * 8 + 22);
-  if (gw !== S.GW) { S.GW = gw; layer.style.setProperty('--gw', gw + 'px'); }
-  inner.style.width = (S.GW + S.colX[S.cols] + 1) + 'px';
+  if (gw !== UI.GW) { UI.GW = gw; layer.style.setProperty('--gw', gw + 'px'); }
+  inner.style.width = (UI.GW + S.colX[S.cols] + 1) + 'px';
   const contentH = S.count * ROW_H, domH = Math.min(contentH, MAX_DOM_H);
   inner.style.height = (HEAD_H + domH) + 'px';
-  const bodyH = S.vh - HEAD_H;
+  const bodyH = UI.vh - HEAD_H;
   S.realMax = Math.max(0, contentH - bodyH);
   const domMax = Math.max(0, domH - bodyH);
   S.ratio = domMax > 0 ? S.realMax / domMax : 1;
@@ -1235,25 +1279,27 @@ function syncDom(){
   S.lastDom = scroller.scrollTop;
 }
 function setRealTop(v){ S.realTop = clamp(v, 0, S.realMax); syncDom(); render(); }
-scroller.addEventListener('scroll', () => {
+function readScroll(){
   const st = scroller.scrollTop;
   if (Math.abs(st - S.lastDom) >= 1) S.realTop = Math.min(S.realMax, st * S.ratio);
-  S.lastDom = st;
-  render(); closeMenu();
+  S.lastDom = st; S.scrollLeft = scroller.scrollLeft;
+}
+scroller.addEventListener('scroll', () => {
+  readScroll(); render(); closeMenu();
 }, {passive:true});
 // 行数が非常に多いときは、ホイール1回で進む量を通常どおりに保つ
 scroller.addEventListener('wheel', e => {
   if (S.ratio <= 1.001 || e.ctrlKey) return;
   e.preventDefault();
-  const k = e.deltaMode === 1 ? ROW_H : e.deltaMode === 2 ? (S.vh - HEAD_H) : 1;
+  const k = e.deltaMode === 1 ? ROW_H : e.deltaMode === 2 ? (UI.vh - HEAD_H) : 1;
   let dy = e.deltaY * k, dx = e.deltaX * k;
   if (e.shiftKey && !dx) { dx = dy; dy = 0; }
   if (dx) scroller.scrollLeft += dx;
   if (dy) setRealTop(S.realTop + dy);
 }, {passive:false});
 new ResizeObserver(() => {
-  S.vw = scroller.clientWidth; S.vh = scroller.clientHeight;
-  layer.style.width = S.vw + 'px'; layer.style.height = S.vh + 'px';
+  UI.vw = scroller.clientWidth; UI.vh = scroller.clientHeight;
+  layer.style.width = UI.vw + 'px'; layer.style.height = UI.vh + 'px';
   if (S.open) { updateSizes(); render(); }
 }).observe(scroller);
 
@@ -1303,8 +1349,8 @@ function setCell(C, t, q, cs){
 }
 function render(){
   if (!S.open) return;
-  const vw = S.vw, vh = S.vh, top = S.realTop, sl = scroller.scrollLeft;
-  const bodyH = vh - HEAD_H, bodyW = vw - S.GW;
+  const vw = UI.vw, vh = UI.vh, top = S.realTop, sl = scroller.scrollLeft;
+  const bodyH = vh - HEAD_H, bodyW = vw - UI.GW;
   const count = S.count, cols = S.cols, X = S.colX, W = S.widths;
   const r0 = Math.min(count, Math.floor(top / ROW_H)), r1 = Math.min(count, Math.ceil((top + bodyH) / ROW_H));
   let c0 = 0, c1 = -1;
@@ -1367,7 +1413,7 @@ function render(){
   for (; j < headPool.length; j++) { const Hc = headPool[j]; if (!Hc.hidden) { Hc.el.style.display = 'none'; Hc.hidden = true; } }
   const showNo = !S.loading && count === 0;
   noRows.classList.toggle('hidden', !showNo);
-  if (showNo) noRows.textContent = S.identity ? (S.total === 0 ? 'データ行がありません' : '') : '条件に一致する行はありません';
+  if (showNo) noRows.textContent = S.error ? S.error : S.identity ? (S.total === 0 ? 'データ行がありません' : '') : '条件に一致する行はありません';
 }
 
 /* ---------- 選択とキーボード操作 ---------- */
@@ -1376,17 +1422,17 @@ function select(v, c, opt){
   if (S.count <= 0) v = -1;
   S.sel = {v, c};
   if (!opt || opt.scroll !== false) ensureVisible(v, c);
-  render(); updateSel(); if (S.panel) updatePanelSoon();
+  render(); updateSel(); if (UI.panel) updatePanelSoon();
 }
 function ensureVisible(v, c){
-  const bodyH = S.vh - HEAD_H;
+  const bodyH = UI.vh - HEAD_H;
   if (v >= 0) {
     const y = v * ROW_H;
     if (y < S.realTop) setRealTop(y);
     else if (y + ROW_H > S.realTop + bodyH) setRealTop(y + ROW_H - bodyH);
   }
   if (c >= 0) {
-    const bodyW = S.vw - S.GW, x = S.colX[c], x2 = S.colX[c + 1], sl = scroller.scrollLeft;
+    const bodyW = UI.vw - UI.GW, x = S.colX[c], x2 = S.colX[c + 1], sl = scroller.scrollLeft;
     if (x < sl) scroller.scrollLeft = x;
     else if (x2 > sl + bodyW) scroller.scrollLeft = Math.min(x, x2 - bodyW);
   }
@@ -1430,6 +1476,11 @@ document.addEventListener('keydown', e => {
   const inField = e.target.closest && e.target.closest('input,select,textarea,[contenteditable=true]');
   if (!modal.classList.contains('hidden')) { if (k === 'Escape') closeModal(); return; }
   if (mod && (k === 'o' || k === 'O')) { e.preventDefault(); $('fileInput').click(); return; }
+  if (e.altKey && !mod && docs.length) {
+    const n = /^Digit[1-9]$/.test(e.code) ? +e.code.slice(5) - 1 : -1;
+    if (n >= 0) { e.preventDefault(); if (docs[n]) activate(docs[n]); return; }
+    if (k === 'PageDown' || k === 'PageUp') { e.preventDefault(); stepDoc(k === 'PageDown' ? 1 : -1); return; }
+  }
   if (!S.open) return;
   if (mod && (k === 'f' || k === 'F')) { e.preventDefault(); searchInput.focus(); searchInput.select(); return; }
   if (mod && (k === 'g' || k === 'G')) { e.preventDefault(); openGoto(); return; }
@@ -1438,7 +1489,7 @@ document.addEventListener('keydown', e => {
     if (e.target === searchInput) { if (searchInput.value) { searchInput.value = ''; applySearch(); } else { searchInput.blur(); scroller.focus({preventScroll:true}); } return; }
   }
   if (inField) return;
-  const page = Math.max(1, Math.floor((S.vh - HEAD_H) / ROW_H) - 1);
+  const page = Math.max(1, Math.floor((UI.vh - HEAD_H) / ROW_H) - 1);
   let {v, c} = S.sel;
   if (v < 0 && ['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','PageDown','PageUp','Home','End','Tab','Enter'].includes(k)) {
     if (S.count) { e.preventDefault(); select(Math.floor(S.realTop / ROW_H), Math.max(c, 0)); } return;
@@ -1464,7 +1515,7 @@ document.addEventListener('keydown', e => {
 headClip.addEventListener('mousedown', e => { const rz = e.target.closest('.hresize'); if (rz) startResize(rz.parentNode._col, e); });
 headClip.addEventListener('dblclick', e => { const rz = e.target.closest('.hresize'); if (rz) autoFit(rz.parentNode._col); });
 headClip.addEventListener('click', e => {
-  if (S.justResized || e.target.closest('.hresize')) return;
+  if (UI.justResized || e.target.closest('.hresize')) return;
   const h = e.target.closest('.hcell'); if (!h) return;
   const c = h._col;
   if (e.target.closest('.hmenu')) { const r = e.target.getBoundingClientRect(); openColMenu(c, r.left, r.bottom + 4); return; }
@@ -1473,10 +1524,10 @@ headClip.addEventListener('click', e => {
 headClip.addEventListener('contextmenu', e => { const h = e.target.closest('.hcell'); if (!h) return; e.preventDefault(); openColMenu(h._col, e.clientX, e.clientY); });
 function startResize(c, e){
   e.preventDefault(); e.stopPropagation();
-  const x0 = e.clientX, w0 = S.widths[c];
-  document.body.classList.add('resizing'); S.justResized = true;
-  const mm = ev => { S.widths[c] = Math.max(36, Math.round(w0 + ev.clientX - x0)); S.userW[c] = true; computeColX(); updateSizes(); render(); };
-  const mu = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); document.body.classList.remove('resizing'); setTimeout(() => S.justResized = false, 0); };
+  const x0 = e.clientX, d = S, w0 = d.widths[c];
+  document.body.classList.add('resizing'); UI.justResized = true;
+  const mm = ev => { if (d !== S) return; S.widths[c] = Math.max(36, Math.round(w0 + ev.clientX - x0)); S.userW[c] = true; computeColX(); updateSizes(); render(); };
+  const mu = () => { window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); document.body.classList.remove('resizing'); setTimeout(() => UI.justResized = false, 0); };
   window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
 }
 function autoFit(c){
@@ -1517,7 +1568,7 @@ function openMenu(items, x, y){
     if (it === '-') { menu.appendChild(document.createElement('hr')); continue; }
     const b = document.createElement('button');
     b.innerHTML = '<span>' + esc(it.label) + '</span>' + (it.kbd ? '<kbd>' + esc(it.kbd) + '</kbd>' : '');
-    b.disabled = !!it.disabled;
+    b.disabled = !!it.disabled; if (it.on) b.className = 'on';
     b.onclick = () => { closeMenu(); it.action(); };
     menu.appendChild(b);
   }
@@ -1548,6 +1599,7 @@ function openHelp(){
   openModal(`<h2>CSVer の使い方</h2>
   <table>
   <tr><td>ファイルを開く</td><td>「開く」ボタン、ドラッグ＆ドロップ、<kbd>Ctrl</kbd>+<kbd>O</kbd>、または表データを <kbd>Ctrl</kbd>+<kbd>V</kbd></td></tr>
+  <tr><td>複数のファイル</td><td>まとめて選ぶかドロップすると、画面の下にタブが並びます。クリックで切り替え、✕ か中クリックで閉じます。<kbd>Alt</kbd>+<kbd>1</kbd>〜<kbd>9</kbd> で番号のタブへ、<kbd>Alt</kbd>+<kbd>PageUp</kbd><kbd>PageDown</kbd> で前後のタブへ。検索や並べ替えはタブごとに残ります</td></tr>
   <tr><td>並べ替え</td><td>列見出しをクリック（昇順 → 降順 → 解除）。数値・日付は値として比較します</td></tr>
   <tr><td>検索</td><td><kbd>Ctrl</kbd>+<kbd>F</kbd>。左のプルダウンで列を指定できます。<code>Aa</code> 大文字小文字を区別／<code>.*</code> 正規表現</td></tr>
   <tr><td>条件で絞り込み</td><td>列を指定して <code>&gt;=1000</code> <code>&lt;2024-01-01</code> <code>=東京都</code> <code>!=</code>（空でない）<code>=</code>（空）</td></tr>
@@ -1578,14 +1630,14 @@ async function cellValue(v, c){
 }
 async function copyCell(){ const {v, c} = S.sel; if (v < 0) return; copyText(await cellValue(v, c)); }
 async function copyRow(kind){
-  const {v} = S.sel; if (v < 0) return;
+  const d = S, {v} = d.sel; if (v < 0) return;
   const res = await getFullRow(v); if (!res.fields) return;
-  if (kind === 'json') copyText(JSON.stringify(rowObject(res.fields), null, 2), 'JSONでコピーしました');
+  if (kind === 'json') copyText(JSON.stringify(rowObject(res.fields, d), null, 2), 'JSONでコピーしました');
   else copyText(res.fields.map(x => /[\t\n\r"]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x).join('\t'), '行をコピーしました');
 }
-function rowObject(fields){
-  const o = {}, n = Math.max(S.cols, fields.length);
-  for (let c = 0; c < n; c++) { let k = colName(c), i = 2; while (k in o) k = colName(c) + '_' + i++; o[k] = fields[c] === undefined ? '' : fields[c]; }
+function rowObject(fields, d){
+  const o = {}, n = Math.max(d.cols, fields.length);
+  for (let c = 0; c < n; c++) { let k = colName(c, d), i = 2; while (k in o) k = colName(c, d) + '_' + i++; o[k] = fields[c] === undefined ? '' : fields[c]; }
   return o;
 }
 
@@ -1615,18 +1667,21 @@ function rebuildSearchCols(){
   searchCol.value = (+cur < S.cols) ? cur : '-1';
 }
 function filterByValue(v, c){
-  cellValue(v, c).then(t => { searchCol.value = String(c); searchInput.value = '=' + t; reBtn.classList.remove('on'); applySearch(); });
+  const d = S;
+  cellValue(v, c).then(t => { if (d !== S) return; searchCol.value = String(c); searchInput.value = '=' + t; reBtn.classList.remove('on'); applySearch(); });
 }
 function sendQuery(reason){
   const f = S.filter.text !== '' ? Object.assign({}, S.filter) : null;
   const s = S.sort.dir ? Object.assign({}, S.sort) : null;
   send({type:'query', filter:f, sort:s, reason});
-  if (f) { searchInfo.className = ''; searchInfo.textContent = S.loading ? '読込後に検索' : '検索中…'; }
+  S.querying = !!f; S.queryErr = null;
+  if (f) updateSearchInfo();
   updateChips(); updateStatus();
 }
-function updateSearchInfo(err){
-  if (err) { searchInfo.className = 'err'; searchInfo.textContent = err; return; }
+function updateSearchInfo(){
   if (!S.filter.text) { searchInfo.className = 'hidden'; searchInfo.textContent = ''; return; }
+  if (S.queryErr) { searchInfo.className = 'err'; searchInfo.textContent = S.queryErr; return; }
+  if (S.querying) { searchInfo.className = ''; searchInfo.textContent = S.loading ? '読込後に検索' : '検索中…'; return; }
   searchInfo.className = S.count ? 'hit' : '';
   searchInfo.textContent = S.count ? fmt(S.count) + ' 件' : '該当なし';
 }
@@ -1648,29 +1703,29 @@ function updateChips(){
 /* ---------- 詳細パネル ---------- */
 let panelTimer = 0, rowPanelKey = null;
 function openPanel(tab){
-  S.panel = tab; panel.classList.remove('hidden'); $('panelBtn').classList.add('on');
+  UI.panel = tab; panel.classList.remove('hidden'); $('panelBtn').classList.add('on');
   for (const b of panel.querySelectorAll('.ptab')) b.classList.toggle('on', b.dataset.tab === tab);
   rowPanelKey = null; updatePanel();
 }
-function closePanel(){ S.panel = null; panel.classList.add('hidden'); $('panelBtn').classList.remove('on'); }
+function closePanel(){ UI.panel = null; panel.classList.add('hidden'); $('panelBtn').classList.remove('on'); }
 function updatePanelSoon(){ clearTimeout(panelTimer); panelTimer = setTimeout(updatePanel, 70); }
-function updatePanel(){ if (S.panel === 'row') renderRowPanel(); else if (S.panel === 'col') renderColPanel(); }
+function updatePanel(){ if (UI.panel === 'row') renderRowPanel(); else if (UI.panel === 'col') renderColPanel(); }
 for (const b of panel.querySelectorAll('.ptab')) b.addEventListener('click', () => openPanel(b.dataset.tab));
 $('panelClose').addEventListener('click', closePanel);
-$('panelBtn').addEventListener('click', () => S.panel ? closePanel() : openPanel('row'));
+$('panelBtn').addEventListener('click', () => UI.panel ? closePanel() : openPanel('row'));
 function renderRowPanel(){
   const v = S.sel.v;
   if (v < 0 || v >= S.count) { rowPanelKey = null; pbody.innerHTML = '<div class="phint">セルをクリックすると、その行のすべての項目を<br>ここに縦に並べて表示します。<br><br>列が多いCSVを確認するときに便利です。</div>'; return; }
-  const key = S.ver + ':' + v;
+  const key = S.id + ':' + S.ver + ':' + v;
   if (rowPanelKey === key) { markPanelCol(); return; }
   rowPanelKey = key;
   getFullRow(v).then(res => {
-    if (rowPanelKey !== key || S.panel !== 'row') return;
+    if (rowPanelKey !== key || UI.panel !== 'row') return;
     if (!res.fields) { pbody.innerHTML = '<div class="loadingTxt">読み込み中…</div>'; rowPanelKey = null; return; }
     const n = Math.max(S.cols, res.fields.length);
     let h = '<div class="phead"><div><div class="ptitle">行 ' + fmt(res.num) + '</div><div class="psub">表示位置 ' + fmt(v + 1) + ' / ' + fmt(S.count) + ' ・ ' + n + ' 項目</div></div>' +
             '<div class="pact"><button class="btn sm" data-act="tsv">コピー</button><button class="btn sm" data-act="json">JSON</button></div></div>' +
-            '<input class="pfilter" placeholder="項目名や値で絞り込み" value="' + esc(S.pfilter) + '"><div class="kvlist">';
+            '<input class="pfilter" placeholder="項目名や値で絞り込み" value="' + esc(UI.pfilter) + '"><div class="kvlist">';
     for (let c = 0; c < n; c++) {
       const val = res.fields[c] === undefined ? '' : res.fields[c];
       h += '<div class="kv" data-c="' + c + '"><div class="k"><span class="kidx">' + (c + 1) + '</span><span class="kn">' + esc(colName(c)) + '</span></div><div class="v' +
@@ -1686,10 +1741,10 @@ function markPanelCol(scroll){
   if (el) { el.classList.add('cur'); if (scroll !== false) el.scrollIntoView({block:'nearest'}); }
 }
 function applyPanelFilter(){
-  const q = S.pfilter.trim().toLowerCase();
+  const q = UI.pfilter.trim().toLowerCase();
   for (const el of pbody.querySelectorAll('.kv')) el.style.display = !q || el.textContent.toLowerCase().includes(q) ? '' : 'none';
 }
-pbody.addEventListener('input', e => { if (e.target.classList.contains('pfilter')) { S.pfilter = e.target.value; applyPanelFilter(); } });
+pbody.addEventListener('input', e => { if (e.target.classList.contains('pfilter')) { UI.pfilter = e.target.value; applyPanelFilter(); } });
 pbody.addEventListener('click', e => {
   const act = e.target.closest('[data-act]');
   if (act) { copyRow(act.dataset.act); return; }
@@ -1704,9 +1759,9 @@ function renderColPanel(){
   if (c < 0 || c >= S.cols) { pbody.innerHTML = '<div class="phint">セルまたは列見出しを選ぶと、<br>その列の件数・合計・平均・よく出る値などを集計します。</div>'; return; }
   const st = S.stats;
   if (st && st.col === c && st.ver === S.ver) { pbody.innerHTML = statsHtml(st); return; }
+  pbody.innerHTML = '<div class="phead"><div><div class="ptitle">' + esc(colName(c)) + '</div><div class="psub">列 ' + (c + 1) + '</div></div></div><div class="loadingTxt">集計中…</div>';
   if (S.statsReq && S.statsReq.col === c && S.statsReq.ver === S.ver) return;
   S.statsReq = {col:c, ver:S.ver, id:++statsSeq};
-  pbody.innerHTML = '<div class="phead"><div><div class="ptitle">' + esc(colName(c)) + '</div><div class="psub">列 ' + (c + 1) + '</div></div></div><div class="loadingTxt">集計中…</div>';
   send({type:'stats', id:statsSeq, col:c});
 }
 function statsHtml(st){
@@ -1759,88 +1814,98 @@ function updateSel(){
   el.innerHTML = '行 <b>' + fmt(rowNum(v)) + '</b> ・ 列 <b>' + (c + 1) + '</b> ' + esc(colName(c)) + (t ? ' ： ' + esc(t.length > 120 ? t.slice(0, 120) + '…' : t).replace(/\r?\n/g, ' ⏎ ') : '');
 }
 
-/* ---------- Worker からのメッセージ ---------- */
-function onMsg(m){
+/* ---------- Worker からのメッセージ（d は送ってきたファイル。裏のタブなら状態だけ更新する） ---------- */
+function onMsg(d, m){
+  if (d.closed) return;
   switch (m.type) {
-    case 'opened': onOpened(m); break;
-    case 'progress': onProgress(m); break;
-    case 'meta': onMeta(m); break;
+    case 'opened': onOpened(d, m); break;
+    case 'progress': onProgress(d, m); break;
+    case 'meta': onMeta(d, m); break;
     case 'rows':
-      S.pending.delete(m.block);
-      if (m.ver !== S.ver) return;
-      S.cache.set(m.block, {rows:m.rows, nums:m.nums});
-      if (S.cache.size > 120) S.cache.delete(S.cache.keys().next().value);
+      d.pending.delete(m.block);
+      if (m.ver !== d.ver) return;
+      d.cache.set(m.block, {rows:m.rows, nums:m.nums});
+      if (d.cache.size > 120) d.cache.delete(d.cache.keys().next().value);
+      if (d !== S) return;
       scheduleRender();
       if (Math.floor(S.sel.v / BR) === m.block) updateSel();
       break;
     case 'row': { const cb = rowCbs.get(m.id); if (cb) { rowCbs.delete(m.id); cb(m); } break; }
-    case 'view': onView(m); break;
+    case 'view': onView(d, m); break;
     case 'stats':
-      if (!S.statsReq || m.id !== S.statsReq.id) return;
-      S.stats = m; S.statsReq = null;
-      if (S.panel === 'col') renderColPanel();
+      if (!d.statsReq || m.id !== d.statsReq.id) return;
+      d.stats = m; d.statsReq = null;
+      if (d === S && UI.panel === 'col') renderColPanel();
       break;
-    case 'busy': S.busy[m.key] = m.label ? {label:m.label, pct:m.pct} : null; updateStatus(); break;
-    case 'export': download(m); break;
+    case 'busy': d.busy[m.key] = m.label ? {label:m.label, pct:m.pct} : null; if (d === S) updateStatus(); break;
+    case 'export': download(d, m); break;
     case 'error':
-      toast(m.message, 'error');
-      if (m.fatal) { S.loading = false; updateStatus(); updateControls(); }
+      toast((docs.length > 1 ? d.label + '：' : '') + m.message, 'error');
+      if (m.fatal) {
+        d.loading = false; d.error = m.message; updateTab(d); pumpLoads();
+        if (d === S) { render(); updateStatus(); updateControls(); }
+      }
       break;
   }
 }
-function onOpened(m){
-  Object.assign(S, {ver:m.ver, encoding:m.encoding, delimiter:m.delimiter, header:m.header, fileName:m.name, fileSize:m.size,
+function onOpened(d, m){
+  Object.assign(d, {ver:m.ver, encoding:m.encoding, delimiter:m.delimiter, header:m.header, converted:m.converted, fileName:m.name, fileSize:m.size,
     cols:0, names:[], types:[], hints:[], widths:[], userW:[], colX:new Float64Array(1), total:0, count:0, identity:true,
-    realTop:0, sel:{v:-1, c:-1}, sort:{col:-1, dir:0}, filter:{text:'', col:-1, regex:false, cs:false}, loading:true, loadPct:0, loadMs:null, stats:null, statsReq:null, busy:{}});
-  S.cache.clear(); S.pending.clear(); rowPanelKey = null;
-  searchInput.value = ''; searchBox.classList.remove('has'); rebuildSearchCols(); updateSearchInfo();
-  encSel.value = m.encoding; delimSel.value = DELIM_KEY[m.delimiter] || 'comma'; hdrChk.checked = m.header;
-  scroller.scrollLeft = 0; scroller.scrollTop = 0; S.lastDom = 0;
-  for (const h of headPool) h.key = null;
-  $('fileInfo').innerHTML = '<span class="fname" title="' + esc(m.name) + '">' + esc(m.name) + '</span><span class="fmeta">' + fmtSize(m.size) + ' ・ ' + ENC_LABEL[m.encoding] + (m.converted ? '（UTF-8に変換して表示）' : '') + '</span>';
-  document.title = m.name + ' — CSVer';
-  updateSizes(); render(); updateChips(); updateStatus(); updateControls(); updateSel();
-  if (S.panel) updatePanel();
+    realTop:0, scrollLeft:0, sel:{v:-1, c:-1}, sort:{col:-1, dir:0}, filter:{text:'', col:-1, regex:d.filter.regex, cs:d.filter.cs}, querying:false, queryErr:null,
+    loading:true, loadPct:0, loadMs:null, stats:null, statsReq:null, busy:{}, error:null});
+  d.cache.clear(); d.pending.clear();
+  updateTab(d);
+  if (d === S) syncDoc();
 }
-function onProgress(m){
-  S.loadPct = m.total ? m.loaded / m.total : 1;
-  if (m.cols > S.cols) ensureCols(m.cols);
-  S.total = m.totalRows;
-  if (m.count != null && S.identity) S.count = m.count;
-  const wasLoading = S.loading;
-  S.loading = !m.done;
-  if (m.done && wasLoading) { S.loadMs = m.ms; S.doneAt = performance.now(); setTimeout(updateStatus, 6100); }
+function onProgress(d, m){
+  d.loadPct = m.total ? m.loaded / m.total : 1;
+  if (m.cols > d.cols) ensureCols(d, m.cols);
+  d.total = m.totalRows;
+  if (m.count != null && d.identity) d.count = m.count;
+  const wasLoading = d.loading;
+  d.loading = !m.done;
+  if (m.done && wasLoading) { d.loadMs = m.ms; d.doneAt = performance.now(); setTimeout(updateStatus, 6100); }
+  updateTab(d);
+  if (m.done) pumpLoads();
+  if (d !== S) return;
   updateSizes(); scheduleRender(); updateStatus(); updateControls();
 }
-function onMeta(m){
-  S.names = m.names; S.types = m.types; S.hints = m.hints;
-  if (m.cols > S.cols) ensureCols(m.cols);
-  for (let c = 0; c < S.cols; c++) if (!S.userW[c]) S.widths[c] = calcWidth(c);
-  computeColX(); rebuildSearchCols();
-  S.encoding = m.encoding; encSel.value = m.encoding;
-  for (const h of headPool) h.key = null;
-  updateSizes(); render(); updateChips(); updateSel();
-  if (S.panel === 'row') { rowPanelKey = null; updatePanelSoon(); }
+function onMeta(d, m){
+  d.names = m.names; d.types = m.types; d.hints = m.hints; d.encoding = m.encoding;
+  if (m.cols > d.cols) ensureCols(d, m.cols);
+  for (let c = 0; c < d.cols; c++) if (!d.userW[c]) d.widths[c] = calcWidth(c, d);
+  computeColX(d);
+  if (d !== S) return;
+  rebuildSearchCols(); encSel.value = m.encoding;
+  updateFileInfo(); updateSizes(); render(); updateChips(); updateSel();
+  if (UI.panel === 'row') { rowPanelKey = null; updatePanelSoon(); }
 }
-function onView(m){
-  if (m.ver < S.ver) return;
-  S.ver = m.ver; S.count = m.count; S.total = m.total; S.identity = m.identity;
-  S.cache.clear(); S.pending.clear(); rowPanelKey = null;
-  if (m.reason === 'filter' || m.reason === 'sort') { S.realTop = 0; S.sel = {v:-1, c:S.sel.c}; }
-  if (S.sel.v >= S.count) S.sel.v = S.count - 1;
-  updateSizes(); render(); updateSearchInfo(m.error); updateStatus(); updateSel(); updateChips();
-  if (S.panel) updatePanelSoon();
+function onView(d, m){
+  if (m.ver < d.ver) return;
+  d.ver = m.ver; d.count = m.count; d.total = m.total; d.identity = m.identity; d.querying = false; d.queryErr = m.error || null;
+  d.cache.clear(); d.pending.clear();
+  if (m.reason === 'filter' || m.reason === 'sort') { d.realTop = 0; d.sel = {v:-1, c:d.sel.c}; }
+  if (d.sel.v >= d.count) d.sel.v = d.count - 1;
+  if (d !== S) return;
+  rowPanelKey = null;
+  updateSizes(); render(); updateSearchInfo(); updateStatus(); updateSel(); updateChips();
+  if (UI.panel) updatePanelSoon();
 }
 function updateControls(){
   const on = S.open;
-  for (const id of ['searchBox', 'exportBtn', 'panelBtn', 'opts']) $(id).classList.toggle('hidden', !on);
+  for (const id of ['searchBox', 'exportBtn', 'panelBtn', 'opts', 'tabs']) $(id).classList.toggle('hidden', !on);
   searchInfo.classList.toggle('hidden', !on || !S.filter.text);
+  panel.classList.toggle('hidden', !on || !UI.panel);
   $('empty').classList.toggle('hidden', on);
   delimSel.disabled = S.loading; encSel.disabled = S.loading;
 }
-function download(m){
-  const base = S.fileName.replace(/\.[^.]+$/, '') || 'export';
-  const suffix = (S.filter.text ? '_絞り込み' : '') + (S.sort.dir ? '_並べ替え' : '');
+function updateFileInfo(){
+  $('fileInfo').innerHTML = !S.open ? '' : '<span class="fname" title="' + esc(S.label) + '">' + esc(S.label) + '</span><span class="fmeta">' + fmtSize(S.fileSize) + (S.ver ? ' ・ ' + ENC_LABEL[S.encoding] : '') + (S.converted ? '（UTF-8に変換して表示）' : '') + '</span>';
+  document.title = S.open ? S.label + ' — CSVer' : BLANK_TITLE;
+}
+function download(d, m){
+  const base = d.fileName.replace(/\.[^.]+$/, '') || 'export';
+  const suffix = (d.filter.text ? '_絞り込み' : '') + (d.sort.dir ? '_並べ替え' : '');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(m.blob); a.download = base + (suffix || '_コピー') + '.csv';
   document.body.appendChild(a); a.click(); a.remove();
@@ -1848,17 +1913,110 @@ function download(m){
   toast(fmt(m.rows) + ' 行を保存しました（' + ENC_LABEL[m.encoding] + '）');
 }
 
+/* ---------- タブ（ファイルの切り替え） ---------- */
+const BLANK_TITLE = document.title, tabList = $('tabList');
+// 画面全体を S の状態に合わせる
+function syncDoc(){
+  rowPanelKey = null; pbody.innerHTML = '';
+  searchInput.value = S.filter.text; searchBox.classList.toggle('has', S.filter.text !== '');
+  csBtn.classList.toggle('on', S.filter.cs); reBtn.classList.toggle('on', S.filter.regex);
+  rebuildSearchCols(); searchCol.value = String(S.filter.col);
+  encSel.value = S.encoding; delimSel.value = DELIM_KEY[S.delimiter] || 'comma'; hdrChk.checked = S.header;
+  updateFileInfo(); updateControls();
+  updateSizes(); scroller.scrollLeft = S.scrollLeft; render();
+  updateChips(); updateSearchInfo(); updateStatus(); updateSel();
+  if (S.open && UI.panel) updatePanel();
+}
+function activate(d, keepFocus){
+  if (d === S) { if (!keepFocus) scroller.focus({preventScroll:true}); return; }
+  const prev = S;
+  if (prev.open) { applySearch(); readScroll(); } // 入力途中の検索とスクロール位置を、切り替える前のファイルに残しておく
+  closeMenu(); if (!modal.classList.contains('hidden')) closeModal();
+  S = d;
+  startLoad(d);
+  syncDoc();
+  updateTab(prev); updateTab(d);
+  if (d.tab) d.tab.scrollIntoView({block:'nearest', inline:'nearest'});
+  if (d.open) { if (keepFocus) d.tab.focus(); else scroller.focus({preventScroll:true}); }
+}
+function stepDoc(n, keepFocus){ if (docs.length) activate(docs[(docs.indexOf(S) + n + docs.length) % docs.length], keepFocus); }
+function addDoc(file){
+  const d = newDoc(file), used = new Set(docs.map(x => x.label));
+  d.label = file.name;
+  for (let i = 2; used.has(d.label); i++) d.label = file.name.replace(/(\.[^.]*)?$/, ' (' + i + ')$1');
+  const el = d.tab = document.createElement('div');
+  el.className = 'tab'; el.setAttribute('role', 'tab');
+  el.innerHTML = '<span class="tname"></span><button class="tclose" tabindex="-1" title="閉じる" aria-label="閉じる">✕</button><span class="tprog"></span>';
+  el.firstChild.textContent = d.label;
+  el.addEventListener('click', e => { if (e.target.closest('.tclose')) closeDocs([d]); else activate(d); });
+  el.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
+  el.addEventListener('auxclick', e => { if (e.button === 1) closeDocs([d]); });
+  el.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    openMenu([
+      {label:'閉じる', action:() => closeDocs([d])},
+      {label:'ほかのタブを閉じる', disabled:docs.length < 2, action:() => { activate(d); closeDocs(docs.filter(x => x !== d)); }},
+      {label:'すべてのタブを閉じる', action:() => closeDocs(docs.slice())},
+    ], e.clientX, e.clientY);
+  });
+  docs.push(d); tabList.appendChild(el); updateTab(d);
+  return d;
+}
+function updateTab(d){
+  const el = d.tab; if (!el) return;
+  const on = d === S;
+  el.classList.toggle('on', on); el.classList.toggle('err', !!d.error);
+  el.setAttribute('aria-selected', on); el.tabIndex = on ? 0 : -1;
+  el.lastChild.style.width = d.loading ? d.loadPct * 100 + '%' : '0';
+  el.title = d.label + '\n' + (d.error ? d.error : !d.worker ? '読み込み待ち' : d.loading ? '読み込み中 ' + Math.floor(d.loadPct * 100) + '%' : fmtSize(d.fileSize) + ' ・ ' + fmt(d.total) + ' 行 × ' + fmt(d.cols) + ' 列');
+}
+// 入りきらないときだけ一覧ボタンを出し、表示中のタブが隠れないようにする
+function updateTabOverflow(){
+  $('tabAll').classList.toggle('hidden', tabList.scrollWidth <= tabList.clientWidth + 1);
+  if (S.tab) S.tab.scrollIntoView({block:'nearest', inline:'nearest'});
+}
+new ResizeObserver(updateTabOverflow).observe(tabList);
+function closeDocs(list){
+  if (list.includes(S)) { // 表示中のファイルを閉じるときは、右隣（なければ左隣）へ移る
+    const i = docs.indexOf(S), left = d => !list.includes(d);
+    activate(docs.slice(i).find(left) || docs.slice(0, i).reverse().find(left) || BLANK);
+  }
+  for (const d of list) {
+    d.closed = true; if (d.worker) d.worker.terminate();
+    d.worker = d.file = null; d.cache.clear(); d.tab.remove();
+    docs.splice(docs.indexOf(d), 1);
+  }
+  updateTabOverflow(); pumpLoads();
+}
+tabList.addEventListener('wheel', e => { if (!e.deltaY || e.ctrlKey) return; e.preventDefault(); tabList.scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1); }, {passive:false});
+tabList.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const go = {ArrowRight:() => stepDoc(1, true), ArrowLeft:() => stepDoc(-1, true), Home:() => activate(docs[0], true), End:() => activate(docs[docs.length - 1], true),
+    Enter:() => scroller.focus({preventScroll:true}), ' ':() => {}, Delete:() => { closeDocs([S]); if (S.tab) S.tab.focus(); }}[e.key];
+  if (go) { e.preventDefault(); e.stopPropagation(); go(); }
+});
+$('tabAdd').addEventListener('click', () => $('fileInput').click());
+$('tabAll').addEventListener('click', e => {
+  const r = e.currentTarget.getBoundingClientRect();
+  openMenu(docs.map(d => ({label:d.label, on:d === S, action:() => activate(d)})), r.right, r.top);
+});
+
 /* ---------- ファイルを開く ---------- */
-function openFile(file, opt){
-  if (!file) return;
-  S.open = true; S.loading = true; S.fileName = file.name;
-  updateControls();
-  send({type:'open', file, encoding:(opt && opt.encoding) || 'auto', delimiter:(opt && opt.delimiter) || 'auto', header:hdrChk.checked});
-  scroller.focus({preventScroll:true});
+// 選んだファイルをすべてタブに足し、最初の1つを表示する。すでに開いているファイルは、そのタブへ移るだけ
+function openFiles(list){
+  const files = [...list]; let first = null, dup = 0;
+  for (const f of files) {
+    let d = docs.find(x => x.file.name === f.name && x.file.size === f.size && x.file.lastModified === f.lastModified);
+    if (d) dup++; else d = addDoc(f);
+    first = first || d;
+  }
+  if (!first) return;
+  activate(first); updateTabOverflow(); pumpLoads();
+  if (dup) toast(dup === 1 && files.length === 1 ? 'すでに開いているファイルです' : dup + ' 個のファイルは、すでに開いています');
 }
 $('openBtn').addEventListener('click', () => $('fileInput').click());
 $('openBtn2').addEventListener('click', () => $('fileInput').click());
-$('fileInput').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; openFile(f); });
+$('fileInput').addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; openFiles(fs); });
 $('exportBtn').addEventListener('click', () => { send({type:'export'}); toast('保存用のファイルを作成しています…'); });
 $('helpBtn').addEventListener('click', openHelp);
 encSel.addEventListener('change', () => send({type:'setEncoding', encoding:encSel.value}));
@@ -1868,11 +2026,16 @@ let dragDepth = 0;
 window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
 window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
 window.addEventListener('dragover', e => e.preventDefault());
-window.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+window.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  const isDir = it => { const en = it.webkitGetAsEntry && it.webkitGetAsEntry(); return !!en && en.isDirectory; };
+  const items = [...e.dataTransfer.items].filter(it => it.kind === 'file'), dirs = items.some(isDir);
+  openFiles(items.filter(it => !isDir(it)).map(it => it.getAsFile()).filter(Boolean));
+  if (dirs) toast('フォルダは開けません。中のファイルを選んでドロップしてください', 'error');
+});
 document.addEventListener('paste', e => {
   if (e.target.closest && e.target.closest('input,textarea')) return;
   const t = e.clipboardData && e.clipboardData.getData('text');
-  if (t && /[\n\t,]/.test(t)) { e.preventDefault(); openFile(new File([t], '貼り付けたデータ.' + (t.includes('\t') ? 'tsv' : 'csv'), {type:'text/csv'})); }
+  if (t && /[\n\t,]/.test(t)) { e.preventDefault(); openFiles([new File([t], '貼り付けたデータ.' + (t.includes('\t') ? 'tsv' : 'csv'), {type:'text/csv'})]); }
 });
 
 /* ---------- サンプルデータ ---------- */
@@ -1901,14 +2064,14 @@ async function makeSample(n){
     if (buf.length === 20000) { parts.push(buf.join('')); buf = []; }
   }
   parts.push(buf.join(''));
-  openFile(new File(parts, 'sample_' + n + '.csv', {type:'text/csv'}));
+  openFiles([new File(parts, 'sample_' + n + '.csv', {type:'text/csv'})]);
 }
 
 /* ---------- テーマ ---------- */
 
-layer.style.setProperty('--gw', S.GW + 'px');
+layer.style.setProperty('--gw', UI.GW + 'px');
 updateControls(); updateStatus();
-window.CSVer = {S, openFile}; // デバッグ用
+window.CSVer = {get S(){ return S; }, docs, UI, openFiles}; // デバッグ用
 })();
 </script>
 </body>
