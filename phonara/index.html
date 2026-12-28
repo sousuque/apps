@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<!-- 録音を外へ送れないように、通信そのものを禁じる（connect-src 'none'）。外から読むのは画面の書体だけ -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; manifest-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Phonara</title>
+<meta name="description" content="声を録音して図で分析し、国際音声記号（IPA）で書き起こすアプリ。録音はどこにも送りません。">
+<meta name="theme-color" content="#141619">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="js/boot.js"></script>
+<link rel="preload" href="vendor/fonts/NotoSerif-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/phonara.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&amp;display=swap">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" class="defs" aria-hidden="true"><defs>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5l10 6.5-10 6.5z"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></symbol><symbol id="i-in" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></symbol><symbol id="i-out" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24"><path d="M5 19l1-4L16.5 4.5l3 3L9 18zM14 7l3 3"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7M10.5 10.5v6M13.5 10.5v6"/></symbol><symbol id="i-prev" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></symbol>
+</defs></svg>
+<div id="app" class="ed" data-tab="input">
+<header class="abar">
+<h1 class="brand">Phonara</h1>
+<div class="menus" role="group" aria-label="メニュー"><button class="mb" type="button" id="mfile">ファイル</button><button class="mb" type="button" id="medit">編集</button><button class="mb" type="button" id="mhelp">ヘルプ</button></div>
+<span class="sstate" id="state" role="status"></span>
+<span class="sp"></span>
+<button class="theme" type="button" id="theme"></button>
+<button class="btn rec" type="button" id="rec" title="録音を始める・止める（R）"><i aria-hidden="true"></i><span>録音</span></button>
+<button class="btn pri" type="button" id="export">書き出す</button>
+</header>
+<nav class="tabs3" role="tablist" aria-label="画面"><button type="button" role="tab" data-tab="input" aria-controls="input" title="Alt+1">入力</button><button type="button" role="tab" data-tab="look" aria-controls="lab" title="Alt+2">分析</button><button type="button" role="tab" data-tab="write" aria-controls="lab" title="Alt+3">書き起こし</button></nav>
+<div id="recbar" role="group" aria-label="録音中" hidden><button class="btn warn" type="button" id="recstop">止めて保存</button><b class="mono" id="rectime">0:00.0</b><canvas id="recwave" width="600" height="36" aria-hidden="true"></canvas><span id="recmsg" role="status"></span></div>
+<main id="input">
+<div class="etop">
+<textarea id="text" class="ipa" aria-label="入力した文章" placeholder="ここに書く。下の表の記号を押すと、カーソルの所に入ります" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<div class="row" id="tools"><button class="btn pri" type="button" id="copy" title="選んだ所か、全体をコピー（Ctrl+Enter）">コピー</button><button class="btn" type="button" id="bksp" title="補助記号ごと、見た目の1文字を消す（Backspace）">1文字消す</button><button class="btn" type="button" id="strip" title="手前の文字の、最後の補助記号だけを外す">補助記号を外す</button><button class="link del" type="button" id="clear">全部消す</button><span class="hint" id="len"></span></div>
+</div>
+<div id="palin"></div>
+</main>
+<main id="lab" hidden>
+<div class="stage" id="stage">
+<div class="lbar" id="lbar"></div>
+<div class="slots" id="slots"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="panel" id="panel" aria-label="測定値と設定"></aside>
+<section class="trans" id="trans" aria-label="書き起こし"><div id="lbl"></div><div id="palwr"></div></section>
+</main>
+</div>
+<div id="pal" class="pal"></div>
+<div class="dropov" id="dropov" hidden>音声ファイルか作業用ファイルを読み込む</div>
+<div class="gone" id="gone" hidden><div><p>Phonara を別のタブで使っています。2つのタブで同時に直すと、片方の内容が消えるため、ここでは止めています</p><button class="btn pri" type="button" id="take">このタブで使う</button></div></div>
+<div class="toasts" id="toasts" role="status"></div>
+<p class="old">このブラウザでは Phonara を使えません。新しい版に更新してください</p>
+<noscript>Phonara を使うには、JavaScript を有効にしてください</noscript>
+</body>
+</html>
