@@ -105,5 +105,5 @@ atelia・Imagedit・moviedit・Moxion・Melodix・ScoreNoter・Folia は、直�
 
 ## 元のリポジトリ
 
-- 2026-12-23 に、アプリごとのリポジトリから最新版を写した。それ以前の変更履歴は元のリポジトリにある。
-- `markdowner/` は Web 版だけ。Android 版は `sousuque/Markdowner` にある。
+- 2026-12-23 に、アプリごとのリポジトリから最新版を写した。元のリポジトリは 2026-12-28 に削除した（`quizstudio` だけは変更履歴を見るために、アーカイブ済み・非公開で残してある）。
+- `markdowner/` は Web 版だけ。Android 版は GitHub になく、手元のバックアップにだけある。直すときはユーザーに確認する。
