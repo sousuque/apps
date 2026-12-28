@@ -163,6 +163,11 @@ summary{cursor:pointer;font-size:13px;color:var(--mute);letter-spacing:.08em;wid
 summary:hover{color:var(--acc)}
 pre{margin-top:10px;max-height:320px;overflow:auto;padding:16px;border:1px solid var(--line);font:12px/1.6 ui-monospace,Consolas,monospace;letter-spacing:0;white-space:pre-wrap;word-break:break-all}
 
+/* Dialog */
+dialog{margin:auto;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:32px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.9}
+dialog::backdrop{background:color-mix(in srgb,var(--bg) 72%,transparent)}
+dialog h2{margin-bottom:20px;font-size:15px;font-weight:500;letter-spacing:.12em}
+
 /* Toast */
 .toasts{position:fixed;left:50%;bottom:24px;z-index:60;display:grid;gap:8px;justify-items:center;transform:translateX(-50%);pointer-events:none;width:max-content;max-width:calc(100vw - 32px)}
 .toast{padding:10px 22px;border-radius:0;background:var(--ink);color:var(--bg);font-size:14px;letter-spacing:.06em;animation:up .5s var(--ease) both}
@@ -199,6 +204,7 @@ html{scroll-padding-top:100px}
 
 <section class="sec" id="file"><h2>File</h2><div>
 <p class="intro">PDF を、印刷しやすいかたちに整える。</p>
+<div id="lock" style="margin-bottom:36px" hidden><p class="hint err" id="lockMsg"></p><div class="row" style="margin-top:12px"><button class="btn" id="lockGo" type="button">EasyEdit PDF で外す</button></div></div>
 <div id="pick">
 <button class="drop" id="drop" type="button"><span class="drop-t">PDF をここにドロップ</span><small>またはクリックして選ぶ</small></button>
 <p class="hint">ファイルはこのブラウザの中だけで処理され、どこにも送信されません。</p>
@@ -214,6 +220,7 @@ html{scroll-padding-top:100px}
 <div id="finfo" hidden>
 <ul class="rows" id="frows"></ul>
 <div class="row" style="margin-top:20px"><button class="link" id="reopen" type="button">別の PDF を開く</button></div>
+<div id="fix" hidden><div class="row" style="margin-top:28px"><button class="btn" id="fixGo" type="button">EasyEdit PDF で直す</button></div><p class="hint">文字や画像の書き込み、ページの追加・削除など、中身を直す。終わったら「PrintFit PDF に戻す」で、ここの設定のまま差し替わる。</p></div>
 </div>
 <input type="file" id="fi" accept="application/pdf,.pdf" hidden>
 </div></section>
@@ -315,7 +322,7 @@ html{scroll-padding-top:100px}
 <p class="intro">設定を変えたら、何度でも書き出し直せる。</p>
 <ul class="rows" id="exSum"></ul>
 <label class="field" style="margin-top:32px"><span>ファイル名</span><input class="in" id="fname" autocomplete="off"></label>
-<div class="row"><button class="btn pri" type="button" id="dl">PDF を書き出す</button><button class="btn" type="button" id="pr">印刷する</button><button class="btn" type="button" id="op">新しいタブで開く</button></div>
+<div class="row"><button class="btn pri" type="button" id="dl">PDF を書き出す</button><button class="btn" type="button" id="pr">印刷する</button><button class="btn" type="button" id="op">新しいタブで開く</button><button class="btn" type="button" id="toEE" hidden>EasyEdit PDF に送る</button></div>
 <p class="hint" id="exHint" style="margin-top:14px"></p>
 </div></section>
 
@@ -343,7 +350,7 @@ const PJV = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/";
 pdfjsLib.GlobalWorkerOptions.workerSrc = PJV + "build/pdf.worker.min.mjs";
 const PJOPT = { cMapUrl: PJV + "cmaps/", cMapPacked: true, standardFontDataUrl: PJV + "standard_fonts/" };
 
-const { PDFDocument, PDFName, PDFString, PDFHexString, PDFRef, PDFRawStream, degrees, rgb,
+const { PDFDocument, PDFName, PDFString, PDFHexString, PDFRef, PDFRawStream, PDFDict, PDFArray, PDFStream, degrees, rgb,
   pushGraphicsState, popGraphicsState, rectangle, clip, endPath, decodePDFRawStream } = window.PDFLib;
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -373,7 +380,11 @@ const S = {
   name: "", size: 0, bytes: null, src: null, pj: null, pages: [], range: "", rangeList: null,
   meta: null, meta0: null, custom: [], custom0: [], xmpText: "", xmpMode: "remove", touchMod: false,
   out: null, pvDoc: null, pvIdx: 0, fnameTouched: false,
+  sid: "",    // 開いている PDF の番号。直しを頼んだ相手が、戻す先を見分けるのに使う
+  link: null, // EasyEdit PDF の作品から来た PDF だけ { doc, sub, ids: 各ページの id }
+  lock: null, // パスワードが付いていて開けなかった PDF { sid, file }
 };
+const newSid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 
 /* ---------- 小物 ---------- */
 function toast(msg, err) {
@@ -422,17 +433,24 @@ addEventListener("drop", e => {
   if (f) openFile(f); else toast("PDF ファイルをドロップしてください", true);
 });
 
-async function openFile(file) {
+/* o は届いた PDF を開くときだけ { sid, link, was }。was は、今のページが直した PDF のどのページにあたるかを見るための id の並び。
+   あれば、同じ PDF の直しとして、ページの選択・範囲・回転・メタデータの変更・ファイル名を引き継ぐ */
+async function openFile(file, o = {}) {
   let bytes, src;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
     src = await PDFDocument.load(bytes, { updateMetadata: false });
   } catch (e) {
     console.error(e);
-    toast(/encrypt/i.test(e.message) ? "パスワードや制限が付いた PDF は扱えません" : "PDF を読み込めませんでした：" + e.message, true);
-    return;
+    const enc = /encrypt/i.test(e.message);
+    toast(enc ? "パスワードや制限が付いた PDF は扱えません" : "PDF を読み込めませんでした：" + e.message, true);
+    showLock(enc ? file : null);
+    return false;
   }
+  showLock(null);
+  const old = o.was ? { ...S, was: o.was } : null;
   if (S.pj) S.pj.destroy();
+  S.sid = o.sid || newSid(); S.link = o.link || null;
   S.name = file.name; S.size = file.size; S.bytes = bytes; S.src = src;
   S.pages = src.getPages().map((pg, i) => {
     let b = pg.getCropBox();
@@ -440,9 +458,11 @@ async function openFile(file) {
     const rot = ((Math.round((pg.getRotation().angle || 0) / 90) * 90) % 360 + 360) % 360;
     return { i, w: b.width, h: b.height, box: b, rot, user: 0, skip: false, cv: null, drawn: -1 };
   });
-  S.range = ""; S.rangeList = null; $("#range").value = ""; setRangeHint();
-  S.fnameTouched = false; S.pvIdx = 0;
+  S.range = ""; S.rangeList = null;
+  if (!old) { S.fnameTouched = false; S.pvIdx = 0; }
   readMeta(src);
+  if (old) carryOver(old);
+  $("#range").value = S.range; setRangeHint();
   try { S.pj = await pdfjsLib.getDocument({ data: bytes.slice(), ...PJOPT }).promise; }
   catch (e) { console.error(e); S.pj = null; toast("サムネイルを表示できませんでした（書き出しはできます）", true); }
 
@@ -450,7 +470,34 @@ async function openFile(file) {
   $$("#pages,#layout,#meta,#export").forEach(s => s.hidden = false);
   renderFileInfo(); buildThumbs(); renderMeta(); syncUI(); updateFname();
   schedule(0);
-  toast(`${file.name} を開きました`);
+  toast(old ? "直した PDF に差し替えました" : `${file.name} を開きました`);
+  return true;
+}
+/* 直した PDF に、差し替える前の設定を引き継ぐ */
+function carryOver(old) {
+  const ids = S.link?.ids || [], at = new Map(ids.map((id, i) => [id, i])), to = old.was.map(id => at.get(id) ?? -1);
+  if (to.length === old.pages.length) {
+    old.pages.forEach((p, i) => { const q = S.pages[to[i]]; if (q) { q.user = p.user; q.skip = p.skip; } });
+    if (old.rangeList) {
+      const same = ids.length === to.length && to.every((v, i) => v === i);
+      S.rangeList = same ? old.rangeList : old.rangeList.map(i => to[i]).filter(i => i >= 0);
+      S.range = same ? old.range : rangeText(S.rangeList);
+      if (!S.rangeList.length) { S.rangeList = null; S.range = ""; }
+    }
+  }
+  for (const k in S.meta) if (old.meta[k] !== old.meta0[k]) S.meta[k] = old.meta[k];
+  if (JSON.stringify(old.custom) !== JSON.stringify(old.custom0)) S.custom = old.custom;
+  if (old.xmpMode !== (old.xmpText ? "sync" : "remove") && (old.xmpMode !== "keep" || S.xmpText)) S.xmpMode = old.xmpMode;
+  S.touchMod = old.touchMod;
+}
+/* ページの並びを「1-3, 5」の形にする */
+function rangeText(list) {
+  const out = [];
+  for (let i = 0; i < list.length;) {
+    let j = i; while (list[j + 1] === list[j] + 1) j++;
+    out.push(j > i ? `${list[i] + 1}-${list[j] + 1}` : String(list[i] + 1)); i = j + 1;
+  }
+  return out.join(", ");
 }
 
 function renderFileInfo() {
@@ -672,6 +719,18 @@ function listPages(arr) {
   return a.join("・");
 }
 
+/* どこからもたどれない部品を捨てる。外したページの中身を、書き出したファイルに残さないため */
+function dropUnused(ctx) {
+  const seen = new Set(), st = [ctx.trailerInfo.Root, ctx.trailerInfo.Info, ctx.trailerInfo.ID].filter(Boolean);
+  while (st.length) {
+    const o = st.pop();
+    if (o instanceof PDFRef) { if (!seen.has(o)) { seen.add(o); const v = ctx.lookup(o); if (v) st.push(v); } }
+    else if (o instanceof PDFDict) for (const [, v] of o.entries()) st.push(v);
+    else if (o instanceof PDFArray) for (let i = 0; i < o.size(); i++) st.push(o.get(i));
+    else if (o instanceof PDFStream) st.push(o.dict);
+  }
+  for (const [r] of ctx.enumerateIndirectObjects()) if (!seen.has(r)) ctx.delete(r);
+}
 async function buildKeep(sel) {
   const doc = await PDFDocument.load(S.bytes, { updateMetadata: false });
   const ids = sel.map(p => p.i);
@@ -679,8 +738,11 @@ async function buildKeep(sel) {
   let out = doc;
   if (asc) {
     const keep = new Set(ids);
-    for (let i = doc.getPageCount() - 1; i >= 0; i--) if (!keep.has(i)) doc.removePage(i);
-    doc.getPages().forEach((pg, k) => pg.setRotation(degrees(effRot(sel[k]))));
+    // pdf-lib の getPages() は、ページを外しても前の並びを返す。先に取っておき、元の番号で引く
+    const all = doc.getPages();
+    sel.forEach(p => all[p.i].setRotation(degrees(effRot(p))));
+    for (let i = all.length - 1; i >= 0; i--) if (!keep.has(i)) { doc.removePage(i); doc.context.delete(all[i].ref); }
+    if (keep.size < all.length) dropUnused(doc.context);
   } else {
     out = await PDFDocument.create({ updateMetadata: false });
     const cps = await out.copyPages(doc, ids);
@@ -877,7 +939,7 @@ function renderSummary() {
   $("#exSum").innerHTML = rows + `<li><span>サイズ</span><small>約 ${fmtBytes(S.out.bytes.length)}</small></li>`;
   $("#exHint").textContent = S.out.hint + (CFG.mode !== "keep" ? " ※ 面付けした PDF では、リンク・しおり・フォームは残りません。" : "");
 }
-function setExportEnabled(on) { for (const id of ["dl", "pr", "op"]) $("#" + id).disabled = !on; }
+function setExportEnabled(on) { for (const id of ["dl", "pr", "op", "toEE"]) $("#" + id).disabled = !on; }
 
 /* ---------- メタデータ ---------- */
 function readMeta(doc) {
@@ -1021,12 +1083,15 @@ async function withBusy(btn, fn) {
   finally { btn.disabled = false; btn.textContent = t; }
 }
 const blobUrl = bytes => URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-$("#dl").addEventListener("click", e => withBusy(e.currentTarget, async () => {
-  const bytes = await finalBytes();
+function outName() {
   let name = $("#fname").value.trim() || baseName() + ".pdf";
   if (!/\.pdf$/i.test(name)) name += ".pdf";
+  return name.replace(/[\\/:*?"<>|]/g, "_");
+}
+$("#dl").addEventListener("click", e => withBusy(e.currentTarget, async () => {
+  const bytes = await finalBytes();
   const a = document.createElement("a");
-  a.href = blobUrl(bytes); a.download = name.replace(/[\\/:*?"<>|]/g, "_");
+  a.href = blobUrl(bytes); a.download = outName();
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   toast(`${a.download} を書き出しました（${fmtBytes(bytes.length)}）`);
@@ -1053,9 +1118,12 @@ $("#pr").addEventListener("click", e => withBusy(e.currentTarget, async () => {
 syncUI();
 setExportEnabled(false);
 
-/* ---------- ほかのアプリ（Folia）から届いた PDF（../applink.js） ----------
-   URL の ?take= で届いた 1 つを開く。開かずに残っているものは、はじめの画面に出す */
-const Link = window.AppLink?.ok ? window.AppLink : null;
+/* ---------- ほかのアプリとの受け渡し（../applink.js） ----------
+   受け取る：Folia・EasyEdit PDF から届いた PDF。URL の ?take= で届いた 1 つを開き、開かずに残っているものは、はじめの画面に出す
+   頼む　　：開いている PDF を EasyEdit PDF で直して、ここに戻す（edit → update）。設定はそのまま残す
+   送る　　：仕上がった PDF を、EasyEdit PDF の新しい作品にする */
+const Link = window.AppLink?.ok ? window.AppLink : null, EE = "easyeditpdf", hasEE = !!Link?.NAMES[EE];
+const strs = v => Array.isArray(v) && v.every(x => typeof x === "string") ? v : null;
 async function showGot() {
   const L = await Link.inbox().catch(() => []), box = $("#got");
   box.hidden = !L.length;
@@ -1066,18 +1134,58 @@ async function showGot() {
     return b;
   }));
 }
+function showLock(file) {
+  S.lock = file && hasEE ? { sid: newSid(), file } : null;
+  $("#lock").hidden = !S.lock;
+  if (!S.lock) return;
+  $("#lockMsg").textContent = `「${file.name}」には、パスワードか制限が付いている。EasyEdit PDF で開いて「PrintFit PDF に戻す」を選ぶと、外した PDF がここに届く。`;
+  $("#lock").scrollIntoView({ block: "center" });
+}
+async function askFix(btn, { sid, file, link }) {
+  btn.disabled = true;
+  try {
+    const r = await Link.edit({ app: EE, doc: link?.doc || "", sub: link?.sub || null, opts: {}, key: "printfit:" + sid, back: { app: "printfitpdf", project: sid, name: file.name, media: "src" }, extra: { file } });
+    if (r === "tab") toast("開いている EasyEdit PDF のタブで直せます");
+    else if (r === "blocked") toast("新しいタブを開けませんでした。ポップアップを許可してください", true);
+  } catch (e) { console.error(e); toast(e.name === "QuotaExceededError" ? "ブラウザの保存領域が足りないため、渡せませんでした" : "EasyEdit PDF に渡せませんでした", true); }
+  finally { btn.disabled = false; }
+}
+$("#fixGo").addEventListener("click", e => askFix(e.currentTarget, { sid: S.sid, link: S.link, file: new File([S.bytes], S.name, { type: "application/pdf" }) }));
+$("#lockGo").addEventListener("click", e => { if (S.lock) askFix(e.currentTarget, S.lock); });
+$("#toEE").addEventListener("click", () => Link.send(EE));
+const here = () => S.src ? S.sid : S.lock?.sid; // 直した PDF を、このタブで受け取るときの番号
 Link?.init({
-  app: "printfitpdf", toast,
-  current: () => ({ doc: S.name || "start", name: S.name || "", solo: true }),
-  canTake: () => false,
+  app: "printfitpdf", slot: "#nav > div", toast,
+  current: () => here() ? { doc: here(), name: S.name || S.lock?.file.name || "", solo: true } : null,
+  check: () => S.out ? "" : "先に PDF を開いてください",
+  options: () => [], open: () => false,
+  render: async (q, { tick }) => { tick(.1); return { blob: new Blob([await finalBytes()], { type: "application/pdf" }), name: outName() }; },
+  canTake: it => it.kind === "update" && !!here() && it.project === here(),
   changed: showGot,
+  /* 開けなかったら false を返して、届いたものを残す */
   async receive(it) {
-    if (it.kind !== "media" || !(it.file instanceof Blob)) return;
-    S.name = ""; await openFile(it.file);
-    return S.name === it.file.name; // 開けなかったら、届いたものを残す
+    if (!["media", "update"].includes(it.kind) || !(it.file instanceof Blob)) return;
+    const f = it.from, sub = f?.sub, ids = strs(sub?.ids);
+    const link = f?.app === EE && typeof f.doc === "string" && ids ? { doc: f.doc, sub: { all: !!sub.all, ids }, ids } : null;
+    if (it.kind === "media") return openFile(it.file, { link });
+    const mine = S.src && it.project === S.sid;
+    return openFile(it.file, { sid: it.project, link, was: mine ? (S.link?.doc === f?.doc ? S.link.ids : strs(sub?.was)) || [] : null });
   },
 });
-if (Link) showGot();
+if (Link) {
+  $("#fix").hidden = $("#toEE").hidden = !hasEE;
+  /* 頼んだタブを閉じたあとに戻ってきたとき（?project=）は、いちばん新しい 1 つを開く */
+  const u = new URL(location.href), pid = u.searchParams.get("project");
+  if (pid) {
+    u.searchParams.delete("project"); history.replaceState(history.state, "", u);
+    const L = (await Link.inbox().catch(() => [])).filter(it => it.kind === "update" && it.project === pid);
+    for (const it of L.slice(0, -1)) await Link.discard(it.id).catch(() => {});
+    if (L.length) Link.take(L.at(-1).id);
+  }
+  /* 裏のタブは返事が遅れて、送った側が待たずに置いていくことがある。戻ったときに受け取る */
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && here()) Link.drain(); });
+  showGot();
+}
 window.__pfReady = true;
 </script>
 </body>

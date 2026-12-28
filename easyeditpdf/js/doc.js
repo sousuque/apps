@@ -8,6 +8,7 @@ export const D = {
   srcs: new Map(),   // id → { bytes, name, enc, pw, pdf, pages: Map }
   assets: new Map(), // id → { bytes, type, w, h, url }
   hold: false,       // ドラッグ中は保存を待つ
+  link: null,        // PrintFit PDF から直しを頼まれた作品だけ { key: 合言葉, was: 受け取ったときのページの id }
 };
 const subs = {};
 export const on = (ev, f) => { (subs[ev] ||= []).push(f); };
@@ -73,13 +74,13 @@ export function closeDoc() {
   clearTimeout(timer);
   for (const s of D.srcs.values()) s.pdf?.loadingTask?.destroy?.().catch(() => {});
   for (const a of D.assets.values()) if (a.url) URL.revokeObjectURL(a.url);
-  D.srcs.clear(); D.assets.clear(); D.id = D.state = null; D.hist = []; D.hi = -1; saved = new Set(); ls.del("open");
+  D.srcs.clear(); D.assets.clear(); D.id = D.state = D.link = null; D.hist = []; D.hi = -1; saved = new Set(); ls.del("open");
 }
 /** 使っていない部品は集めたまま。parts は addSource の結果の並び */
-export function newDoc(name, parts) {
+export function newDoc(name, parts, link) {
   const many = parts.length > 1;
   const outline = parts.flatMap(p => many && p.title ? [{ id: uid(), title: p.title, page: p.pages[0]?.id ?? null, children: p.outline || [] }] : p.outline || []);
-  D.id = uid(); D.created = Date.now();
+  D.id = uid(); D.created = Date.now(); D.link = link || null;
   D.state = { name, pages: parts.flatMap(p => p.pages), outline, deco: defaultDeco(), meta: { title: "", author: "", subject: "", keywords: "", ...(parts[0]?.meta || {}) } };
   D.hist = [{ label: "読み込み", state: D.state }]; D.hi = 0; schedule();
 }
@@ -102,7 +103,7 @@ async function save() {
     const old = await idb.get("docs", id); let drop = (old?.blobs || []).filter(k => !ids.includes(k));
     if (drop.length) { const others = new Set((await idb.all("docs")).filter(d => d.id !== id).flatMap(d => d.blobs)); drop = drop.filter(k => !others.has(k)); }
     let size = 0; for (const s of D.srcs.values()) size += s.bytes.length; for (const a of D.assets.values()) size += a.bytes.length;
-    const rec = { id, name: st.name, at: Date.now(), created: D.created, state: st, n: st.pages.length, size, blobs: ids, thumb: await makeThumb(st) };
+    const rec = { id, name: st.name, at: Date.now(), created: D.created, state: st, n: st.pages.length, size, blobs: ids, thumb: await makeThumb(st), ...(D.link ? { link: D.link } : {}) };
     if (D.id !== id) return true;
     await idb.saveDoc(rec, put, drop); put.forEach(([k]) => saved.add(k)); ls.set("open", id); emit("save", dirty ? "busy" : "ok"); return true;
   } catch (e) { console.warn("保存できませんでした", e); dirty = true; emit("save", "err"); return false; }
@@ -127,7 +128,7 @@ export async function loadDoc(id, askPw) {
     for (;;) { if (b.enc) { pw = await askPw(b.name, wrong); if (pw == null) return false; } try { pdf = await openPdf(b.bytes, pw); break; } catch (e) { if (!b.enc || e.wrong == null) throw e; wrong = true; } }
     srcs.set(k, { ...b, pw, pdf, pages: new Map() });
   }
-  closeDoc(); D.id = id; D.created = rec.created; D.srcs = srcs; D.assets = assets; saved = new Set(need);
+  closeDoc(); D.id = id; D.created = rec.created; D.link = rec.link || null; D.srcs = srcs; D.assets = assets; saved = new Set(need);
   const def = defaultDeco(); D.state = { ...st, deco: { num: { ...def.num, ...st.deco.num }, hf: { ...def.hf, ...st.deco.hf }, wm: { ...def.wm, ...st.deco.wm } } };
   D.hist = [{ label: "読み込み", state: D.state }]; D.hi = 0; dirty = false; ls.set("open", id); emit("save", "ok"); return true;
 }

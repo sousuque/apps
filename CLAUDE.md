@@ -20,7 +20,7 @@
 
 ## アプリどうしの受け渡し（`applink.js`）
 
-Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。ScanScore で読み取った楽譜は、ScoreNoter と Melodix に送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Folia の写真も Imagedit で直して戻せ、Folia で作った印刷用の PDF は PrintFit PDF に送れる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。Palettia で写真から取り出した配色は、atelia のブランドカラーに送れる。Melodix の曲と Audios の音声は Wavision の音源にでき、Wavision の映像は moviedit に送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
+Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。ScanScore で読み取った楽譜は、ScoreNoter と Melodix に送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Folia の写真も Imagedit で直して戻せ、Folia で作った印刷用の PDF は PrintFit PDF に送れる。EasyEdit PDF の作品も PrintFit PDF に送れ、PrintFit PDF の PDF は EasyEdit PDF で直して戻せる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。Palettia で写真から取り出した配色は、atelia のブランドカラーに送れる。Melodix の曲と Audios の音声は Wavision の音源にでき、Wavision の映像は moviedit に送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
 
 - ScanScore だけは、CSP をゆるめないために、`applink.js` を `index.html` に組み込んで使う。`applink.js` を直したら `node scanscore/tools/build.mjs` で作り直す。
 - `applink.js` を消したり動かしたりしない。ただし、読み込めなくても各アプリが単独で動く形を保つ（`window.AppLink?.ok` を見て、なければメニューも出さない）。
@@ -49,6 +49,14 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
   - ScoreNoter は、`xml` があれば `score` の代わりに使う（`scorenoter/src/36-scan.js`）。`score` は、どのパートかの印（`parts[].id`。`xml` のパートと同じ順）と、`xml` を知らない版のためのもの。
   - 作品には `link.scan` の印と、届いた楽譜の要点（`scanMark`）を `base` として持つ。直して戻ってきたら、`mergeScan` が小節・声部ごとに `base` と比べて、変わったところだけを替える。
 - Folia → PrintFit PDF は、`media` の `file` に PDF を入れて渡すだけで、戻ってこない（`applink.js` の渡し方 `pdf`）。PrintFit PDF は、`?take=(id)` で届いた 1 つを開く。
+- EasyEdit PDF ⇄ PrintFit PDF は、PDF を `file` で渡す。作る側は `easyeditpdf/js/link.js` の `render`、PrintFit PDF は `printfitpdf/index.html` の「ほかのアプリとの受け渡し」。
+  - EasyEdit PDF → PrintFit PDF（渡し方 `pdf`）は、注釈をページに焼き付ける（面付けすると、注釈として付けたものは消えるため）。`from.sub` は `{ all: 全ページか, ids: 渡したページの id, was?: 頼まれて作った作品が、受け取ったときのページの id }`。
+  - PrintFit PDF の「EasyEdit PDF で直す」は、`edit` に元の PDF を `file` で付け、`key` を `printfit:(PDF を開いたときの番号)`、`back.project` をその番号にする。EasyEdit PDF から来た PDF なら `doc` と `sub` も付け、元の作品を開かせる。作品が消えていれば、`file` から新しい作品を作る。
+  - 戻ってきた `update` は、前の `ids`（はじめて戻ったときは `was`）と今の `ids` を比べ、ページの選択・範囲・回転を同じページに付け直す（`carryOver`）。ページの id の付け方を変えたら、ここも見直す。
+  - PrintFit PDF は作品を残さないので、タブを閉じたあとに戻ってきたものは `?project=(番号)` で開く。
+  - パスワードの付いた PDF は PrintFit PDF で開けないので、同じ `edit` で EasyEdit PDF に渡し、外したものを受け取る。
+  - PrintFit PDF → EasyEdit PDF の「送る」（渡し方 `work`）は、仕上がった PDF を新しい作品にするだけで、戻ってこない。
+  - 受け渡しを変えたら `cd easyeditpdf && npm test -- PDF` を動かす（両方の本物を開いて往復する）。
 - まだ作品がない相手に頼むときは、`edit` の `doc` を空にして `key`（合言葉）を渡す。受けた側の `open` は、同じ `key` の作品があれば続け、なければ作り、`{ doc }` を返す。戻るときの `back.media` も同じ `key` にする。
 - atelia・Folia → Imagedit の `edit` には、いつも写真そのもの `file` と `photo: { orig }` を付ける。`orig` は、まだ一度も直していない写真かどうか。`key` は、はじめに送った画像の ID で、何度直しても変えない。
   - Imagedit は、写真を `ln:(key)` の名前で覚える。元の写真が残っていれば、`file` は使わず、元の写真を前の補正の続きから開く。残っていなければ `file`（今の見た目）から始める。直したあとの写真に、前の補正をもう一度かけないため。

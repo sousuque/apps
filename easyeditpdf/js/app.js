@@ -10,11 +10,12 @@ import { toast, initTheme, menuBar, openMenu, menuOpen, popOpen, confirmDel, ask
 import { openPdf } from "./pdf.js";
 import { loadFonts, fontsOf, decoFonts } from "./prims.js";
 import { viewSize } from "./geom.js";
+import { Link, initLink } from "./link.js";
 import { PDFDocument } from "../vendor/pdf-lib/pdf-lib.esm.min.js";
 
 const ACCEPT = "application/pdf,.pdf,image/png,image/jpeg,image/webp", isPdf = f => f.type === "application/pdf" || /\.pdf$/i.test(f.name), isImg = f => /^image\/(png|jpeg|webp)$/.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name);
 const stem = n => n.replace(/\.[^.]+$/, ""), inEditor = () => document.body.classList.contains("editing");
-let thumbs, grid;
+let thumbs, grid, got;
 
 /* ---------- 読み込み ---------- */
 async function readPdf(file) {
@@ -53,7 +54,7 @@ async function openFiles(files) {
   try { const parts = await readFiles(files); if (parts.length) openParts(stem(files.find(f => isPdf(f) || isImg(f)).name) || "無題", parts); } finally { wait(false); }
 }
 /** 読み込んだものを新しい作品にする。前の作品を閉じると部品も消えるので、先に取り出しておく */
-function openParts(name, parts) { const mine = parts.map(p => [p.id, D.srcs.get(p.id)]), pics = parts.flatMap(p => p.assets || []); for (const [k] of mine) D.srcs.delete(k); if (D.id) closeDoc(); mine.forEach(([k, v]) => D.srcs.set(k, v)); pics.forEach(([k, v]) => D.assets.set(k, v)); newDoc(name, parts); enter(); }
+function openParts(name, parts, link) { const mine = parts.map(p => [p.id, D.srcs.get(p.id)]), pics = parts.flatMap(p => p.assets || []); for (const [k] of mine) D.srcs.delete(k); if (D.id) closeDoc(); mine.forEach(([k, v]) => D.srcs.set(k, v)); pics.forEach(([k, v]) => D.assets.set(k, v)); newDoc(name, parts, link); enter(); }
 async function importFiles(files) {
   if (!files.length) return; wait(true); const id = D.id;
   try { const parts = await readFiles(files); if (parts.length && D.id === id) insertParts(parts, V.cur + 1, "ページの読み込み"); } finally { wait(false); }
@@ -95,7 +96,7 @@ const rotPages = d => { const ids = new Set(targetPages().map(p => p.id)); commi
 const pick = async () => openFiles(await pickFiles(ACCEPT));
 const C = {
   open: ["開く…", "Ctrl+O", pick], import: ["ページを読み込む…", "", async () => importFiles(await pickFiles(ACCEPT))], scan: ["書類を撮る…（Scandia）", "", scanDocs], rescan: ["スキャンを直す…", "", rescan, () => targetPages().some(p => p.scan)], save: ["保存", "Ctrl+S", async () => { endText(); if (await flush()) toast("この端末に保存しました"); else toast("保存できませんでした（保存領域を確認してください）", true); }],
-  export: ["書き出し…", "Ctrl+E", () => exportDialog()], split: ["分割して書き出し…", "", () => exportDialog({ range: "all", split: "every" })], extract: ["選んだページを書き出し…", "", () => { if (!V.sel.size) V.sel = new Set([D.state.pages[V.cur].id]); emit("pagesel"); exportDialog({ range: "sel", split: "none" }); }], print: ["印刷…", "Ctrl+P", printDialog], info: ["文書の情報…", "", infoDialog], close: ["閉じる", "", leave],
+  export: ["書き出し…", "Ctrl+E", () => exportDialog()], split: ["分割して書き出し…", "", () => exportDialog({ range: "all", split: "every" })], extract: ["選んだページを書き出し…", "", () => { if (!V.sel.size) V.sel = new Set([D.state.pages[V.cur].id]); emit("pagesel"); exportDialog({ range: "sel", split: "none" }); }], print: ["印刷…", "Ctrl+P", printDialog], link: ["PrintFit PDF に送る…", "", () => Link.send("printfitpdf")], info: ["文書の情報…", "", infoDialog], close: ["閉じる", "", leave],
   undo: ["取り消し", "Ctrl+Z", () => { if (canUndo()) travel(-1); }, () => canUndo()], redo: ["やり直し", "Ctrl+Shift+Z", () => { if (canRedo()) travel(1); }, () => canRedo()], cut: ["切り取り", "Ctrl+X", () => { if (copySel()) deleteSel(); }, () => T.sel.ids.size], copy: ["コピー", "Ctrl+C", copySel, () => T.sel.ids.size], paste: ["貼り付け", "Ctrl+V", () => pasteObjs(), hasClip], dup: ["複製", "Ctrl+D", () => T.mode === "page" ? C.dupPage.run() : pasteObjs(true), () => T.mode === "page" || T.sel.ids.size], all: ["すべてを選択", "Ctrl+A", () => { if (T.mode === "page") { V.sel = new Set(D.state.pages.map(p => p.id)); emit("pagesel"); } else selectAll(); }], del: ["削除", "Delete", () => T.mode === "page" ? C.delPage.run() : deleteSel(), () => T.mode === "page" || T.sel.ids.size],
   rotR: ["右に回転", "Ctrl+]", () => rotPages(90)], rotL: ["左に回転", "Ctrl+[", () => rotPages(-90)],
   dupPage: ["ページを複製", "", () => { const ids = new Set(targetPages().map(p => p.id)), add = []; const pages = D.state.pages.flatMap(p => { if (!ids.has(p.id)) return [p]; const q = { ...p, id: uid(), objs: p.objs.map(o => ({ ...o, id: uid() })) }; add.push(q.id); return [p, q]; }); V.sel = new Set(add); commit("ページの複製", { ...D.state, pages }); emit("pagesel"); }],
@@ -136,11 +137,12 @@ function keydown(e) {
 
 /* ---------- 起動画面 ---------- */
 async function recents() {
+  got?.();
   const box = $("#recent"); let L = []; try { L = (await idb.all("docs")).sort((a, b) => b.at - a.at); } catch { box.replaceChildren(h("p", { class: "note" }, "このブラウザでは、作品を端末に残せません。終わったら書き出してください。")); return; }
   const was = ls.get("open"); if (!L.length) return box.replaceChildren(h("p", { class: "note" }, "開いた PDF は、この端末に自動で残ります。"));
   if (was) { const i = L.findIndex(d => d.id === was); if (i > 0) L.unshift(...L.splice(i, 1)); }
   const row = d => { const go = () => openSaved(d.id); return h("div", { class: "rc" }, h("button", { type: "button", class: "thb", "aria-label": `${d.name}を開く`, onclick: go }, d.thumb ? h("img", { class: "th", src: d.thumb, alt: "" }) : h("span", { class: "th" })), h("div", {}, h("button", { class: "nm", type: "button", onclick: go }, d.name), h("small", {}, `${d.n} ページ · ${fmtBytes(d.size)} · ${fmtDate(d.at)}`), d.id === was && h("span", { class: "badge" }, "編集の途中")), h("div", { class: "acts" },
-    h("button", { class: "link", type: "button", onclick: async () => { await idb.put("docs", { ...d, id: uid(), name: d.name + " のコピー", state: { ...d.state, name: d.name + " のコピー" }, at: Date.now() }); recents(); } }, "複製"), h("button", { class: "link", type: "button", onclick: async () => { const n = await ask("名前を変更", "名前", d.name); if (n) { await idb.put("docs", { ...d, name: n, state: { ...d.state, name: n } }); recents(); } } }, "名前を変更"), h("button", { class: "link del", type: "button", onclick: async () => { if (await confirmDel("作品を削除", `「${d.name}」をこの端末から削除します。この操作は元に戻せません。元の PDF ファイルと、書き出したファイルは消えません。`)) { await deleteDoc(d.id); if (was === d.id) ls.del("open"); recents(); } } }, "削除"))); };
+    h("button", { class: "link", type: "button", onclick: async () => { await idb.put("docs", { ...d, id: uid(), link: undefined, name: d.name + " のコピー", state: { ...d.state, name: d.name + " のコピー" }, at: Date.now() }); recents(); } }, "複製"), h("button", { class: "link", type: "button", onclick: async () => { const n = await ask("名前を変更", "名前", d.name); if (n) { await idb.put("docs", { ...d, name: n, state: { ...d.state, name: n } }); recents(); } } }, "名前を変更"), h("button", { class: "link del", type: "button", onclick: async () => { if (await confirmDel("作品を削除", `「${d.name}」をこの端末から削除します。この操作は元に戻せません。元の PDF ファイルと、書き出したファイルは消えません。`)) { await deleteDoc(d.id); if (was === d.id) ls.del("open"); recents(); } } }, "削除"))); };
   const use = h("p", { class: "hint", style: "margin-top:16px" }); box.replaceChildren(h("div", { class: "rcs" }, L.map(row)), use); try { const { usage, quota } = await navigator.storage.estimate(); use.textContent = `この端末の使用量：${fmtBytes(usage)}（使える量の目安 ${fmtBytes(quota)}）`; } catch { /* 分からなければ出さない */ }
 }
 
@@ -161,7 +163,7 @@ function main() {
   document.head.append(h("link", { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap" }));
   initTheme(); initViewer(); const menu = (x, y) => openMenu(PAGEMENU.map(item), x, y);
   thumbs = new Thumbs($("#thumbs"), { onOpen: i => { goPage(i); }, menu }); grid = new Thumbs($("#grid"), { grid: true, onOpen: (i, dbl) => { V.cur = i; emit("cur"); if (dbl) setMode("note"); }, menu });
-  menuBar($("#menus"), [["ファイル", items(["open", "import", "scan", "-", "save", "export", "split", "print", "-", "info", "-", "close"])], ["編集", items(["undo", "redo", "-", "cut", "copy", "paste", "dup", "-", "all", "del"])], ["ページ", items(["rotR", "rotL", "dupPage", "blank", "-", "scan", "rescan", "-", "allPage", "extract", "-", "delPage"])], ["表示", items(["zoomIn", "zoomOut", "zoom1", "fitW", "fitP", "-", "cont", "single", "-", "left", "right", "-", "snap"])], ["ヘルプ", items(["tour", "keys"])]]);
+  menuBar($("#menus"), [["ファイル", items(["open", "import", "scan", "-", "save", "export", "split", "print", ...(Link ? ["link"] : []), "-", "info", "-", "close"])], ["編集", items(["undo", "redo", "-", "cut", "copy", "paste", "dup", "-", "all", "del"])], ["ページ", items(["rotR", "rotL", "dupPage", "blank", "-", "scan", "rescan", "-", "allPage", "extract", "-", "delPage"])], ["表示", items(["zoomIn", "zoomOut", "zoom1", "fitW", "fitP", "-", "cont", "single", "-", "left", "right", "-", "snap"])], ["ヘルプ", items(["tour", "keys"])]]);
   initTools({ onNote: () => { if (narrow.matches && !panelOn("r")) panel("r"); requestAnimationFrame(() => $("#noteIn")?.focus()); }, onSign: () => signDialog() }); initPanels(C);
   for (const [m, [t]] of Object.entries(MODES)) $("#modes").append(h("button", { class: "tab", role: "tab", type: "button", "data-m": m, onclick: e => { setMode(m); e.currentTarget.blur(); } }, t));
   on("mode", modes); on("tool", tool); for (const ev of ["cur", "zoom", "sel", "change", "pagesel"]) on(ev, status); on("save", saveState); on("travel", () => { $("#dname").value = D.state.name; title(); }); modes();
@@ -172,5 +174,6 @@ function main() {
   const bind = { "#brand": leave, "#exp": C.export.run, "#zin": C.zoomIn.run, "#zout": C.zoomOut.run, "#zoom": C.fitW.run, "#layout": () => setSingle(!V.single), "#pl": () => panel("l"), "#pr": () => panel("r"), "#openBtn": pick, "#imgBtn": async () => openFiles(await pickFiles("image/png,image/jpeg,image/webp")), "#scanBtn": scanDocs, "#blankBtn": () => { newDoc("無題", [{ pages: [blankPage()] }]); enter(); }, "#shade": drawers }; for (const [q, f] of Object.entries(bind)) $(q).addEventListener("click", e => { if (e.detail) e.currentTarget.blur(); endText(); f(); });
   initSplit($("#spl"), "--lw", "lw", 1, 200, 420); initSplit($("#spr"), "--rw", "rw", -1, 240, 520); for (const s of ["l", "r"]) if (!ls.get("panel-" + s, true)) $("#editor").classList.add("no-" + s);
   addEventListener("keydown", keydown); initDrop(); loadSigns().then(() => emit("signs")); recents(); document.body.classList.add("ready");
+  initLink({ busy: wait, home: f => { got = f; }, before: async () => { if (inEditor()) { endText(); await flush(); } }, enter, readPdf, openParts, openFiles, loadDoc: id => loadDoc(id, askPassword) });
 }
 main();

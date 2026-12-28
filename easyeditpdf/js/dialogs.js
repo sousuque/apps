@@ -3,6 +3,7 @@ import { $, h, clamp, parseRanges, fmtBytes, safeName, download, makeZip, canvas
 import { D, commit, emit, pageIdx } from "./doc.js";
 import { V, targetPages } from "./viewer.js";
 import { T, setTool, inkObj, simplify } from "./tools.js";
+import { Link } from "./link.js";
 import { buildPdf, eachCanvas, buildText, Stopped } from "./export.js";
 import { strokeD, pathStr } from "./prims.js";
 import { viewSize } from "./geom.js";
@@ -75,7 +76,7 @@ export async function printDialog() {
   const draw = () => { const x = shots[at]; box.replaceChildren(x ? h("img", { src: x.url, alt: `${at + 1} 枚目の印刷の見本` }) : h("p", { class: "empty" }, "準備しています…")); n.textContent = shots.length ? `${at + 1} / ${shots.length}` : ""; prev.disabled = at <= 0; next.disabled = at >= shots.length - 1; };
   const make = async () => { ab?.abort(); const a = ab = new AbortController(), idx = rng.value.trim() ? parseRanges(rng.value, total)?.flat() : st.pages.map((_, i) => i); ready = null; pv.el.disabled = true; free(); at = 0; draw(); if (!idx) { msg.textContent = "ページの範囲を「1-3, 5」のように入力してください。"; return; } const L = []; try { await eachCanvas(st, idx, 200, async (c, i, z) => { const b = await canvasBlob(c, "image/jpeg", .92); if (a.signal.aborted) return; L.push({ url: URL.createObjectURL(b), ...z }); shots = L; if (i === 0) draw(); else { n.textContent = `${at + 1} / ${L.length}`; next.disabled = at >= L.length - 1; } msg.textContent = `準備しています… ${i + 1} / ${idx.length}`; }, { sig: a.signal }); if (a.signal.aborted) return; ready = L; pv.el.disabled = false; msg.textContent = `${L.length} ページ。用紙や部数は、次の画面で選びます。`; } catch (e) { if (!(e instanceof Stopped)) { console.error(e); msg.textContent = "印刷の準備ができませんでした"; } } };
   rng.addEventListener("change", make); const pv = { label: "印刷する", cls: "pri", run: () => { if (!ready) return false; const pr = $("#print"), css = h("style"), sizes = [...new Set(ready.map(x => `${r2(x.w)}pt ${r2(x.h)}pt`))]; css.textContent = sizes.map((z, i) => `@page s${i}{size:${z};margin:0}.s${i}{page:s${i}}`).join(""); pr.replaceChildren(css, ...ready.map(x => h("img", { src: x.url, class: "s" + sizes.indexOf(`${r2(x.w)}pt ${r2(x.h)}pt`), style: `width:${x.w}pt;height:${x.h}pt`, alt: "" }))); return Promise.all([...pr.querySelectorAll("img")].map(i => i.decode().catch(() => {}))).then(() => "print"); } };
-  const p = dialog({ title: "印刷", body: [box, nav, field("ページ", rng), msg], acts: [{ ...cancelAct }, pv] }); make(); if (await p === "print") { window.print(); setTimeout(() => $("#print").replaceChildren(), 1000); } else ab?.abort(); setTimeout(free, 60000);
+  const p = dialog({ title: "印刷", body: [box, nav, field("ページ", rng), msg], acts: [{ ...cancelAct }, ...(Link ? [{ label: "冊子・割り付け…", value: "link" }] : []), pv] }); make(); const how = await p; if (how === "link") { ab?.abort(); Link.send("printfitpdf"); } else if (how === "print") { window.print(); setTimeout(() => $("#print").replaceChildren(), 1000); } else ab?.abort(); setTimeout(free, 60000);
 }
 
 /* ---------- 署名 ---------- */

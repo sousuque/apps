@@ -4,6 +4,7 @@ PDF を印刷しやすく整える・冊子用に面付けする・印刷する�
 
 - デザインは Sousuqué スタイルガイドに沿う（色は `--bg --ink --mute --line --acc --ph --warn`、細字 300／太字 500、角は 0 か 999px、影なし）。
 - ライブラリは CDN から読み込む：pdf-lib 1.17.1（加工）、pdfjs-dist 4.10.38（サムネイルとプレビュー）。
+- Folia・EasyEdit PDF との受け渡しは `../applink.js` を使う。決まりはリポジトリ直下の `CLAUDE.md`。変えたら `cd easyeditpdf && npm test -- PDF` で確かめる。
 - 公開先は https://apps.sousuque.com/printfitpdf/ （リポジトリ `sousuque/apps` の `printfitpdf/`）。
 
 ## GitHubへの反映ルール

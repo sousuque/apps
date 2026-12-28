@@ -65,7 +65,7 @@ class Pen {
 }
 
 /* ---------- 注釈 ---------- */
-const isAnnot = o => o.type === "mark" || o.type === "note" || o.type === "shape" || o.type === "line" || (o.type === "ink" && !o.sig) || (o.type === "stamp" && (o.kind === "rect" || o.kind === "round"));
+export const isAnnot = o => o.type === "mark" || o.type === "note" || o.type === "shape" || o.type === "line" || (o.type === "ink" && !o.sig) || (o.type === "stamp" && (o.kind === "rect" || o.kind === "round"));
 const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
 const pdfDate = t => L.PDFString.fromDate(new Date(t));
 async function annotate(pen, leaf, ref, o, base) {
