@@ -38,6 +38,16 @@
 - 画面の書体は Zen Kaku Gothic New（SIL OFL 1.1、Google Fonts から読む）。読めないときは端末の書体
 - 音の計算、図、TextGrid などは、すべて自前。外部のライブラリはない
 
+## 手元で動かす
+
+リポジトリの直下で次を実行し、http://localhost:8147/phonara/ を開きます。
+
+```
+node phonara/tests/serve.mjs
+```
+
+Android のスマホで試すときは、USB でつないで `adb reverse tcp:8147 tcp:8147` を実行し、スマホの Chrome で同じアドレスを開きます。
+
 ## テスト
 
 npm のパッケージは不要です。リポジトリの直下で動かします。
