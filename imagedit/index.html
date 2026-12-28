@@ -159,6 +159,9 @@ body.editing #app{display:grid}
 .sub .row{gap:14px}
 .pn .chips{margin:4px 0 10px}
 .tail{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px}
+.neg-base{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mute);letter-spacing:.06em}
+.neg-base i{flex:none;width:18px;height:18px;border:1px solid var(--line);border-radius:999px}
+.ov.look{pointer-events:none}
 
 /* Slider */
 .sl{display:grid;grid-template-columns:92px 1fr 50px;align-items:center;gap:10px;min-height:32px}
@@ -241,10 +244,10 @@ dialog.confirm p{font-size:15px;letter-spacing:.06em}
 .fa-items .in{padding:4px 0;font-size:14px}
 .fa-items .row{flex-wrap:nowrap;gap:2px}
 .fa-items .link{padding:4px 8px}
-#bList li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}
-#bList li small{flex:none}
-#bList li.done small{color:var(--acc)}
-#bList li.err small{color:var(--warn)}
+#bList li,#nList li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}
+#bList li small,#nList li small{flex:none}
+#bList li.done small,#nList li.done small{color:var(--acc)}
+#bList li.err small,#nList li.err small{color:var(--warn)}
 dialog{overflow-y:auto}
 .prog{font-size:13px;color:var(--mute);letter-spacing:.06em;margin-top:14px;min-height:1.9em}
 
@@ -460,6 +463,20 @@ body.editing{overflow:auto}
 <p class="hint" id="bFmtHint"></p>
 <p class="prog" id="bProg" role="status"></p>
 <div class="acts"><button class="btn" type="button" id="bClose">閉じる</button><button class="btn pri" type="submit" id="bGo">書き出す</button></div>
+</form>
+</dialog>
+
+<dialog id="negDlg">
+<form method="dialog" id="negForm">
+<h2>ほかのコマにも使う<small id="nCount"></small></h2>
+<p class="hint" style="margin:-14px 0 18px">今の写真の「ネガ変換」（地の色・色の範囲・手での調整）を、同じフィルムのほかの写真に付けます。切り抜きやほかの補正は変えません。</p>
+<div class="field"><span>写真</span><div class="row"><button class="btn" type="button" id="nPick">写真を選ぶ</button><small>いくつでも選べます</small></div></div>
+<ul class="hist-list" id="nList" style="margin:-8px 0 20px"></ul>
+<div class="field"><span>明るさの範囲</span>
+<div class="chips" id="nEach"><button type="button" class="chip" data-v="same" aria-pressed="true">どのコマも同じ</button><button type="button" class="chip" data-v="each" aria-pressed="false">コマごとに合わせる</button></div>
+<p class="hint" id="nEachHint"></p></div>
+<p class="prog" id="nProg" role="status"></p>
+<div class="acts"><button class="btn" type="button" id="nClose">閉じる</button><button class="btn" type="button" id="nBatch" hidden>まとめて書き出す…</button><button class="btn pri" type="submit" id="nGo">付ける</button></div>
 </form>
 </dialog>
 
@@ -1387,6 +1404,15 @@ void main(){
 rgb: `
 uniform sampler2D uImg;
 void main(){ vec4 t = texelFetch(uImg, ivec2(gl_FragCoord.xy), 0); o = vec4(toLin(t.rgb), t.a); }`,
+// ネガ変換：地の色との比 → 濃度 → 明るさ（どれも 10 を底にした対数）。uA と uS は negUniforms で決める
+neg: `
+uniform sampler2D uSrc; uniform vec3 uBase, uA, uS; uniform mat3 uWB; uniform int uMono;
+void main(){
+  vec4 t = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0);
+  vec3 d = -log2(max(t.rgb / uBase, vec3(1e-4))) * 0.30103;
+  if (uMono == 1) d = vec3(dot(d, vec3(0.3, 0.5, 0.2)));
+  o = vec4(max(uWB * exp2(min(uA + uS * d, 1.2) * 3.321928), 0.), t.a);
+}`,
 // 面積平均で縮小（拡大のときは双線形）
 down: `
 uniform sampler2D uSrc; uniform vec2 uSrcSize, uSrcOff, uDstOff; uniform float uRatio; uniform int uTaps;
@@ -1802,6 +1828,7 @@ const ident = () => [[0, 0], [1, 1]];
 function defaults(kind, rot) {
   const raw = kind === "raw";
   return {
+    neg: { type: "off", base: null, pick: false, cam: "", area: null, lo: null, hi: null, each: false, exp: 0, con: 0, r: 0, g: 0, b: 0, temp: 0, tint: 0 },
     temp: 0, tint: 0, exposure: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0,
     texture: 0, clarity: 0, dehaze: 0, vibrance: 0, saturation: 0,
     curve: { m: ident(), r: ident(), g: ident(), b: ident() },
@@ -2069,7 +2096,7 @@ async function decodeFile(file, base) {
       const r = isTiff ? await work("raw", buf, file.name) : cr3.dev;
       const k = { 1: 0, 3: 2, 6: 1, 8: 3 }[r.orientation] || 0;
       src = { kind: "raw", W: r.width, H: r.height, data: r.cfaData, info: r.info, known: r.known, rot: k,
-        cfa: r.cfa, black: r.black, scale: r.black.map((b, i) => r.wb[r.cfa[i]] / (r.white - b)), mat: r.mat, cr3: cr3 ? "raw" : "", solo: !!(cr3 && cr3.solo) };
+        cfa: r.cfa, black: r.black, scale: r.black.map((b, i) => r.wb[r.cfa[i]] / (r.white - b)), mat: r.mat, unit: r.black.map(b => 1 / (r.white - b)), cr3: cr3 ? "raw" : "", solo: !!(cr3 && cr3.solo) };
     } else {
       const exifP = cr3 ? cr3.info : work("exif", buf.slice(0), file.name).catch(() => null);
       const bmp = await createImageBitmap(cr3 ? new Blob([cr3.jpeg], { type: "image/jpeg" }) : file, { imageOrientation: cr3 ? "none" : "from-image", premultiplyAlpha: "none" }).catch(() => { throw new Error("写真として読めませんでした"); });
@@ -2118,9 +2145,14 @@ function fillClear(d, W, H) {
 // 透明なところを白にする（JPEG と見本画像）
 function onWhite(cx) { cx.save(); cx.globalCompositeOperation = "destination-over"; cx.fillStyle = "#fff"; cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height); cx.restore(); }
 
+// 今の写真のために GPU に置いたものを片付ける
+function freeSource() {
+  freePool(); if (!S) return;
+  for (const t of new Set([S.proxy, S.low, ...[S.lin, S.camLin, S.conv, S.half].flatMap(t => [t, t?.low, t?.half]), ...(S.br || [])])) delTex(t);
+}
 async function loadSource(src, quiet) {
-  freePool(); delTex(S && S.proxy); delTex(S && S.low); if (S && S.br) S.br.forEach(delTex);
-  UI.maskSel = -1; UI.spotSel = -1;
+  freeSource();
+  UI.maskSel = -1; UI.spotSel = -1; setNegTool(null);
   S = src;
   DEF = defaults(S.kind, S.rot);
   P = clone(DEF);
@@ -2167,12 +2199,13 @@ function uploadRegion(x, y, w, h) {
   gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
   return t;
 }
-function linearize(x, y, w, h, name) {
+// cam：カメラの色のまま（ホワイトバランスと色の変換をかけない）。RAW のネガ変換だけで使う
+function linearize(x, y, w, h, name, cam) {
   const out = pooled(name, w, h, "f16");
   if (S.kind === "raw") {
     const rx = Math.max(0, x - 2), ry = Math.max(0, y - 2), rx1 = Math.min(S.W, x + w + 2), ry1 = Math.min(S.H, y + h + 2);
     const up = uploadRegion(rx, ry, rx1 - rx, ry1 - ry);
-    run(PR.raw, out, [0, 0, w, h], { uOff: [x, y], uReg: [rx, ry], uImg: [S.W, S.H], uBlack: S.black, uScale: S.scale, uPat: S.cfa, uMat: glM(S.mat) }, { uRaw: up });
+    run(PR.raw, out, [0, 0, w, h], { uOff: [x, y], uReg: [rx, ry], uImg: [S.W, S.H], uBlack: S.black, uScale: cam ? S.unit : S.scale, uPat: S.cfa, uMat: glM(cam ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : S.mat) }, { uRaw: up });
   } else {
     const up = uploadRegion(x, y, w, h);
     run(PR.rgb, out, [0, 0, w, h], {}, { uImg: up });
@@ -2182,19 +2215,21 @@ function linearize(x, y, w, h, name) {
 function down(src, dst, vp, ratio, srcOff, dstOff) {
   run(PR.down, dst, vp, { uSrcSize: [src.w, src.h], uSrcOff: srcOff, uDstOff: dstOff, uRatio: ratio, uTaps: clamp(Math.ceil(ratio / 1.5), 1, 8) }, { uSrc: src });
 }
-function buildProxy() {
+function buildProxy() { S.proxy = S.lin = makeProxy(false); }
+function makeProxy(cam) {
   const sP = Math.min(1, PMAX / Math.max(S.W, S.H));
   const pw = Math.max(1, Math.round(S.W * sP)), ph = Math.max(1, Math.round(S.H * sP));
-  S.sP = sP; S.proxy = tex(pw, ph, "f16");
+  S.sP = sP; const out = tex(pw, ph, "f16");
   const T = Math.max(64, Math.floor(TILE * sP) - 8), r = 1 / sP;
   for (let ty = 0; ty < ph; ty += T) for (let tx = 0; tx < pw; tx += T) {
     const tw = Math.min(T, pw - tx), th = Math.min(T, ph - ty);
     const sx = clamp(Math.floor(tx * r) - 2, 0, S.W), sy = clamp(Math.floor(ty * r) - 2, 0, S.H);
     const sx1 = clamp(Math.ceil((tx + tw) * r) + 2, 0, S.W), sy1 = clamp(Math.ceil((ty + th) * r) + 2, 0, S.H);
-    const lin = linearize(sx, sy, sx1 - sx, sy1 - sy, "lin");
-    down(lin, S.proxy, [tx, ty, tw, th], r, [sx, sy], [0, 0]);
+    const lin = linearize(sx, sy, sx1 - sx, sy1 - sy, "lin", cam);
+    down(lin, out, [tx, ty, tw, th], r, [sx, sy], [0, 0]);
   }
   delTex(POOL.lin); delete POOL.lin; delTex(POOL["up_" + S.kind]); delete POOL["up_" + S.kind];
+  return out;
 }
 // 大きなぼかし（明瞭度・トーンの局所化・かすみ）
 function buildLow() {
@@ -2211,9 +2246,134 @@ function buildLow() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(b));
   const px = new Float32Array(lw * lh * 4);
   gl.readPixels(0, 0, lw, lh, gl.RGBA, gl.FLOAT, px);
-  const dk = []; for (let i = 1; i < px.length; i += 4) dk.push(px[i]);
-  dk.sort((x, y) => x - y);
+  const dk = new Float32Array(lw * lh); for (let i = 0; i < dk.length; i++) dk[i] = px[i * 4 + 1];
+  dk.sort();
   S.atm = Math.max(0.05, Math.min(1, dk[Math.floor(dk.length * 0.995)] * 1.05));
+  delTex(p.low); p.low = S.low; p.atm = S.atm;   // もとにした縮小版と一緒に覚える
+}
+
+/* =========================================================
+   ネガ変換
+   ・補正の最初に置く。ここで写真の色（リニア）に直したものを、あとの補正はふつうの写真として受け取る
+   ・P.neg には値だけを残す。base：地の色、lo・hi：濃度の暗い端と明るい端（色ごと）。画面でも書き出しでも、同じ値を同じ式（FS.neg）に通す
+   ・RAW のカラーネガは、カメラの色のまま濃度を求める。sRGB に直してからだと、地のだいだい色の上で青などが負の値になり、色が欠ける
+   ========================================================= */
+const NEG_TYPE = { off: "使わない", color: "カラーネガ", bw: "白黒ネガ", pos: "ポジ" };
+const NEG_ADJ = ["exp", "con", "r", "g", "b", "temp", "tint"], NEG_MONO = [0.3, 0.5, 0.2];
+const NEG_WHITE = Math.log10(0.85), NEG_GAMMA = 0.6;   // 明るい端の行き先と、フィルムの濃度の傾き（カラーも白黒も、おおよそ 0.6）
+const negOn = p => !!(p && p.neg && p.neg.type && p.neg.type !== "off");
+// 地の色と濃度の、測り方の名前。違う測り方の値は、そのままでは使えない
+const negCam = type => S.kind === "raw" && type !== "pos" ? "raw " + ((S.info && S.info.model) || "") : "rgb";
+const negProxy = type => negCam(type) === "rgb" ? S.lin : S.camLin || (S.camLin = makeProxy(true));
+// 測るための小さな絵（リニア、浮動小数点）
+function negPixels(type) {
+  const t = negProxy(type); if (t.px) return t.px;
+  const k = Math.min(1, 192 / Math.max(t.w, t.h)), w = Math.max(1, Math.round(t.w * k)), h = Math.max(1, Math.round(t.h * k)), a = pooled("negA", w, h, "f16"), d = new Float32Array(w * h * 4);
+  // 1 回で縮められるのは 8 分の 1 ほどまで。それより小さくするときは、間をはさむ
+  let src = t; const mw = w * 4, mh = h * 4; if (t.w / w > 6) { src = pooled("negB", mw, mh, "f16"); down(t, src, [0, 0, mw, mh], t.w / mw, [0, 0], [0, 0]); }
+  down(src, a, [0, 0, w, h], src.w / w, [0, 0], [0, 0]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(a)); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, d);
+  // 地の色の濃さを比べるときのための、ふつうの光での赤と青の比
+  const r = S.cfa ? S.cfa.indexOf(0) : 0, b = S.cfa ? S.cfa.indexOf(2) : 0;
+  return t.px = { w, h, d, rb: t === S.camLin ? S.scale[r] / S.unit[r] / (S.scale[b] / S.unit[b]) : 1 };
+}
+const negIn = (a, w, h) => { const [x0, y0, x1, y1] = a ? [a.x * w, a.y * h, (a.x + a.w) * w, (a.y + a.h) * h] : [0, 0, w, h]; return (x, y) => x + .5 >= x0 && y + .5 >= y0 && x + .5 <= x1 && y + .5 <= y1; };
+const quant = (a, f) => a[clamp(Math.round((a.length - 1) * f), 0, a.length - 1)];
+/* 地の色の推定。むらのない所のうち、いちばん明るい色。光がそのまま見えている所（穴や、フィルムの外）は、白とびしているか、地の色より青いので見分ける。
+   ポジでは、いちばん明るい所を白とする */
+function negBase(type, area) {
+  const { w, h, d, rb } = negPixels(type), ok = negIn(area, w, h), L = [], pos = type === "pos";
+  const Y = i => 0.25 * d[i] + 0.5 * d[i + 1] + 0.25 * d[i + 2];
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    if (!ok(x, y)) continue; const i = (y * w + x) * 4, v = Y(i); if (v < 0.002) continue;
+    if (!pos && Math.min(d[i], d[i + 1], d[i + 2]) > 0.97) continue;
+    let far = 0; for (const j of [i - 4, i + 4, i - w * 4, i + w * 4]) far = Math.max(far, Math.abs(Math.log2(Math.max(Y(j), 1e-5) / v)));
+    if (far < 0.12) L.push([v, d[i], d[i + 1], d[i + 2]]);
+  }
+  if (!L.length) return null;
+  const n = Math.max(12, Math.round(w * h * 0.0015)), warm = c => Math.log10(Math.max(c[1], 1e-5) * rb / Math.max(c[3], 1e-5));
+  // 明るいほうから n 個目までの、色ごとの真ん中の値
+  const top = A => { A.sort((a, b) => b[0] - a[0]); const T = A.slice(0, Math.min(n * 2, A.length)); return [0, 1, 2, 3].map(k => T.map(c => c[k]).sort((a, b) => a - b)[T.length >> 1]); };
+  let c = top(L);
+  if (type === "color" && warm(c) < 0.2) { const R = L.filter(q => q[0] < c[0] * 0.85 && warm(q) > warm(c) + 0.2); if (R.length >= n) c = top(R); }
+  return c.slice(1).map(v => +Math.max(v, 1e-4).toPrecision(5));
+}
+/* 計算に使う画素の濃度（色ごと。ポジは符号を反対にして、いつも大きいほど明るいようにする）。
+   範囲を決めていないときは、光がそのまま見えている所と、写真のふちにつながった黒い所（ホルダーなど）を除く */
+function negDensity(type, base, area) {
+  const { w, h, d } = negPixels(type), ok = negIn(area, w, h), n = w * h, X = [[], [], []], sign = type === "pos" ? -1 : 1, D = new Float32Array(n * 3), out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) D[i * 3 + k] = -Math.log10(clamp(d[i * 4 + k] / base[k], 1e-3, 1e3));
+  if (type !== "pos") for (let i = 0; i < n; i++) if (D[i * 3] < -0.08 && D[i * 3 + 1] < -0.08 && D[i * 3 + 2] < -0.08) out[i] = 1;
+  if (!area) {
+    // 黒いふちは、ふちからたどる。となりの混ざった画素も 1 つ分よける
+    const dark = i => D[i * 3] + D[i * 3 + 1] + D[i * 3 + 2] > (type === "pos" ? 7.5 : 6.3), q = [];
+    const put = i => { if (out[i] < 2 && dark(i)) { out[i] = 2; q.push(i); } };
+    for (let x = 0; x < w; x++) { put(x); put(n - w + x); } for (let y = 0; y < h; y++) { put(y * w); put(y * w + w - 1); }
+    while (q.length) { const i = q.pop(), x = i % w; if (x) put(i - 1); if (x < w - 1) put(i + 1); if (i >= w) put(i - w); if (i < n - w) put(i + w); }
+    const near = out.slice(); for (let i = 0; i < n; i++) if (near[i]) { const x = i % w; if (x) out[i - 1] ||= 1; if (x < w - 1) out[i + 1] ||= 1; if (i >= w) out[i - w] ||= 1; if (i < n - w) out[i + w] ||= 1; }
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (out[i] || !ok(x, y) || d[i * 4 + 3] < 0.5) continue;
+    if (type === "bw") { const v = D[i * 3] * NEG_MONO[0] + D[i * 3 + 1] * NEG_MONO[1] + D[i * 3 + 2] * NEG_MONO[2]; X[0].push(v); X[1].push(v); X[2].push(v); } else for (let k = 0; k < 3; k++) X[k].push(D[i * 3 + k] * sign); }
+  return X[0].length >= 16 ? X.map(a => Float32Array.from(a)) : null;
+}
+// 明暗の端。ごく一部（0.5%）の極端な点には引きずられない
+const negEnds = u => { const a = Float32Array.from(u).sort(), lo = quant(a, 0.005), hi = quant(a, 0.995); return hi - lo < 0.1 ? [hi - 0.1, hi] : [lo, hi]; };
+/* 自動の補正。灰色のものの濃度は、色ごとに少しずつ傾きの違う直線の上に並ぶ。その直線を、地の色（写真の黒。ポジでは白）と、反対の端の 2 点から決める。
+   端は写っているものの色に引かれるので、傾きの差は少し縮める。ポジは、色ごとの傾きがもともとそろっているので、白だけを合わせる。
+   実写から作った疑似ネガで比べて決めた値。灰色の画素を探して直線を引く方法も試したが、変わらなかった */
+function negFit(type, X) {
+  const n = X[0].length, far = X.map(a => { const [lo, hi] = negEnds(a); return type === "pos" ? Math.min(lo, -0.05) : Math.max(hi, 0.05); }), g = far[1];
+  const k = type === "pos" ? 0 : 0.9, b = far.map(v => 1 + k * (clamp(v / g, 0.67, 1.5) - 1)), u = new Float32Array(n);
+  for (let i = 0; i < n; i++) u[i] = (X[0][i] / b[0] + X[1][i] / b[1] + X[2][i] / b[2]) / 3;
+  const [lo, hi] = negEnds(u), f = v => +v.toFixed(4); return { lo: b.map(v => f(v * lo)), hi: b.map(v => f(v * hi)) };
+}
+// 写真から、地の色と両端を求める。base を渡すと、その地の色で両端だけを求める
+function negAuto(type, area, base) {
+  const b = base || negBase(type, area), X = b && negDensity(type, b, area); if (!X) return null;
+  return { type, cam: negCam(type), base: b, ...negFit(type, X) };
+}
+// 色の釣り合いはそのままに、明るさの両端だけを、この写真に合わせる
+function negLevel(n) {
+  const X = negDensity(n.type, n.base, n.area); if (!X) return n;
+  const u = X[0].map((_, i) => ((X[0][i] - n.lo[0]) / (n.hi[0] - n.lo[0]) + (X[1][i] - n.lo[1]) / (n.hi[1] - n.lo[1]) + (X[2][i] - n.lo[2]) / (n.hi[2] - n.lo[2])) / 3), [a, b] = negEnds(u), at = t => n.lo.map((v, k) => +(v + (n.hi[k] - v) * t).toFixed(4));
+  return { ...n, lo: at(a), hi: at(b) };
+}
+/* この写真で実際に使う値。ほかのコマやほかのカメラで決めた設定を開いたときは、足りないところだけを、この写真から求める（P は変えない） */
+function negUse(p) {
+  if (!negOn(p)) return null;
+  const n = p.neg, same = n.base && n.lo && n.hi && n.cam === negCam(n.type);
+  if (same && !n.each) return n;
+  const key = JSON.stringify([n.type, n.area, n.each, same && [n.base, n.lo, n.hi]]), C = S.negMemo || (S.negMemo = new Map());
+  if (!C.has(key)) { if (C.size > 40) C.clear(); C.set(key, same ? negLevel(n) : negAuto(n.type, n.area)); }
+  const v = C.get(key); return v && { ...n, base: v.base, lo: v.lo, hi: v.hi };
+}
+function negUniforms(n) {
+  const pos = n.type === "pos", bw = n.type === "bw", span = n.hi.map((v, k) => Math.max(v - n.lo[k], 0.05)), m = (span[0] + span[1] + span[2]) / 3;
+  // 明るい端から暗い端までの、仕上がりの幅（10 を底にした対数）。フィルムの傾きから、撮った場面の幅に戻す
+  const R = pos ? Math.max(m, 1.2) : clamp(m / NEG_GAMMA, 1.5, 3), kc = Math.pow(2, n.con / 100), mid = Math.log10(0.18), A = [], B = [];
+  for (let k = 0; k < 3; k++) {
+    const s = R / span[k], a = NEG_WHITE - s * n.hi[k];
+    A.push(mid + kc * (a - mid) + n.exp * 0.30103 + (bw ? 0 : [n.r, n.g, n.b][k] * 0.003)); B.push(kc * s * (pos ? -1 : 1));
+  }
+  return { uBase: n.base, uA: A, uS: B, uWB: glM(wbMatrix(bw ? 0 : n.temp, bw ? 0 : n.tint)), uMono: bw ? 1 : 0 };
+}
+// ぼかした明るさを使う補正があるか。mid：テクスチャなどの中くらいのぼかし、low：明瞭度などの大きなぼかし
+const needAny = (p, keys) => keys.some(k => p[k]) || (p.masks || []).some(m => keys.some(k => m.adj[k]));
+const needMid = p => needAny(p, ["texture"]) || p.sharp.amount > 0 && p.sharp.masking > 0;
+const needLow = p => needAny(p, ["highlights", "shadows", "whites", "clarity", "dehaze"]);
+const negKey = n => "neg" + JSON.stringify([n.type, n.base, n.lo, n.hi, ...NEG_ADJ.map(k => n[k])]);
+/* 画面用の縮小版（S.proxy）と、そのぼかし（S.low・S.atm）を、p に合わせて切り替える。ネガ変換を使わないときは、読み込んだときのまま */
+function syncNeg(p = P, draft) {
+  const n = negUse(p); let t = S.lin, low = t;
+  if (n) {
+    let src = negProxy(n.type); const key = negKey(n), name = draft ? "half" : "conv";
+    // 動かしている間の下描き：縦横を半分にする
+    if (draft) { const f = src; src = f.half; if (!src) { src = f.half = tex(Math.max(1, Math.round(f.w / 2)), Math.max(1, Math.round(f.h / 2)), "f16"); down(f, src, [0, 0, src.w, src.h], f.w / src.w, [0, 0], [0, 0]); } }
+    if (!S[name]) S[name] = tex(src.w, src.h, "f16");
+    t = S[name]; if (t.key !== key) { run(PR.neg, t, [0, 0, t.w, t.h], negUniforms(n), { uSrc: src }); t.key = key; }
+    if (needLow(p)) { low = t; if (t.lowKey !== key) { S.proxy = t; buildLow(); t.lowKey = key; } }
+  }
+  S.proxy = t; S.low = low.low; S.atm = low.atm;
 }
 
 /* =========================================================
@@ -2233,7 +2393,7 @@ function prepTile(lin, s, pre, p, o) {
   if (lines.length) {
     const lk = "|L" + JSON.stringify(lines), Sh = pooled(pre + "S", lin.w, lin.h, "f16");
     if (Sh.key !== base + lk) {
-      const R = strokeData(lines, lk);
+      const R = strokeData(lines, lk + (S.proxy.key || ""));
       run(PR.stroke, Sh, [0, 0, lin.w, lin.h], { uSize: [lin.w, lin.h], uTileO: o, uTileS: s, ...R.U }, { uSrc: src, uSeg: R.seg, uRing: R.ring, uLr: R.lr }); Sh.key = base + lk;
     }
     src = Sh; base = Sh.key;
@@ -2247,6 +2407,8 @@ function prepTile(lin, s, pre, p, o) {
       D.key = base + key;
     }
   }
+  // ネガ変換では、値を動かすたびにここからやり直すので、結果に関わらないぼかしは省く
+  if (negOn(p) && !needMid(p)) return { D, M: D };
   const M = pooled(pre + "M", lin.w, lin.h, "rg16");
   if (M.key !== base + key) {
     const tmp = pooled(pre + "T", lin.w, lin.h, "rg16"), sg = Math.max(6 * s, 0.7);
@@ -2299,7 +2461,7 @@ function strokeData(lines, key) {
     off.set([ox, oy, m, 0], i * 4); par.set([r, q.feather / 100, q.opacity / 100, q.mode === "clone" ? 1 : 0], i * 4);
   });
   const R = { key, src: S.proxy, seg: floatTex(64, n, seg), ring: floatTex(48, n, ring), lr: tex(48, n, "f16"), U: { uN: n, uBox: box, uOff: off, uPar: par } };
-  run(PR.ring, R.lr, [0, 0, 48, n], { uSize: [S.proxy.w, S.proxy.h], uTileS: S.sP, uOff: off, uPar: par }, { uSrc: S.proxy, uRing: R.ring });
+  run(PR.ring, R.lr, [0, 0, 48, n], { uSize: [S.proxy.w, S.proxy.h], uTileS: S.proxy === S.half ? S.proxy.w / S.W : S.sP, uOff: off, uPar: par }, { uSrc: S.proxy, uRing: R.ring });
   return STROKES = R;
 }
 function spotUniforms(sp, lin, s, o) {
@@ -2332,7 +2494,7 @@ function spotBox(b, sp) {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 function paramUniforms(p) {
-  const g = p.grade, raw = S.kind === "raw" ? 1 : 0;
+  const g = p.grade, raw = S.kind === "raw" && (!negOn(p) || p.neg.type === "pos") ? 1 : 0;
   return {
     uWB: glM(wbMatrix(p.temp, p.tint)), uExpo: Math.pow(2, p.exposure), uAtm: S.atm,
     uContrast: p.contrast / 100, uHigh: p.highlights / 100, uShadow: p.shadows / 100, uWhites: p.whites / 100, uBlacks: p.blacks / 100,
@@ -2376,7 +2538,7 @@ const hasColor = () => colorOf(P) !== colorOf(defaults("rgb"));
 // 色の表に入らない、今使っている補正の名前
 const notColor = () => {
   const D = defaults("rgb"), diff = (...k) => k.some(x => JSON.stringify(P[x]) !== JSON.stringify(D[x]));
-  return [["テクスチャ・明瞭度", diff("texture", "clarity")], ["かすみの除去", diff("dehaze")], ["修復", P.spots.length], ["マスク", P.masks.length], ["シャープ・ノイズ軽減", S.kind !== "raw" && (P.sharp.amount > 0 || diff("nr"))], ["周辺光量", P.vig.amount !== 0], ["粒子", P.grain.amount > 0]].filter(x => x[1]).map(x => x[0]);
+  return [["ネガ変換", negOn(P)], ["テクスチャ・明瞭度", diff("texture", "clarity")], ["かすみの除去", diff("dehaze")], ["修復", P.spots.length], ["マスク", P.masks.length], ["シャープ・ノイズ軽減", S.kind !== "raw" && (P.sharp.amount > 0 || diff("nr"))], ["周辺光量", P.vig.amount !== 0], ["粒子", P.grain.amount > 0]].filter(x => x[1]).map(x => x[0]);
 };
 function colorLut(N = 33) {
   const w = N * N, q = Object.assign(defaults("rgb"), pick(P, COLOR_KEYS)), d = new Float32Array(w * N * 4), px = new Float32Array(w * N * 4), out = new Uint16Array(w * N * 3);
@@ -2445,7 +2607,7 @@ function drawMap(i, map) {
 function ensureBrushes(p) {
   const ms = p.masks || [];
   if (!ms.some(m => m.type === "brush")) return;
-  if (!S.br) { S.br = [tex(S.proxy.w, S.proxy.h, "u8"), tex(S.proxy.w, S.proxy.h, "u8")]; S.brKey = []; for (const t of S.br) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(t)); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
+  if (!S.br) { S.br = [tex(S.lin.w, S.lin.h, "u8"), tex(S.lin.w, S.lin.h, "u8")]; S.brKey = []; for (const t of S.br) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(t)); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
   for (let i = 0; i < MAXMASK; i++) {
     const m = ms[i], key = m && m.type === "brush" ? maskKey(m) : "";
     if (S.brKey[i] === key) continue;
@@ -2492,8 +2654,9 @@ const MARGIN = 40;
 function fullTile(box, pre, p) {
   box = spotBox(box, p.spots);
   let lin = POOL[pre + "L"];
-  const k = [box.x, box.y, box.w, box.h].join();
-  if (!lin || lin.key !== k) { lin = linearize(box.x, box.y, box.w, box.h, pre + "L"); lin.key = k; }
+  const n = negUse(p), cam = !!n && negCam(n.type) !== "rgb", k = [box.x, box.y, box.w, box.h].join() + (cam ? "cam" : "");
+  if (!lin || lin.key !== k) { lin = linearize(box.x, box.y, box.w, box.h, pre + "L", cam); lin.key = k; }
+  if (n) { const o = pooled(pre + "N", lin.w, lin.h, "f16"), nk = k + negKey(n); if (o.key !== nk) { run(PR.neg, o, [0, 0, lin.w, lin.h], negUniforms(n), { uSrc: lin }); o.key = nk; } lin = o; }
   const t = prepTile(lin, 1, pre, p, [box.x, box.y]);
   return { D: t.D, M: t.M, o: [box.x, box.y], s: 1 };
 }
@@ -2506,25 +2669,28 @@ function doRender() {
   if (!S || !S.proxy || UI.batch) return;   // 読み込みの途中（proxy がまだない）は、終わったときに描く
   const crop = UI.mode === "crop";
   // 4 点を置いている間は、遠近・角度・切り抜きを外した元の向きで見せる
-  const geoR = UI.quad ? Object.assign({}, P.geo, { angle: 0, persp: null, crop: { x: 0, y: 0, w: 1, h: 1 } }) : P.geo;
+  const geoR = UI.quad ? Object.assign({}, P.geo, { angle: 0, persp: null, crop: { x: 0, y: 0, w: 1, h: 1 } }) : geoNow();
+  // 地の色や範囲を決めている間は、フィルムのまま、切り抜く前の全体を見せる
+  const pv = UI.negTool ? Object.assign(clone(DEF), { geo: geoR }) : P;
+  const draft = UI.draft && negOn(pv) && !UI.split && !UI.before && S.sP * Math.max(S.W, S.H) > 1600; syncNeg(pv, draft);
   const oi = outInfo(geoR, crop);
   S.oi = oi;
-  const sP = S.sP, pw = Math.max(1, Math.ceil(oi.w * sP)), ph = Math.max(1, Math.ceil(oi.h * sP));
+  const sP = draft ? S.proxy.w / S.W : S.sP, pw = Math.max(1, Math.ceil(oi.w * sP)), ph = Math.max(1, Math.ceil(oi.h * sP));
   S.proxy.key = S.proxy.key || "proxy";
-  const t = prepTile(S.proxy, sP, "p", P);
+  const t = prepTile(S.proxy, sP, "p", pv);
   const tile = { D: t.D, M: t.M, o: [0, 0], s: sP };
   const prev = pooled("prev", pw, ph, "u8");
-  renderMain(prev, [0, 0, pw, ph], oi, 0, 0, sP, tile, P, { clip: UI.clip, overlay: true });
+  renderMain(prev, [0, 0, pw, ph], oi, 0, 0, sP, tile, pv, { clip: UI.clip, overlay: true });
   mip(prev);
   if (UI.split || UI.before) {
     const pb = pooled("prevB", pw, ph, "u8");
-    const bp = clone(DEF); bp.geo = P.geo;
+    const bp = clone(DEF); bp.geo = geoR; syncNeg(bp);
     const tb = prepTile(S.proxy, sP, "b", bp);
     renderMain(pb, [0, 0, pw, ph], oi, 0, 0, sP, { D: tb.D, M: tb.M, o: [0, 0], s: sP }, bp, {});
-    mip(pb);
+    mip(pb); syncNeg(pv);
   }
   S.prevSc = sP;
-  renderDetail();
+  renderDetail(pv);
   const now = performance.now();
   if (now - lastHisto > 90) { lastHisto = now; computeHisto(prev); }
   else { clearTimeout(doRender.ht); doRender.ht = setTimeout(() => computeHisto(POOL.prev), 120); }
@@ -2536,7 +2702,7 @@ function mip(t) {
 }
 // 拡大表示中：見えている範囲を原寸で処理する
 let detTimer = 0;
-function renderDetail() {
+function renderDetail(p) {
   S.det = null;
   if (UI.mode === "crop" || UI.split || UI.before) return;
   const oi = S.oi;
@@ -2547,9 +2713,9 @@ function renderDetail() {
   if (w <= 0 || h <= 0 || w > MAXT || h > MAXT || w * h > 24e6) return;
   const box = srcBox(oi, x0, y0, w, h, MARGIN);
   if (box.w > MAXT || box.h > MAXT) return;
-  const tile = fullTile(box, "d", P);
+  const tile = fullTile(box, "d", p);
   const det = pooled("det", w, h, "u8");
-  renderMain(det, [0, 0, w, h], oi, x0, y0, 1, tile, P, { clip: UI.clip, overlay: true });
+  renderMain(det, [0, 0, w, h], oi, x0, y0, 1, tile, p, { clip: UI.clip, overlay: true });
   mip(det);
   S.det = { tex: det, rect: [x0, y0, w, h] };
 }
@@ -2582,7 +2748,10 @@ function draw() {
   if (UI.mode === "crop") drawOverlay();
   else if (UI.mode === "heal") drawSpots();
   else if (UI.mode === "mask" && typeof drawMaskOverlay === "function") drawMaskOverlay();
+  else if (UI.negTool) drawNegArea();
 }
+// 画面に見せている向きと範囲
+const geoNow = () => UI.negTool ? Object.assign({}, P.geo, { angle: 0, persp: null, crop: { x: 0, y: 0, w: 1, h: 1 } }) : P.geo;
 function resizeCanvas() {
   const r = $("#view").getBoundingClientRect(); V.dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.round(r.width * V.dpr)), h = Math.max(1, Math.round(r.height * V.dpr));
@@ -2596,14 +2765,14 @@ function resizeCanvas() {
 new ResizeObserver(resizeCanvas).observe($("#view"));
 function fitView() {
   if (!S) return;
-  const oi = outInfo(P.geo, UI.mode === "crop"), pad = 24 * V.dpr;
+  const oi = outInfo(geoNow(), UI.mode === "crop"), pad = 24 * V.dpr;
   V.zoom = Math.min((cv.width - pad * 2) / oi.w, (cv.height - pad * 2) / oi.h);
   if (!(V.zoom > 0)) V.zoom = 0.1;
   V.panX = (cv.width - oi.w * V.zoom) / 2; V.panY = (cv.height - oi.h * V.zoom) / 2; V.fit = true;
   requestRender();
 }
 function zoomAt(z, sx, sy) {
-  const oi = outInfo(P.geo, UI.mode === "crop");
+  const oi = outInfo(geoNow(), UI.mode === "crop");
   const fitZ = Math.min(cv.width / oi.w, cv.height / oi.h);
   z = clamp(z, Math.min(fitZ * 0.5, 0.05), 16);
   const ox = (sx - V.panX) / V.zoom, oy = (sy - V.panY) / V.zoom;
@@ -2611,7 +2780,7 @@ function zoomAt(z, sx, sy) {
   clampPan(); requestRender();
 }
 function clampPan() {
-  const oi = outInfo(P.geo, UI.mode === "crop"), w = oi.w * V.zoom, h = oi.h * V.zoom, m = 40 * V.dpr;
+  const oi = outInfo(geoNow(), UI.mode === "crop"), w = oi.w * V.zoom, h = oi.h * V.zoom, m = 40 * V.dpr;
   V.panX = w < cv.width ? (cv.width - w) / 2 : clamp(V.panX, cv.width - w - m, m);
   V.panY = h < cv.height ? (cv.height - h) / 2 : clamp(V.panY, cv.height - h - m, m);
 }
@@ -2663,6 +2832,7 @@ function sdef(path, label, min, max, step, fmt, extra) { SL[path] = Object.assig
 sdef("temp", "色温度", -100, 100, 1); sdef("tint", "色かぶり補正", -100, 100, 1);
 sdef("exposure", "露光量", -5, 5, 0.01, v => sgn(v, 2));
 for (const [k, l] of [["contrast", "コントラスト"], ["highlights", "ハイライト"], ["shadows", "シャドウ"], ["whites", "白レベル"], ["blacks", "黒レベル"], ["texture", "テクスチャ"], ["clarity", "明瞭度"], ["dehaze", "かすみの除去"], ["vibrance", "自然な彩度"], ["saturation", "彩度"]]) sdef(k, l, -100, 100, 1);
+for (const [k, l, m, st, f] of [["exp", "露光量", 3, 0.01, v => sgn(v, 2)], ["con", "コントラスト", 100, 1], ["r", "赤の濃さ", 100, 1], ["g", "緑の濃さ", 100, 1], ["b", "青の濃さ", 100, 1], ["temp", "色温度", 100, 1], ["tint", "色かぶり補正", 100, 1]]) sdef("neg." + k, l, -m, m, st, f, { hl: "ネガ変換 " + l });
 for (let i = 0; i < 8; i++) { sdef("hsl.h." + i, BANDS[i][0], -100, 100, 1, null, { sw: BANDS[i][1] }); sdef("hsl.s." + i, BANDS[i][0], -100, 100, 1, null, { sw: BANDS[i][1] }); sdef("hsl.l." + i, BANDS[i][0], -100, 100, 1, null, { sw: BANDS[i][1] }); }
 for (const [k, l] of [["sh", "シャドウ"], ["mid", "中間調"], ["hi", "ハイライト"]]) {
   sdef(`grade.${k}.h`, "色相", 0, 360, 1, v => Math.round(v) + "°", { hue: k }); sdef(`grade.${k}.s`, "彩度", 0, 100, 1, v => Math.round(v) + "");
@@ -2708,6 +2878,27 @@ $("#panels").innerHTML =
      <div class="chips" id="presetGroups" style="margin-top:10px"></div>
      <div class="sub" style="margin-top:18px"><span>設定</span><span class="row"><button class="link" type="button" id="copySet">コピー</button><button class="link" type="button" id="pasteSet">貼り付け</button></span></div>
      <p class="hint">プリセットに触れると、写真で効果を確かめられます。コピーした設定は、ほかの写真に貼り付けられます（切り抜きは含みません）。</p>`) +
+  acc("neg", "ネガ変換", "negative",
+    `<div class="sub"><span>フィルムの種類</span></div>
+     <div class="chips" id="negType">${Object.entries(NEG_TYPE).map(([k, l]) => `<button class="chip" type="button" data-v="${k}" aria-pressed="${k === "off"}">${l}</button>`).join("")}</div>
+     <p class="hint" id="negIntro">フィルムを撮影・スキャンした写真を、ふつうの色の写真に直します。ここで直したあとも、ほかの補正をすべて使えます。</p>
+     <div id="negOpts" hidden>
+     <div class="sub"><span id="negBaseLbl">フィルムの地の色</span><span class="row"><button class="link" type="button" id="negPick" aria-pressed="false">押して選ぶ</button><button class="link" type="button" id="negBaseAuto">自動</button></span></div>
+     <p class="neg-base"><i id="negSw"></i><span id="negBaseNow" role="status"></span></p>
+     <div class="sub"><span>計算に使う範囲</span><span class="row"><button class="link" type="button" id="negArea" aria-pressed="false">範囲を決める</button><button class="link" type="button" id="negAreaAll">全体に戻す</button></span></div>
+     <p class="hint" id="negAreaNow"></p>
+     <div class="sub"><span>自動の補正</span></div>
+     <div class="chips"><button class="chip" type="button" id="negAutoBtn" title="色かぶりと、明るい所・暗い所の範囲を、この写真から決め直す">色と明るさ</button><button class="chip" type="button" id="negLevelBtn" title="色の釣り合いは変えずに、明るさの範囲だけを、この写真に合わせる">明るさだけ</button></div>
+     <div class="sub"><span>手での調整</span><button class="link del" type="button" id="negAdjReset">調整をリセット</button></div>
+     ${slider("neg.exp")}${slider("neg.con")}
+     <div id="negCol">${["r", "g", "b", "temp", "tint"].map(k => slider("neg." + k)).join("")}</div>
+     <div class="row" style="gap:18px;margin-top:12px"><button class="link" type="button" id="negCmp">変換前と見比べる</button><button class="link" type="button" id="negHeal">ごみと傷を直す</button></div>
+     <div class="sub" style="margin-top:22px"><span>同じフィルムのほかのコマ</span></div>
+     <button class="btn" type="button" id="negOthers" style="margin-top:4px">ほかのコマにも使う…</button>
+     </div>
+     <div class="sub" style="margin-top:22px"><span>保存したフィルム</span></div>
+     <ul class="hist-list" id="negFilms"></ul>
+     <div class="row" id="negSaveRow" hidden style="gap:10px;flex-wrap:nowrap"><input class="in" id="negName" placeholder="フィルムの名前" maxlength="60" autocomplete="off" style="flex:1"><button class="btn" type="button" id="negSave" style="flex:none">保存</button></div>`) +
   acc("basic", "基本補正", "basic",
     `<div class="sub"><span>ホワイトバランス</span><span class="row"><button class="link" type="button" id="pickWB" aria-pressed="false" title="写真の中の白・灰色の部分をクリック">スポイト</button><button class="link" type="button" id="asShot">撮影時</button></span></div>
      ${slider("temp")}${slider("tint")}
@@ -2823,6 +3014,7 @@ function setVal(p, v, commitIt) {
   if (p === "geo.angle") { setAngle(v); return; }
   if (p.startsWith("geo.persp.")) { setP(P, p, v); refitCrop(); $$(`.sl[data-p="${p}"]`).forEach(slSync); requestRender(); if (commitIt) commit(d.label + " " + d.fmt(v)); return; }
   setP(P, p, v); $$(`.sl[data-p="${p}"]`).forEach(slSync); markMods(); requestRender();
+  if (p.startsWith("neg.")) { UI.draft = !commitIt; clearTimeout(setVal.t); if (!commitIt) setVal.t = setTimeout(() => { UI.draft = false; requestRender(); }, 180); }
   if (p.startsWith("B.") || p.startsWith("M.")) drawMaskOverlay();
   if (commitIt) commit((d.hl || d.label) + " " + d.fmt(v));
 }
@@ -2842,16 +3034,16 @@ function syncUI() {
   $("#quadOn").hidden = !!UI.quad || !P.geo.persp.quad;
   if (UI.spotSel >= P.spots.length) UI.spotSel = -1;
   if (UI.maskSel >= P.masks.length) UI.maskSel = P.masks.length - 1;
-  healUI(); maskUI();
+  healUI(); maskUI(); negUI();
   $$("#aspChips .chip").forEach(c => c.setAttribute("aria-pressed", c.dataset.v === P.geo.aspect));
 }
 const GROUPS = {
-  basic: ["temp", "tint", "exposure", "contrast", "highlights", "shadows", "whites", "blacks", "texture", "clarity", "dehaze", "vibrance", "saturation"],
+  neg: ["neg"], basic: ["temp", "tint", "exposure", "contrast", "highlights", "shadows", "whites", "blacks", "texture", "clarity", "dehaze", "vibrance", "saturation"],
   curve: ["curve"], hsl: ["hsl"], grade: ["grade"], detail: ["sharp", "nr"], fx: ["vig", "grain"], lut: ["lut"]
 };
 function markMods() {
   const ch = k => JSON.stringify(getP(P, k)) !== JSON.stringify(getP(DEF, k));
-  const map = { basic: "basic", curve: "curve", hsl: "mixer", grade: "grade", detail: "detail", fx: "fx", lut: "lut" };
+  const map = { neg: "neg", basic: "basic", curve: "curve", hsl: "mixer", grade: "grade", detail: "detail", fx: "fx", lut: "lut" };
   for (const g in GROUPS) { const b = $(`#acc-${map[g]} .grp`); if (b) b.classList.toggle("mod", GROUPS[g].some(ch)); }
 }
 $$("[data-reset]").forEach(b => b.addEventListener("click", () => {
@@ -2868,10 +3060,11 @@ const SET_GROUPS = [
   ["basic", "基本補正", ["exposure", "contrast", "highlights", "shadows", "whites", "blacks", "texture", "clarity", "dehaze", "vibrance", "saturation"], true],
   ["wb", "ホワイトバランス", ["temp", "tint"], false],
   ["curve", "トーンカーブ", ["curve"], true], ["hsl", "カラーミキサー", ["hsl"], true], ["grade", "グレーディング", ["grade"], true],
-  ["detail", "ディテール", ["sharp", "nr"], false], ["fx", "効果", ["vig", "grain"], true], ["lut", "LUT", ["lut"], true]
+  ["detail", "ディテール", ["sharp", "nr"], false], ["fx", "効果", ["vig", "grain"], true], ["lut", "LUT", ["lut"], true], ["neg", "ネガ変換", ["neg"], false]
 ];
 const SET_KEYS = SET_GROUPS.flatMap(g => g[2]);
-const pick = (p, keys) => { const o = {}; for (const k of keys) if (p[k] !== undefined) o[k] = clone(p[k]); return o; };
+// ネガ変換を使っていない写真の設定には、ネガ変換を入れない（ネガの写真に貼り付けたとき、変換が外れてしまわないように）
+const pick = (p, keys) => { const o = {}; for (const k of keys) if (p[k] !== undefined && (k !== "neg" || negOn(p))) o[k] = clone(p[k]); return o; };
 const LIFT = [[0, 0.07], [0.25, 0.25], [0.75, 0.77], [1, 0.95]];
 const BUILTIN = [
   ["ナチュラル", { contrast: 10, vibrance: 15, clarity: 8 }],
@@ -2887,7 +3080,7 @@ const BUILTIN = [
 const loadPresets = () => { try { return JSON.parse(localStorage.getItem("imagedit-presets") || "[]"); } catch (e) { return []; } };
 const savePresets = a => localStorage.setItem("imagedit-presets", JSON.stringify(a));
 let presetBase = null;
-function applySettings(o) { for (const k of SET_KEYS) if (o[k] !== undefined) P[k] = clone(o[k]); }
+function applySettings(o) { for (const k of SET_KEYS) if (o[k] !== undefined) P[k] = k === "neg" ? negClean(o[k]) : clone(o[k]); }
 function presetEnter(o) { if (!S) return; if (!presetBase) presetBase = clone(P); P = clone(presetBase); applySettings(o); requestRender(); }
 function presetLeave() { if (!presetBase) return; P = presetBase; presetBase = null; requestRender(); }
 function presetApply(o, name) {
@@ -2917,6 +3110,7 @@ $("#presetSave").addEventListener("click", () => {
   const name = $("#presetName").value.trim() || "プリセット " + (loadPresets().length + 1);
   const keys = SET_GROUPS.filter(g => $(`#presetGroups [data-g="${g[0]}"]`).getAttribute("aria-pressed") === "true").flatMap(g => g[2]);
   if (!keys.length) { toast("保存する項目を 1 つ以上選んでください", true); return; }
+  if (keys.join() === "neg" && !negOn(P)) { toast("ネガ変換を使っていません", true); return; }
   const a = loadPresets().filter(p => p.name !== name); a.push({ name, p: pick(P, keys) }); savePresets(a);
   $("#presetName").value = ""; renderPresets(); toast("プリセット「" + name + "」を保存しました");
 });
@@ -3108,6 +3302,7 @@ function drawCurve() {
    自動補正・スポイト
    ========================================================= */
 function readNeutral(p) {
+  syncNeg(p);
   const oi = outInfo(P.geo, false), sc = Math.min(1, 192 / Math.max(oi.w, oi.h)) * 1, w = Math.max(1, Math.round(oi.w * sc)), h = Math.max(1, Math.round(oi.h * sc));
   const t = prepTile(S.proxy, S.sP, "p", P), tile = { D: t.D, M: t.M, o: [0, 0], s: S.sP };
   const tg = pooled("auto", w, h, "u8");
@@ -3136,9 +3331,10 @@ $("#autoBtn").addEventListener("click", () => {
   syncUI(); requestRender(); commit("自動補正");
 });
 $("#pickWB").addEventListener("click", () => setPick(!UI.pick));
-function setPick(on) { UI.pick = on; $("#pickWB").setAttribute("aria-pressed", on); $("#view").classList.toggle("pick", on); }
+function setPick(on) { if (on) setNegTool(null); UI.pick = on; $("#pickWB").setAttribute("aria-pressed", on); $("#view").classList.toggle("pick", on); }
 function pickWB(sx, sy) {
-  const oi = outInfo(P.geo, UI.mode === "crop"), ox = (sx - V.panX) / V.zoom, oy = (sy - V.panY) / V.zoom;
+  syncNeg();
+  const oi = outInfo(geoNow(), UI.mode === "crop"), ox = (sx - V.panX) / V.zoom, oy = (sy - V.panY) / V.zoom;
   const g = aApply(aMul(oi.fr.G, aT(oi.O[0], oi.O[1])), ox, oy);
   const px = clamp(Math.round(g[0] * S.sP) - 2, 0, S.proxy.w - 5), py = clamp(Math.round(g[1] * S.sP) - 2, 0, S.proxy.h - 5);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(S.proxy));
@@ -3155,6 +3351,115 @@ function pickWB(sx, sy) {
 }
 
 /* =========================================================
+   ネガ変換の画面
+   ========================================================= */
+// 地の色を押す（base）・範囲を囲む（area）。その間は、変換前のフィルム全体を見せる
+function setNegTool(t) {
+  if ((UI.negTool || null) === t) return;
+  UI.negTool = t; UI.negDrag = null;
+  $("#negPick").setAttribute("aria-pressed", t === "base"); $("#negArea").setAttribute("aria-pressed", t === "area"); $("#view").classList.toggle("pick", !!t || !!UI.pick || !!UI.maskPick);
+  const ov = $("#ov"); ov.classList.toggle("look", !!t); if (UI.mode === "edit") { ov.toggleAttribute("hidden", !t); ov.innerHTML = ""; }
+  if (S && S.proxy) { negUI(); fitView(); }
+}
+$("#negPick").addEventListener("click", () => { setPick(false); setNegTool(UI.negTool === "base" ? null : "base"); });
+$("#negArea").addEventListener("click", () => { setPick(false); setNegTool(UI.negTool === "area" ? null : "area"); });
+function negUI() {
+  if (!P) return;
+  if (UI.negTool && !negOn(P)) setNegTool(null);   // 取り消しなどで、使わない状態に戻ったとき
+  const n = P.neg, on = negOn(P), use = on && S.lin ? negUse(P) : null, pos = n.type === "pos";
+  $$("#negType .chip").forEach(c => c.setAttribute("aria-pressed", c.dataset.v === n.type));
+  $("#negOpts").hidden = $("#negSaveRow").hidden = !on; $("#negIntro").hidden = on; $("#negCol").hidden = n.type === "bw";
+  if (!on) return;
+  $("#negBaseLbl").textContent = pos ? "白にする所の色" : "フィルムの地の色";
+  $("#negSw").style.background = use ? negCss(use) : "none";
+  // 複写の露出が明るすぎると、地の色の一部が振り切れて、暗い所の色が決まらない
+  const over = use && !pos && Math.max(...use.base) > 0.985;
+  $("#negBaseNow").textContent = UI.negTool === "base" ? (pos ? "写真の中の、白いはずの所を押してください。" : "コマの間や端の、何も写っていない所を押してください。")
+    : !use ? "求められませんでした。範囲を決めるか、押して選んでください。" : (n.pick && n.cam === negCam(n.type) ? "押して選んだ色" : "自動で推定した色") + (over ? "。白とびしています。複写の露出を下げると、色が正しくなります。" : "");
+  $("#negAreaNow").textContent = UI.negTool === "area" ? "写真の写っている所を、ドラッグで囲んでください。" : n.area ? "囲んだ範囲だけで計算します。" : "全体から、穴や黒いふちを自動で除いて計算します。";
+  $("#negBaseAuto").disabled = !n.pick; $("#negAreaAll").disabled = !n.area;
+}
+// 見本の色。RAW の値は、カメラの色から写真の色に直す
+function negCss(n) {
+  let c = n.base;
+  if (n.cam !== "rgb" && S.unit) { const m = S.mat, w = [0, 1, 2].map(k => { const i = Math.max(0, S.cfa.indexOf(k)); return c[k] * S.scale[i] / S.unit[i]; }), top = Math.max(1, ...w); c = [0, 1, 2].map(i => (m[i * 3] * w[0] + m[i * 3 + 1] * w[1] + m[i * 3 + 2] * w[2]) / top); }
+  return "rgb(" + c.map(v => { v = clamp(v, 0, 1); return Math.round((v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255); }).join(",") + ")";
+}
+/* 地の色と両端を決め直して、P に残す。手での調整は残す。o.type・o.area・o.base で、その項目を変える（base が null なら自動） */
+function negRun(label, o = {}) {
+  const n = { ...P.neg, ...o }, cam = negCam(n.type), base = "base" in o ? o.base : n.pick && n.cam === cam ? n.base : null, v = negAuto(n.type, n.area, base);
+  // 求められなかったときは、使えていた値を残す
+  if (!v && negUse(P) && n.type === P.neg.type) { toast("その地の色や範囲では計算できませんでした。前の値に戻します。", true); syncUI(); requestRender(); return; }
+  P.neg = { ...n, cam, pick: !!base, each: false, base: v ? v.base : null, lo: v ? v.lo : null, hi: v ? v.hi : null };
+  if (!v) toast("フィルムの地の色を求められませんでした。範囲を決めるか、押して選んでください。", true);
+  syncUI(); requestRender(); commit(label);
+}
+$$("#negType .chip").forEach(c => c.addEventListener("click", () => {
+  if (!P || P.neg.type === c.dataset.v) return;
+  const type = c.dataset.v; setNegTool(null);
+  if (type === "off") { P.neg = clone(DEF.neg); syncUI(); requestRender(); commit("ネガ変換 使わない"); return; }
+  negRun("ネガ変換 " + NEG_TYPE[type], { type, ...(type === "pos" || P.neg.type === "pos" ? { base: null } : {}) });
+}));
+function negPickAt(x, y) {
+  const g = toSrc(srcMap(), x / V.dpr, y / V.dpr);
+  if (g[0] < 0 || g[1] < 0 || g[0] > S.W || g[1] > S.H) return;
+  const t = negProxy(P.neg.type), N = 9, w = Math.min(N, t.w), h = Math.min(N, t.h), px = clamp(Math.round(g[0] * S.sP) - 4, 0, t.w - w), py = clamp(Math.round(g[1] * S.sP) - 4, 0, t.h - h), d = new Float32Array(w * h * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(t)); gl.readPixels(px, py, w, h, gl.RGBA, gl.FLOAT, d);
+  // 粒子やほこりに引かれないように、色ごとの真ん中の値を使う
+  const base = [0, 1, 2].map(k => { const a = []; for (let i = k; i < d.length; i += 4) a.push(d[i]); return a.sort((p, q) => p - q)[a.length >> 1]; });
+  if (Math.min(...base) < 0.002) { toast("その場所は暗すぎて、地の色にできません。", true); return; }
+  setNegTool(null); negRun(P.neg.type === "pos" ? "白にする所を選ぶ" : "フィルムの地の色を選ぶ", { base: base.map(v => +v.toPrecision(5)) });
+}
+$("#negBaseAuto").addEventListener("click", () => { setNegTool(null); negRun("フィルムの地の色 自動", { base: null }); });
+// 画面で囲んだ四角を、元の写真の中の割合にして持つ（回転や反転をしても、同じ所を指す）
+function negAreaSet(d) {
+  const m = srcMap(), a = toSrc(m, d[0] / V.dpr, d[1] / V.dpr), b = toSrc(m, d[2] / V.dpr, d[3] / V.dpr), f = v => +clamp(v, 0, 1).toFixed(4);
+  const x0 = f(Math.min(a[0], b[0]) / S.W), x1 = f(Math.max(a[0], b[0]) / S.W), y0 = f(Math.min(a[1], b[1]) / S.H), y1 = f(Math.max(a[1], b[1]) / S.H);
+  if (x1 - x0 < 0.05 || y1 - y0 < 0.05) { requestDraw(); toast("もう少し広く囲んでください。", true); return; }
+  setNegTool(null); negRun("計算に使う範囲", { area: { x: x0, y: y0, w: +(x1 - x0).toFixed(4), h: +(y1 - y0).toFixed(4) } });
+}
+$("#negAreaAll").addEventListener("click", () => { setNegTool(null); negRun("計算に使う範囲 全体", { area: null }); });
+function drawNegArea() {
+  const ov = $("#ov"), d = UI.negDrag, a = P.neg.area; let q = null;
+  if (UI.negTool === "area" && d) q = [[d[0], d[1]], [d[2], d[1]], [d[2], d[3]], [d[0], d[3]]].map(p => p.map(v => v / V.dpr));
+  else if (a) { const m = srcMap(); q = [[a.x, a.y], [a.x + a.w, a.y], [a.x + a.w, a.y + a.h], [a.x, a.y + a.h]].map(p => toScreen(m, p[0] * S.W, p[1] * S.H)); }
+  if (!q || UI.negTool !== "area") { ov.innerHTML = ""; return; }
+  const L = q.map(p => p.map(v => v.toFixed(1)).join(" ")).join("L"), W = cv.width / V.dpr, H = cv.height / V.dpr;
+  ov.innerHTML = `<path class="shade" fill-rule="evenodd" d="M-2 -2H${W + 2}V${H + 2}H-2Z M${L}Z"/><path class="frame" d="M${L}Z"/>`;
+}
+$("#negAutoBtn").addEventListener("click", () => { if (P) { setNegTool(null); negRun("ネガ変換 自動"); } });
+$("#negLevelBtn").addEventListener("click", () => {
+  const n = P && negUse(P); if (!n) return; setNegTool(null);
+  P.neg = { ...P.neg, ...negLevel({ ...n, cam: negCam(n.type) }), each: false }; syncUI(); requestRender(); commit("ネガ変換 明るさだけ自動");
+});
+$("#negAdjReset").addEventListener("click", () => { for (const k of NEG_ADJ) P.neg[k] = 0; syncUI(); requestRender(); commit("ネガ変換の調整をリセット"); });
+$("#negCmp").addEventListener("click", () => { setNegTool(null); setSplit(!UI.split); });
+$("#negHeal").addEventListener("click", () => setMode("heal"));
+/* ---------- フィルム名を付けて保存 ----------
+   写真ごとに違う「計算に使う範囲」は入れない */
+const loadFilms = () => { try { const a = JSON.parse(localStorage.getItem("imagedit-neg") || "[]"); return Array.isArray(a) ? a.filter(f => f && f.name && f.neg) : []; } catch (e) { return []; } };
+const saveFilms = a => { try { localStorage.setItem("imagedit-neg", JSON.stringify(a)); return true; } catch (e) { toast("この端末に保存できませんでした。", true); return false; } };
+const negClean = n => Object.assign(clone(defaults("rgb").neg), clone(n));
+function renderFilms() {
+  const a = loadFilms();
+  $("#negFilms").innerHTML = a.length ? a.map((f, i) => `<li class="prow"><button type="button" data-i="${i}"><span>${esc(f.name)}</span><small>${NEG_TYPE[f.neg.type] || ""}</small></button><button class="link del" type="button" data-del="${i}">削除</button></li>`).join("") : `<li class="hint" style="padding:6px 0">まだありません。</li>`;
+  $$("#negFilms [data-i]").forEach(b => b.addEventListener("click", () => {
+    if (!P) return; const f = a[+b.dataset.i]; setNegTool(null);
+    P.neg = { ...negClean(f.neg), area: P.neg.area }; syncUI(); requestRender(); commit("フィルム " + f.name);
+    if (P.neg.cam !== negCam(P.neg.type)) toast("この写真とは形式かカメラが違うため、地の色と範囲は、この写真から求めました。");
+  }));
+  $$("#negFilms [data-del]").forEach(b => b.addEventListener("click", () => { const L = loadFilms(), [x] = L.splice(+b.dataset.del, 1); if (saveFilms(L)) toast("フィルム「" + x.name + "」を削除しました"); renderFilms(); }));
+}
+$("#negSave").addEventListener("click", () => {
+  if (!P || !negOn(P)) return; const name = $("#negName").value.trim(); if (!name) { $("#negName").focus(); return; }
+  const n = negUse(P); if (!n) return;
+  const L = loadFilms(), i = L.findIndex(f => f.name === name), f = { name, neg: { ...clone(n), cam: negCam(n.type), area: null, each: false } }; if (i >= 0) L[i] = f; else L.push(f);
+  if (saveFilms(L)) { $("#negName").value = ""; toast("フィルム「" + name + "」を保存しました"); } renderFilms();
+});
+$("#negName").addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) $("#negSave").click(); });
+renderFilms();
+
+/* =========================================================
    切り抜き
    ========================================================= */
 let cropStart = null;
@@ -3163,7 +3468,7 @@ function setMode(m, silent) {
   if (!S) return;
   const prev = UI.mode;
   if (prev === "crop" && m !== "crop" && !silent) { if (JSON.stringify(cropStart) !== JSON.stringify(P.geo)) commit("切り抜き・回転"); }
-  UI.mode = m;
+  UI.mode = m; setNegTool(null);
   if (m !== "edit") { setPick(false); UI.split = false; $("#cmpBtn").setAttribute("aria-pressed", false); }
   if (m === "crop") cropStart = clone(P.geo);
   for (const k in MODES) { const [chip, panel] = MODES[k], c = $(chip), pn = $(panel); if (c) c.setAttribute("aria-pressed", k === m); if (pn) pn.hidden = k !== m; }
@@ -3344,7 +3649,7 @@ function drawOverlay() {
    スポット修復
    ========================================================= */
 // 元画像の座標 ⇔ 画面（CSS ピクセル）
-function srcMap() { const oi = outInfo(P.geo, UI.mode === "crop"), A = aMul(oi.fr.G, aT(oi.O[0], oi.O[1])); return { A, inv: mInv(A) }; }
+function srcMap() { const oi = outInfo(geoNow(), UI.mode === "crop"), A = aMul(oi.fr.G, aT(oi.O[0], oi.O[1])); return { A, inv: mInv(A) }; }
 function toScreen(m, x, y) { const o = aApply(m.inv, x, y); return [(V.panX + o[0] * V.zoom) / V.dpr, (V.panY + o[1] * V.zoom) / V.dpr]; }
 function toSrc(m, mx, my) { return aApply(m.A, (mx * V.dpr - V.panX) / V.zoom, (my * V.dpr - V.panY) / V.zoom); }
 function healUI() {
@@ -3379,6 +3684,7 @@ function drawSpots() {
 }
 // まわりの様子が似ている場所をコピー元に選ぶ（プレビュー画像で比べる）
 function autoSource(x, y, r) {
+  syncNeg();
   const sP = S.sP, pr = S.proxy, cx = x * sP, cy = y * sP, rp = Math.max(r * sP, 1.5), R = rp * 4.8;
   const x0 = clamp(Math.floor(cx - R), 0, pr.w - 1), y0 = clamp(Math.floor(cy - R), 0, pr.h - 1);
   const x1 = clamp(Math.ceil(cx + R), x0 + 1, pr.w), y1 = clamp(Math.ceil(cy + R), y0 + 1, pr.h), w = x1 - x0, h = y1 - y0;
@@ -3409,6 +3715,7 @@ function autoSource(x, y, r) {
 }
 /* なぞった線のコピー元を選ぶ。線と重ならない向きのうち、まわりの明るさと色がいちばん似ているところ */
 function autoStroke(q) {
+  syncNeg();
   const L = Math.max(S.W, S.H), T = strokePts(q), r = q.r * L, sP = S.sP, pr = S.proxy, R = strokeRing(T, r, 32), px = v => v * sP;
   const xs = T.map(t => t[0]), ys = T.map(t => t[1]), M = r * 6.5, x0 = clamp(Math.floor(px(Math.min(...xs) - M)), 0, pr.w - 1), y0 = clamp(Math.floor(px(Math.min(...ys) - M)), 0, pr.h - 1), x1 = clamp(Math.ceil(px(Math.max(...xs) + M)), x0 + 1, pr.w), y1 = clamp(Math.ceil(px(Math.max(...ys) + M)), y0 + 1, pr.h), w = x1 - x0, h = y1 - y0;
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(pr)); const d = new Float32Array(w * h * 4); gl.readPixels(x0, y0, w, h, gl.RGBA, gl.FLOAT, d);
@@ -3520,6 +3827,7 @@ function newMask(t) {
 function uprightImage(max) {
   const p = clone(P); p.masks = []; p.spots = []; p.vig.amount = 0; p.grain.amount = 0; Object.assign(p.geo, { angle: 0, crop: { x: 0, y: 0, w: 1, h: 1 }, persp: clone(DEF.geo.persp) });
   const oi = outInfo(p.geo, false), pw = Math.max(1, Math.round(oi.w * S.sP)), ph = Math.max(1, Math.round(oi.h * S.sP)), k = Math.min(1, max / Math.max(pw, ph)), w = Math.max(1, Math.round(pw * k)), h = Math.max(1, Math.round(ph * k));
+  syncNeg(p);
   const t = prepTile(S.proxy, S.sP, "p", p), big = pooled("autoB", pw, ph, "u8"), small = pooled("autoS", w, h, "u8");
   renderMain(big, [0, 0, pw, ph], oi, 0, 0, S.sP, { D: t.D, M: t.M, o: [0, 0], s: S.sP }, p, {}); down(big, small, [0, 0, w, h], pw / w, [0, 0], [0, 0]);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(small)); const d = new Uint8ClampedArray(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d);
@@ -3660,7 +3968,7 @@ $("#maskDel").addEventListener("click", maskDelete);
 $("#maskDone").addEventListener("click", () => setMode("edit"));
 $("#mMask").addEventListener("click", () => setMode("mask"));
 function pickMaskColor(mx, my) {
-  const m = maskCur(); if (!m) return;
+  const m = maskCur(); if (!m) return; syncNeg();
   const g = toSrc(srcMap(), mx, my), px = clamp(Math.round(g[0] * S.sP) - 2, 0, S.proxy.w - 5), py = clamp(Math.round(g[1] * S.sP) - 2, 0, S.proxy.h - 5);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(S.proxy));
   const d = new Float32Array(100); gl.readPixels(px, py, 5, 5, gl.RGBA, gl.FLOAT, d);
@@ -3798,9 +4106,13 @@ function drawMaskOverlay() {
       return;
     }
     if (UI.pick && e.button === 0) { pickWB(x, y); return; }
+    if (UI.negTool && e.button === 0 && !force && !pts.size) {
+      if (UI.negTool === "base") { negPickAt(x, y); return; }
+      pts.set(e.pointerId, [x, y]); view.setPointerCapture(e.pointerId); UI.negDrag = [x, y, x, y]; return;
+    }
     if (UI.split && e.button === 0 && Math.abs(x - UI.splitX * cv.width) < 14 * V.dpr) { view.setPointerCapture(e.pointerId); pan = { split: true }; return; }
     pts.set(e.pointerId, [x, y]); view.setPointerCapture(e.pointerId);
-    if (pts.size === 2) { startPinch(); return; }
+    if (pts.size === 2) { UI.negDrag = null; startPinch(); return; }
     pan = { x, y, px: V.panX, py: V.panY, moved: false };
     view.classList.add("panning");
     if (e.pointerType === "touch") lp = setTimeout(() => { if (pan && !pan.moved) { UI.before = true; pan.before = true; requestRender(); } }, 450);
@@ -3810,9 +4122,10 @@ function drawMaskOverlay() {
     const [x, y] = dev(e);
     if (pan && pan.split) { UI.splitX = clamp(x / cv.width, 0.02, 0.98); requestDraw(); return; }
     if (pts.has(e.pointerId)) pts.set(e.pointerId, [x, y]);
+    if (UI.negDrag) { UI.negDrag[2] = x; UI.negDrag[3] = y; requestDraw(); return; }
     if (pinch && pts.size === 2) {
       const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
-      const oi = outInfo(P.geo, UI.mode === "crop"), fitZ = Math.min(cv.width / oi.w, cv.height / oi.h);
+      const oi = outInfo(geoNow(), UI.mode === "crop"), fitZ = Math.min(cv.width / oi.w, cv.height / oi.h);
       const z = clamp(pinch.z * d / pinch.d, Math.min(fitZ * 0.5, 0.05), 16), ox = (pinch.cx - pinch.px) / pinch.z, oy = (pinch.cy - pinch.py) / pinch.z;
       V.zoom = z; V.panX = cx - ox * z; V.panY = cy - oy * z; V.fit = false; clampPan(); requestDraw();
       clearTimeout(view.dt); view.dt = setTimeout(requestRender, 90); return;
@@ -3825,6 +4138,7 @@ function drawMaskOverlay() {
   });
   const end = e => {
     pts.delete(e.pointerId); clearTimeout(lp);
+    if (UI.negDrag) { const d = UI.negDrag; UI.negDrag = null; if (e.type === "pointerup") negAreaSet(d); else requestDraw(); return; }
     if (pan && pan.before) { UI.before = false; requestRender(); }
     if (pts.size < 2) pinch = null;
     if (pts.size === 0) { pan = null; view.classList.remove("panning"); }
@@ -3835,7 +4149,7 @@ function drawMaskOverlay() {
     const [x, y] = dev(e), f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018));
     zoomAt(V.zoom * f, x, y);
   }, { passive: false });
-  view.addEventListener("dblclick", e => { if (!S || UI.mode !== "edit" || UI.pick) return; const [x, y] = dev(e); toggleZoom(x, y); });
+  view.addEventListener("dblclick", e => { if (!S || UI.mode !== "edit" || UI.pick || UI.negTool) return; const [x, y] = dev(e); toggleZoom(x, y); });
   view.addEventListener("contextmenu", e => e.preventDefault());
 })();
 function toggleZoom(x, y) {
@@ -3870,7 +4184,7 @@ addEventListener("keydown", e => {
   else if (k === "m") setMode(UI.mode === "mask" ? "edit" : "mask");
   else if (k === "o" && UI.mode === "mask") { UI.maskOverlay = !UI.maskOverlay; maskUI(); requestRender(); }
   else if ((k === "delete" || k === "backspace") && UI.mode === "mask") { e.preventDefault(); maskDelete(); }
-  else if (k === "escape") { if (UI.pick) setPick(false); else if (UI.maskPick) setMaskPick(false); else if (UI.quad) setQuad(null); else if (UI.mode === "crop") { P.geo = cropStart; setMode("edit", true); requestRender(); commit("切り抜きをやめる"); } else if (UI.mode !== "edit") setMode("edit"); }
+  else if (k === "escape") { if (UI.pick) setPick(false); else if (UI.negTool) setNegTool(null); else if (UI.maskPick) setMaskPick(false); else if (UI.quad) setQuad(null); else if (UI.mode === "crop") { P.geo = cropStart; setMode("edit", true); requestRender(); commit("切り抜きをやめる"); } else if (UI.mode !== "edit") setMode("edit"); }
   else if (k === "enter" && UI.mode === "crop") setMode("edit");
 });
 addEventListener("keyup", e => {
@@ -3897,7 +4211,7 @@ function updateExportInfo() {
   $("#exQRow").hidden = EX.fmt === "png"; $("#exMetaRow").hidden = EX.fmt !== "jpeg"; $("#exPx").hidden = EX.size !== "c";
 }
 function openExport() {
-  if (!S) return;
+  if (!S) return; setNegTool(null);
   if (UI.mode === "crop") setMode("edit");
   $("#exName").value = exBase() + "_edit"; $("#epNew").hidden = true;
   if (EP.last) epApply({ ...EP.last, wm: null });   // 透かしは、いつも今の設定を使う
@@ -3963,6 +4277,7 @@ $("#exportForm").addEventListener("submit", async e => {
 });
 async function renderExport(progress, wm = true) {
   if (wm && WM.style === "framea") await faFonts(S.info);   // 文字の幅で大きさが決まるので、先に読み込む
+  syncNeg();
   const { w, h, oi, plan } = exportDims(wm), sc = w / oi.w, back = plan ? faBack() : "";
   const can = document.createElement("canvas"); can.width = w; can.height = h;
   const ctx = can.getContext("2d");
@@ -3990,7 +4305,7 @@ async function renderExport(progress, wm = true) {
     ctx.putImageData(new ImageData(px, tw, th), tx, ty);
     k++;
   }
-  for (const n2 of ["eL", "eH", "eS", "eD", "eM", "eT", "exF", "exT"]) { delTex(POOL[n2]); delete POOL[n2]; }
+  for (const n2 of ["eL", "eN", "eH", "eS", "eD", "eM", "eT", "exF", "exT"]) { delTex(POOL[n2]); delete POOL[n2]; }
   progress("ファイルを作成中…");
   await new Promise(r => setTimeout(r, 0));
   if (S.alpha && EX.fmt === "jpeg") onWhite(ctx);
@@ -4277,6 +4592,7 @@ function faPlan(oi, L, info) {
 /* ---------- 色 ---------- */
 // 今の補正だけをかけた、縮小した写真。画面のプレビューと違い、マスクの赤や白とびの印が入らない
 function faClean() {
+  syncNeg();
   const oi = outInfo(P.geo, false), sP = S.sP, w = Math.max(1, Math.ceil(oi.w * sP)), h = Math.max(1, Math.ceil(oi.h * sP)), key = JSON.stringify(P);
   const t = pooled("faP", w, h, "u8"); if (t.key === key && t.of === S.proxy) return t;
   S.proxy.key = S.proxy.key || "proxy";
@@ -4472,9 +4788,57 @@ async function runBatch() {
     UI.batch = false; B.running = false; $("#bClose").textContent = "閉じる"; batchUI();
     // 開いていた写真に戻す（補正は自動保存から復元される）
     if (orig) await openFile(orig, { key: origKey, name: origName });
-    else { freePool(); delTex(S && S.proxy); delTex(S && S.low); if (S && S.br) S.br.forEach(delTex); S = null; P = null; }
+    else { freeSource(); S = null; P = null; }
   }
 }
+
+/* ---------- ネガ変換を、同じフィルムのほかのコマにも付ける ----------
+   写真ごとの補正の記録に、履歴を 1 つ足す。写真を開けば続きから直せ、「まとめて書き出し」の「保存済みの補正」でも使われる */
+const NB = { files: [], each: false, busy: false, done: false };
+function negDlgUI() {
+  $("#nCount").textContent = NB.files.length ? NB.files.length + " 枚" : "";
+  $("#nList").innerHTML = NB.files.map(f => `<li class="${f.cls || ""}"><span>${esc(f.name)}</span><small>${f.status || ""}</small></li>`).join("");
+  $$("#nEach .chip").forEach(c => c.setAttribute("aria-pressed", (c.dataset.v === "each") === NB.each));
+  $("#nEachHint").textContent = NB.each ? "色の釣り合いは今の写真と同じにして、明るい所と暗い所だけを、それぞれのコマに合わせます。" : "今の写真とまったく同じ値を使います。撮ったときの明るさの違いが、そのまま残ります。";
+  $("#nGo").disabled = !NB.files.length || NB.busy || NB.done; $("#nBatch").hidden = !NB.done;
+}
+$("#negOthers").addEventListener("click", () => {
+  if (!negUse(P)) { toast("先に、この写真の地の色を決めてください。", true); return; }
+  setNegTool(null); Object.assign(NB, { files: [], done: false }); $("#nProg").textContent = ""; negDlgUI(); $("#negDlg").showModal();
+});
+$("#nPick").addEventListener("click", () => {
+  const f = document.createElement("input"); f.type = "file"; f.multiple = true; f.accept = $("#file").accept;
+  f.onchange = () => { NB.files = [...f.files].map(file => ({ file, name: file.name })); NB.done = false; $("#nProg").textContent = ""; negDlgUI(); };
+  f.click();
+});
+$$("#nEach .chip").forEach(c => c.addEventListener("click", () => { if (NB.busy) return; NB.each = c.dataset.v === "each"; NB.done = false; negDlgUI(); }));
+$("#nClose").addEventListener("click", () => $("#negDlg").close());
+$("#negForm").addEventListener("submit", async e => { e.preventDefault(); if (!NB.busy) await negGive(); });
+async function negGive() {
+  const n = negUse(P); if (!n) return;
+  const neg = { ...clone(n), cam: negCam(n.type), each: NB.each }; let ok = 0;
+  NB.busy = true; negDlgUI();
+  try {
+    for (const f of NB.files) {
+      const key = fileKey(f.file), say = (t, cls) => { f.status = t; f.cls = cls; };
+      if (key === S.key) { say("今開いている写真", ""); continue; }
+      if (await Keep?.busy(key)) { say("別のタブで編集中のため、付けていません", "err"); continue; }
+      // CR3 は、どちらから開くかを、記録を足す前に決めておく（記録があると、前の版で JPEG から直したものと見分けられない）
+      if (/\.cr3$/i.test(f.name)) await cr3Keep(key, await cr3Base(key));
+      const rec = await idbGet("edits", key), had = rec && rec.hist && rec.hist.length, hist0 = had ? rec.hist.slice(0, clamp(rec.hi, 0, rec.hist.length - 1) + 1) : [{ label: "読み込み", p: {} }];
+      const last = hist0[hist0.length - 1].p, h = [...hist0, { label: "ネガ変換を付ける", p: { ...last, neg: clone(neg) } }].slice(-60);
+      try {
+        await idb("edits", "readwrite", st => st.put({ ...(rec || {}), name: (rec && rec.name) || f.name, t: Date.now(), hi: h.length - 1, hist: h }, key));
+        const idx = ((await idbGet("kv", "editKeys")) || []).filter(k => k !== key); idx.push(key); while (idx.length > 100) idbDel("edits", idx.shift()); await idbPut("kv", "editKeys", idx);
+        say("付けました", "done"); ok++;
+      } catch (err) { console.error(err); say("保存できませんでした", "err"); }
+    }
+    NB.done = ok > 0; $("#nProg").textContent = `${ok} / ${NB.files.length} 枚に付けました` + (ok ? "。写真を開くと、続きから直せます。" : "");
+  } finally { NB.busy = false; negDlgUI(); }
+}
+$("#nBatch").addEventListener("click", () => {
+  $("#negDlg").close(); if (!B.running) { B.files = NB.files.map(f => ({ file: f.file, name: f.name })); B.mode = "saved"; } openBatch();
+});
 
 /* =========================================================
    開く（ボタン・ドロップ・貼り付け・URL）
@@ -4564,7 +4928,7 @@ function keepLinked(key) {
 }
 // 見本画像：今のプレビューを長辺 240px の JPEG に
 async function makeThumb() {
-  const src = POOL.prev; if (!src || UI.mode === "crop") return null;
+  const src = POOL.prev; if (!src || UI.mode === "crop" || UI.negTool) return null;
   const sc = Math.min(1, 240 / Math.max(src.w, src.h)), w = Math.max(1, Math.round(src.w * sc)), h = Math.max(1, Math.round(src.h * sc));
   const t = pooled("thumb", w, h, "u8"); down(src, t, [0, 0, w, h], src.w / w, [0, 0], [0, 0]);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(t)); const px = new Uint8ClampedArray(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
@@ -4588,6 +4952,7 @@ async function fileOf(key) { return await idbGet("files", key) || await idbGet("
 async function siblings() { const list = (await idbGet("kv", "recent")) || []; return list.filter(r => rootOf(r) === S.root).sort((a, b) => !!a.src - !!b.src || (a.made || 0) - (b.made || 0)); }
 // 開いている写真の、別の仕上がりに移る。写真は読み込み直さない
 async function switchTo(key, name) {
+  setNegTool(null);
   if (UI.mode !== "edit") setMode("edit");
   await saveNow(); const s0 = S, file = S.file; S.name = name; UI.maskSel = UI.spotSel = -1; presetBase = null;
   P = clone(DEF); hist = [{ label: "読み込み", p: clone(P) }]; hi = 0; $("#fname").textContent = name;
