@@ -10,13 +10,14 @@ export function zipStart(sink) {
   const cen = []; let pos = 0; const put = async d => { pos += d.size ?? d.length; await sink.write(d); };
   const n = new Date(), time = n.getHours() << 11 | n.getMinutes() << 5 | n.getSeconds() >> 1, date = n.getFullYear() - 1980 << 9 | n.getMonth() + 1 << 5 | n.getDate();
   return {
-    async add(name, data) {
-      const blob = data instanceof Blob ? data : new Blob([data]), nm = enc.encode(name), size = blob.size, big = size >= MAX, crc = await crcOf(blob), at = pos;
-      const h = new Rec().u4(0x04034b50).u2(big ? 45 : 20).u2(0x800).u2(0).u2(time).u2(date).u4(crc).u4(big ? MAX : size).u4(big ? MAX : size).u2(nm.length).u2(big ? 20 : 0); await put(h.out); await put(nm);
-      if (big) await put(new Rec().u2(1).u2(16).u8(size).u8(size).out);
+    /* pack なら縮めて入れる（3MF など、文字の多いもの） */
+    async add(name, data, pack) {
+      const raw = data instanceof Blob ? data : new Blob([data]), blob = pack ? await new Response(raw.stream().pipeThrough(new CompressionStream("deflate-raw"))).blob() : raw, how = pack ? 8 : 0, nm = enc.encode(name), full = raw.size, size = blob.size, big = Math.max(full, size) >= MAX, crc = await crcOf(raw), at = pos;
+      const h = new Rec().u4(0x04034b50).u2(big ? 45 : 20).u2(0x800).u2(how).u2(time).u2(date).u4(crc).u4(big ? MAX : size).u4(big ? MAX : full).u2(nm.length).u2(big ? 20 : 0); await put(h.out); await put(nm);
+      if (big) await put(new Rec().u2(1).u2(16).u8(full).u8(size).out);
       await put(blob);
-      const x = new Rec(), far = at >= MAX; if (big || far) { x.u2(1).u2((big ? 16 : 0) + (far ? 8 : 0)); if (big) x.u8(size).u8(size); if (far) x.u8(at); }
-      cen.push(new Rec().u4(0x02014b50).u2(45).u2(big || far ? 45 : 20).u2(0x800).u2(0).u2(time).u2(date).u4(crc).u4(big ? MAX : size).u4(big ? MAX : size).u2(nm.length).u2(x.b.length).u2(0).u2(0).u2(0).u4(0).u4(far ? MAX : at).out, nm, x.out);
+      const x = new Rec(), far = at >= MAX; if (big || far) { x.u2(1).u2((big ? 16 : 0) + (far ? 8 : 0)); if (big) x.u8(full).u8(size); if (far) x.u8(at); }
+      cen.push(new Rec().u4(0x02014b50).u2(45).u2(big || far ? 45 : 20).u2(0x800).u2(how).u2(time).u2(date).u4(crc).u4(big ? MAX : size).u4(big ? MAX : full).u2(nm.length).u2(x.b.length).u2(0).u2(0).u2(0).u4(0).u4(far ? MAX : at).out, nm, x.out);
     },
     async end() {
       const at = pos, k = cen.length / 3; for (const c of cen) if (c.length) await put(c); const len = pos - at;

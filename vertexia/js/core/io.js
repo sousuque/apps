@@ -1,6 +1,7 @@
-// 読み込みと書き出し：GLB / glTF、OBJ、STL、PLY。中はメートルで Z が上。単位と上向きの違いは、ここで直す
+// 読み込みと書き出し：GLB / glTF、OBJ、STL、PLY、3MF（書き出しだけ）。中はメートルで Z が上。単位と上向きの違いは、ここで直す
 import { geo, weld, trisOf, buffers, faceOf, faceCount, boxOf } from './geo.js';
 import { Matrix4, decompose, midOf, quatOf } from './math.js';
+import { zipStart } from '../zip.js';
 import { Refuse, ev, geoOf, world, hidden, walk, tops, UNITS } from './doc.js';
 const dec = new TextDecoder(), enc = new TextEncoder();
 const toZ = ([x, y, z]) => [x, -z, y], toY = ([x, y, z]) => [x, z, -y], nz = v => v === 0 ? 0 : v; // Y が上 ⇄ Z が上
@@ -28,6 +29,21 @@ export function writeSTL(d, ids, o) {
 /** 書き出す物。親子の分もすべて含め、見えない物は除く */
 export function solids(d, ids) { const out = []; for (const id of new Set(tops(d, ids).flatMap(i => [...walk(d, [i])]))) { const g = geoOf(d.objs[id]); if (!g || hidden(d, id)) continue; const m = world(d, id); out.push({ id, o: d.objs[id], g, m, flip: m.determinant() < 0 }); } if (!out.length) throw new Refuse('書き出せる形がありません'); return out; }
 const move = (p, m, k) => { const e = m.elements, o = new Float64Array(p.length); for (let i = 0; i < p.length; i += 3) for (let j = 0; j < 3; j++) o[i + j] = (e[j] * p[i] + e[4 + j] * p[i + 1] + e[8 + j] * p[i + 2] + e[12 + j]) * k; return o; };
+
+/* ---------- 3MF。単位は mm。いちばん外の物が 1 つの部品になり、まとまりは、中の物を持つ 1 つの部品になる ---------- */
+const xml = s => String(s).replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+/** 中身の XML。bed は造形台の大きさ（mm）。3MF は台の左手前の角が原点なので、台の真ん中が合うようにずらす */
+export function model3MF(d, ids, { bed = [0, 0] } = {}) {
+  const L = solids(d, ids), out = [], items = [], mats = new Map(), n6 = v => { const s = v.toFixed(6).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; }; let id = 1; const color = o => { const k = '#' + ev(o.color).map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase() + 'FF'; if (!mats.has(k)) mats.set(k, mats.size); return mats.get(k); }, tops1 = new Map();
+  for (const x of L) { let r = x.id; for (let p = r; p && ids.length; p = d.objs[p].parent) { r = p; if (ids.includes(p)) break; } (tops1.get(r) ?? tops1.set(r, []).get(r)).push(x); }
+  for (const [r, l] of tops1) { const made = l.map(({ o, g, m, flip }) => { const w = weld(Float64Array.from(move(g.pos, m, 1000), v => +v.toFixed(6)), trisOf(g).idx).g, c = color(o), i = ++id, V = [], T = []; for (let k = 0; k < w.pos.length; k += 3) V.push(`<vertex x="${n6(w.pos[k])}" y="${n6(w.pos[k + 1])}" z="${n6(w.pos[k + 2])}"/>`); for (let k = 0; k < w.idx.length; k += 3) T.push(`<triangle v1="${w.idx[k]}" v2="${w.idx[k + (flip ? 2 : 1)]}" v3="${w.idx[k + (flip ? 1 : 2)]}"/>`); out.push(`<object id="${i}" type="model" name="${xml(o.name)}" pid="1" pindex="${c}"><mesh><vertices>${V.join('')}</vertices><triangles>${T.join('')}</triangles></mesh></object>`); return i; });
+    let i = made[0]; if (made.length > 1) { i = ++id; out.push(`<object id="${i}" type="model" name="${xml(d.objs[r].name)}"><components>${made.map(k => `<component objectid="${k}"/>`).join('')}</components></object>`); } items.push(`<item objectid="${i}" transform="1 0 0 0 1 0 0 0 1 ${n6(bed[0] / 2)} ${n6(bed[1] / 2)} 0"/>`); }
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="ja" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">Vertexia</metadata><metadata name="Title">${xml(d.name)}</metadata><resources><basematerials id="1">${[...mats.keys()].map(c => `<base name="${c}" displaycolor="${c}"/>`).join('')}</basematerials>${out.join('\n')}</resources><build>${items.join('')}</build></model>`;
+}
+export async function write3MF(d, ids, o) {
+  const xs = model3MF(d, ids, o), out = [], z = zipStart({ write: b => { out.push(b); } }), T = '<?xml version="1.0" encoding="UTF-8"?>\n'; await z.add('[Content_Types].xml', enc.encode(T + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'), true);
+  await z.add('_rels/.rels', enc.encode(T + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'), true); await z.add('3D/3dmodel.model', enc.encode(xs), true); await z.end(); return new Blob(out, { type: 'model/3mf' });
+}
 
 /* ---------- OBJ ---------- */
 export function readOBJ(b, name, o) {
