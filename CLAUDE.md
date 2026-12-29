@@ -108,6 +108,7 @@ atelia・Imagedit・moviedit・Moxion・Melodix・ScoreNoter・Folia は、直�
 - Arborant も使う。
 - Patterna も使う（素材は作品の中に入れているので、`refs` はない）。
 - Glyphia も使う。CSP をゆるめないために、`keep.js` を `index.html` に組み込んでいるので、`keep.js` を直したら `node glyphia/tools/build.mjs` で作り直す。
+- Vertexia も使う（読み込んだ形は、名前を版の `refs` に入れる）。
 - 読み込めなくても各アプリが単独で動く形を保つ（`window.AppKeep?.ok` を見る）。
 - 文は「作品」で書き、アプリでの呼び名は `words` で置き換える。文を足したら、`atelia/index.html` の英語の辞書と `melodix/index.html` の `WORDS` にも足す（`atelia/tests/i18n.test.mjs` と `melodix/tests/i18n.test.mjs` が確かめる）。
 
