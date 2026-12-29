@@ -210,6 +210,7 @@ textarea.in.ta:focus{border-color:var(--acc)}
 .rst{font-size:11px;color:var(--acc);margin-left:4px}
 .pv-sel{position:absolute;display:none;border:1px solid var(--acc);pointer-events:none}
 .pv-guide{position:absolute;pointer-events:none}
+.pv-trk{position:absolute;display:none;border:1px dashed var(--acc);outline:1px solid var(--bg);pointer-events:none}
 .pv-mask{position:absolute;display:none;overflow:visible;pointer-events:none;touch-action:none}
 .pv-mask path{fill:transparent;stroke:var(--acc);stroke-width:1;stroke-dasharray:5 4}.pv-mask .under{stroke:var(--bg);stroke-width:3;stroke-dasharray:none;opacity:.6}.pv-mask .ol{pointer-events:all;cursor:move}
 .pv-mask line{stroke:var(--acc)}.pv-mask .h{fill:var(--bg);stroke:var(--acc);pointer-events:all;cursor:grab}.pv-mask .nw{cursor:nwse-resize}.pv-mask .ne{cursor:nesw-resize}
@@ -574,7 +575,7 @@ html{touch-action:manipulation;overscroll-behavior:none}/* なぞったときに
       </div>
     </div>
     <div class="pv-wrap" id="pvWrap">
-      <div class="pv-row"><div class="pv-stage" id="pvStage"><canvas id="pv" width="1920" height="1080"></canvas><canvas class="pv-guide" id="pvGuide"></canvas><div class="pv-sel" id="pvSel"><i></i><i></i><i></i><i></i></div><svg class="pv-mask" id="pvMask" aria-hidden="true"></svg></div>
+      <div class="pv-row"><div class="pv-stage" id="pvStage"><canvas id="pv" width="1920" height="1080"></canvas><canvas class="pv-guide" id="pvGuide"></canvas><div class="pv-sel" id="pvSel"><i></i><i></i><i></i><i></i></div><div class="pv-trk" id="pvTrk"></div><svg class="pv-mask" id="pvMask" aria-hidden="true"></svg></div>
       <aside class="scopes" id="scopes" aria-label="スコープ" hidden>
         <div id="scWaveBox"><div class="schd"><span>波形</span><select class="in" id="scMode" aria-label="波形モニターの種類"><option value="luma">輝度</option><option value="rgb">RGB パレード</option></select><button class="link" type="button" data-act="toggleWave" title="波形モニターを閉じる" aria-label="波形モニターを閉じる">×</button></div><canvas id="scWave" width="256" height="128"></canvas></div>
         <div id="scVecBox"><div class="schd"><span>ベクトルスコープ</span><button class="link" type="button" data-act="toggleVector" title="ベクトルスコープを閉じる" aria-label="ベクトルスコープを閉じる">×</button></div><canvas id="scVec" width="192" height="192"></canvas></div>
@@ -4370,6 +4371,7 @@ function pvScale() { const r = cv.getBoundingClientRect(); return { r, k: r.widt
 // プレビューで枠とつまみを出すクリップ。1 つだけ選んでいるか、リンクした映像と音声の 1 組を選んでいるとき（組なら映像のほう）
 const pvClip = () => { const l = inspClips(); return l.length === 1 ? l[0] : null; };
 function updateSelOverlay() {
+  drawTrkUi();
   const one = pvClip();
   const b = one && pvBoxes.find(x => x.id === one.id);
   if (drawMaskUi() || !b) { pvSel.style.display = 'none'; return; } // マスクを直している間は、クリップの枠を出さない
@@ -4386,6 +4388,7 @@ const pvPoint = e => { const { r, k } = pvScale(); return { px: (e.clientX - r.l
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0 || P.playing) return;
   if (keyPick) { pickKeyAt(e); return; }
+  if (trkPick) { trkDown(e); return; }
   const { px, py, k } = pvPoint(e);
   const selId = pvClip()?.id;
   const sb = selId && pvBoxes.find(b => b.id === selId);
@@ -4410,6 +4413,8 @@ cv.addEventListener('pointerdown', e => {
   };
 });
 cv.addEventListener('pointermove', e => {
+  if (trkDrag) { trkMove(e); return; }
+  if (trkPick) return;
   const { px, py, k } = pvPoint(e);
   if (!pvDrag) {
     // 選択中の四隅にマウスがあれば、大きさを変えるカーソルに
@@ -4448,7 +4453,8 @@ cv.addEventListener('pointermove', e => {
   renderStill();
   drawGuides(snapX, snapY);
 });
-const endPvDrag = () => {
+const endPvDrag = e => {
+  if (trkDrag) { if (e.type === 'pointercancel') stopTrkPick(); else trkUp(); if (e.type === 'pointercancel') renderInspector(); return; }
   if (!pvDrag) return;
   const d = pvDrag; pvDrag = null;
   drawGuides();
@@ -5533,7 +5539,7 @@ function motionSec(c) {
     <div class="field"><span>整列</span><div class="chips aligns" style="padding-top:6px">${[['left', '左'], ['hcenter', '左右中央'], ['right', '右'], ['top', '上'], ['vcenter', '上下中央'], ['bottom', '下']].map(([v, l]) => `<button type="button" class="chip" data-align="${v}">${l}</button>`).join('')}</div></div>
     ${kfEaseRow(c, props)}
     <p class="hint">◆ を押すと今の時刻にキーフレームを打ちます。キーフレームのある項目は、値を変えると今の時刻にキーフレームが追加されます。</p>`)
-    + opacitySec(c) + (isMedia(c) ? '' : mfxSec(c));
+    + followSec(c) + opacitySec(c) + (isMedia(c) ? '' : mfxSec(c));
 }
 function opacitySec(c) {
   const t = S.t;
@@ -5717,7 +5723,7 @@ function bindKey(c) {
   on('[data-keyoff]', () => { keyView = keyPick = ''; edit('クロマキーを外す', () => { delete c.key; }); });
   on('[data-keyauto]', async () => { const color = await guessKey(c); edit('抜く色', () => { c.key.color = color; }); toast(`端に多い色（${color}）を選びました`); });
   on('[data-keyview]', () => { keyView = keyView === c.id ? '' : c.id; renderInspector(); renderStill(); });
-  on('[data-keypick]', () => { keyPick = keyPick === c.id ? '' : c.id; cv.classList.toggle('pick', !!keyPick); renderInspector(); renderStill(); if (keyPick) toast('プレビューで、抜きたい背景の色を押してください'); });
+  on('[data-keypick]', () => { if (trkPick) stopTrkPick(); keyPick = keyPick === c.id ? '' : c.id; cv.classList.toggle('pick', !!keyPick); renderInspector(); renderStill(); if (keyPick) toast('プレビューで、抜きたい背景の色を押してください'); });
 }
 // 押した所のまわりの色を読む
 function pickKeyAt(e) {
@@ -5855,7 +5861,7 @@ function bindMask(c) {
 // プレビューに出す形。中のドラッグで移動、四隅で大きさ、丸で向き、自由な形は点を動かす
 const pvMask = $('#pvMask');
 let maskDrag = null;
-const maskShown = () => { const c = !P.playing && pvClip(), i = c && maskable(c) ? maskOf(c) : -1; return i >= 0 && S.t >= c.start - EPS && S.t < clipEnd(c) && openSecs.has('mask') ? { c, i } : null; };
+const maskShown = () => { const c = !P.playing && !trkPick && pvClip(), i = c && maskable(c) ? maskOf(c) : -1; return i >= 0 && S.t >= c.start - EPS && S.t < clipEnd(c) && openSecs.has('mask') ? { c, i } : null; };
 function drawMaskUi() {
   const s = maskShown();
   pvMask.style.display = s ? 'block' : 'none';
@@ -5909,7 +5915,7 @@ pvMask.addEventListener('pointerup', endMaskDrag);
 pvMask.addEventListener('pointercancel', endMaskDrag);
 
 function bindMotionExtras(c) {
-  bindMask(c); bindGrade(c); bindKey(c); bindMfx(c); bindStab(c); drawPanels(c);
+  bindMask(c); bindGrade(c); bindKey(c); bindMfx(c); bindStab(c); bindFollow(c); drawPanels(c);
   for (const b of $$('[data-track]', $('#insp'))) b.onclick = () => runTrack(c, +b.dataset.track);
   if ($('#trkSize')) $('#trkSize').onchange = e => { trackSize = e.target.checked; };
   for (const b of $$('[data-align]', $('#insp'))) b.onclick = () => alignSel(b.dataset.align);
@@ -7571,7 +7577,7 @@ function scrubSource() { // ソースモニター
 }
 
 /* =========================================================
-   画面の動きを測る（手ぶれ補正・モザイクの自動追跡）
+   画面の動きを測る（手ぶれ補正・モザイクの自動追跡・モーショントラッキング）
    縮めた白黒の絵を順に渡すと、前のコマからの動き（移動・回転・拡大）を求める。Worker で動かす。
    特徴のある点を選び（Shi–Tomasi 法）、次のコマでの位置を探し（Lucas–Kanade 法）、多くの点と合わない点を除いて（RANSAC 法）、残りから求める
    ========================================================= */
@@ -7630,7 +7636,7 @@ function motionWorker() {
   };
   const track = (A, B, P, gx, gy, back) => { const L = []; for (const [x, y] of P) { const q = follow(A, B, x, y, gx, gy); if (q[2] > 22 || q[0] < 1 || q[1] < 1 || q[0] > B[0].w - 2 || q[1] > B[0].h - 2) continue; if (back) { const r = follow(B, A, q[0], q[1], x - q[0], y - q[1]); if (Math.hypot(r[0] - x, r[1] - y) > 1) continue; } L.push([x, y, q[0], q[1]]); } return L; }; // back は、戻してみて元の点に帰るかも見る
   // 範囲の絵を 32×32 にして、明るさの違いを除いたもの
-  const patch = (p, cx, cy, w, h) => { const N = 32, o = new Float32Array(N * N); let s = 0; for (let j = 0, i = 0; j < N; j++) for (let k = 0; k < N; k++, i++) s += o[i] = at(p, cx + ((k + .5) / N - .5) * w, cy + ((j + .5) / N - .5) * h); s /= N * N; let e = 0; for (let i = 0; i < o.length; i++) { o[i] -= s; e += o[i] * o[i]; } e = Math.sqrt(e) || 1; for (let i = 0; i < o.length; i++) o[i] /= e; return { o, flat: e < 60 }; };
+  const patch = (p, cx, cy, w, h, r = 0) => { const N = 32, o = new Float32Array(N * N), cs = Math.cos(r), sn = Math.sin(r); let s = 0; for (let j = 0, i = 0; j < N; j++) for (let k = 0; k < N; k++, i++) { const u = ((k + .5) / N - .5) * w, v = ((j + .5) / N - .5) * h; s += o[i] = at(p, cx + (u * cs - v * sn), cy + (u * sn + v * cs)); } s /= N * N; let e = 0; for (let i = 0; i < o.length; i++) { o[i] -= s; e += o[i] * o[i]; } e = Math.sqrt(e) || 1; for (let i = 0; i < o.length; i++) o[i] /= e; return { o, flat: e < 60 }; };
   const like = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
   onmessage = ({ data: q }) => {
     const { id, g, w, h } = q, cur = pyr(g, w, h);
@@ -7639,22 +7645,22 @@ function motionWorker() {
       res = [0, 0, 0, 0, 1];
       if (prev && !q.first) { const f = robust(track(prev, cur, points(prev[0], 0, 0, w, h, Math.max(12, Math.round(w / 22))), 0, 0, false), 1.2); if (f && f.n >= 6) { const [a, b, e, y] = f.m, cx = w / 2, cy = h / 2; res = [a * cx - b * cy + e - cx, b * cx + a * cy + y - cy, Math.atan2(b, a), Math.log(Math.hypot(a, b)), f.n]; } else res[4] = 0; }
     } else { // 範囲の追跡。box は、はじめのコマでの範囲 [中心の横, 縦, 幅, 高さ]
-      if (q.first) { const [x, y, bw, bh] = q.box; T = { x, y, w: bw, h: bh, k: 1, vx: 0, vy: 0, ref: patch(cur[0], x, y, bw, bh) }; }
+      if (q.first) { const [x, y, bw, bh] = q.box; T = { x, y, w: bw, h: bh, k: 1, a: 0, vx: 0, vy: 0, ref: patch(cur[0], x, y, bw, bh) }; }
       else {
         const W = T.w * T.k, H = T.h * T.k, P = points(prev[0], T.x - W / 2, T.y - H / 2, T.x + W / 2, T.y + H / 2, Math.max(4, Math.round(Math.min(W, H) / 7)));
-        let f = robust(track(prev, cur, P, T.vx, T.vy, true), 1.5), x = T.x + T.vx, y = T.y + T.vy, k = T.k;
-        if (f) { const [a, b, e, v] = f.m; x = a * T.x - b * T.y + e; y = b * T.x + a * T.y + v; k = q.size ? T.k * Math.hypot(a, b) : T.k; }
+        let f = robust(track(prev, cur, P, T.vx, T.vy, true), 1.5), x = T.x + T.vx, y = T.y + T.vy, k = T.k, turn = T.a;
+        if (f) { const [a, b, e, v] = f.m; x = a * T.x - b * T.y + e; y = b * T.x + a * T.y + v; k = q.size ? T.k * Math.hypot(a, b) : T.k; if (q.turn) turn += Math.atan2(b, a); }
         // 手本の絵といちばん似ている所へ合わせ直す（少しずつずれていくのを防ぐ）。点が足りないときは、広く探す
-        const score = (u, v, z) => like(patch(cur[0], u, v, T.w * z, T.h * z).o, T.ref.o);
-        let best = score(x, y, k), bx = x, by = y, bk = k;
-        const look = (range, step, zs) => { const ox = bx, oy = by, ok = bk; for (const z of zs) for (let v = -range; v <= range; v += step) for (let u = -range; u <= range; u += step) { const s = score(ox + u, oy + v, ok * z); if (s > best + 1e-4) { best = s; bx = ox + u; by = oy + v; bk = ok * z; } } };
-        if (!T.ref.flat) { if (!f || best < .6) { const r = Math.max(8, Math.min(W, H) * .6); look(r, Math.max(2, r / 8), [1]); look(2, 1, [1]); } look(1, 1, q.size ? [.98, 1, 1.02] : [1]); look(.5, .5, [1]); }
-        if (best > .75 || !f) { x = bx; y = by; k = bk; } // 似ていなければ、点の動きを信じる
+        const score = (u, v, z, r) => like(patch(cur[0], u, v, T.w * z, T.h * z, r).o, T.ref.o);
+        let best = score(x, y, k, turn), bx = x, by = y, bk = k, ba = turn;
+        const look = (range, step, zs, rs = [0]) => { const ox = bx, oy = by, ok = bk, oa = ba; for (const r of rs) for (const z of zs) for (let v = -range; v <= range; v += step) for (let u = -range; u <= range; u += step) { const s = score(ox + u, oy + v, ok * z, oa + r); if (s > best + 1e-4) { best = s; bx = ox + u; by = oy + v; bk = ok * z; ba = oa + r; } } };
+        if (!T.ref.flat) { if (!f || best < .6) { const r = Math.max(8, Math.min(W, H) * .6); look(r, Math.max(2, r / 8), [1]); look(2, 1, [1]); } look(1, 1, q.size ? [.98, 1, 1.02] : [1], q.turn ? [0, -.02, .02] : [0]); look(.5, .5, [1]); }
+        if (best > .75 || !f) { x = bx; y = by; k = bk; turn = ba; } // 似ていなければ、点の動きを信じる
         const lost = x < 0 || y < 0 || x > w || y > h || (T.ref.flat ? !f : best < .45 && (!f || f.n < 6));
-        if (!lost) { T.vx = x - T.x; T.vy = y - T.y; T.x = x; T.y = y; T.k = Math.min(6, Math.max(.15, k)); if (best < .8) T.ref = patch(cur[0], x, y, T.w * T.k, T.h * T.k); } // 見た目が変わってきたら、手本を取り直す
-        res = { x: T.x, y: T.y, k: T.k, lost, best };
+        if (!lost) { T.vx = x - T.x; T.vy = y - T.y; T.x = x; T.y = y; T.k = Math.min(6, Math.max(.15, k)); T.a = turn; if (best < .8) T.ref = patch(cur[0], x, y, T.w * T.k, T.h * T.k, T.a); } // 見た目が変わってきたら、手本を取り直す
+        res = { x: T.x, y: T.y, k: T.k, a: T.a, lost, best };
       }
-      if (q.first) res = { x: T.x, y: T.y, k: 1, lost: false, best: 1 };
+      if (q.first) res = { x: T.x, y: T.y, k: 1, a: 0, lost: false, best: 1 };
     }
     prev = cur;
     postMessage({ id, res });
@@ -7786,41 +7792,148 @@ function thinLine(P, tol) {
   if (P.length > 2) go(0, P.length - 1);
   return P.filter((_, i) => keep.has(i));
 }
+// t0 から、クリップの終わり（dir が負なら始まり）までのコマの数
+const trackLen = (c, t0, dir) => Math.round(dir > 0 ? (clipEnd(c) - t0) * fps() - 1 : (t0 - c.start) * fps());
+// t0 の範囲 box（中心と大きさ）を手本に、c より下の絵の中で n コマ追う。{ pts: [{ t, x, y, k: 大きさの倍率, a: 傾き }], lost }
+async function chase(c, t0, dir, n, box, opt, tick) {
+  const F = fps(), { width: W, height: H } = S.project.settings, k = Math.min(1, 640 / Math.max(W, H)), cvs = document.createElement('canvas'), x = cvs.getContext('2d', { willReadFrequently: true }), pts = [], E = motionEngine(), readers = new Map(), drop = () => { for (const r of readers.values()) r.close(); readers.clear(); };
+  cvs.width = Math.round(W * k); cvs.height = Math.round(H * k);
+  const pic = async i => { const plan = planBelow(c, t0 + dir * i / F), imgs = await gather(plan, it => { let r = readers.get(it.key); if (!r) readers.set(it.key, r = makeReader(it.m)); return r.get(it.s); }); beginFrame(x, cvs); paintPlan(x, plan, imgs); for (const [key, r] of readers) if (!imgs.has(key)) { r.close(); readers.delete(key); } return grayOf(x); };
+  try {
+    // 読み出しは前向きのほうが速いので、後ろへ追うときは、少しずつまとめて前向きに読む
+    const buf = new Map(), CH = 24, get = async i => { if (dir > 0) return pic(i); if (!buf.has(i)) { buf.clear(); drop(); for (let j = Math.min(n, i + CH - 1); j >= i; j--) buf.set(j, await pic(j)); } return buf.get(i); };
+    for (let i = 0; i <= n; i++) {
+      if (EXJ.cancel) throw new Error('canceled');
+      const r = await E.ask(await get(i), { t: 'region', first: i === 0, box: [box.x * k, box.y * k, box.w * k, box.h * k], ...opt });
+      if (r.lost) return { pts, lost: true };
+      pts.push({ t: t0 + dir * i / F, x: r.x / k, y: r.y / k, k: r.k, a: r.a });
+      tick(i);
+    }
+    return { pts, lost: false };
+  } finally { E.close(); drop(); }
+}
+// 追った範囲 pts のキーフレームを list = [[項目, 点 → 値]] で入れ替える。範囲の外のものは残す
+function putTrack(c, pts, thin, list) {
+  const F = fps(), a = pts[0].t - .5 / F, b = pts.at(-1).t + .5 / F;
+  for (const [p, v] of list) { const old = (c.keyframes?.[p] || []).filter(o => { const t = localOf(c, o.s); return t < a || t > b; }); (c.keyframes ||= {})[p] = [...old, ...thin.map(o => ({ s: srcAt(c, o.t), v: Math.round(v(o) * 10) / 10, ease: 'linear' }))].sort((m, o) => m.s - o.s); }
+}
 async function runTrack(c, dir) {
   if (EXJ || isLocked(c.trackId)) return;
   if (P.playing) pause();
-  const F = fps(), t0 = clamp(q(S.t), c.start, clipEnd(c) - 1 / F), n = Math.round(dir > 0 ? (clipEnd(c) - t0) * F - 1 : (t0 - c.start) * F), cur = CUR, { width: W, height: H } = S.project.settings;
+  const F = fps(), t0 = clamp(q(S.t), c.start, clipEnd(c) - 1 / F), n = trackLen(c, t0, dir), cur = CUR, W = S.project.settings.width;
   if (n < 1) { toast(dir > 0 ? '再生ヘッドが、クリップの終わりにあります' : '再生ヘッドが、クリップの始まりにあります'); return; }
-  const k = Math.min(1, 640 / Math.max(W, H)), cvs = document.createElement('canvas'), x = cvs.getContext('2d', { willReadFrequently: true }), r0 = censorRect(c, t0), P0 = [], start = performance.now(), E = motionEngine(), readers = new Map();
-  cvs.width = Math.round(W * k); cvs.height = Math.round(H * k);
+  const r0 = censorRect(c, t0), start = performance.now();
   EXJ = { cancel: false }; showProgress('動きを追いかけています');
-  const pic = async i => { const plan = planBelow(c, t0 + dir * i / F), imgs = await gather(plan, it => { let r = readers.get(it.key); if (!r) readers.set(it.key, r = makeReader(it.m)); return r.get(it.s); }); beginFrame(x, cvs); paintPlan(x, plan, imgs); for (const [key, r] of readers) if (!imgs.has(key)) { r.close(); readers.delete(key); } return grayOf(x); };
-  let lost = false;
   try {
     await ensureFonts(); await readySeqs();
-    // 読み出しは前向きのほうが速いので、後ろへ追うときは、少しずつまとめて前向きに読む
-    const buf = new Map(), CH = 24, get = async i => { if (dir > 0) return pic(i); if (!buf.has(i)) { buf.clear(); for (const r of readers.values()) r.close(); readers.clear(); for (let j = Math.min(n, i + CH - 1); j >= i; j--) buf.set(j, await pic(j)); } return buf.get(i); };
-    for (let i = 0; i <= n; i++) {
-      if (EXJ.cancel) throw new Error('canceled');
-      const r = await E.ask(await get(i), { t: 'region', first: i === 0, box: [r0.x * k, r0.y * k, r0.w * k, r0.h * k], size: trackSize });
-      if (r.lost) { lost = true; break; }
-      P0.push({ t: t0 + dir * i / F, x: r.x / k, y: r.y / k, w: r0.w * r.k, h: r0.h * r.k });
-      updateProgress(i, n, start);
-    }
+    const { pts: P0, lost } = await chase(c, t0, dir, n, r0, { size: trackSize }, i => updateProgress(i, n, start));
     if (CUR !== cur) throw new Error('canceled');
     if (P0.length < 2) throw new Error('範囲の中に、追いかけられる模様がありません。範囲を少し広げてお試しください');
-    const pts = P0.sort((a, b) => a.t - b.t), tol = Math.max(.6, W / 900), end = pts[dir > 0 ? pts.length - 1 : 0].t;
+    const pts = P0.map(o => ({ t: o.t, x: o.x, y: o.y, w: r0.w * o.k, h: r0.h * o.k })).sort((a, b) => a.t - b.t), tol = Math.max(.6, W / 900), end = pts[dir > 0 ? pts.length - 1 : 0].t;
     finishExportUi(lost ? tc(end) + ' で見失いました。ここで範囲を合わせ直して、もう一度追いかけてください' : 'モザイクの範囲を、動きに合わせました', lost);
     edit('モザイクの自動追跡', () => {
       c = clipById(c.id);
-      const thin = thinLine(pts, [['x', tol], ['y', tol], ['w', tol * 2], ['h', tol * 2]]), a = pts[0].t - .5 / F, b = pts.at(-1).t + .5 / F, put = (p, v) => { const old = (c.keyframes?.[p] || []).filter(o => { const t = localOf(c, o.s); return t < a || t > b; }); (c.keyframes ||= {})[p] = [...old, ...thin.map(o => ({ s: srcAt(c, o.t), v: Math.round(v(o) * 10) / 10, ease: 'linear' }))].sort((m, o) => m.s - o.s); };
-      put('censor.x', o => o.x); put('censor.y', o => o.y);
-      if (trackSize) { put('censor.w', o => o.w); put('censor.h', o => o.h); }
+      putTrack(c, pts, thinLine(pts, [['x', tol], ['y', tol], ['w', tol * 2], ['h', tol * 2]]), [['censor.x', o => o.x], ['censor.y', o => o.y], ...(trackSize ? [['censor.w', o => o.w], ['censor.h', o => o.h]] : [])]);
     });
     seekTo(end);
   } catch (e) {
     if (EXJ?.cancel || e.message === 'canceled') finishExportUi('追いかけるのをやめました'); else { console.error(e); finishExportUi('追いかけられませんでした：' + (e.message || e), true); }
-  } finally { E.close(); for (const r of readers.values()) r.close(); EXJ = null; }
+  } finally { EXJ = null; }
+}
+
+/* ---------- モーショントラッキング ----------
+   下のトラックの映像の中で囲んだものに、クリップ（テキスト・図形・画像・映像）を付いていかせる。位置と、選べば大きさ・傾きにキーフレームを打つ。
+   囲んだ範囲 trkBox = { id, t, x, y, w, h } は、作品には残さない（x・y は中心。t はタイムラインの時刻） */
+let trkBox = null, trkPick = '', trkDrag = null;
+const trkOpt = { size: false, turn: false };
+const canFollow = c => !!c && !isAudioClip(c) && (isMedia(c) || c.kind === 'text' || c.kind === 'shape');
+const hasBelow = c => vtracks().findIndex(x => x.id === c.trackId) > 0;
+const trkBoxOf = c => (trkBox && trkBox.id === c.id && trkBox.t >= c.start - EPS && trkBox.t < clipEnd(c) - EPS ? trkBox : null);
+function stopTrkPick() { trkPick = ''; trkDrag = null; cv.classList.remove('pick'); updateSelOverlay(); }
+function startTrkPick(c) {
+  if (isLocked(c.trackId)) { toast('トラックがロックされています'); return; }
+  if (!hasBelow(c)) { toast('下のトラックに映像がありません。付いていかせるクリップを、映像より上のトラックに置いてください'); return; }
+  if (P.playing) pause();
+  if (S.t < c.start - EPS || S.t >= clipEnd(c) - EPS) seekTo(c.start);
+  keyPick = ''; trkPick = c.id; cv.classList.add('pick');
+  openSecs.add('follow'); renderInspector(); renderStill(); updateSelOverlay();
+  toast('プレビューで、追いかけるものをドラッグで囲んでください');
+}
+// 囲むドラッグ。押しただけなら、そこを中心に決まった大きさで囲む
+function trkDown(e) {
+  const { px, py } = pvPoint(e);
+  try { cv.setPointerCapture(e.pointerId); } catch { }
+  trkDrag = { x0: px, y0: py, x1: px, y1: py };
+}
+function trkMove(e) { const { px, py } = pvPoint(e), { width: W, height: H } = S.project.settings; trkDrag.x1 = clamp(px, 0, W); trkDrag.y1 = clamp(py, 0, H); updateSelOverlay(); }
+function trkUp() {
+  const d = trkDrag, id = trkPick, z = S.project.settings.width / 100;
+  let w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0), x = (d.x0 + d.x1) / 2, y = (d.y0 + d.y1) / 2;
+  if (w < z && h < z) { w = h = z * 10; x = d.x0; y = d.y0; }
+  trkBox = { id, t: S.t, x, y, w: Math.max(w, z * 2), h: Math.max(h, z * 2) };
+  stopTrkPick(); renderInspector();
+}
+// 囲んだ範囲の枠。囲んだコマを見ている間だけ出す
+function drawTrkUi() {
+  const c = !P.playing && pvClip(), b = trkDrag ? { x: (trkDrag.x0 + trkDrag.x1) / 2, y: (trkDrag.y0 + trkDrag.y1) / 2, w: Math.abs(trkDrag.x1 - trkDrag.x0), h: Math.abs(trkDrag.y1 - trkDrag.y0) } : c && !trkPick && openSecs.has('follow') && trkBoxOf(c), el = $('#pvTrk');
+  if (!b || (!trkDrag && Math.abs(b.t - S.t) > .5 / fps())) { el.style.display = 'none'; return; }
+  const { r, k } = pvScale(), sr = $('#pvStage').getBoundingClientRect();
+  Object.assign(el.style, { display: 'block', left: r.left - sr.left + (b.x - b.w / 2) * k + 'px', top: r.top - sr.top + (b.y - b.h / 2) * k + 'px', width: b.w * k + 'px', height: b.h * k + 'px' });
+}
+async function runFollow(c, dirs) { // dirs は [1]、[-1]、[1, -1]
+  const box = trkBoxOf(c);
+  if (EXJ || !box) return;
+  if (isLocked(c.trackId)) { toast('トラックがロックされています'); return; }
+  if (P.playing) pause();
+  const jobs = dirs.map(d => [d, trackLen(c, box.t, d)]).filter(j => j[1] >= 1), total = jobs.reduce((s, j) => s + j[1], 0), cur = CUR, W = S.project.settings.width, { size, turn } = trkOpt;
+  if (!jobs.length) { toast(dirs[0] > 0 ? '囲んだコマが、クリップの終わりにあります' : '囲んだコマが、クリップの始まりにあります'); return; }
+  EXJ = { cancel: false }; showProgress('動きを追いかけています');
+  const start = performance.now(), all = new Map(), lost = [];
+  let done = 0;
+  try {
+    await ensureFonts(); await readySeqs();
+    for (const [d, n] of jobs) { // 大きさと傾きは、使わないときも、見失わないように測る
+      const res = await chase(c, box.t, d, n, box, { size: true, turn: true }, i => updateProgress(done + i, total, start));
+      for (const o of res.pts) all.set(Math.round(o.t * fps()), o);
+      if (res.lost) lost.push(res.pts.at(-1).t);
+      done += n;
+    }
+    if (CUR !== cur) throw new Error('canceled');
+    if (all.size < 2) throw new Error('囲んだ中に、追いかけられる模様がありません。少し広めに囲んでお試しください');
+    const g = p => propGet(c, p, box.t), ox = g('transform.x') - box.x, oy = g('transform.y') - box.y, s0 = g('transform.scale'), r0 = g('transform.rotation');
+    // 囲んだものとクリップの間の離れ方を保つ。大きさ・傾きも合わせるときは、離れ方も一緒に伸び縮み・回転させる
+    const pts = [...all.values()].sort((a, b) => a.t - b.t).map(o => { const k = size ? o.k : 1, a = turn ? o.a : 0, cs = Math.cos(a) * k, sn = Math.sin(a) * k; return { t: o.t, x: o.x + ox * cs - oy * sn, y: o.y + ox * sn + oy * cs, s: clamp(s0 * k, 1, 2000), r: r0 + a * 180 / Math.PI }; });
+    const tol = Math.max(.6, W / 900), end = dirs.length > 1 ? box.t : (dirs[0] > 0 ? pts.at(-1) : pts[0]).t, last = all.get(Math.round(end * fps()));
+    finishExportUi(lost.length ? lost.sort((a, b) => a - b).map(t => tc(t)).join(' と ') + ' で見失いました。そこで囲み直して、続きを追いかけてください' : '囲んだものに、クリップを付いていかせました', !!lost.length);
+    edit('モーショントラッキング', () => {
+      c = clipById(c.id);
+      putTrack(c, pts, thinLine(pts, [['x', tol], ['y', tol], ...(size ? [['s', Math.max(.5, s0 * .01)]] : []), ...(turn ? [['r', .5]] : [])]), [['transform.x', o => o.x], ['transform.y', o => o.y], ...(size ? [['transform.scale', o => o.s]] : []), ...(turn ? [['transform.rotation', o => o.r]] : [])]);
+    });
+    trkBox = { ...box, t: end, x: last.x, y: last.y, w: box.w * last.k, h: box.h * last.k };
+    seekTo(end); renderInspector();
+  } catch (e) {
+    if (EXJ?.cancel || e.message === 'canceled') finishExportUi('追いかけるのをやめました'); else { console.error(e); finishExportUi('追いかけられませんでした：' + (e.message || e), true); }
+  } finally { EXJ = null; }
+}
+function followSec(c) {
+  const b = trkBoxOf(c), moved = hasKf(c, 'transform.x') || hasKf(c, 'transform.y'), chk = (k, l) => `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:10px"><input type="checkbox" data-trkopt="${k}"${trkOpt[k] ? ' checked' : ''}> ${l}</label>`;
+  return sec('follow', 'モーショントラッキング', 'Tracking', !hasBelow(c) ? '<p class="hint">下のトラックの映像の中で動くものに、このクリップを付いていかせます。使うには、このクリップを、映像より上のトラックに置いてください。</p>' : `
+    <div class="row"><button class="btn" type="button" data-trkpick aria-pressed="${trkPick === c.id}">${trkPick === c.id ? '囲むのをやめる' : b ? '囲み直す' : '追いかけるものを囲む'}</button></div>
+    ${b ? `<div class="field" style="margin-top:14px"><span>囲んだコマ（<span class="mono">${tc(b.t)}</span>）から追いかける</span><div style="display:flex;gap:8px;padding-top:8px;flex-wrap:wrap"><button class="btn" type="button" data-follow="-1" title="クリップの始まりまで">← 前へ</button><button class="btn" type="button" data-follow="1,-1" title="クリップの始まりから終わりまで">前後へ</button><button class="btn" type="button" data-follow="1" title="クリップの終わりまで">後ろへ →</button></div></div>
+    ${chk('size', '大きさも合わせる')}${chk('turn', '傾きも合わせる')}` : ''}
+    ${moved ? `<div class="field" style="margin-top:14px"><span>動きはそのままで、全体をずらす（px）</span><div style="display:flex;gap:8px;align-items:center;padding-top:4px"><input class="in mono" type="number" id="trkDx" value="0" min="-20000" max="20000" step="1" aria-label="横にずらす量"><input class="in mono" type="number" id="trkDy" value="0" min="-20000" max="20000" step="1" aria-label="縦にずらす量"><button class="btn" type="button" data-trkshift style="flex:none">ずらす</button></div></div>` : ''}
+    <p class="hint">${b ? '囲んだものとの間の離れ方を保ったまま、動きに合わせて位置のキーフレームを付けます。見失ったら、そこで囲み直すと続きを追えます。' : '先にクリップを付けたい位置に動かしてから、下の映像の中の、顔や看板などの模様のあるものをプレビューで囲みます。'}</p>`);
+}
+function bindFollow(c) {
+  const root = $('#insp'), pick = $('[data-trkpick]', root), shift = $('[data-trkshift]', root);
+  if (pick) pick.onclick = () => { if (trkPick === c.id) { stopTrkPick(); renderInspector(); } else startTrkPick(c); };
+  for (const b of $$('[data-follow]', root)) b.onclick = () => runFollow(c, b.dataset.follow.split(',').map(Number));
+  for (const b of $$('[data-trkopt]', root)) b.onchange = () => { trkOpt[b.dataset.trkopt] = b.checked; };
+  if (shift) shift.onclick = () => {
+    if (isLocked(c.trackId)) { toast('トラックがロックされています'); return; }
+    const d = { 'transform.x': +$('#trkDx').value || 0, 'transform.y': +$('#trkDy').value || 0 };
+    edit('動き全体をずらす', () => { for (const [p, v] of Object.entries(d)) if (hasKf(c, p)) for (const k of c.keyframes[p]) k.v = Math.round((k.v + v) * 10) / 10; else setPath(c, p, getPath(c, p) + v); });
+  };
 }
 
 /* =========================================================
@@ -8330,6 +8443,7 @@ function kfMarks(c) { return kfTimes(c).filter(t => t >= c.start - EPS && t <= c
 function syncHeadSliders() { $$('[data-tvol]', headsEl).forEach(s => { const t = track(s.dataset.tvol); if (t) s.value = t.volume || 0; }); }
 function renderSelection() {
   if ((keyPick && !S.sel.has(keyPick)) || (keyView && !S.sel.has(keyView))) { keyPick = keyView = ''; cv.classList.remove('pick'); if (!P.playing) renderStill(); } // 選び直したら、クロマキーの確かめをやめる
+  if (trkPick && !S.sel.has(trkPick)) stopTrkPick();
   $$('.clip', lanesEl).forEach(el => el.classList.toggle('sel', S.sel.has(el.dataset.id)));
   updateSelOverlay();
 }
@@ -9480,7 +9594,7 @@ const A = {
   saveFile: saveProjectFile,
   cycleTheme: () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; applyTheme(); },
   speed: showSpeed,
-  reverse: () => { reverseClips(); }, stab: () => { runStab(); },
+  reverse: () => { reverseClips(); }, stab: () => { runStab(); }, follow: () => { const c = pvClip(); if (canFollow(c)) { startTrkPick(c); $('[data-sec="follow"]')?.scrollIntoView({ block: 'nearest' }); } else toast('付いていかせるクリップを 1 つ選んでください（テキスト・図形・画像・映像）'); },
   duck: showDuck,
   pasteAttrs: showPasteAttrs,
   markerList: showMarkers,
@@ -9581,7 +9695,7 @@ const MENUS = [
     ['切り取り', 'Ctrl+X', 'cut', null, hasSel], ['コピー', 'Ctrl+C', 'copy', null, hasSel], ['貼り付け', 'Ctrl+V', 'paste', null, () => !!CB], ['挿入して貼り付け', 'Ctrl+Shift+V', 'pasteInsert', null, () => !!CB], ['効果だけを貼り付け…', 'Ctrl+Alt+V', 'pasteAttrs', null, () => !!CB && hasSel()],
     ['消去', 'Delete', 'delete', null, () => hasSel() || !!S.gap], ['リップル削除', 'Shift+Delete', 'rippleDelete', null, () => hasSel() || !!S.gap], '-',
     ['すべてを選択', 'Ctrl+A', 'selectAll'], ['すべてを選択解除', 'Ctrl+Shift+A', 'deselect']]],
-  ['クリップ', [['ソースモニターの素材を挿入', ',', 'insertSource', null, () => srcReady(srcMedia())], ['ソースモニターの素材で上書き', '.', 'overwriteSource', null, () => srcReady(srcMedia())], ['再生ヘッドのコマをソースモニターで開く（マッチフレーム）', 'F', 'matchFrame', null, () => seqEnd() > 0], '-', ['速度・デュレーション…', 'Ctrl+R', 'speed', null, hasSel], ['逆再生 / 元の向きに戻す', '', 'reverse', null, () => selClips().some(isMedia)], ['手ぶれ補正…', '', 'stab', null, () => selClips().some(canStab)], ['声に合わせて BGM を下げる…', '', 'duck', null, () => selClips().some(audioClipOf)], ['フリーズフレーム', 'Shift+R', 'freeze', null, () => seqEnd() > 0], ['有効', 'Shift+E', 'toggleEnable', () => hasSel() && selClips().every(c => !c.disabled), hasSel], ['リンク / リンク解除', 'Ctrl+L', 'link', null, hasSel], '-',
+  ['クリップ', [['ソースモニターの素材を挿入', ',', 'insertSource', null, () => srcReady(srcMedia())], ['ソースモニターの素材で上書き', '.', 'overwriteSource', null, () => srcReady(srcMedia())], ['再生ヘッドのコマをソースモニターで開く（マッチフレーム）', 'F', 'matchFrame', null, () => seqEnd() > 0], '-', ['速度・デュレーション…', 'Ctrl+R', 'speed', null, hasSel], ['逆再生 / 元の向きに戻す', '', 'reverse', null, () => selClips().some(isMedia)], ['手ぶれ補正…', '', 'stab', null, () => selClips().some(canStab)], ['モーショントラッキング…', '', 'follow', null, () => canFollow(pvClip())], ['声に合わせて BGM を下げる…', '', 'duck', null, () => selClips().some(audioClipOf)], ['フリーズフレーム', 'Shift+R', 'freeze', null, () => seqEnd() > 0], ['有効', 'Shift+E', 'toggleEnable', () => hasSel() && selClips().every(c => !c.disabled), hasSel], ['リンク / リンク解除', 'Ctrl+L', 'link', null, hasSel], '-',
     ['グループ化', 'Ctrl+G', 'group', null, () => S.sel.size > 1], ['グループ解除', 'Ctrl+Shift+G', 'ungroup', null, () => selClips().some(c => c.groupId)], '-',
     ['複合クリップにする（ネスト）…', '', 'compound', null, hasSel], ['複合クリップを開く', '', 'openCompound', null, () => selClips().some(isSeqClip)], ['複合クリップを分解', '', 'breakCompound', null, () => selClips().some(isSeqClip)], '-',
     ['素材ビンで選んだ素材と差し替え', '', 'replace', null, () => S.sel.size === 1], ['オリジナルを編集（元のアプリで直す）', 'Ctrl+E', 'editSource', null, () => !!linkedSel()]]],
@@ -9713,6 +9827,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     closeMenus(); closeCtx();
     if (drag) { endDrag(e, true); return; }
+    if (trkPick) { stopTrkPick(); renderInspector(); return; }
     if (REC) { stopRecording(); return; }
     if ($('.panel.max')) togglePanelMax();
     if (typing) e.target.blur();
@@ -10014,6 +10129,7 @@ const TUT = [
     <li><span>重ね方</span><span>「不透明度」の描画モードで、スクリーンや乗算に</span></li>
     <li><span>クロマキー</span><span>「背景の色を抜く」で、緑や青の背景を消す</span></li>
     <li><span>手ぶれ補正</span><span>「手ぶれを調べて直す」で、揺れを抑える</span></li>
+    <li><span>モーショントラッキング</span><span>文字や図形を、映像の中で囲んだものに付いていかせる</span></li>
     <li><span>揺れ・グリッチ・ぶれ</span><span>「エフェクト」タブから、クリップへドラッグ</span></li>
     <li><span>調整レイヤー</span><span>上のトラックに置くと、下のすべてに同じ色と効果がかかる</span></li></ul>` },
   { t: 'トランジション', en: 'Transition', hl: ['media', 'timeline'], b: `<p>クリップの切り替わりを滑らかにします。</p>
@@ -10208,7 +10324,7 @@ function resetEditor() {
   for (const rt of mediaRt.values()) { try { if (rt.url) URL.revokeObjectURL(rt.url); if (rt.px) URL.revokeObjectURL(rt.px.url); } catch { } }
   mediaRt.clear();
   PX.token++; cancelProxies();
-  clearLuts(); stabRt.clear(); stabTab.clear(); maskSel = null; keyPick = keyView = '';
+  clearLuts(); stabRt.clear(); stabTab.clear(); maskSel = null; keyPick = keyView = ''; trkBox = null; stopTrkPick();
   H.undo.length = 0; H.redo.length = 0; H.cut = false; renderHistory();
   S.sel = new Set(); S.selTr = null; S.gap = null; S.selMedia = null; S.t = 0;
   Object.assign(BIN, { dir: '', sel: new Set(), fold: null });

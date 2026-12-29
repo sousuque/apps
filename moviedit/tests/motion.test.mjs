@@ -1,4 +1,4 @@
-// 画面の動きを測る：手ぶれ補正と、モザイクの自動追跡
+// 画面の動きを測る：手ぶれ補正と、モザイクの自動追跡、モーショントラッキング
 import { ready, reopen } from './lib.mjs';
 const setup = async () => {
   // 模様のある大きな絵（決まった乱数で作る）。T.film(関数) は、コマごとに描いて動画にする
@@ -68,6 +68,43 @@ export default {
     await p.ev(async () => { await T.fresh(); const bg = T.tex(640, 360, 21), ob = T.tex(120, 120, 77, 60); const m = await T.add(await T.film(2, (x, i) => { x.fillStyle = '#506050'; x.fillRect(0, 0, 640, 360); if (i < 30) { x.save(); x.beginPath(); x.arc(150 + i * 4, 180, 40, 0, 7); x.clip(); x.drawImage(ob, 90 + i * 4, 120); x.restore(); } })); addClip(m, 0); const z = addGen('censor', { mode: 'fill' }, null, 0); z.out = 2; Object.assign(z.censor, { x: 150, y: 180, w: 80, h: 80 }); window.zz = z; seekTo(0); S.sel = new Set([z.id]); renderInspector(); });
     await p.click('[data-track="1"]'); await p.until(() => !EXJ && !!clipById(zz.id).keyframes?.['censor.x']); const l = await p.ev(() => { window.zz = clipById(zz.id); return [S.t, T.toast(), zz.keyframes['censor.x'].at(-1).s]; }); R.is('消えた所で止まり、知らせる', l[0] > .8 && l[0] < 1.1 && l[1].includes('見失いました'), l);
     const n = await p.ev(async () => { undo(); window.zz = clipById(zz.id); Object.assign(zz.censor, { x: 500, y: 80, w: 60, h: 60 }); seekTo(0); await runTrack(zz, 1); return [clipById(zz.id).keyframes ?? null, T.toast()]; }); R.is('模様がなければ、理由を出して何もしない', !Object.keys(n[0] || {}).length && n[1].includes('模様がありません'), n);
+    p.errors.length = 0; // 追えなかった理由は、コンソールにも残る
+  },
+
+  async モーショントラッキング(R, open) {
+    const p = await ready(open); await p.ev(setup);
+    // 曲がりながら、大きさと傾きを変えて動く丸。上のトラックに文字と図形を置く
+    await p.ev(async () => {
+      await T.fresh(); const bg = T.tex(640, 360, 21), ob = T.tex(120, 120, 77, 60); window.WAY = i => ({ x: 140 + i * 4, y: 190 + Math.sin(i / 14) * 60, k: 1 + i / 160, a: i / 120 });
+      const m = await T.add(await T.film(3, (x, i) => { const o = WAY(i); x.drawImage(bg, 0, 0); x.save(); x.translate(o.x, o.y); x.rotate(o.a); x.scale(o.k, o.k); x.beginPath(); x.arc(0, 0, 40, 0, 7); x.clip(); x.drawImage(ob, -60, -60); x.restore(); })); addClip(m, 0); zoomFit();
+      seekTo(0); const z = addGen('shape', {}, null, 0); z.out = 3; Object.assign(z.shape, { w: 60, h: 20 }); Object.assign(z.transform, { x: 200, y: 110 }); openSecs.add('follow'); window.id = z.id; S.sel = new Set([id]); renderInspector(); renderStill();
+      // はじめの離れ方から決まる、あるべき位置とのずれの最大
+      T.off = (i0, a, b, full) => { const c = clipById(id), g = i => evalTf(c, i / 30), s = g(i0), w0 = WAY(i0); let e = 0, z = 0, r = 0; for (let i = a; i <= b; i++) { const w = WAY(i), k = full ? w.k / w0.k : 1, t = full ? w.a - w0.a : 0, ox = s.x - w0.x, oy = s.y - w0.y, v = g(i); e = Math.max(e, Math.hypot(v.x - w.x - k * (ox * Math.cos(t) - oy * Math.sin(t)), v.y - w.y - k * (ox * Math.sin(t) + oy * Math.cos(t)))); z = Math.max(z, Math.abs(v.scale / s.scale - k)); r = Math.max(r, Math.abs(v.rotation - s.rotation - t * 180 / Math.PI)); } return [+e.toFixed(1), +z.toFixed(3), +r.toFixed(1)]; };
+      T.scr = (x, y) => { const { r, k } = pvScale(); return [r.left + x * k, r.top + y * k]; };
+    });
+    const at = (x, y) => p.ev((x, y) => T.scr(x, y), x, y), idle = () => p.until(() => !EXJ && !dlg.open);
+    const frame = async i => { const w = await p.ev(i => WAY(i), i), h = 40 * w.k; await p.click('[data-trkpick]'); await p.drag(await at(w.x - h, w.y - h), await at(w.x + h, w.y + h)); };
+    // 囲む
+    R.eq('囲む前は、追いかけるボタンがない', await p.ev(() => $$('[data-follow]').length), 0); const u0 = await p.ev(() => H.undo.length); await frame(0);
+    const b = await p.ev(() => ({ ...trkBox, sel: [...S.sel], show: $('#pvTrk').style.display, u: H.undo.length, tf: clipById(id).transform.x })); R.near('ドラッグで囲んだ範囲', [b.x, b.y, b.w, b.h], [140, 190, 80, 80], 2); R.eq('枠が出て、選択もクリップの位置も変わらない', [b.show, b.sel.length, b.u, b.tf], ['block', 1, u0, 200]); await p.shot('follow-box');
+    // 位置だけ
+    await p.click('[data-follow="1"]'); await p.until(() => !!clipById(id).keyframes?.['transform.x']); await idle(); const e1 = await p.ev(() => [T.off(0, 0, 88, false), Object.keys(clipById(id).keyframes), clipById(id).keyframes['transform.x'].length, S.t]);
+    R.is('離れ方を保って、ずれ 6px より小さく付いていく', e1[0][0] < 6, e1); R.eq('位置だけにキーフレームが付く', e1[1], ['transform.x', 'transform.y']); R.is('キーフレームは、要る所だけ', e1[2] < 60, e1[2]); R.near('終わりへ進む', e1[3], 89 / 30, .04); await p.shot('follow');
+    // 全体をずらす
+    const d = await p.ev(() => clipById(id).keyframes['transform.y'].map(k => k.v)); await p.fill('#trkDy', -15); await p.click('[data-trkshift]'); R.near('動き全体をずらせる', await p.ev(() => clipById(id).keyframes['transform.y'].map(k => k.v)), d.map(v => v - 15), .11);
+    R.eq('取り消しは、1 回ずつ', await p.ev(() => { undo(); undo(); return [clipById(id).keyframes?.['transform.x'] ?? null, clipById(id).transform.x]; }), [null, 200]);
+    // 途中のコマから前後へ。大きさと傾きも
+    await p.ev(() => { seekTo(1.5); Object.assign(clipById(id).transform, { x: WAY(45).x + 50, y: WAY(45).y - 60 }); renderInspector(); renderStill(); }); await frame(45); await p.click('[data-trkopt="size"]'); await p.click('[data-trkopt="turn"]'); await p.click('[data-follow="1,-1"]'); await p.until(() => !!clipById(id).keyframes?.['transform.rotation']); await idle();
+    const e2 = await p.ev(() => [T.off(45, 0, 88, true), S.t]); R.is('前後へ、大きさ（ずれ 0.12 未満）と傾き（5° 未満）も合わせて付いていく', e2[0][0] < 9 && e2[0][1] < .12 && e2[0][2] < 5, e2); R.near('前後へのあとは、囲んだコマのまま', e2[1], 1.5, .01);
+    R.is('書き出しても、図形が同じ所にある', await p.ev(async () => { const f = await T.export({ mbps: 30 }), out = []; for (const t of [.5, 2.2]) { const a = (await T.frames(f, [t + .01]))[0].getContext('2d'), v = evalTf(clipById(id), t), s = (await T.still(t)), x = new OffscreenCanvas(640, 360).getContext('2d'); x.drawImage(s, 0, 0, 640, 360); const g = k => k.getImageData(Math.round(v.x) - 3, Math.round(v.y) - 3, 6, 6).data, u = g(a), w = g(x); out.push(u.reduce((n, q, i) => n + Math.abs(q - w[i]), 0) / u.length); } return out; }).then(r => r.every(v => v < 12)));
+    // 保存して開き直す
+    const kf = await p.ev(() => JSON.stringify(clipById(id).keyframes)); await reopen(p); await p.ev(setup); R.eq('開き直しても同じ', await p.ev(() => JSON.stringify(S.project.clips.find(c => c.kind === 'shape').keyframes)), kf); R.is('囲んだ範囲は、作品に残らない', await p.ev(() => !projectJson().includes('trk') && !trkBox));
+    // メニュー・Esc・選び直し・下に映像がないとき・模様がないとき
+    const r = await p.ev(() => { const s = S.project.clips.find(c => c.kind === 'shape'); window.id = s.id; T.scr = (x, y) => { const { r, k } = pvScale(); return [r.left + x * k, r.top + y * k]; }; S.sel = new Set([id]); renderInspector(); renderSelection(); A.follow(); return [trkPick === id, cv.classList.contains('pick')]; }); R.eq('メニューから囲み始める', r, [true, true]);
+    await p.key('Escape'); R.eq('Esc でやめる', await p.ev(() => [trkPick, cv.classList.contains('pick'), S.sel.size]), ['', false, 1]);
+    R.eq('ほかを選ぶとやめる', await p.ev(() => { A.follow(); S.sel = new Set(); renderSelection(); return [trkPick, cv.classList.contains('pick')]; }), ['', false]);
+    R.is('下に映像がないクリップでは、理由を出す', await p.ev(() => { S.sel = new Set([clipsOn('v1')[0].id]); renderInspector(); A.follow(); return !trkPick && !$('[data-trkpick]') && T.toast().includes('下のトラックに映像がありません'); }));
+    const n = await p.ev(async () => { await T.fresh(); addClip(await T.add(await T.film(1, x => { x.fillStyle = '#506050'; x.fillRect(0, 0, 640, 360); })), 0); const z = addGen('text', {}, null, 0); z.out = 1; trkBox = { id: z.id, t: 0, x: 200, y: 200, w: 60, h: 60 }; await runFollow(z, [1]); return [Object.keys(clipById(z.id).keyframes || {}).length, T.toast()]; }); R.is('模様がなければ、理由を出して何もしない', !n[0] && n[1].includes('模様がありません'), n);
     p.errors.length = 0; // 追えなかった理由は、コンソールにも残る
   },
 };
