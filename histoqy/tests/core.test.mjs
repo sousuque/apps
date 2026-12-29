@@ -69,3 +69,15 @@ test('解説を正解と誤答に分ける', () => {
   assert.deepEqual(H.explain('【正解】「イデア」。プラトンは…。【誤答】ロゴスは…。'), { right: 'プラトンは…。', wrong: 'ロゴスは…。' });
   assert.deepEqual(H.explain('ふつうの解説'), { right: 'ふつうの解説', wrong: '' });
 });
+test('CSV の型: そのまま読み込めて、例の答えが正解になる', () => {
+  for (const [k, n] of [['c', 2], ['w', 3]]) {
+    const f = H.sample(k), d = H.readDeck(f.text, 'x');
+    assert.match(f.name, /の型\.csv$/); assert.ok(f.text.startsWith('\uFEFF')); assert.equal(d.items.length, n); assert.equal(d.skipped, 0);
+    for (const i of d.items) {
+      assert.equal(i.kind, k); assert.equal(H.parts(i.a).length, H.blanks(i.q));
+      if (k === 'w') assert.ok(H.judge(i, H.parts(i.a).map(H.fill)).all);
+    }
+  }
+  const [a, b, c] = H.readDeck(H.sample('w').text, 'x').items;
+  assert.ok(H.judge(a, ['テムジン', 'モンゴル']).all); assert.ok(H.judge(b, ['バスティーユ牢獄', 'フランス革命']).all); assert.ok(H.judge(c, ['ロシア', 'フランス']).all);
+});

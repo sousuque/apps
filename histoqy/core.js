@@ -55,6 +55,23 @@
     return { items, skipped };
   }
 
+  // 配る CSV の型。見出しと記入例（例は書き換えて使ってもらう）
+  const SAMPLE = {
+    c: { name: '四択問題の型.csv', rows: [
+      ['#', 'question', 'option1', 'option2', 'option3', 'option4', 'answer', 'genre', 'explanation'],
+      ['1', '1789年、パリの民衆が［　　］牢獄を襲撃し、フランス革命が始まった。', 'バスティーユ', 'ロンドン塔', 'ヴェルサイユ', 'テュイルリー', 'バスティーユ', '近代欧米史（革命・国民国家）', '【正解】バスティーユ牢獄は、圧政の象徴とみなされていた。【誤答】ロンドン塔はイギリスの城塞、ヴェルサイユとテュイルリーはフランスの宮殿である。'],
+      ['2', '［　　］は、1206年に［　　］帝国を建てた。', 'チンギス＝カン，モンゴル', 'ティムール，オスマン', 'バーブル，ムガル', 'フレグ，ビザンツ', 'チンギス＝カン，モンゴル', '中国史（宋・元）', '空欄が2つ以上あるときは、選択肢の中を「，」で区切る。'],
+    ] },
+    w: { name: '語句記述問題の型.csv', rows: [
+      ['#', 'question', 'answer', 'genre', 'explanation'],
+      ['1', '［　　］は、1206年に［　　］帝国を建てた。', 'チンギス＝カン（テムジン），モンゴル', '中国史（宋・元）', '答えは空欄の順に「，」で区切る。全角の（ ）の中は別名で、どちらを書いても正解になる。'],
+      ['2', '1789年、［　　］牢獄の襲撃から［　　］革命が始まった。', 'バスティーユ(牢獄)，フランス(革命)', '近代欧米史（革命・国民国家）', '半角の( )の中は問題文にもある語で、書いても書かなくても正解になる。'],
+      ['3', '第一次世界大戦前、三国協商を結んだのはイギリスと、［　　］・［　　］〈順不同〉である。', 'フランス，ロシア', '帝国主義の時代', '空欄のすぐ後ろに〈順不同〉と書くと、順番が入れ替わっていても正解になる。'],
+    ] },
+  };
+  // Excel でそのまま開けるように、BOM を付けて CRLF で書く
+  const sample = kind => ({ name: SAMPLE[kind].name, text: '\uFEFF' + SAMPLE[kind].rows.map(r => r.map(v => `"${v.replace(/"/g, '""')}"`).join(',')).join('\r\n') + '\r\n' });
+
   // 問題文から作る番号。CSV を読み直しても成績が引き継がれる
   function hash(s) {
     let a = 0xdeadbeef, b = 0x41c6ce57;
@@ -197,6 +214,6 @@
     return m ? { right: m[1].replace(/^「[\s\S]*?」。(?=.)/, '').trim(), wrong: (m[2] || '').trim() } : { right: (x || '').trim(), wrong: '' };
   }
 
-  const api = { BLANK, DAY, STEPS, parseCSV, readDeck, hash, blanks, splitTop, parts, forms, fill, norm, groups, judge, answered, inScope, shuffle, streak, explain, dayKey, dayStart, addDays };
+  const api = { BLANK, DAY, STEPS, parseCSV, readDeck, sample, hash, blanks, splitTop, parts, forms, fill, norm, groups, judge, answered, inScope, shuffle, streak, explain, dayKey, dayStart, addDays };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HQ = api;
 })(typeof window === 'undefined' ? globalThis : window);
