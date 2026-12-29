@@ -2,7 +2,7 @@
 
 図形を組み合わせて立体の形を作り、3Dプリント用のデータに書き出す3D制作アプリ。ブラウザだけで動き、作品はどこにも送りません。
 
-公開ページ（予定）: https://apps.sousuque.com/vertexia/
+公開ページ: https://apps.sousuque.com/vertexia/
 
 仕様は [18-vertexia.md](18-vertexia.md)、開発の決まりは [CLAUDE.md](CLAUDE.md)。
 
