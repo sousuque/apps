@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#12162a">
+<title>histoqy</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Yusei+Magic&display=swap" rel="stylesheet">
+<style>
+/* 色と部品の形は quizstudio と同じ（qm-）。histoqy だけのものは hq- */
+:root {
+  color-scheme: dark;
+  --bg: #12162a; --panel: #1b2140; --panel-alt: #212849; --border: #2c3358;
+  --red: #e8484b; --red-dark: #c93638; --gold: #f0b429; --green: #4caf7d; --green-text: #6fd3a0; --red-text: #ff8385;
+  --text: #f3f1ea; --muted: #8b93b8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); }
+button, input, select { font-family: inherit; }
+.qm-app { min-height: 100vh; background: var(--bg); color: var(--text); font-family: 'Yusei Magic', sans-serif; padding: 32px 16px 64px; }
+.qm-wrap { max-width: 880px; margin: 0 auto; }
+.qm-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.qm-title { font-weight: 400; font-size: 26px; margin: 0; letter-spacing: 0.02em; }
+.qm-tabs { display: flex; gap: 14px; }
+.qm-buzzer { display: inline-flex; align-items: center; gap: 8px; padding: 13px 24px; border-radius: 999px; font-size: 14px; color: var(--muted); background: var(--panel); border: none; border-bottom: 4px solid var(--border); cursor: pointer; transition: all 0.15s ease; white-space: nowrap; }
+.qm-buzzer:hover { color: var(--text); }
+.qm-buzzer:active { transform: translateY(2px); border-bottom-width: 2px; }
+.qm-buzzer.active { background: var(--red); color: #fff; border-bottom-color: var(--red-dark); box-shadow: 0 0 22px rgba(232, 72, 75, 0.4); }
+button:focus-visible, .qm-input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.qm-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 13px; line-height: 1.6; }
+.qm-status.success { background: rgba(240, 180, 41, 0.12); border: 1px solid var(--gold); color: var(--gold); }
+.qm-status.error { background: rgba(232, 72, 75, 0.12); border: 1px solid var(--red); color: var(--red-text); }
+.qm-status-close { background: none; border: none; color: inherit; cursor: pointer; padding: 6px; }
+
+.qm-lists { display: flex; gap: 6px; padding: 0 14px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.qm-list-tab { flex: none; display: flex; align-items: center; max-width: 260px; border: 1px solid var(--border); border-bottom: none; border-radius: 12px 12px 0 0; color: var(--muted); }
+.qm-list-tab.active { background: var(--panel); color: var(--gold); box-shadow: inset 0 3px 0 var(--gold); }
+.qm-list-tab button { border: none; background: none; color: inherit; cursor: pointer; transition: color 0.15s ease; }
+.qm-list-tab button:hover { color: var(--text); }
+.qm-list-tab button:focus-visible { outline-offset: -3px; border-radius: 10px; }
+.qm-list-open { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 9px 14px; font-size: 14px; }
+.qm-list-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qm-list-open small { flex: none; font-size: 12px; }
+.qm-list-close { flex: none; width: 28px; height: 28px; margin: 0 6px 0 -8px; padding: 0; border-radius: 8px; font-size: 12px; line-height: 1; }
+.qm-list-tab .qm-list-close:hover { color: var(--red-text); background: var(--panel-alt); }
+.qm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px; margin-bottom: 24px; }
+.qm-count { margin-left: auto; font-size: 13px; color: var(--muted); }
+
+.qm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-alt); color: var(--text); font-size: 14px; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+.qm-btn:hover { border-color: var(--gold); }
+.qm-btn-primary { background: var(--red); border-color: var(--red-dark); color: #fff; }
+.qm-btn-primary:hover { background: var(--red-dark); border-color: var(--red-dark); }
+.qm-btn-danger { background: transparent; border-color: var(--red); color: var(--red-text); }
+.qm-btn-danger:hover { background: var(--red); border-color: var(--red-dark); color: #fff; }
+.qm-btn-sm { padding: 8px 14px; font-size: 13px; }
+.qm-btn-lg { padding: 20px 40px; font-size: 17px; border-radius: 14px; min-width: 240px; }
+.qm-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.qm-btn:disabled:hover { border-color: var(--border); }
+.qm-btn-primary:disabled:hover { background: var(--red); border-color: var(--red-dark); }
+
+.qm-input { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; color: var(--text); font-size: 16px; }
+.qm-input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(240, 180, 41, 0.15); }
+.qm-card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 24px; }
+.qm-empty { text-align: center; padding: 56px 20px; color: var(--muted); }
+.qm-empty-title { font-size: 19px; color: var(--text); margin-bottom: 8px; }
+.qm-empty p { margin: 0 0 20px; font-size: 14px; line-height: 1.8; }
+.qm-badge { display: inline-flex; align-items: center; background: var(--panel-alt); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font-size: 12px; }
+.qm-badge.done { background: rgba(76, 175, 125, 0.14); color: var(--green-text); border-color: rgba(76, 175, 125, 0.4); }
+.qm-badge.miss { background: rgba(232, 72, 75, 0.12); color: var(--red-text); border-color: rgba(232, 72, 75, 0.45); }
+.qm-key { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 3px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); border-bottom-width: 2px; font-size: 11px; color: var(--gold); }
+.qm-filter-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.qm-filter-row > * { flex: 1; min-width: 160px; }
+.qm-filter-row .qm-search-input { flex: 2; min-width: 220px; }
+.qm-modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+.qm-modal { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 24px; max-width: 400px; width: 100%; }
+.qm-modal-title { font-size: 16px; margin-bottom: 10px; }
+.qm-modal-text { font-size: 13px; color: var(--muted); margin-bottom: 20px; line-height: 1.7; }
+.qm-modal-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.qm-hidden { display: none !important; }
+.qm-drop-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(18, 22, 42, 0.85); display: flex; align-items: center; justify-content: center; pointer-events: none; padding: 20px; }
+.qm-drop-message { font-size: 20px; text-align: center; color: var(--gold); border: 3px dashed var(--gold); border-radius: 20px; padding: 40px 50px; }
+
+/* ---- 出題の設定 ---- */
+.hq-sec { margin-bottom: 26px; }
+.hq-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.hq-sec-head span { margin-right: auto; }
+.hq-link { background: none; border: none; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 12px; padding: 6px 4px; }
+.hq-link:hover { color: var(--text); }
+.hq-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.hq-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-alt); color: var(--muted); font-size: 13px; cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease; text-align: left; }
+.hq-chip:hover { color: var(--text); border-color: var(--gold); }
+.hq-chip[aria-pressed="true"], .hq-chip[aria-checked="true"] { border-color: var(--gold); color: var(--gold); background: rgba(240, 180, 41, 0.12); }
+.hq-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+.hq-chip small { font-size: 11px; opacity: 0.85; }
+.hq-group { display: grid; grid-template-columns: 92px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.hq-group:first-of-type { border-top: none; }
+.hq-group-name { font-size: 12px; color: var(--muted); padding: 11px 0; background: none; border: none; text-align: left; cursor: pointer; align-self: start; }
+.hq-group-name:hover { color: var(--text); text-decoration: underline; }
+.hq-start { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin: 0 -24px -24px; padding: 14px 24px; background: var(--panel); border-top: 1px solid var(--border); border-radius: 0 0 16px 16px; }
+.hq-start p { font-size: 14px; color: var(--muted); margin: 0; }
+.hq-resume { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: linear-gradient(135deg, rgba(240, 180, 41, 0.16), rgba(240, 180, 41, 0.05)); border: 1px solid var(--gold); border-radius: 16px; padding: 14px 20px; margin-bottom: 20px; font-size: 14px; }
+.hq-resume div { display: flex; gap: 8px; }
+
+/* ---- 出題 ---- */
+.hq-top { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+.hq-top b { color: var(--gold); font-weight: 400; margin-left: auto; }
+.hq-bar { height: 6px; border-radius: 3px; background: var(--panel-alt); overflow: hidden; }
+.hq-bar i { display: block; height: 100%; background: var(--gold); border-radius: 3px; }
+.hq-q { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px 28px 32px; margin: 16px 0; }
+.hq-q-head { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.hq-star { margin-left: auto; width: 40px; height: 40px; border: none; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; border-radius: 10px; }
+.hq-star:hover { color: var(--gold); }
+.hq-star[aria-pressed="true"] { color: var(--gold); }
+.hq-text { font-size: 19px; line-height: 2.1; word-break: break-word; margin-top: 12px; }
+.hq-blank { display: inline-block; min-width: 4.5em; height: 1.55em; vertical-align: -0.35em; margin: 0 3px; border-radius: 7px; background: var(--bg); border: 1px dashed var(--muted); }
+.hq-fill { color: var(--gold); border-bottom: 2px solid var(--gold); padding: 0 3px; margin: 0 2px; }
+.hq-fill.ok { color: var(--green-text); border-color: var(--green); }
+.hq-fill.ng { color: var(--red-text); border-color: var(--red); }
+.hq-in { width: 9em; max-width: 100%; display: inline-block; padding: 4px 10px; margin: 2px 3px; font-size: 17px; line-height: 1.5; border-radius: 8px; color: var(--gold); }
+.hq-one { max-width: 420px; margin: 18px auto 0; display: block; text-align: center; }
+.hq-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.hq-opt { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--border); border-bottom-width: 3px; background: var(--panel-alt); color: var(--text); font-size: 15px; line-height: 1.6; text-align: left; cursor: pointer; transition: border-color 0.15s ease; }
+.hq-opt i { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); background: var(--bg); color: var(--muted); font-style: normal; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.hq-opt span { min-width: 0; word-break: break-word; }
+.hq-opt:hover:not(:disabled) { border-color: var(--gold); }
+.hq-opt:disabled { cursor: default; }
+.hq-opt.dim { opacity: 0.55; }
+.hq-opt.ok { border-color: var(--green); background: rgba(76, 175, 125, 0.16); }
+.hq-opt.ok i { background: var(--green); border-color: var(--green); color: #0d1f16; }
+.hq-opt.ng { border-color: var(--red); background: rgba(232, 72, 75, 0.14); }
+.hq-opt.ng i { background: var(--red); border-color: var(--red); color: #fff; }
+.hq-acts { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+.hq-acts-end { margin-top: 0; }
+.hq-res { background: var(--panel); border: 1px solid var(--border); border-left: 5px solid var(--red); border-radius: 14px; padding: 18px 22px; margin-top: 16px; }
+.hq-res.ok { border-left-color: var(--green); }
+.hq-res.flip { border-left-color: var(--gold); }
+.hq-verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: 18px; color: var(--red-text); }
+.hq-res.ok .hq-verdict { color: var(--green-text); }
+.hq-res.flip .hq-verdict { color: var(--gold); }
+.hq-verdict small { font-size: 12px; color: var(--muted); }
+.hq-verdict .hq-link { margin-left: auto; }
+.hq-ans { font-size: 16px; line-height: 1.7; color: var(--gold); margin-top: 8px; word-break: break-word; }
+.hq-x { font-size: 14px; line-height: 1.9; margin: 12px 0 0; word-break: break-word; }
+.hq-x em { font-style: normal; font-size: 12px; color: var(--muted); display: block; }
+.hq-foot { text-align: center; margin-top: 20px; font-size: 12px; color: var(--muted); }
+.hq-keys { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
+@media (hover: none) { .hq-keys { display: none; } }
+
+/* ---- 結果・一覧・成績 ---- */
+.hq-score { display: inline-flex; align-items: baseline; gap: 10px; background: linear-gradient(135deg, rgba(240, 180, 41, 0.18), rgba(240, 180, 41, 0.06)); border: 1px solid var(--gold); border-radius: 16px; padding: 16px 28px; margin: 8px 0 22px; }
+.hq-score b { font-size: 40px; font-weight: 400; color: var(--gold); line-height: 1; }
+.hq-h { font-size: 14px; font-weight: 400; color: var(--muted); margin: 28px 0 10px 4px; }
+.hq-rows { display: flex; flex-direction: column; gap: 10px; }
+.hq-row { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; }
+.hq-row summary { display: flex; gap: 12px; align-items: flex-start; padding: 14px 18px; cursor: pointer; list-style: none; font-size: 15px; line-height: 1.7; border-radius: 14px; }
+.hq-row summary::-webkit-details-marker { display: none; }
+.hq-row summary:focus-visible { outline: 2px solid var(--gold); }
+.hq-row summary > span { flex: 1; min-width: 0; word-break: break-word; }
+.hq-dot { flex: none; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel-alt); color: var(--muted); font-size: 12px; display: flex; align-items: center; justify-content: center; }
+.hq-dot.ok { background: rgba(76, 175, 125, 0.2); border-color: var(--green); color: var(--green-text); }
+.hq-dot.ng { background: rgba(232, 72, 75, 0.18); border-color: var(--red); color: var(--red-text); }
+.hq-row-body { padding: 0 18px 16px 54px; }
+.hq-row-body ol { margin: 6px 0 10px; padding-left: 1.6em; font-size: 14px; line-height: 1.8; color: var(--muted); }
+.hq-row-body ol .ok { color: var(--gold); }
+.hq-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.hq-row .hq-blank { min-width: 2.6em; height: 1.2em; vertical-align: -0.25em; }
+.hq-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.hq-tile { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; font-size: 12px; color: var(--muted); }
+.hq-tile b { display: block; font-size: 26px; font-weight: 400; color: var(--gold); line-height: 1.3; }
+.hq-gs { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 6px 20px; }
+.hq-g { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(80px, 1fr) 92px 60px; gap: 14px; align-items: center; width: 100%; padding: 12px 0; border: none; border-bottom: 1px solid var(--border); background: none; color: var(--text); font-size: 14px; text-align: left; cursor: pointer; }
+.hq-g:last-child { border-bottom: none; }
+.hq-g:hover { color: var(--gold); }
+.hq-g small { font-size: 12px; color: var(--muted); text-align: right; }
+.hq-g strong { font-weight: 400; text-align: right; }
+.hq-bar u { display: block; height: 100%; float: left; }
+.hq-bar .o { background: var(--green); } .hq-bar .x { background: var(--red); }
+.hq-days { display: flex; align-items: flex-end; gap: 6px; height: 130px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px 10px; }
+.hq-day { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; font-size: 10px; color: var(--muted); }
+.hq-day i { display: block; width: 100%; max-width: 34px; background: var(--gold); border-radius: 4px 4px 0 0; }
+.hq-data { display: flex; flex-wrap: wrap; gap: 10px; }
+
+@media (max-width: 600px) {
+  .qm-app { padding: 20px 12px 48px; }
+  .qm-header { flex-direction: column; align-items: flex-start; margin-bottom: 14px; }
+  .qm-tabs { width: 100%; gap: 8px; }
+  .qm-buzzer { flex: 1; justify-content: center; padding: 12px 8px; }
+  .qm-list-close { width: 40px; height: 40px; margin-left: -10px; }
+  .qm-lists { scrollbar-width: none; }
+  .qm-toolbar { padding: 12px 14px; margin-bottom: 18px; }
+  .qm-card { padding: 18px 14px; }
+  .hq-playing .qm-header { display: none; }
+  .hq-group { grid-template-columns: 1fr; gap: 0; }
+  .hq-group-name { padding: 8px 0; }
+  .qm-btn-lg { width: 100%; min-width: 0; }
+  .hq-start { margin: 0 -14px -18px; padding: 10px 14px 12px; }
+  .hq-start p { width: 100%; text-align: center; font-size: 13px; }
+  .hq-start .qm-btn-lg { padding: 14px 20px; }
+  .hq-q { padding: 12px 16px 22px; margin: 12px 0; }
+  .hq-text { font-size: 17px; line-height: 2; margin-top: 6px; }
+  .hq-opts { grid-template-columns: 1fr; gap: 9px; }
+  .hq-opt { min-height: 54px; padding: 10px 14px; }
+  .hq-res { padding: 14px 16px; }
+  .hq-acts.next { position: sticky; bottom: 10px; z-index: 5; }
+  .hq-acts .qm-btn { flex: 1; min-height: 48px; }
+  .hq-acts-end { flex-direction: column; }
+  .hq-acts.next .qm-btn { box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5); }
+  .hq-tiles { grid-template-columns: 1fr 1fr; }
+  .hq-g { grid-template-columns: 1fr auto auto; gap: 6px 12px; }
+  .hq-g .hq-bar { grid-column: 1 / -1; order: 1; }
+  .hq-row-body { padding-left: 18px; }
+  .hq-days { gap: 3px; padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="qm-app" id="app">
+  <div class="qm-wrap">
+    <div class="qm-header">
+      <h1 class="qm-title">histoqy</h1>
+      <div class="qm-tabs">
+        <button class="qm-buzzer" type="button" data-do="tab" data-v="play">🎯 解く</button>
+        <button class="qm-buzzer" type="button" data-do="tab" data-v="list">☰ 問題一覧</button>
+        <button class="qm-buzzer" type="button" data-do="tab" data-v="stat">📊 成績</button>
+      </div>
+    </div>
+    <div id="status" role="status"></div>
+    <div id="decks"></div>
+    <main id="view"></main>
+  </div>
+  <div id="modal"></div>
+  <div id="drop" class="qm-drop-overlay qm-hidden"><div class="qm-drop-message">📂 ここにCSVファイルをドロップ</div></div>
+  <input type="file" id="csv" accept=".csv,text/csv" class="qm-hidden" multiple />
+  <input type="file" id="backup" accept=".json,application/json" class="qm-hidden" />
+</div>
+<script src="core.js"></script>
+<script>
+(() => {
+  'use strict';
+  const H = window.HQ, $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const KIND = { c: '四択', w: '空欄に入力', t: '一問一答' };
+  const GROUPS = [
+    ['古代・中世', ['古代オリエント', '古代ギリシア・ヘレニズム', '古代ローマ・キリスト教の成立', '古代イラン（パルティア・ササン朝）', '中世ヨーロッパ史']],
+    ['東アジア', ['中国史（古代〜漢）', '中国史（三国〜隋唐）', '中国史（宋・元）', '中国史（明・清）', '中国近現代史', '朝鮮・日本・琉球史', '中央アジア・内陸アジア史']],
+    ['南・東南アジア', ['南アジア史', '東南アジア史']],
+    ['西アジア・アフリカ', ['イスラーム世界の成立と発展', 'ティムール・オスマン・サファヴィー・ムガル', '西アジア近現代史', 'アフリカ史']],
+    ['近世・近現代', ['大航海時代・宗教改革', '主権国家体制と絶対王政', '近代欧米史（革命・国民国家）', '帝国主義の時代', '二つの世界大戦', '戦後史・冷戦']],
+    ['文化史', ['古代ギリシア・ローマ文化史', '中世ヨーロッパ・ルネサンス文化史', '近代・現代の文化史と科学', '中国文化史', 'イスラーム文化史']],
+  ];
+  const ORDER = GROUPS.flatMap(g => g[1]);
+
+  // ---- 保存（IndexedDB の histoqy と、localStorage の histoqy.*） ----
+  let db = null;
+  const openDB = () => new Promise((ok, ng) => {
+    const r = indexedDB.open('histoqy', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('decks', { keyPath: 'id' }); r.result.createObjectStore('recs'); r.result.createObjectStore('days'); };
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); };
+    r.onerror = () => ng(r.error); r.onblocked = () => ng(new Error('blocked'));
+  });
+  const tx = (names, fn) => new Promise((ok, ng) => {
+    if (!db) return ng(new Error('保存領域を開けません'));
+    const t = db.transaction(names, 'readwrite'); fn(...names.map(n => t.objectStore(n)));
+    t.oncomplete = () => ok(); t.onerror = t.onabort = () => ng(t.error);
+  });
+  const read = (name, keyed) => new Promise((ok, ng) => {
+    const s = db.transaction(name).objectStore(name), v = s.getAll(), k = s.getAllKeys();
+    k.onsuccess = () => ok(keyed ? Object.fromEntries(k.result.map((x, i) => [x, v.result[i]])) : v.result);
+    v.onerror = k.onerror = () => ng(v.error || k.error);
+  });
+  const ls = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem('histoqy.' + k)) ?? d; } catch { return d; } },
+    set(k, v) { try { v === null ? localStorage.removeItem('histoqy.' + k) : localStorage.setItem('histoqy.' + k, JSON.stringify(v)); } catch { /* 入らなくても学習は続けられる */ } },
+  };
+  const failed = e => { console.error(e); say('保存できませんでした。ブラウザの空き容量や、プライベートモードでないかを確かめてください。', true); };
+
+  // ---- 状態 ----
+  let decks = [], recs = {}, days = {}, byKey = new Map();
+  let tab = 'play', S = null; // S は出題中のもの
+  const set = { deck: 'all', scope: 'all', count: 20, order: 'rnd', flip: false, on: {}, ...ls.get('set', {}) };
+  const find = { t: '', g: '', s: 'all', n: 50 };
+  const saveSet = () => ls.set('set', set);
+
+  const index = () => { byKey = new Map(decks.flatMap(d => d.items.map(i => [i.k, i]))); if (set.deck !== 'all' && !decks.some(d => d.id === set.deck)) set.deck = 'all'; if (decks.length === 1) set.deck = decks[0].id; };
+  const pool = () => set.deck === 'all' ? [...byKey.values()] : decks.find(d => d.id === set.deck)?.items || [];
+  const genres = items => {
+    const m = new Map(); for (const i of items) m.set(i.g, (m.get(i.g) || 0) + 1);
+    const at = g => { const i = ORDER.indexOf(g); return i < 0 ? 999 : i; };
+    return [...m].sort((a, b) => at(a[0]) - at(b[0]));
+  };
+  const onSet = () => new Set(set.on[set.deck] || []); // 選んだ分野。空なら、すべての分野
+  const inGenre = items => { const on = onSet(), l = on.size ? items.filter(i => on.has(i.g)) : items; return l.length ? l : items; };
+
+  // ---- 部品 ----
+  let sayTimer = 0;
+  function say(t, bad) {
+    clearTimeout(sayTimer);
+    $('#status').innerHTML = t ? `<div class="qm-status ${bad ? 'error' : 'success'}"><span>${esc(t)}</span><button class="qm-status-close" type="button" data-do="unsay" aria-label="閉じる">✕</button></div>` : '';
+    if (t && !bad) sayTimer = setTimeout(() => say(''), 6000);
+  }
+  let modalDone = null, modalBack = null;
+  function ask({ title, text, yes, danger }) {
+    modalBack = document.activeElement;
+    $('#modal').innerHTML = `<div class="qm-modal-backdrop"><div class="qm-modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="qm-modal-title">${esc(title)}</div><div class="qm-modal-text">${esc(text)}</div><div class="qm-modal-actions"><button class="qm-btn qm-btn-sm" type="button" data-do="no">やめる</button><button class="qm-btn qm-btn-sm ${danger ? 'qm-btn-danger' : 'qm-btn-primary'}" type="button" data-do="yes">${esc(yes)}</button></div></div></div>`;
+    $('#modal [data-do=no]').focus();
+    return new Promise(r => { modalDone = r; });
+  }
+  const closeModal = v => { $('#modal').innerHTML = ''; const f = modalDone; modalDone = null; modalBack?.focus?.(); f?.(v); };
+
+  // 問題文。空欄は fills（あれば答え、なければ枠）にする
+  function text(q, slot) {
+    let n = 0; const ps = q.split(H.BLANK);
+    return ps.map((p, i) => esc(p) + (i < ps.length - 1 ? slot(n++) : '')).join('');
+  }
+  const box = () => '<span class="hq-blank" role="img" aria-label="空欄"></span>';
+  const filled = item => {
+    const ps = H.parts(item.a);
+    return item.kind !== 't' && ps.length === H.blanks(item.q) ? text(item.q, i => `<span class="hq-fill">${esc(H.fill(ps[i]))}</span>`) : text(item.q, box);
+  };
+  const explain = item => {
+    const x = H.explain(item.x);
+    return (x.right ? `<p class="hq-x">${x.wrong ? '<em>正解の解説</em>' : ''}${esc(x.right)}</p>` : '') + (x.wrong ? `<p class="hq-x"><em>ほかの選択肢</em>${esc(x.wrong)}</p>` : '');
+  };
+  const star = k => `<button class="hq-star" type="button" data-do="star" data-k="${k}" aria-pressed="${!!recs[k]?.star}" aria-label="あとで見直す印">${recs[k]?.star ? '★' : '☆'}</button>`;
+
+  // ---- 全体 ----
+  function render() {
+    const playing = tab === 'play' && S;
+    $('#app').classList.toggle('hq-playing', !!(playing && !S.done));
+    document.querySelectorAll('.qm-tabs button').forEach(b => { const on = b.dataset.v === tab; b.classList.toggle('active', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+    $('#decks').innerHTML = playing || !decks.length ? '' : deckTabs();
+    const cur = $('.qm-list-tab.active'), bar = $('.qm-lists'); if (cur) bar.scrollLeft = cur.offsetLeft - bar.offsetLeft - 14;
+    $('#view').innerHTML = !decks.length ? empty() : tab === 'list' ? list() : tab === 'stat' ? stat() : S ? (S.done ? result() : quiz()) : setup();
+  }
+  function deckTabs() {
+    const t = (id, name, n, close) => `<div class="qm-list-tab ${set.deck === id ? 'active' : ''}"><button class="qm-list-open" type="button" data-do="deck" data-v="${esc(id)}" aria-pressed="${set.deck === id}" title="${esc(name)}"><span>${esc(name)}</span><small>${n}問</small></button>${close ? `<button class="qm-list-close" type="button" data-do="drop" data-v="${esc(id)}" aria-label="${esc(name)}を外す">✕</button>` : ''}</div>`;
+    return `<div class="qm-lists" role="group" aria-label="問題集">${decks.length > 1 ? t('all', 'すべて', byKey.size) : ''}${decks.map(d => t(d.id, d.name, d.items.length, true)).join('')}</div>
+      <div class="qm-toolbar"><button class="qm-btn" type="button" data-do="load">⭱ CSVを読み込む</button><span class="qm-count">今日 ${days[H.dayKey(Date.now())]?.n || 0}問</span></div>`;
+  }
+  const empty = () => `<div class="qm-card qm-empty"><div class="qm-empty-title">まだ問題がありません</div>
+    <p>「四択問題.csv」「語句記述問題.csv」「歴史総合.csv」を選んでください。<br>3つまとめて選んだり、この画面にドロップしたりできます。<br>問題と成績は、この端末のブラウザの中にだけ保存されます。</p>
+    <button class="qm-btn qm-btn-primary" type="button" data-do="load">⭱ CSVを読み込む</button></div>`;
+
+  // ---- 出題の設定 ----
+  const SCOPES = [['all', 'すべて'], ['due', '今日の復習'], ['fresh', 'まだ解いていない'], ['miss', '間違えた'], ['star', '★ 印つき']];
+  function target() { const now = Date.now(); return inGenre(pool()).filter(i => H.inScope[set.scope](recs[i.k], now)); }
+  function setup() {
+    const items = pool(), gs = genres(items), on = onSet(), now = Date.now(), base = inGenre(items), n = target().length;
+    const chip = (act, v, label, on, small, dis) => `<button class="hq-chip" type="button" data-do="${act}" data-v="${esc(v)}" ${act === 'genre' ? 'aria-pressed' : 'role="radio" aria-checked'}="${on}" ${dis ? 'disabled' : ''}>${esc(label)}${small === undefined ? '' : `<small>${small}</small>`}</button>`;
+    const names = new Set(gs.map(g => g[0])), cnt = Object.fromEntries(gs);
+    const groups = GROUPS.map(([t, l]) => [t, l.filter(g => names.has(g))]).filter(g => g[1].length);
+    const rest = gs.map(g => g[0]).filter(g => !ORDER.includes(g)); if (rest.length) groups.push(['その他', rest]);
+    const saved = ls.get('session', null), left = saved && saved.ks.filter(k => byKey.has(k)).length === saved.ks.length && !saved.done;
+    const typed = items.some(i => i.kind !== 'c'), row = (label, name, h) => `<div class="hq-sec"><div class="hq-sec-head"><span>${label}</span></div><div class="hq-chips" role="radiogroup" aria-label="${label}">${h}</div></div>`;
+    return (left ? `<div class="hq-resume"><span>途中のクイズがあります（${saved.i + 1} / ${saved.ks.length}問目）</span><div><button class="qm-btn qm-btn-sm" type="button" data-do="forget">破棄</button><button class="qm-btn qm-btn-sm qm-btn-primary" type="button" data-do="resume">続きから</button></div></div>` : '')
+      + `<div class="qm-card">`
+      + row('出す問題', 'scope', SCOPES.map(([v, l]) => chip('scope', v, l, set.scope === v, base.filter(i => H.inScope[v](recs[i.k], now)).length)).join(''))
+      + row('問題数', 'count', [10, 20, 50, 0].map(v => chip('count', v, v ? v + '問' : '全部', set.count === v)).join(''))
+      + row('順番', 'order', [['rnd', 'ランダム'], ['weak', '苦手なものから'], ['seq', 'CSVの順']].map(([v, l]) => chip('order', v, l, set.order === v)).join(''))
+      + (typed ? row('空欄・一問一答の答え方', 'flip', [['', '文字で入力する'], ['1', '答えを見て自分で判定する']].map(([v, l]) => chip('flip', v, l, set.flip === !!v)).join('')) : '')
+      + (gs.length > 1 ? `<div class="hq-sec"><div class="hq-sec-head"><span>分野</span>${on.size ? '<button class="hq-link" type="button" data-do="gall">選択をすべて外す</button>' : 'すべての分野から出します。押して選ぶと、その分野だけになります'}</div>${groups.map(([t, l]) => `<div class="hq-group"><button class="hq-group-name" type="button" data-do="ggroup" data-v="${esc(t)}" title="この組をまとめて選ぶ">${esc(t)}</button><div class="hq-chips">${l.map(g => chip('genre', g, g, on.has(g), cnt[g])).join('')}</div></div>`).join('')}</div>` : '')
+      + `<div class="hq-start"><p>${n ? `当てはまる ${n}問 から ${set.count ? Math.min(n, set.count) : n}問` : set.scope === 'due' ? '今日復習する問題はありません' : '当てはまる問題がありません'}</p><button class="qm-btn qm-btn-primary qm-btn-lg" type="button" data-do="start" ${n ? '' : 'disabled'}>🎯 はじめる</button></div></div>`;
+  }
+  function choose() {
+    let l = target();
+    if (set.order === 'seq') { /* そのまま */ }
+    else {
+      l = H.shuffle(l);
+      if (set.order === 'weak') { const w = i => { const r = recs[i.k]; return !r?.n ? 0.6 : (r.hit ? 1 : 0) + r.ok / r.n; }; l = l.map(i => [w(i), i]).sort((a, b) => a[0] - b[0]).map(x => x[1]); }
+    }
+    return set.count ? l.slice(0, set.count) : l;
+  }
+  function begin(items) { if (!items.length) return; S = { ks: items.map(i => i.k), i: 0, res: {}, flip: set.flip, done: false }; next(); tab = 'play'; render(); focusQ(); scrollTo(0, 0); }
+  // 1問ぶんの準備
+  function next() { const it = byKey.get(S.ks[S.i]); S.now = { opts: it.kind === 'c' ? H.shuffle(it.o) : null, ans: null }; keepS(); }
+  const keepS = () => ls.set('session', S && !S.done ? S : null);
+
+  // ---- 出題 ----
+  function quiz() {
+    const it = byKey.get(S.ks[S.i]), N = S.now, done = N.ans !== null, right = Object.values(S.res).filter(Boolean).length;
+    const ps = it.kind === 't' ? [it.a] : H.parts(it.a), write = it.kind !== 'c' && !S.flip, last = S.i === S.ks.length - 1;
+    let q;
+    if (it.kind === 'w' && write) q = text(it.q, i => done ? `<span class="hq-fill ${N.ok[i] || N.right ? 'ok' : 'ng'}">${esc(H.fill(N.ok[i] ? N.ans[i] : ps[i]))}</span>` : `<input class="qm-input hq-in" data-i="${i}" aria-label="空欄${i + 1}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="${i < ps.length - 1 ? 'next' : 'go'}" value="${esc(N.draft?.[i] || '')}">`);
+    else q = done && it.kind !== 't' ? filled(it) : text(it.q, box);
+    let h = `<div class="hq-top"><span>${S.i + 1} / ${S.ks.length}問</span><button class="hq-link" type="button" data-do="quit">中断する</button><b>正解 ${right}</b></div>
+      <div class="hq-bar"><i style="width:${(S.i + (done ? 1 : 0)) / S.ks.length * 100}%"></i></div>
+      <section class="hq-q"><div class="hq-q-head"><span class="qm-badge">${esc(it.g)}</span>${star(it.k)}</div><div class="hq-text" id="q" tabindex="-1">${q}</div>
+      ${it.kind === 't' && write && !done ? '<input class="qm-input hq-one" data-i="0" aria-label="答え" placeholder="答え" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" value="' + esc(N.draft?.[0] || '') + '">' : ''}</section>`;
+    if (it.kind === 'c') h += `<div class="hq-opts">${N.opts.map((o, i) => `<button class="hq-opt ${done ? (o === it.a ? 'ok' : o === N.ans ? 'ng' : 'dim') : ''}" type="button" data-do="pick" data-v="${i}" ${done ? 'disabled' : ''}><i>${done && o === it.a ? '○' : done && o === N.ans ? '✕' : i + 1}</i><span>${esc(o)}</span></button>`).join('')}</div>`;
+    else if (!done) h += write ? `<div class="hq-acts"><button class="qm-btn" type="button" data-do="giveup">わからない</button><button class="qm-btn qm-btn-primary" type="button" data-do="answer">答え合わせ</button></div>`
+      : `<div class="hq-acts"><button class="qm-btn qm-btn-primary qm-btn-lg" type="button" data-do="show">答えを見る</button></div>`;
+    if (done) {
+      const wait = N.right === null;
+      h += `<section class="hq-res ${wait ? 'flip' : N.right ? 'ok' : ''}" aria-live="polite"><div class="hq-verdict"><span>${wait ? '答え' : N.right ? '○ 正解' : '✕ 不正解'}</span>${!wait ? `<small>${N.right ? due(recs[it.k]) : '「今日の復習」に入れました'}</small>` : ''}${write && !wait ? `<button class="hq-link" type="button" data-do="flipok">${N.right ? '不正解にする' : '正解にする'}</button>` : ''}</div>
+        ${it.kind !== 'c' ? `<div class="hq-ans">${esc(it.a)}</div>` : ''}${write && !N.auto && N.ans.some(v => v) ? `<p class="hq-x"><em>入力した答え</em>${esc(N.ans.map(v => v || '（空）').join('，'))}</p>` : ''}${explain(it)}</section>
+        <div class="hq-acts next">${wait ? '<button class="qm-btn" type="button" data-do="self" data-v="0">✕ 間違えた</button><button class="qm-btn qm-btn-primary" type="button" data-do="self" data-v="1">○ 合っていた</button>' : `<button class="qm-btn qm-btn-primary" type="button" data-do="next">${last ? '結果を見る' : '次の問題へ →'}</button>`}</div>`;
+    }
+    const keys = done ? (N.right === null ? [['1', '間違えた'], ['2', '合っていた']] : [['Enter', '次へ']]) : it.kind === 'c' ? [['1〜4', '選ぶ']] : write ? [['Enter', ps.length > 1 ? '次の空欄・答え合わせ' : '答え合わせ']] : [['Enter', '答えを見る']];
+    return h + `<div class="hq-foot"><div class="hq-keys">${keys.map(([k, t]) => `<span><span class="qm-key">${k}</span> ${t}</span>`).join('')}</div></div>`;
+  }
+  const due = r => { const d = Math.round((r.due - H.dayStart(Date.now())) / H.DAY); return d > 0 ? `次は ${d}日後` : ''; };
+  function focusQ() { const i = $('.hq-in, .hq-one'); if (i) i.focus({ preventScroll: true }); else $('#q')?.focus({ preventScroll: true }); }
+
+  // 採点を記録する。直したときは、前の成績からやり直す
+  function mark(ok) {
+    const it = byKey.get(S.ks[S.i]), N = S.now, now = Date.now(), dk = H.dayKey(now);
+    if (N.right === null || N.right === undefined) { N.prev = recs[it.k] ? { ...recs[it.k] } : null; N.day = dk; const d = days[dk] || { n: 0, ok: 0 }; days[dk] = { n: d.n + 1, ok: d.ok + (ok ? 1 : 0) }; }
+    else if (N.right !== ok) { const d = days[N.day] || { n: 1, ok: 0 }; days[N.day] = { n: d.n, ok: Math.max(0, d.ok + (ok ? 1 : -1)) }; }
+    const r = H.answered(N.prev, ok, now); if (recs[it.k]?.star) r.star = true; else delete r.star;
+    recs[it.k] = r; N.right = ok; S.res[it.k] = ok; keepS();
+    tx(['recs', 'days'], (a, b) => { a.put(r, it.k); b.put(days[N.day], N.day); }).catch(failed);
+  }
+  function submit(give) {
+    const it = byKey.get(S.ks[S.i]), N = S.now; if (N.ans !== null) return;
+    const v = [...document.querySelectorAll('.hq-in, .hq-one')].map(e => give ? '' : e.value.trim());
+    if (!give && v.every(x => !x)) { focusQ(); return; }
+    const j = H.judge(it, v); N.ans = v; N.ok = j.ok; mark(j.all); N.auto = j.all; keepS(); after();
+  }
+  function pick(i) { const it = byKey.get(S.ks[S.i]), N = S.now, o = N.opts?.[i]; if (N.ans !== null || o === undefined) return; N.ans = o; mark(o === it.a); after(); }
+  function after() { render(); const b = $('[data-do=next], [data-do=self]'); b?.focus({ preventScroll: true }); const r = $('.hq-res'); if (r && r.getBoundingClientRect().bottom > innerHeight) r.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  function forward() { if (S.i < S.ks.length - 1) { S.i++; next(); } else { S.done = true; keepS(); } render(); if (!S.done) focusQ(); scrollTo(0, 0); }
+
+  function result() {
+    const its = S.ks.map(k => byKey.get(k)).filter(Boolean), ng = its.filter(i => !S.res[i.k]), ok = its.length - ng.length;
+    const g = new Map(); for (const i of its) { const v = g.get(i.g) || [0, 0]; v[0]++; if (S.res[i.k]) v[1]++; g.set(i.g, v); }
+    return `<div class="qm-card qm-empty"><div class="qm-empty-title">おつかれさまでした</div><div class="hq-score"><b>${ok}</b> / ${its.length}問 正解（${Math.round(ok / its.length * 100)}%）</div>
+      <div class="hq-acts hq-acts-end">${ng.length ? `<button class="qm-btn" type="button" data-do="retry">間違えた${ng.length}問をもう一度</button>` : ''}<button class="qm-btn" type="button" data-do="again">同じ条件でもう一度</button><button class="qm-btn qm-btn-primary" type="button" data-do="home">設定に戻る</button></div></div>
+      ${g.size > 1 ? `<h2 class="hq-h">分野ごとの正解</h2><div class="hq-chips">${[...g].map(([n, v]) => `<span class="qm-badge ${v[1] === v[0] ? 'done' : ''}">${esc(n)}　${v[1]} / ${v[0]}</span>`).join('')}</div>` : ''}
+      ${ng.length ? `<h2 class="hq-h">間違えた問題</h2><div class="hq-rows">${ng.map(i => row(i)).join('')}</div>` : ''}`;
+  }
+
+  // ---- 一覧 ----
+  function row(it) {
+    const r = recs[it.k];
+    return `<details class="hq-row"><summary><i class="hq-dot ${r?.n ? (r.hit ? 'ok' : 'ng') : ''}" role="img" aria-label="${r?.n ? (r.hit ? '前回正解' : '前回不正解') : 'まだ'}" style="font-style:normal">${r?.n ? (r.hit ? '○' : '✕') : '–'}</i><span>${text(it.q, box)}</span></summary>
+      <div class="hq-row-body">${it.kind === 'c' ? `<ol>${it.o.map(o => `<li class="${o === it.a ? 'ok' : ''}">${esc(o)}${o === it.a ? '　○' : ''}</li>`).join('')}</ol>` : `<div class="hq-ans">${esc(it.a)}</div>`}${explain(it)}
+      <div class="hq-badges"><span class="qm-badge">${esc(it.g)}</span><span class="qm-badge">${KIND[it.kind]}</span>${r?.n ? `<span class="qm-badge">${r.n}回中 ${r.ok}回正解</span>` : ''}${star(it.k)}</div></div></details>`;
+  }
+  function found() {
+    const now = Date.now(), t = find.t.trim(), n = H.norm(t);
+    return pool().filter(i => (!find.g || i.g === find.g) && H.inScope[find.s](recs[i.k], now) && (!t || (i.s ??= H.norm(i.q + '\n' + i.a + '\n' + (i.o || []).join('\n') + '\n' + i.x)).includes(n)));
+  }
+  const rows = () => { const l = found(); return `<p class="hq-h" style="margin-top:0">${l.length}問</p><div class="hq-rows">${l.slice(0, find.n).map(row).join('')}</div>${l.length > find.n ? '<div class="hq-acts"><button class="qm-btn" type="button" data-do="more">もっと見る</button></div>' : ''}${l.length ? '' : '<div class="qm-empty"><div class="qm-empty-title">見つかりません</div><p>検索する言葉や、絞り込みを変えてみてください。</p></div>'}`; };
+  function list() {
+    const gs = genres(pool()); if (find.g && !gs.some(g => g[0] === find.g)) find.g = '';
+    return `<div class="qm-filter-row"><input class="qm-input qm-search-input" id="find" type="search" placeholder="🔍 問題・答え・解説で検索" aria-label="検索" value="${esc(find.t)}">
+      <select class="qm-input" id="fg" aria-label="分野で絞り込み"><option value="">分野: すべて</option>${gs.map(([g, n]) => `<option value="${esc(g)}" ${g === find.g ? 'selected' : ''}>${esc(g)}（${n}）</option>`).join('')}</select>
+      <select class="qm-input" id="fs" aria-label="成績で絞り込み">${SCOPES.map(([v, l]) => `<option value="${v}" ${v === find.s ? 'selected' : ''}>${v === 'all' ? '成績: すべて' : l}</option>`).join('')}</select></div><div id="rows">${rows()}</div>`;
+  }
+
+  // ---- 成績 ----
+  function stat() {
+    const items = pool(), now = Date.now(), did = items.filter(i => recs[i.k]?.n), hit = did.filter(i => recs[i.k].hit).length, max = Math.max(1, ...Array.from({ length: 14 }, (_, i) => days[H.dayKey(H.addDays(now, i - 13))]?.n || 0));
+    const by = genres(items).map(([g, n]) => { const d = items.filter(i => i.g === g && recs[i.k]?.n), h = d.filter(i => recs[i.k].hit).length; return { g, n, d: d.length, h }; });
+    return `<div class="hq-tiles"><div class="hq-tile"><b>${did.length} / ${items.length}</b>解いた問題</div><div class="hq-tile"><b>${did.length ? Math.round(hit / did.length * 100) + '%' : '–'}</b>前回正解した割合</div><div class="hq-tile"><b>${items.filter(i => H.inScope.due(recs[i.k], now)).length}問</b>今日の復習</div><div class="hq-tile"><b>${H.streak(days, now)}日</b>続けて学習</div></div>
+      <h2 class="hq-h">この14日間に解いた数</h2><div class="hq-days">${Array.from({ length: 14 }, (_, i) => { const t = H.addDays(now, i - 13), n = days[H.dayKey(t)]?.n || 0, d = new Date(t); return `<div class="hq-day"><span>${n || ''}</span><i style="height:${n / max * 70}%"></i><span>${i === 0 || d.getDate() === 1 ? `${d.getMonth() + 1}/${d.getDate()}` : d.getDate()}</span></div>`; }).join('')}</div>
+      <h2 class="hq-h">分野ごとの成績（押すと、その分野の問題を解けます）</h2><div class="hq-gs">${by.map(b => `<button class="hq-g" type="button" data-do="drill" data-v="${esc(b.g)}"><span>${esc(b.g)}</span><span class="hq-bar" aria-hidden="true"><u class="o" style="width:${b.h / b.n * 100}%"></u><u class="x" style="width:${(b.d - b.h) / b.n * 100}%"></u></span><small>${b.d} / ${b.n}問</small><strong>${b.d ? Math.round(b.h / b.d * 100) + '%' : '–'}</strong></button>`).join('')}</div>
+      <h2 class="hq-h">成績のデータ</h2><div class="hq-data"><button class="qm-btn qm-btn-sm" type="button" data-do="export">⭳ 成績を保存</button><button class="qm-btn qm-btn-sm" type="button" data-do="import">⭱ 成績を読み込む</button><button class="qm-btn qm-btn-sm qm-btn-danger" type="button" data-do="wipe">成績をすべて消す</button></div>`;
+  }
+
+  // ---- ファイル ----
+  // Excel で保存し直した Shift_JIS の CSV も読む
+  async function decode(file) { const b = await file.arrayBuffer(); try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('shift_jis').decode(b); } }
+  async function load(files) {
+    const ok = [], ng = [];
+    for (const f of files) {
+      const name = f.name.replace(/\.csv$/i, '').normalize('NFC');
+      try {
+        const { items, skipped } = H.readDeck(await decode(f), name), d = { id: name, name, items, at: Date.now() };
+        await tx(['decks'], s => s.put(d));
+        const i = decks.findIndex(x => x.id === name); if (i < 0) decks.push(d); else decks[i] = d;
+        ok.push(`${name}（${items.length}問${skipped ? `、読めない行 ${skipped}` : ''}）`);
+      } catch (e) { console.error(e); ng.push(`${f.name}: ${e.message}`); }
+    }
+    if (ok.length) { decks.sort((a, b) => a.at - b.at); index(); saveSet(); navigator.storage?.persist?.(); if (S && !S.ks.every(k => byKey.has(k))) { S = null; keepS(); } }
+    render();
+    say([ok.length ? '読み込みました: ' + ok.join('、') : '', ng.length ? '読み込めませんでした: ' + ng.join('、') : ''].filter(Boolean).join('　'), !!ng.length);
+  }
+  function exportRecs() {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'histoqy', v: 1, recs, days })], { type: 'application/json' }));
+    a.download = `histoqy-成績-${H.dayKey(Date.now())}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  async function importRecs(file) {
+    try {
+      const d = JSON.parse(await file.text()); if (d.app !== 'histoqy' || typeof d.recs !== 'object' || typeof d.days !== 'object') throw new Error('形が違います');
+      const num = v => Number.isFinite(v) ? v : 0, inR = [], inD = [];
+      for (const [k, r] of Object.entries(d.recs)) if (r && (!recs[k]?.n || num(r.last) > num(recs[k].last))) { const v = r.n ? { n: num(r.n), ok: num(r.ok), box: Math.min(H.STEPS.length - 1, Math.max(0, num(r.box))), hit: !!r.hit, last: num(r.last), due: num(r.due) } : {}; if (r.star || recs[k]?.star) v.star = true; inR.push([k, v]); }
+      for (const [k, v] of Object.entries(d.days)) if (/^\d{4}-\d\d-\d\d$/.test(k) && num(v?.n) > (days[k]?.n || 0)) inD.push([k, { n: num(v.n), ok: num(v.ok) }]);
+      await tx(['recs', 'days'], (a, b) => { inR.forEach(([k, v]) => a.put(v, k)); inD.forEach(([k, v]) => b.put(v, k)); });
+      inR.forEach(([k, v]) => { recs[k] = v; }); inD.forEach(([k, v]) => { days[k] = v; }); render(); say(`成績を読み込みました（${inR.length}問ぶん）`);
+    } catch (e) { console.error(e); say('この成績ファイルは読み込めませんでした。histoqy で保存した .json を選んでください。', true); }
+  }
+
+  // ---- 操作 ----
+  const setOn = on => { set.on[set.deck] = [...on]; if (!on.size) delete set.on[set.deck]; saveSet(); render(); };
+  const ACT = {
+    tab: v => { tab = v; if (v === 'play' && S?.done) S = null; render(); scrollTo(0, 0); },
+    unsay: () => say(''), load: () => $('#csv').click(), yes: () => closeModal(true), no: () => closeModal(false),
+    deck: v => { set.deck = v; find.g = ''; find.n = 50; saveSet(); render(); },
+    drop: async v => {
+      const d = decks.find(x => x.id === v); if (!d || !await ask({ title: `「${d.name}」を外しますか？`, text: 'この端末から問題を消します。成績は残るので、同じCSVをもう一度読み込めば続きから使えます。', yes: '外す', danger: true })) return;
+      try { await tx(['decks'], s => s.delete(v)); decks = decks.filter(x => x !== d); index(); saveSet(); render(); } catch (e) { failed(e); }
+    },
+    scope: v => { set.scope = v; saveSet(); render(); }, count: v => { set.count = +v; saveSet(); render(); }, order: v => { set.order = v; saveSet(); render(); }, flip: v => { set.flip = !!v; saveSet(); render(); },
+    genre: v => { const o = onSet(); o.has(v) ? o.delete(v) : o.add(v); setOn(o); },
+    gall: () => setOn(new Set()),
+    ggroup: v => { const l = GROUPS.find(g => g[0] === v)?.[1], o = onSet(), t = genres(pool()).map(g => g[0]).filter(g => l ? l.includes(g) : !ORDER.includes(g)), all = t.every(g => o.has(g)); t.forEach(g => all ? o.delete(g) : o.add(g)); setOn(o); },
+    start: () => begin(choose()),
+    resume: () => { const s = ls.get('session', null); if (!s) return render(); S = s; render(); focusQ(); scrollTo(0, 0); }, forget: () => { ls.set('session', null); render(); },
+    quit: () => { S = null; render(); scrollTo(0, 0); }, home: () => { S = null; render(); scrollTo(0, 0); },
+    pick: v => pick(+v), answer: () => submit(false), giveup: () => submit(true), next: forward,
+    show: () => { S.now.ans = []; S.now.right = null; after(); }, self: v => { mark(v === '1'); forward(); }, flipok: () => { mark(!S.now.right); after(); },
+    retry: () => begin(H.shuffle(S.ks.filter(k => !S.res[k]).map(k => byKey.get(k)).filter(Boolean))),
+    again: () => { const l = choose(); if (l.length) begin(l); else { S = null; render(); say('当てはまる問題がもうありません'); } },
+    more: () => { find.n += 50; $('#rows').innerHTML = rows(); },
+    drill: v => { set.on[set.deck] = [v]; set.scope = 'all'; saveSet(); S = null; tab = 'play'; render(); scrollTo(0, 0); },
+    export: exportRecs, import: () => $('#backup').click(),
+    wipe: async () => { if (!await ask({ title: '成績をすべて消しますか？', text: 'すべての問題集の正誤・復習の予定・★印・学習した日の記録が消えます。元には戻せません。', yes: '消す', danger: true })) return; try { await tx(['recs', 'days'], (a, b) => { a.clear(); b.clear(); }); recs = {}; days = {}; S = null; keepS(); render(); say('成績を消しました'); } catch (e) { failed(e); } },
+    star: (v, el) => {
+      const k = el.dataset.k, r = { ...recs[k] }; if (r.star) delete r.star; else r.star = true; recs[k] = r;
+      tx(['recs'], s => Object.keys(r).length ? s.put(r, k) : s.delete(k)).catch(failed);
+      document.querySelectorAll(`.hq-star[data-k="${k}"]`).forEach(b => { b.setAttribute('aria-pressed', !!r.star); b.textContent = r.star ? '★' : '☆'; });
+    },
+  };
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
+    const id = b.dataset.do, v = b.dataset.v; ACT[id](v, b);
+    // 描き直したあとも、押したボタンにフォーカスを戻す
+    if (!b.isConnected && ['scope', 'count', 'order', 'flip', 'genre', 'deck', 'ggroup'].includes(id)) [...document.querySelectorAll(`[data-do="${id}"]`)].find(x => x.dataset.v === v)?.focus({ preventScroll: true });
+  });
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.matches('.hq-in, .hq-one') && S) { S.now.draft = [...document.querySelectorAll('.hq-in, .hq-one')].map(x => x.value); keepS(); }
+    if (t.id === 'find' || t.id === 'fg' || t.id === 'fs') { find.t = $('#find').value; find.g = $('#fg').value; find.s = $('#fs').value; find.n = 50; $('#rows').innerHTML = rows(); }
+  });
+  $('#csv').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) load(f); };
+  $('#backup').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importRecs(f); };
+
+  document.addEventListener('keydown', e => {
+    if (modalDone) {
+      if (e.key === 'Escape') closeModal(false);
+      if (e.key === 'Tab') { const b = [...document.querySelectorAll('#modal button')], i = b.indexOf(document.activeElement); e.preventDefault(); b[(i + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus(); }
+      return;
+    }
+    if (tab !== 'play' || !S || S.done || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const inp = e.target.closest?.('.hq-in, .hq-one'), N = S.now, it = byKey.get(S.ks[S.i]);
+    if (inp) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault(); const l = [...document.querySelectorAll('.hq-in, .hq-one')], n = l.slice(l.indexOf(inp) + 1).find(x => !x.value.trim());
+      n ? n.focus() : submit(false); return;
+    }
+    const key = e.key.normalize('NFKC'), onBtn = e.target.closest?.('button');
+    if (/^[1-4]$/.test(key)) {
+      if (N.ans === null && it.kind === 'c') { e.preventDefault(); pick(+key - 1); }
+      else if (N.ans !== null && N.right === null && key < '3') { e.preventDefault(); ACT.self(key === '2' ? '1' : '0'); }
+    } else if (key === 'Enter' && !onBtn) {
+      if (N.ans === null) { if (it.kind !== 'c' && S.flip) { e.preventDefault(); ACT.show(); } }
+      else if (N.right !== null) { e.preventDefault(); forward(); }
+    }
+  });
+
+  let depth = 0; const hasFile = e => [...(e.dataTransfer?.types || [])].includes('Files'), drop = v => $('#drop').classList.toggle('qm-hidden', !v);
+  addEventListener('dragenter', e => { if (hasFile(e)) { depth++; drop(true); } });
+  addEventListener('dragleave', e => { if (hasFile(e) && --depth <= 0) { depth = 0; drop(false); } });
+  addEventListener('dragover', e => { if (hasFile(e)) e.preventDefault(); });
+  addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); depth = 0; drop(false); load([...e.dataTransfer.files]); });
+
+  // ほかのタブで解いた分を取り込む
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || !db || (S && !S.done && tab === 'play')) return;
+    try { [recs, days] = await Promise.all([read('recs', true), read('days', true)]); if (!document.activeElement?.matches('input, select') && tab !== 'list') render(); } catch (e) { console.error(e); }
+  });
+
+  (async () => {
+    try { db = await openDB(); [decks, recs, days] = await Promise.all([read('decks'), read('recs', true), read('days', true)]); decks.sort((a, b) => a.at - b.at); index(); render(); }
+    catch (e) { render(); failed(e); }
+  })();
+})();
+</script>
+</body>
+</html>
