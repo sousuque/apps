@@ -1,11 +1,17 @@
 // 形。頂点の位置（倍精度、メートル、Z が上）と、頂点の番号で表した面。四角形以上の面もそのまま持つ
 // { pos: Float64Array, idx: Int32Array（面をつないだ番号）, off: Int32Array（面 f は idx[off[f]]〜off[f+1]） }。作ったら書き換えない
+// fm（なくてもよい、Uint8Array）は、面ごとの質感の番号。0 は物そのものの質感
 import { triangulate } from './tri.js';
 import { emptyBox, grow } from './math.js';
-export function geo(pos, faces) {
+export function geo(pos, faces, fm) {
   const off = new Int32Array(faces.length + 1); let n = 0; faces.forEach((f, i) => { n += f.length; off[i + 1] = n; });
-  const idx = new Int32Array(n); n = 0; for (const f of faces) for (const v of f) idx[n++] = v; return { pos: Float64Array.from(pos), idx, off };
+  const idx = new Int32Array(n); n = 0; for (const f of faces) for (const v of f) idx[n++] = v; const g = { pos: Float64Array.from(pos), idx, off }; return withFm(g, fm);
 }
+/** 面の質感の番号を付ける。すべて 0 なら付けない */
+export function withFm(g, fm) { if (!fm || !fm.some(x => x)) { if (!g.fm) return g; const { fm: _, ...r } = g; return r; } return { ...g, fm: Uint8Array.from(fm) }; }
+/** 面を作り直したあとの質感の番号。いちばん多くの頂点を共有する、元の面から受け継ぐ。to は、元の頂点の番号 → 今の番号 */
+export function inheritFm(g, faces, to = v => v) { if (!g.fm) return undefined; const at = new Map(); for (let f = 0; f < faceCount(g); f++) for (const v of new Set([...faceOf(g, f)].map(to))) (at.get(v) ?? at.set(v, []).get(v)).push(f); return faces.map(l => { const c = new Map(); let best = 0, m = 0; for (const v of l) for (const f of at.get(v) ?? []) { const n = (c.get(f) ?? 0) + 1; c.set(f, n); if (n > best) { best = n; m = g.fm[f]; } } return m; }); }
+export const fmOf = (g, f) => g.fm ? g.fm[f] : 0;
 export const faceCount = g => g.off.length - 1;
 export const faceOf = (g, f) => g.idx.subarray(g.off[f], g.off[f + 1]);
 export const facesOf = g => Array.from({ length: faceCount(g) }, (_, f) => [...faceOf(g, f)]);
@@ -33,18 +39,29 @@ export const normalsOf = memo(g => { // 面の向き（長さは面積の 2 倍�
   return o;
 });
 /** 描くための並び。となりの面との角度が deg より小さい所は、なめらかにつなぐ。頂点は、位置と向きが同じものをまとめる */
-export function buffers(g, deg = 30) {
+export function buffers(g, deg = 30, uvs = null) {
   const T = trisOf(g), N = normalsOf(g), nv = g.pos.length / 3, F = faceCount(g), unit = new Float64Array(N.length); for (let f = 0; f < F; f++) { const l = Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]) || 1; for (let k = 0; k < 3; k++) unit[f * 3 + k] = N[f * 3 + k] / l; }
   const head = new Int32Array(nv + 1); for (const v of g.idx) head[v + 1]++; for (let v = 0; v < nv; v++) head[v + 1] += head[v]; const at = head.slice(), list = new Int32Array(g.idx.length);
   for (let f = 0; f < F; f++) for (let i = g.off[f]; i < g.off[f + 1]; i++) list[at[g.idx[i]]++] = f;
-  const cos = Math.cos(deg * Math.PI / 180) - 1e-9, seen = new Map(), P = [], M = [], from = [], out = new Uint32Array(T.idx.length);
+  const cos = Math.cos(deg * Math.PI / 180) - 1e-9, seen = new Map(), P = [], M = [], Q = [], from = [], out = new Uint32Array(T.idx.length);
   for (let i = 0; i < T.idx.length; i++) {
     const v = T.idx[i], f = T.face[Math.floor(i / 3)], ux = unit[f * 3], uy = unit[f * 3 + 1], uz = unit[f * 3 + 2]; let x = 0, y = 0, z = 0; const a = head[v], b = head[v + 1];
     if (deg > 0 && b - a <= 256) for (let j = a; j < b; j++) { const q = list[j] * 3; if (unit[q] * ux + unit[q + 1] * uy + unit[q + 2] * uz >= cos) { x += N[q]; y += N[q + 1]; z += N[q + 2]; } }
     let l = Math.hypot(x, y, z); if (!l) { x = ux; y = uy; z = uz; l = Math.hypot(x, y, z); if (!l) { z = 1; l = 1; } } x = Math.fround(x / l); y = Math.fround(y / l); z = Math.fround(z / l);
-    const k = v + '|' + Math.round(x * 1e5) + '|' + Math.round(y * 1e5) + '|' + Math.round(z * 1e5); let n = seen.get(k); if (n === undefined) { seen.set(k, n = from.length); from.push(v); M.push(x, y, z); P.push(g.pos[v * 3], g.pos[v * 3 + 1], g.pos[v * 3 + 2]); } out[i] = n;
+    const k = v + '|' + Math.round(x * 1e5) + '|' + Math.round(y * 1e5) + '|' + Math.round(z * 1e5) + (uvs ? '|' + Math.round(uvs[i * 2] * 1e5) + '|' + Math.round(uvs[i * 2 + 1] * 1e5) : ''); let n = seen.get(k); if (n === undefined) { seen.set(k, n = from.length); from.push(v); M.push(x, y, z); P.push(g.pos[v * 3], g.pos[v * 3 + 1], g.pos[v * 3 + 2]); if (uvs) Q.push(uvs[i * 2], uvs[i * 2 + 1]); } out[i] = n;
   }
-  return { position: Float32Array.from(P), normal: Float32Array.from(M), index: out, face: T.face };
+  return { position: Float32Array.from(P), normal: Float32Array.from(M), index: out, face: T.face, uv: uvs ? Float32Array.from(Q) : null };
+}
+/* 三角形の角ごとの、画像の中の場所（1 で画像 1 枚分）。wrap は { L: 質感ごとの { proj, size（横の長さ）, asp（縦 ÷ 横） }, s: 物の大きさの倍率 }。どの面でも裏返しにならない */
+function uvOf(g, wrap) {
+  const T = trisOf(g), N = normalsOf(g), o = new Float32Array(T.idx.length * 2), b = boxOf(g), s = wrap.s, c = b.min.map((x, i) => (x + b.max[i]) / 2 * s[i]), r = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1]) / 2 * Math.max(s[0], s[1]) || 1, P = v => [g.pos[v * 3] * s[0], g.pos[v * 3 + 1] * s[1], g.pos[v * 3 + 2] * s[2]];
+  for (let t = 0; t < T.face.length; t++) { const f = T.face[t], w = wrap.L[fmOf(g, f)] ?? wrap.L[0]; if (!w) continue; const n = [N[f * 3] / s[0], N[f * 3 + 1] / s[1], N[f * 3 + 2] / s[2]], A = n.map(Math.abs), p = [0, 1, 2].map(k => P(T.idx[t * 3 + k])), z = w.size, up = A[2] > .72 * Math.hypot(...n); let k = A[0] >= A[1] && A[0] >= A[2] ? 0 : A[1] >= A[2] ? 1 : 2; if (w.proj === 'flat' || w.proj === 'tube' && up) k = 2; const g1 = n[k] < 0 ? -1 : 1;
+    const round = w.proj === 'ball' || w.proj === 'tube' && !up, turns = Math.max(1, Math.round(2 * Math.PI * r / z)), mid = round && Math.atan2(p[0][1] + p[1][1] + p[2][1] - c[1] * 3, p[0][0] + p[1][0] + p[2][0] - c[0] * 3); for (let j = 0; j < 3; j++) { const q = p[j]; let u, v; if (round) { const x = q[0] - c[0], y = q[1] - c[1], h = q[2] - c[2]; let a = Math.hypot(x, y) < r * 1e-6 ? mid : Math.atan2(y, x); while (a - mid > Math.PI) a -= 2 * Math.PI; while (a - mid < -Math.PI) a += 2 * Math.PI; u = a / (2 * Math.PI) * turns; v = w.proj === 'ball' ? Math.asin(Math.max(-1, Math.min(1, h / (Math.hypot(x, y, h) || 1)))) / (2 * Math.PI) * turns : q[2] / z; } else { u = (k === 0 ? q[1] : k === 1 ? -q[0] : q[0]) * g1 / z; v = (k === 2 ? q[1] : q[2]) / z; } o[t * 6 + j * 2] = u; o[t * 6 + j * 2 + 1] = v / (w.asp || 1); } } return o;
+}
+/** 描くための並び（質感の番号ごとに groups に分ける）。wrap があれば、画像の場所 uv も付ける */
+export function surface(g, deg = 30, wrap = null) {
+  const b = buffers(g, deg, wrap && uvOf(g, wrap)), n = b.face.length; if (!g.fm) return { ...b, groups: [{ start: 0, count: n * 3, mat: 0 }] }; const at = new Map(); for (let t = 0; t < n; t++) { const m = g.fm[b.face[t]]; (at.get(m) ?? at.set(m, []).get(m)).push(t); }
+  const index = new Uint32Array(n * 3), face = new Uint32Array(n), groups = []; let k = 0; for (const [m, l] of [...at].sort((x, y) => x[0] - y[0])) { groups.push({ start: k * 3, count: l.length * 3, mat: m }); for (const t of l) { index.set(b.index.subarray(t * 3, t * 3 + 3), k * 3); face[k++] = b.face[t]; } } return { ...b, index, face, groups };
 }
 export function volumeOf(g) { const t = trisOf(g).idx, p = g.pos; let s = 0; for (let i = 0; i < t.length; i += 3) { const a = t[i] * 3, b = t[i + 1] * 3, c = t[i + 2] * 3; s += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]); } return s / 6; }
 /** 同じ位置の頂点をまとめる。つぶれた三角形は捨てる。tris は 3 つずつの番号 */
@@ -52,14 +69,14 @@ export function weld(pos, tris) {
   const n = pos.length / 3, map = new Int32Array(n), out = []; let size = 16; while (size < n * 2) size *= 2; const tab = new Int32Array(size).fill(-1), f = new Float64Array(3), u = new Uint32Array(f.buffer);
   for (let v = 0; v < n; v++) { f[0] = pos[v * 3] + 0; f[1] = pos[v * 3 + 1] + 0; f[2] = pos[v * 3 + 2] + 0; let h = 0; for (let k = 0; k < 6; k++) h = Math.imul(h ^ u[k], 0x9e3779b1) ^ h >>> 15; h &= size - 1;
     for (;;) { const w = tab[h]; if (w < 0) { tab[h] = map[v] = out.length / 3; out.push(f[0], f[1], f[2]); break; } if (out[w * 3] === f[0] && out[w * 3 + 1] === f[1] && out[w * 3 + 2] === f[2]) { map[v] = w; break; } h = h + 1 & size - 1; } }
-  const k = new Int32Array(tris.length); let m = 0, lost = 0; for (let i = 0; i + 2 < tris.length; i += 3) { const a = map[tris[i]], b = map[tris[i + 1]], c = map[tris[i + 2]]; if (a === b || b === c || c === a) { lost++; continue; } k[m++] = a; k[m++] = b; k[m++] = c; }
-  const off = new Int32Array(m / 3 + 1); for (let i = 0; i < off.length; i++) off[i] = i * 3; return { g: { pos: Float64Array.from(out), idx: k.slice(0, m), off }, lost };
+  const k = new Int32Array(tris.length), kept = []; let m = 0, lost = 0; for (let i = 0; i + 2 < tris.length; i += 3) { const a = map[tris[i]], b = map[tris[i + 1]], c = map[tris[i + 2]]; if (a === b || b === c || c === a) { lost++; continue; } k[m++] = a; k[m++] = b; k[m++] = c; kept.push(i / 3); }
+  const off = new Int32Array(m / 3 + 1); for (let i = 0; i < off.length; i++) off[i] = i * 3; return { g: { pos: Float64Array.from(out), idx: k.slice(0, m), off }, lost, kept };
 }
-/* ---------- 保存の形：'VXG1'、頂点の数、面の数、番号の数、位置、面の切れ目、番号 ---------- */
-export function pack(g) { const v = g.pos.length / 3, f = faceCount(g), b = new ArrayBuffer(16 + g.pos.byteLength + g.off.byteLength + g.idx.byteLength); new Uint32Array(b, 0, 4).set([0x31475856, v, f, g.idx.length]); new Float64Array(b, 16, v * 3).set(g.pos); new Int32Array(b, 16 + v * 24, f + 1).set(g.off); new Int32Array(b, 20 + v * 24 + f * 4).set(g.idx); return b; }
+/* ---------- 保存の形：'VXG1'、頂点の数、面の数、番号の数、位置、面の切れ目、番号。'VXG2' は、最後に面の質感の番号が付く ---------- */
+export function pack(g) { const v = g.pos.length / 3, f = faceCount(g), end = 16 + g.pos.byteLength + g.off.byteLength + g.idx.byteLength, b = new ArrayBuffer(end + (g.fm ? f : 0)); if (g.fm) new Uint8Array(b, end).set(g.fm); new Uint32Array(b, 0, 4).set([g.fm ? 0x32475856 : 0x31475856, v, f, g.idx.length]); new Float64Array(b, 16, v * 3).set(g.pos); new Int32Array(b, 16 + v * 24, f + 1).set(g.off); new Int32Array(b, 20 + v * 24 + f * 4, g.idx.length).set(g.idx); return b; }
 export function unpack(b) {
-  if (b.byteLength < 16) throw new Error('形のデータが壊れています'); const [m, v, f, n] = new Uint32Array(b, 0, 4); if (m !== 0x31475856 || b.byteLength !== 20 + v * 24 + f * 4 + n * 4) throw new Error('形のデータが壊れています');
-  const g = { pos: new Float64Array(b.slice(16, 16 + v * 24)), off: new Int32Array(b.slice(16 + v * 24, 20 + v * 24 + f * 4)), idx: new Int32Array(b.slice(20 + v * 24 + f * 4)) };
+  if (b.byteLength < 16) throw new Error('形のデータが壊れています'); const [m, v, f, n] = new Uint32Array(b, 0, 4); const end = 20 + v * 24 + f * 4 + n * 4, two = m === 0x32475856; if (m !== 0x31475856 && !two || b.byteLength !== end + (two ? f : 0)) throw new Error('形のデータが壊れています');
+  const g = { pos: new Float64Array(b.slice(16, 16 + v * 24)), off: new Int32Array(b.slice(16 + v * 24, 20 + v * 24 + f * 4)), idx: new Int32Array(b.slice(20 + v * 24 + f * 4, end)) }; if (two) g.fm = new Uint8Array(b.slice(end));
   let ok = g.off[0] === 0 && g.off[f] === n; for (let i = 0; i < f && ok; i++) if (g.off[i + 1] - g.off[i] < 3) ok = false; for (let i = 0; i < n && ok; i++) if (g.idx[i] < 0 || g.idx[i] >= v) ok = false; for (let i = 0; i < g.pos.length && ok; i++) if (!Number.isFinite(g.pos[i])) ok = false;
   if (!ok) throw new Error('形のデータが壊れています'); return g;
 }

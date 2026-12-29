@@ -4,7 +4,8 @@
 import { Matrix4, Vector3, Quaternion, quatOf, anglesOf, compose, decompose, emptyBox, grow, join, isEmpty, sizeOf, midOf } from './math.js';
 import { shapeGeo, tidyShape, SHAPES, defaults } from './shapes.js';
 import { boxOf } from './geo.js';
-export const VERSION = 1, PROPS = ['pos', 'rot', 'scale', 'color', 'metal', 'rough'], UNITS = { mm: 1000, cm: 100, m: 1 };
+import { MPROPS, LPROPS, CPROPS, LIGHTS, MAXSLOT, cleanLook, cleanShot, cleanRest } from './look.js';
+export const VERSION = 2, UNITS = { mm: 1000, cm: 100, m: 1 };
 export class Refuse extends Error { } // 使う人に理由を伝えて止めるとき
 export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('');
 export const prop = v => ({ v });
@@ -17,7 +18,7 @@ export function ev(p, t = 0) {
 const now = () => Date.now();
 export const newDoc = (name = '無題') => ({ version: VERSION, id: uid(), name, unit: 'mm', at: now(), root: [], objs: {} });
 export const newObj = (name, more = {}) => ({ id: uid(), name, parent: null, kids: [], show: true, lock: false, pos: prop([0, 0, 0]), rot: prop([0, 0, 0]), scale: prop([1, 1, 1]), color: prop([.62, .67, .7]), metal: prop(0), rough: prop(.55), smooth: 30, ...more });
-export const isGroup = o => !o.shape && !o.mesh;
+export const isGroup = o => !o.shape && !o.mesh && !o.light && !o.cam;
 /** 読み込んだ形の置き場（名前 → 形）。形は書き換えないので、どの作品・どの履歴からも同じものを使う */
 export const G = new Map();
 export const geoOf = o => o.mesh ? G.get(o.mesh) ?? null : o.shape && o.shape.type !== 'text' ? shapeGeo(o.shape) : null;
@@ -49,7 +50,7 @@ export const dims = (d, id, t = 0) => { const s = stretch(d, id, t); return size
 /** fn に渡す写しは、own(id) で取り出した物だけを書き換えてよい */
 export function edit(d, fn) { const n = { ...d, root: d.root, objs: { ...d.objs }, at: now() }, mine = new Set(), own = id => { if (!mine.has(id)) { mine.add(id); n.objs[id] = { ...n.objs[id] }; } return n.objs[id]; }; fn(n, own); return n; }
 const put = (o, k, v) => { o[k] = { ...o[k], v }; };
-export const setProp = (d, ids, k, v) => edit(d, (n, own) => { for (const id of ids) put(own(id), k, typeof v === 'function' ? v(ev(n.objs[id][k])) : v); });
+export const setProp = (d, ids, k, v) => edit(d, (n, own) => { for (const id of ids) put(own(id), k, typeof v === 'function' ? v(n.objs[id][k] && ev(n.objs[id][k])) : v); });
 export const setField = (d, ids, k, v) => edit(d, (n, own) => { for (const id of ids) own(id)[k] = v; });
 const setKids = (n, own, p, l) => { if (p) own(p).kids = l; else n.root = l; }, kidsOf = (n, p) => p ? n.objs[p].kids : n.root;
 export const addTo = (d, objs, tops = objs.map(o => o.id), parent = null) => edit(d, (n, own) => { for (const o of objs) n.objs[o.id] = o; for (const id of tops) n.objs[id] = { ...n.objs[id], parent }; setKids(n, own, parent, [...kidsOf(n, parent), ...tops]); });
@@ -111,23 +112,25 @@ export function toFloor(d, ids) { for (const id of movable(d, ids)) { const b = 
 export function bake(d, id) {
   const o = d.objs[id], g = geoOf(o), s = ev(o.scale); if (!g) throw new Refuse('形のある物を選んでください'); if (s.some(v => !v)) throw new Refuse('大きさが 0 の向きがあります');
   const pos = g.pos.slice(); for (let i = 0; i < pos.length; i++) pos[i] *= s[i % 3]; let idx = g.idx; if (s[0] * s[1] * s[2] < 0) { idx = idx.slice(); for (let f = 0; f < g.off.length - 1; f++) idx.subarray(g.off[f], g.off[f + 1]).reverse(); }
-  return { geo: { pos, idx, off: g.off }, apply: name => edit(d, (n, own) => { const q = own(id); delete q.shape; q.mesh = name; put(q, 'scale', [1, 1, 1]); for (const k of q.kids) { const c = own(k), S = new Matrix4().makeScale(...s).multiply(local(c)), x = decompose(S); if (x.skew > 1e-6) throw new Refuse('中の物が斜めにゆがむので、反映できません。中の物を外に出してから行ってください'); put(c, 'pos', x.pos); put(c, 'rot', anglesOf(x.quat, ev(c.rot))); put(c, 'scale', x.scale); } }) };
+  return { geo: { ...g, pos, idx }, apply: name => edit(d, (n, own) => { const q = own(id); delete q.shape; q.mesh = name; put(q, 'scale', [1, 1, 1]); for (const k of q.kids) { const c = own(k), S = new Matrix4().makeScale(...s).multiply(local(c)), x = decompose(S); if (x.skew > 1e-6) throw new Refuse('中の物が斜めにゆがむので、反映できません。中の物を外に出してから行ってください'); put(c, 'pos', x.pos); put(c, 'rot', anglesOf(x.quat, ev(c.rot))); put(c, 'scale', x.scale); } }) };
 }
 
 /* ---------- 読み込んだ作品を確かめる。知らない項目は捨て、つながりのおかしい所を直す ---------- */
 const num = (v, d, a = -1e6, b = 1e6) => typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d, vec = (v, d, a, b) => Array.isArray(v) && v.length === 3 ? v.map((x, i) => num(x, d[i], a, b)) : d;
 const cleanProp = (p, d, a, b) => { const one = v => Array.isArray(d) ? vec(v, d, a, b) : num(v, d, a, b), o = { v: one(p?.v) }; if (Array.isArray(p?.k)) { const k = p.k.filter(x => Array.isArray(x) && Number.isFinite(x[0])).map(x => [x[0], one(x[1])]).sort((x, y) => x[0] - y[0]); if (k.length) o.k = k; } return o; };
+const cleanMat = (m, q) => { for (const k in MPROPS) if (m[k]) q[k] = cleanProp(m[k], ...MPROPS[k]); return Object.assign(q, cleanRest(m)); };
 export function cleanDoc(x) {
   if (!x || typeof x !== 'object' || !x.objs || !Array.isArray(x.root)) throw new Refuse('Vertexia の作品ではありません'); if (!(x.version <= VERSION)) throw new Refuse('新しい版の Vertexia で作った作品です。ページを読み込み直してから開いてください');
   const d = { version: VERSION, id: /^[\w-]{1,40}$/.test(x.id) ? x.id : uid(), name: String(x.name ?? '無題').slice(0, 200), unit: UNITS[x.unit] ? x.unit : 'mm', at: num(x.at, now(), 0, 1e15), root: [], objs: {} }, D = newObj('');
-  const add = (id, parent) => { const o = Object.hasOwn(x.objs, id) ? x.objs[id] : null; if (!o || d.objs[id] || !/^[\w-]{1,40}$/.test(id) || id === '__proto__') return false; const q = d.objs[id] = { id, name: String(o.name ?? '物').slice(0, 200), parent, kids: [], show: o.show !== false, lock: !!o.lock, pos: cleanProp(o.pos, D.pos.v), rot: cleanProp(o.rot, D.rot.v, -1e7, 1e7), scale: cleanProp(o.scale, D.scale.v), color: cleanProp(o.color, D.color.v, 0, 1), metal: cleanProp(o.metal, 0, 0, 1), rough: cleanProp(o.rough, .55, 0, 1), smooth: num(o.smooth, 30, 0, 180) };
-    const s = tidyShape(o.shape); if (s) q.shape = s; if (/^[0-9a-f]{32}$/.test(o.mesh)) q.mesh = o.mesh; if (s?.type === 'text' && !q.mesh) delete q.shape; for (const k of Array.isArray(o.kids) ? o.kids : []) if (add(k, id)) q.kids.push(k); return true; };
-  for (const id of x.root) if (add(id, null)) d.root.push(id); return d;
+  const add = (id, parent) => { const o = Object.hasOwn(x.objs, id) ? x.objs[id] : null; if (!o || d.objs[id] || !/^[\w-]{1,40}$/.test(id) || id === '__proto__') return false; const q = d.objs[id] = { id, name: String(o.name ?? '物').slice(0, 200), parent, kids: [], show: o.show !== false, lock: !!o.lock, pos: cleanProp(o.pos, D.pos.v), rot: cleanProp(o.rot, D.rot.v, -1e7, 1e7), scale: cleanProp(o.scale, D.scale.v), color: cleanProp(o.color, D.color.v, 0, 1), metal: cleanProp(o.metal, 0, 0, 1), rough: cleanProp(o.rough, .55, 0, 1), smooth: num(o.smooth, 30, 0, 180) }; cleanMat(o, q);
+    if (Array.isArray(o.slots) && o.slots.length) { const l = o.slots.slice(0, MAXSLOT).filter(x => x && typeof x === 'object').map(x => cleanMat(x, { name: String(x.name ?? '質感').slice(0, 100) })); if (l.length) q.slots = l; } if (Object.hasOwn(LIGHTS, o.light)) { q.light = o.light; for (const k in LPROPS) if (o[k]) q[k] = cleanProp(o[k], LIGHTS[o.light][k] ?? 0, ...LPROPS[k]); } else if (o.cam) { q.cam = true; for (const k in CPROPS) if (o[k]) q[k] = cleanProp(o[k], ...CPROPS[k]); }
+    if (q.light || q.cam) { for (const k of Array.isArray(o.kids) ? o.kids : []) if (add(k, id)) q.kids.push(k); return true; } const s = tidyShape(o.shape); if (s) q.shape = s; if (/^[0-9a-f]{32}$/.test(o.mesh)) q.mesh = o.mesh; if (s?.type === 'text' && !q.mesh) delete q.shape; for (const k of Array.isArray(o.kids) ? o.kids : []) if (add(k, id)) q.kids.push(k); return true; };
+  for (const id of x.root) if (add(id, null)) d.root.push(id); const look = cleanLook(x.look), shot = cleanShot(x.shot, d.objs); if (look) d.look = look; if (shot) d.shot = shot; return d;
 }
 export const meshesOf = d => [...new Set(Object.values(d.objs).map(o => o.mesh).filter(Boolean))];
 /** 読み込んだ木（js/core/io.js）を作品に足す。names は、形 → 名前 */
 export function addTree(d, nodes, names) {
-  const objs = [], top = []; const go = (n, parent) => { const o = newObj(freeName({ objs: Object.fromEntries([...Object.entries(d.objs), ...objs.map(o => [o.id, o])]) }, n.name || '物'), { parent, pos: prop(n.pos ?? [0, 0, 0]), rot: prop(n.quat ? anglesOf(new Quaternion(...n.quat)) : [0, 0, 0]), scale: prop(n.scale ?? [1, 1, 1]) }); if (n.geo) o.mesh = names.get(n.geo); if (n.mat) { o.color = prop(n.mat.color); o.metal = prop(n.mat.metal); o.rough = prop(n.mat.rough); } if (n.smooth != null) o.smooth = n.smooth; objs.push(o); o.kids = (n.kids ?? []).map(k => go(k, o.id)); return o.id; };
+  const objs = [], top = []; const go = (n, parent) => { const o = newObj(freeName({ objs: Object.fromEntries([...Object.entries(d.objs), ...objs.map(o => [o.id, o])]) }, n.name || '物'), { parent, pos: prop(n.pos ?? [0, 0, 0]), rot: prop(n.quat ? anglesOf(new Quaternion(...n.quat)) : [0, 0, 0]), scale: prop(n.scale ?? [1, 1, 1]) }); if (n.geo) o.mesh = names.get(n.geo); if (n.mat) for (const k in MPROPS) if (n.mat[k] != null) o[k] = prop(n.mat[k]); if (n.smooth != null) o.smooth = n.smooth; objs.push(o); o.kids = (n.kids ?? []).map(k => go(k, o.id)); return o.id; };
   for (const n of nodes) top.push(go(n, null)); return [addTo(d, objs, top), top];
 }
 

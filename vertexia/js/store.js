@@ -15,5 +15,5 @@ export const works = box('works'), geos = box('geos'), fonts = box('fonts');
 /** 作品と、まだ置いていない形を、1 度に保存する。途中で止まっても、片方だけが残ることはない。形があるかどうかは、毎回ここで確かめる（ほかのタブが片付けていることがある） */
 export const saveWork = (rec, ids, data) => tx(['works', 'geos'], 'readwrite', (w, g) => { for (const id of ids) { const q = g.getKey(id); q.onsuccess = () => { if (q.result === undefined) g.put({ id, data: data(id) }); }; } w.put(rec); });
 /** どの作品からも、残す一覧からも使われていない形を消す */
-geos.sweep = keep => tx(['works', 'geos'], 'readwrite', (w, g) => { const q = w.getAll(); q.onsuccess = () => { const use = new Set(keep); for (const r of q.result) for (const o of Object.values(r.doc?.objs ?? {})) if (o.mesh) use.add(o.mesh); const k = g.getAllKeys(); k.onsuccess = () => { for (const id of k.result) if (!use.has(id)) g.delete(id); }; }; });
+geos.sweep = keep => tx(['works', 'geos'], 'readwrite', (w, g) => { const q = w.getAll(); q.onsuccess = () => { const use = new Set(keep); for (const r of q.result) { for (const o of Object.values(r.doc?.objs ?? {})) for (const m of [o, ...o.slots ?? []]) for (const k of ['mesh', 'tex', 'btex']) if (m[k]) use.add(m[k]); if (r.doc?.look?.file) use.add(r.doc.look.file); } const k = g.getAllKeys(); k.onsuccess = () => { for (const id of k.result) if (!use.has(id)) g.delete(id); }; }; });
 export const persist = () => navigator.storage?.persist?.().catch(() => { });

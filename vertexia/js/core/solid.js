@@ -1,5 +1,5 @@
 /* 立体の組み合わせ。計算は Manifold（倍精度）に任せ、結果の三角形を元の面ごとにまとめて、四角形以上の面に戻す */
-import Module from '../../vendor/manifold/manifold.js'; import { trisOf, geo, normalsOf, faceCount } from './geo.js'; import { Refuse } from './doc.js';
+import Module from '../../vendor/manifold/manifold.js'; import { trisOf, geo, withFm, fmOf, normalsOf, faceCount } from './geo.js'; import { Refuse } from './doc.js';
 let W; export const ready = async opt => (W ??= await Module(opt).then(m => { m.setup(); return m; }));
 export const lib = () => W;
 /* x は { name, g, m（16 個の行列）, flip }。位置は m を掛けた所で計算する */
@@ -7,7 +7,7 @@ function toM(x, pos = moved(x)) {
   const T = trisOf(x.g), t = Uint32Array.from(T.idx), id = Uint32Array.from(T.face); if (x.flip) for (let i = 0; i < t.length; i += 3) { const a = t[i]; t[i] = t[i + 1]; t[i + 1] = a; }
   const V = () => { let s = 0; const p = pos; for (let i = 0; i < t.length; i += 3) { const [a, b, c] = [t[i] * 3, t[i + 1] * 3, t[i + 2] * 3]; s += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]); } return s; }; if (V() < 0) throw new Refuse(`「${x.name}」は面が裏返っています。印刷の「修復」で直してから行ってください`);
   const m = new W.Mesh64({ numProp: 3, vertProperties: pos, triVerts: t }); m.faceID = id; m.runOriginalID = Uint32Array.of(W.Manifold.reserveIDs(1)); m.runIndex = Uint32Array.of(0, t.length); // 番号を付けないと、2 つの形の面が混ざる
-  let r; try { r = new W.Manifold(m); } catch { r = null; } if (!r || r.status() !== 'NoError' && r.status() !== 0 && r.status().value !== 0) throw new Refuse(`「${x.name}」は閉じた形ではないので、組み合わせられません。印刷の「検査」で場所を確かめ、「修復」で直してください`); return r;
+  const own = m.runOriginalID[0]; let r; try { r = new W.Manifold(m); r.__id = own; } catch { r = null; } if (!r || r.status() !== 'NoError' && r.status() !== 0 && r.status().value !== 0) throw new Refuse(`「${x.name}」は閉じた形ではないので、組み合わせられません。印刷の「検査」で場所を確かめ、「修復」で直してください`); return r;
 }
 const moved = ({ g, m: e }) => { const p = g.pos, o = new Float64Array(p.length); if (!e) { o.set(p); return o; } for (let i = 0; i < p.length; i += 3) for (let j = 0; j < 3; j++) o[i + j] = e[j] * p[i] + e[4 + j] * p[i + 1] + e[8 + j] * p[i + 2] + e[12 + j]; return o; };
 /* 同じ面から来た三角形を、1 つながりの辺で接しているものどうしでまとめる。穴のある面は、いくつかの面に分かれる */
@@ -47,11 +47,11 @@ export function swell(g, pos, flip, d) {
 function fat(x, d) { const pos = moved(x), A = toM(x, pos), o = swell(x.g, pos, x.flip, d); if (o) { const B = toM(x, o), L = A.subtract(B), ok = L.volume() < A.volume() * 1e-9; L.delete(); if (ok) { A.delete(); return B; } B.delete(); } if (A.numTri() > 4000) { A.delete(); throw new Refuse(`「${x.name}」は細かすぎて、この隙間を付けられません。隙間を小さくしてください`); } const s = W.Manifold.sphere(d / Math.cos(Math.PI / 16), 16), r = A.minkowskiSum(s); A.delete(); s.delete(); const q = r.asOriginal(); r.delete(); return q; }
 /** 立体の組み合わせ。list の 1 つ目が基になる。gap は、引く物のまわりに空ける隙間（メートル）。inv は、結果に掛ける行列（基になる物の中の位置に戻す） */
 export function bool(op, list, { gap = 0, inv = null } = {}) {
-  const L = []; let R = null; try {
-    for (const [i, x] of list.entries()) L.push(op === 'cut' && i && gap > 0 ? fat(x, gap) : toM(x)); const M = W.Manifold; if (op === 'cut') { const T = L.length > 2 ? M.union(L.slice(1)) : L[1]; R = L[0].subtract(T); if (L.length > 2) L.push(T); } else R = op === 'and' ? M.intersection(L) : M.union(L);
+  const L = [], from = []; let R = null; try {
+    for (const [i, x] of list.entries()) { L.push(op === 'cut' && i && gap > 0 ? fat(x, gap) : toM(x)); from.push([L.at(-1).__id ?? L.at(-1).originalID(), x]); } const M = W.Manifold; if (op === 'cut') { const T = L.length > 2 ? M.union(L.slice(1)) : L[1]; R = L[0].subtract(T); if (L.length > 2) L.push(T); } else R = op === 'and' ? M.intersection(L) : M.union(L);
     if (R.isEmpty() || !(R.volume() > 0)) throw new Refuse(op === 'and' ? '重なっている所がありません' : '何も残りません'); const volume = R.volume(), m = R.getMesh64(), G = new Map(); for (let r = 0; r < m.runOriginalID.length; r++) for (let i = m.runIndex[r] / 3; i < m.runIndex[r + 1] / 3; i++) { const k = m.runOriginalID[r] + ':' + m.faceID[i]; (G.get(k) ?? G.set(k, []).get(k)).push([m.triVerts[i * 3], m.triVerts[i * 3 + 1], m.triVerts[i * 3 + 2]]); }
     const to = new Map(); if (m.mergeFromVert) for (let i = 0; i < m.mergeFromVert.length; i++) to.set(m.mergeFromVert[i], m.mergeToVert[i]); const np = m.numProp, src = m.vertProperties, map = new Map(), pos = [], raw = np === 3 ? src : Float64Array.from({ length: src.length / np * 3 }, (_, i) => src[Math.floor(i / 3) * np + i % 3]);
-    const faces = [...G.values()].flatMap(l => rebuild(l.map(t => t.map(v => to.get(v) ?? v)), raw)).map(f => f.map(v => { let w = map.get(v); if (w === undefined) { map.set(v, w = map.size); pos.push(raw[v * 3], raw[v * 3 + 1], raw[v * 3 + 2]); } return w; })); let g = geo(pos, faces); if (inv) { const e = inv, det = e[0] * (e[5] * e[10] - e[6] * e[9]) - e[4] * (e[1] * e[10] - e[2] * e[9]) + e[8] * (e[1] * e[6] - e[2] * e[5]), at = moved({ g, m: inv }); g = det < 0 ? geo(at, faces.map(f => [...f].reverse())) : { ...g, pos: at }; } return { g, volume };
+    const fm = [], who = new Map(from), faces = [...G].flatMap(([k, l]) => { const [id, f] = k.split(':'), x = who.get(+id), r = rebuild(l.map(t => t.map(v => to.get(v) ?? v)), raw), s = x ? x.skins?.[fmOf(x.g, +f)] ?? 0 : 0; for (const _ of r) fm.push(s); return r; }).map(f => f.map(v => { let w = map.get(v); if (w === undefined) { map.set(v, w = map.size); pos.push(raw[v * 3], raw[v * 3 + 1], raw[v * 3 + 2]); } return w; })); let g = geo(pos, faces); if (inv) { const e = inv, det = e[0] * (e[5] * e[10] - e[6] * e[9]) - e[4] * (e[1] * e[10] - e[2] * e[9]) + e[8] * (e[1] * e[6] - e[2] * e[5]), at = moved({ g, m: inv }); g = det < 0 ? geo(at, faces.map(f => [...f].reverse())) : { ...g, pos: at }; } return { g: withFm(g, fm), volume };
   } finally { for (const x of L) x.delete(); R?.delete(); }
 }
 /** すべて足した体積。閉じていない物があれば null */

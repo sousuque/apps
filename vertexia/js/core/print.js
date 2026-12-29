@@ -3,7 +3,8 @@ import * as D from './doc.js';
 import { Matrix4, Vector3, isEmpty } from './math.js';
 import { analyse } from './topo.js';
 import { solidOf } from './check.js';
-import { facesOf, geo } from './geo.js';
+import { facesOf, geo, fmOf } from './geo.js';
+import { matsOf, matKey, matCopy, MAXSLOT } from './look.js';
 export const BEDS = [['一般的な大きさ', 220, 220, 250], ['大きめ', 300, 300, 400], ['小さめ', 180, 180, 180], ['Bambu Lab X1・P1・A1', 256, 256, 256], ['Prusa MK4', 250, 210, 220]].map(([name, x, y, z]) => ({ name, size: [x, y, z] }));
 /* 重さの目安（1cm³ あたりのグラム）。製品によって少し違う */
 export const MATERIALS = [['PLA', 1.24], ['PETG', 1.27], ['ABS', 1.04], ['ASA', 1.07], ['TPU', 1.21], ['ナイロン', 1.14], ['ポリカーボネート', 1.2], ['レジン', 1.15]];
@@ -19,18 +20,21 @@ export const partsOf = (d, ids = d.root) => leaves(d, ids).map(i => partOf(d, i)
 /** 計算に渡すもの。最後に選んだ物が基になる */
 export function boolJob(d, ids, op) {
   const last = ids.at(-1); if (op !== 'add' && D.isGroup(d.objs[last])) throw new D.Refuse('最後に選ぶ物（残すほう）は、まとまりでない物にしてください'); const tail = D.isGroup(d.objs[last]) ? leaves(d, [last]).at(-1) : last, L = leaves(d, ids).filter(i => i !== tail); if (!D.geoOf(d.objs[tail] ?? {}) || D.hidden(d, tail)) throw new D.Refuse('形のある物を選んでください'); if (op !== 'add' && !L.length) throw new D.Refuse('物を 2 つ以上選んでください'); if ([tail, ...L].some(i => D.locked(d, i))) throw new D.Refuse('固定されている物があります');
-  const o = d.objs[tail], F = D.parentWorld(d, tail).multiply(new Matrix4().multiplyMatrices(D.local(o), new Matrix4().makeScale(...D.ev(o.scale).map(v => 1 / v)))); if (!(Math.abs(F.determinant()) > 1e-30)) throw new D.Refuse('大きさが 0 の向きがあります'); return { target: tail, tools: L, list: [tail, ...L].map(i => partOf(d, i)), inv: F.invert().elements };
+  const o = d.objs[tail], F = D.parentWorld(d, tail).multiply(new Matrix4().multiplyMatrices(D.local(o), new Matrix4().makeScale(...D.ev(o.scale).map(v => 1 / v)))); if (!(Math.abs(F.determinant()) > 1e-30)) throw new D.Refuse('大きさが 0 の向きがあります');
+  /* 質感：引くときは、切り口も基になる物の質感にする。ほかは、それぞれの質感を持ち寄る */
+  const slots = [...o.slots ?? []], keys = matsOf(o).map(m => matKey(m)), skins = i => { if (i === tail) return matsOf(o).map((_, k) => k); if (op === 'cut') return matsOf(d.objs[i]).map(() => 0); return matsOf(d.objs[i]).map(m => { const s = matKey(m); let k = keys.indexOf(s); if (k < 0 && keys.length <= MAXSLOT) { k = keys.push(s) - 1; slots.push({ name: m.id ? d.objs[i].name : m.name ?? d.objs[i].name, ...matCopy(m) }); } return Math.max(0, k); }); };
+  return { target: tail, tools: L, list: [tail, ...L].map(i => ({ ...partOf(d, i), skins: skins(i) })), slots, inv: F.invert().elements };
 }
 /** 結果（name は G に入れた名前）を、基になった物に入れる。keep なら、使った物を残す */
-export function boolApply(d, { target, tools }, name, keep) {
-  let n = D.bake(d, target).apply(name); if (!keep) { const S = new Set(tools); for (const id of tools) { const rest = n.objs[id].kids.filter(k => !S.has(k)); if (rest.length) n = D.reparent(n, rest, n.objs[id].parent); } const up = new Set(); for (const id of tools) for (let p = n.objs[id]?.parent; p; p = n.objs[p].parent) up.add(p); n = D.remove(n, tools.filter(i => n.objs[i])); for (let go = true; go;) { go = false; for (const p of up) if (n.objs[p] && D.isGroup(n.objs[p]) && !n.objs[p].kids.length) { n = D.remove(n, [p]); go = true; } } }
+export function boolApply(d, { target, tools, slots }, name, keep) {
+  let n = D.bake(d, target).apply(name); if (slots?.length) n = D.setField(n, [target], 'slots', slots); if (!keep) { const S = new Set(tools); for (const id of tools) { const rest = n.objs[id].kids.filter(k => !S.has(k)); if (rest.length) n = D.reparent(n, rest, n.objs[id].parent); } const up = new Set(); for (const id of tools) for (let p = n.objs[id]?.parent; p; p = n.objs[p].parent) up.add(p); n = D.remove(n, tools.filter(i => n.objs[i])); for (let go = true; go;) { go = false; for (const p of up) if (n.objs[p] && D.isGroup(n.objs[p]) && !n.objs[p].kids.length) { n = D.remove(n, [p]); go = true; } } }
   return [n, [target]];
 }
 /** つながっていない部品ごとの形。中の空洞は、まわりの形と一緒にする */
 export function shells(g) {
   const F = facesOf(g), S = solidOf({ g, m: new Matrix4().elements }), A = analyse(S.P, S.T), key = (x, y, z) => x + ',' + y + ',' + z, at = new Map(); for (let v = 0; v < A.nv; v++) at.set(key(S.P[v * 3], S.P[v * 3 + 1], S.P[v * 3 + 2]), v); const of = new Map(); for (let t = 0; t < A.T.length; t++) if (!of.has(A.T[t])) of.set(A.T[t], A.sheet[Math.floor(t / 3)]);
-  A.sheets.forEach((q, k) => { if (q.dir < 0 && q.in.length) A.shell.join(k, q.in.reduce((a, b) => A.sheets[b].vol < A.sheets[a].vol ? b : a)); }); const G = new Map(); for (const f of F) { const v = f[0], w = at.get(key(...[0, 1, 2].map(k => g.pos[v * 3 + k] * 1000))), k = of.has(w) ? A.shell.find(of.get(w)) : -1; (G.get(k) ?? G.set(k, []).get(k)).push(f); }
-  return [...G.values()].map(l => { const map = new Map(), pos = []; const fs = l.map(f => f.map(v => { let w = map.get(v); if (w === undefined) { map.set(v, w = map.size); pos.push(g.pos[v * 3], g.pos[v * 3 + 1], g.pos[v * 3 + 2]); } return w; })); return geo(pos, fs); });
+  A.sheets.forEach((q, k) => { if (q.dir < 0 && q.in.length) A.shell.join(k, q.in.reduce((a, b) => A.sheets[b].vol < A.sheets[a].vol ? b : a)); }); const G = new Map(); for (const [i, f] of F.entries()) { const v = f[0], w = at.get(key(...[0, 1, 2].map(k => g.pos[v * 3 + k] * 1000))), k = of.has(w) ? A.shell.find(of.get(w)) : -1; (G.get(k) ?? G.set(k, []).get(k)).push([f, fmOf(g, i)]); }
+  return [...G.values()].map(l => { const map = new Map(), pos = []; const fs = l.map(([f]) => f.map(v => { let w = map.get(v); if (w === undefined) { map.set(v, w = map.size); pos.push(g.pos[v * 3], g.pos[v * 3 + 1], g.pos[v * 3 + 2]); } return w; })); return geo(pos, fs, l.map(x => x[1])); });
 }
 
 /** 「足す」に渡すもの。1 つの物の中で重なっている部品も 1 つになるように、ばらばらにしておく */
