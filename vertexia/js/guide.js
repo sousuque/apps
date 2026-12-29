@@ -1,0 +1,35 @@
+// はじめての案内：円柱から、取っ手付きのマグカップを作る。できたかどうかは、作品の形を見て決める
+import { $, h } from './util.js';
+import * as K from './keys.js';
+let X = null, at = 0, box = null, timer = 0;
+const kb = id => h('kbd', {}, K.show(id)), o = () => X.S.edit ? X.S.doc.objs[X.S.edit.id] : Object.values(X.S.doc.objs)[0], N = f => X.S.edit.dirOut(X.S.edit.m.normal(f).n), C = f => { const s = X.S.edit, l = s.m.verts(f), c = s.out([0, 0, 0]).multiplyScalar(0); for (const v of l) c.add(s.out(s.m.p(v))); return c.multiplyScalar(1 / l.length); }, faces = () => [...X.S.edit.m.faces()], up = () => faces().filter(f => N(f).z > .99 && X.S.edit.m.verts(f).length > 8), near = (a, b, e = 2e-4) => Math.abs(a - b) < e;
+/* 右側（X のほう）の、外の面の列。下から順 */
+const column = () => { const L = faces().filter(f => Math.abs(N(f).z) < .1 && C(f).x > .03 && N(f).x > .9 && X.S.edit.m.verts(f).length === 4), a = Math.min(...L.map(f => Math.abs(Math.atan2(C(f).y - o().pos.v[1], C(f).x)))); return L.filter(f => near(Math.abs(Math.atan2(C(f).y - o().pos.v[1], C(f).x)), a, 1e-3) && C(f).y >= -1e-6).sort((p, q) => C(p).z - C(q).z); };
+const two = () => { const c = column(); return c.length >= 5 ? [c[1], c[3]] : []; }, tips = () => { const L = faces(), far = Math.max(...L.map(f => C(f).x)); return L.filter(f => near(C(f).x, far, 1e-4) && N(f).x > .9); };
+/* 取っ手の先のほうで、向かい合う 2 つの面 */
+const facing = () => { const t = tips(); if (t.length !== 2) return []; const m = X.S.edit.m, [a, b] = t.sort((p, q) => C(p).z - C(q).z), side = (f, s) => m.loop(f).map(h => m.hf[m.ht[h]]).find(g => N(g).z * s > .9); return [side(a, 1), side(b, -1)].filter(f => f !== undefined); };
+const has = l => l.length === X.S.edit?.F.size && l.every(f => X.S.edit.F.has(f)), euler = () => { const m = X.S.edit.m; let v = 0, e = 0, f = 0; for (const _ of m.points()) v++; for (const _ of m.edges()) e++; for (const _ of m.faces()) f++; return v - e + f; };
+const pick = l => { X.S.edit.setMode('f'); X.S.edit.pick(l); };
+const STEPS = [
+  ['円柱を置く', () => ['左の列の円柱を押します。'], () => o()?.shape?.type === 'cylinder' || X.S.edit, () => $('[data-shape=cylinder]').click(), '[data-shape=cylinder]'],
+  ['カップの大きさにする', () => ['右の「形」の欄で、直径を 80、高さを 90、分割を 16 にします。'], () => X.S.edit || (p => p && near(p.d, .08) && near(p.h, .09) && p.seg === 16)(o()?.shape?.p), () => { X.act('形を変える', () => X.D.edit(X.S.doc, (n, own) => { const q = own(o().id); q.shape = { type: 'cylinder', p: { d: .08, h: .09, seg: 16 } }; q.pos = X.D.prop([0, 0, .045]); })); X.view.frame(X.S.doc.root); }, null],
+  ['編集に切り替える', () => ['上の「編集」を押すか、', kb('tab'), ' を押します。頂点・辺・面を変えられるようになります。'], () => !!X.S.edit, () => { X.select([o().id]); X.enterEdit(); X.view.frame(X.S.doc.root); }, null],
+  ['上の面を選ぶ', () => ['いちばん上の丸い面を押します。'], () => X.S.edit && (has(up()) || up().length > 1 || up().some(f => X.S.edit.m.normal(f).area < .0045)), () => pick(up()), null, up],
+  ['ふちの厚みを作る', () => [kb('inset'), '（差し込み）を押し、続けて ', h('kbd', {}, '4'), '、', h('kbd', {}, 'Enter'), ' と打ちます。4 mm 内側に、もう 1 つ面ができます。'], () => X.S.edit && !X.tools.op && up().some(f => X.S.edit.m.normal(f).area < .0045), () => { X.S.edit.begin({ topo: m => X.O.inset(m, X.S.edit.F.size ? [...X.S.edit.F] : up()) }); X.S.edit.width(.004); X.S.edit.finish('差し込み'); }, '[data-edit=inset]'],
+  ['中をくぼませる', () => [kb('extrude'), '（押し出し）を押し、', h('kbd', {}, '-86'), '、', h('kbd', {}, 'Enter'), ' と打ちます。底を 4 mm 残して、くぼみます。'], () => X.S.edit && !X.tools.op && up().some(f => C(f).z < .02), () => { const f = up().sort((a, b) => X.S.edit.m.normal(a).area - X.S.edit.m.normal(b).area)[0]; pick([f]); X.S.edit.begin({ topo: m => X.O.extrude(m, [f]) }); X.S.edit.move([0, 0, -.086]); X.S.edit.finish('押し出し'); }, '[data-edit=extrude]'],
+  ['外側を輪切りにする', () => [kb('loopcut'), '（輪切り）を押し、上の「本数」を 4 にします。外側の縦の辺を押して、もう 1 度押すと決まります。取っ手を付ける場所ができます。'], () => X.S.edit && !X.tools.op && column().length >= 5, () => { const m = X.S.edit.m, f = column()[0], e = m.loop(f).find(h => Math.abs(m.p(m.hv[h])[2] - m.p(m.to(h))[2]) > .05); X.run('輪切り', m => ({ verts: X.O.loopCut(m, e, 4).verts })); X.setTool('select'); }, '[data-tool=loopcut]'],
+  ['取っ手の付け根を選ぶ', () => ['「面」に切り替え、印の付いた 2 つの面を選びます。2 つ目は Shift を押しながら押します。見えにくいときは、右ボタンでなぞって回します。'], () => X.S.edit && !X.tools.op && (has(two()) || column().length < 5 || tips().length === 2 && C(tips()[0]).x > .045), () => pick(two()), null, two, () => X.view.look(-20, 22)],
+  ['外へ伸ばす', () => [kb('extrudeEach'), '（面ごとに押し出し）で 18、もう 1 度 ', kb('extrudeEach'), ' で 12 伸ばします。2 回に分けると、先のほうだけをつなげます。'], () => X.S.edit && !X.tools.op && tips().length === 2 && C(tips()[0]).x > .062 && facing().length === 2 && faces().filter(f => N(f).z > .9 && C(f).x > .042).length >= 4, () => { for (const d of [.018, .012]) { const s = X.S.edit, F = [...s.F], n = F.map(f => s.m.normal(f).n); X.run('面ごとに押し出し', m => { const r = X.O.extrude(m, F, true); r.faces.forEach((f, i) => m.move(m.verts(f), n[i].map(x => x * d))); return { faces: r.faces }; }); } }, null],
+  ['向かい合う面を選ぶ', () => ['先のほうの、向かい合う 2 つの面（下の棒の上側と、上の棒の下側）を選びます。'], () => X.S.edit && (has(facing()) || euler() === 0), () => pick(facing()), null, facing],
+  ['橋渡しでつなぐ', () => [kb('bridge'), '（橋渡し）を押します。2 つの面がつながって、取っ手になります。'], () => X.S.edit && !X.tools.op && euler() === 0, () => X.EDO.bridge(), '[data-edit=bridge]'],
+  ['完成', () => ['マグカップができました。「配置」に戻ると、大きさを変えたり、ほかの物と並べたりできます。「書き出す」で 3Dプリント用の STL にできます。角を丸くしたいときは、辺を選んで ', kb('bevel'), '（面取り）を使います。'], () => false, null, null],
+];
+function draw() { const s = STEPS[at], last = at === STEPS.length - 1; document.querySelectorAll('.glow').forEach(e => e.classList.remove('glow')); if (s[4]) $(s[4])?.classList.add('glow'); box.replaceChildren(h('h3', {}, s[0]), h('p', {}, ...s[1]()), h('div', { class: 'acts' }, h('span', { class: 'n' }, `${at + 1} / ${STEPS.length}`), last ? h('button', { class: 'btn sm pri', type: 'button', onclick: () => { X.leaveEdit(); guide.stop(); } }, '終わる') : h('button', { class: 'btn sm', type: 'button', onclick: () => guide.stop() }, 'やめる'), !last && h('button', { class: 'btn sm', type: 'button', id: 'gdo', onclick: () => { if (X.tools.op) X.tools.end(false); if (!X.S.edit && at > 2) X.enterEdit(); X.attempt(s[3]); tick(); } }, '代わりに行う'))); X.view.dirty(); }
+function tick() { if (!X?.S.doc) return; let n = at; try { while (n < STEPS.length - 1 && STEPS[n][2]()) n++; } catch { } if (n !== at) { at = n; STEPS[n][6]?.(); draw(); } else if (STEPS[at][4] && !$('.glow')) draw(); }
+export const guide = {
+  start(x) { guide.stop(); X = x; at = 0; box = h('div', { class: 'gd', id: 'gd', role: 'status' }); $('#work').append(box); draw(); timer = setInterval(tick, 250); },
+  stop() { clearInterval(timer); box?.remove(); box = null; document.querySelectorAll('.glow').forEach(e => e.classList.remove('glow')); if (X) X.view.dirty(); X = null; },
+  /** 選ぶ面の上に、印を描く */
+  mark(c, v) { if (!X?.S.edit || !STEPS[at][5] || X.tools.op) return; let L = []; try { L = STEPS[at][5](); } catch { } for (const f of L) { const s = v.project(C(f)); c.strokeStyle = v.col.sel; c.lineWidth = 3; c.beginPath(); c.arc(s.x, s.y, 13, 0, 7); c.stroke(); } },
+  get step() { return X ? at : -1; }, get steps() { return STEPS.length; },
+};

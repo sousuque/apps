@@ -84,11 +84,23 @@ const inPlane = (m, f, p) => { const { n } = m.normal(f); return Math.abs(dot(n,
 export function connect(m, a, b, mid = []) {
   const o = m.outs([a, b]), fa = new Set(o.get(a).map(h => m.hf[h])), C = [...new Set(o.get(b).map(h => m.hf[h]))].filter(f => fa.has(f)), next = f => { const l = m.verts(f), i = l.indexOf(a); return l[(i + 1) % l.length] === b || l[(i + l.length - 1) % l.length] === b; }; if (!C.length) throw new Refuse('同じ面にある頂点どうしを選んでください'); if (!mid.length && C.some(next)) return []; const q = mid.length ? mid[0] : mul(add(m.p(a), m.p(b)), .5), f = C.sort((x, y) => inPlane(m, x, q) - inPlane(m, y, q))[0], l = splitAt(m.verts(f), a, b, mid.map(p => m.addVert(...p))); return m.replace([f], l.filter(x => x.length > 2));
 }
-/** 切り込み。nodes は { v } 頂点、{ h, t } 辺の途中（h の始点からの割合）、{ p } 面の中の点。両端の、面の中で終わる点は捨てる */
+/** 切り込み。nodes は null は切れ目（別の線の始まり）、{ v } 頂点、{ h, t } 辺の途中（h の始点からの割合）、{ p } 面の中の点。両端の、面の中で終わる点は捨てる */
 export function knife(m, nodes) {
-  const by = new Map(), edge = nodes.map(n => { if (n.h === undefined) return null; const a = m.hv[n.h], b = m.to(n.h), r = a > b, k = r ? b + ',' + a : a + ',' + b, x = { t: r ? 1 - n.t : n.t, v: -1 }; let l = by.get(k); if (!l) by.set(k, l = { a: r ? b : a, b: r ? a : b, h: n.h, list: [] }); const s = l.list.find(y => Math.abs(y.t - x.t) < 1e-9); if (s) return s; l.list.push(x); return x; }), at = new Map(), F = new Set();
+  const by = new Map(), edge = nodes.map(n => { if (!n || n.h === undefined) return null; const a = m.hv[n.h], b = m.to(n.h), r = a > b, k = r ? b + ',' + a : a + ',' + b, x = { t: r ? 1 - n.t : n.t, v: -1 }; let l = by.get(k); if (!l) by.set(k, l = { a: r ? b : a, b: r ? a : b, h: n.h, list: [] }); const s = l.list.find(y => Math.abs(y.t - x.t) < 1e-9); if (s) return s; l.list.push(x); return x; }), at = new Map(), F = new Set();
   for (const { a, b, h, list } of by.values()) { list.sort((x, y) => x.t - y.t); for (const x of list) x.v = m.addVert(...add(mul(m.p(a), 1 - x.t), mul(m.p(b), x.t))); mark(at, a, b, list.map(x => x.v)); F.add(m.hf[h]); if (m.ht[h] >= 0) F.add(m.hf[m.ht[h]]); } if (F.size) m.replace([...F], [...F].map(f => insert(m.verts(f), at)));
-  const path = nodes.map((n, i) => edge[i] ? edge[i].v : n.v ?? n.p), cut = new Set(); let from = -1, mid = []; for (const x of path) { if (Array.isArray(x)) { if (from >= 0) mid.push(x); continue; } if (from >= 0 && x !== from) { connect(m, from, x, mid); cut.add(from); cut.add(x); } from = x; mid = []; } if (!cut.size && !F.size) throw new Refuse('辺か頂点から、別の辺か頂点まで切ってください'); return { verts: [...new Set(path.filter(x => !Array.isArray(x)))] };
+  const path = nodes.map((n, i) => edge[i] ? edge[i].v : n && (n.v ?? n.p)), cut = new Set(); let from = -1, mid = []; for (const x of path) { if (x === null) { from = -1; mid = []; continue; } if (Array.isArray(x)) { if (from >= 0) mid.push(x); continue; } if (from >= 0 && x !== from) { connect(m, from, x, mid); cut.add(from); cut.add(x); } from = x; mid = []; } if (!cut.size && !F.size) throw new Refuse('辺か頂点から、別の辺か頂点まで切ってください'); return { verts: [...new Set(path.filter(x => x !== null && !Array.isArray(x)))] };
+}
+
+export const nodeAt = (m, n) => n.p ?? (n.v !== undefined ? m.p(n.v) : add(mul(m.p(m.hv[n.h]), 1 - n.t), mul(m.p(m.to(n.h)), n.t)));
+const nodeFaces = (m, n) => n.v !== undefined ? [...new Set(m.outs([n.v]).get(n.v).map(h => m.hf[h]))] : n.h !== undefined ? [m.hf[n.h], m.ht[n.h] >= 0 ? m.hf[m.ht[n.h]] : -1].filter(f => f >= 0) : [n.f];
+/** 点 A から B まで、面の上をまっすぐ進むときに横切る点の並び。nrm は、切る平面の向き（視線と A・B を含む平面）。つながらなければ null */
+export function route(m, A, B, nrm) {
+  const a = nodeAt(m, A), b = nodeAt(m, B), dir = unit(sub(b, a)), L = len(sub(b, a)), goal = new Set(nodeFaces(m, B)), out = [A], seen = new Set(); let cur = A; if (!L) return [A];
+  for (let i = 0; i < 20000; i++) {
+    const F = nodeFaces(m, cur).filter(f => !seen.has(f)); if (F.some(f => goal.has(f))) { out.push(B); return out; } const c = nodeAt(m, cur); let best = null;
+    for (const f of F) { let near = null; for (const h of m.loop(f)) { const s = m.hv[h], e = m.to(h); if (cur.v === s || cur.v === e || cur.h !== undefined && m.eid(h) === m.eid(cur.h)) continue; const p = m.p(s), q = m.p(e), x = dot(nrm, sub(p, a)), y = dot(nrm, sub(q, a)), eps = L * 1e-9; let n = null; if (Math.abs(x) <= eps) n = { v: s }; else if (Math.abs(y) > eps && x * y < 0) n = { h, t: x / (x - y) }; if (!n) continue; const g = sub(nodeAt(m, n), c), k = dot(g, dir); if (k <= L * 1e-9) continue; if (!near || k < near.k) near = { n, k, f, cos: k / (len(g) || 1) }; } if (near && (!best || near.cos > best.cos)) best = near; }
+    if (!best) return null; seen.add(best.f); out.push(cur = best.n);
+  } return null;
 }
 
 /* ---------- まとめる・橋渡し・面を張る ---------- */
@@ -150,3 +162,5 @@ export function mirrorMap(m, axis) {
   let s = 0; for (const v of m.points()) s = Math.max(s, Math.abs(m.pos[v * 3]), Math.abs(m.pos[v * 3 + 1]), Math.abs(m.pos[v * 3 + 2])); const e = s * 2e-6 || 1e-9, T = new Map(), key = (p, d) => p.map((x, i) => Math.floor(x / e + .5 + d[i])).join(), O = [0, 0, 0], r = new Int32Array(m.nv).fill(-1); for (const v of m.points()) T.set(key(m.p(v), O), v);
   for (const v of m.points()) { const p = m.p(v); p[axis] = -p[axis]; let w = T.get(key(p, O)); for (let i = 0; i < 27 && w === undefined; i++) w = T.get(key(p, [i % 3 - 1, Math.floor(i / 3) % 3 - 1, Math.floor(i / 9) - 1])); if (w !== undefined) r[v] = w; } return r;
 }
+/** 頂点 a から b への辺を探す。{ h, same }（same は向きが同じか） */
+export function edgeOf(m, a, b) { const o = m.outs([a, b]); const h = o.get(a)?.find(h => m.to(h) === b); if (h !== undefined) return { h, same: true }; const g = o.get(b)?.find(h => m.to(h) === a); return g !== undefined ? { h: g, same: false } : null; }

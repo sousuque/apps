@@ -8,13 +8,24 @@
 
 ## しくみ
 
-- `js/core/` は計算だけ。DOM に触れない（Node のテストと Worker でも動かすため）。`doc.js` 作品と変更、`shapes.js` 図形、`geo.js` 形、`tri.js` 三角形に分ける、`io.js` 読み書き、`text.js` 文字、`solid.js` 立体の組み合わせ（段階3）、`mesh.js` 頂点の編集用のデータ（段階2）。
+- `js/core/` は計算だけ。DOM に触れない（Node のテストと Worker でも動かすため）。`doc.js` 作品と変更、`shapes.js` 図形、`geo.js` 形、`tri.js` 三角形に分ける、`io.js` 読み書き、`text.js` 文字、`solid.js` 立体の組み合わせ（段階3で使う）、`mesh.js` 頂点の編集用のデータ、`ops.js` 頂点・辺・面の編集。
+- `js/edit.js` は、1 つの物の頂点・辺・面を編集している間の状態（選択、変更の始まりと確定）。`js/guide.js` はマグカップの案内。
 - `js/view.js` 表示と、画面から物を探す処理。`js/tools.js` 画面の上の操作。`js/app.js` つなぎ。`js/worker.js` 読み込みと文字の計算。
 - 中はメートル・倍精度・Z が上。単位と上向きの違いは `io.js` だけで直す。
 - 作品（`S.doc`）と形は書き換えず、写しを作って入れ替える（履歴と共有しているため）。変更はすべて `commit` か `act` を通す。操作の途中は `preview` で見せ、`S.committed` が確定した作品。
 - 時間で変えられる値は `{ v, k }`。読むときは必ず `ev`、変えるときは `setProp` を使う（段階5で動きを足すため）。
 - 取っ手・キー・数値のどの操作も `tools.js` の `shift` で計算する。別の計算を足さない。
 - 読み込んだ形と文字は、中身のハッシュを名前にして `G`（メモリー）と IndexedDB の `geos` に置く。図形は値から作り直す。
+
+## 頂点・辺・面の編集
+
+- 面を変えるときは、必ず `Mesh.replace`（消す面と足す面）を使う。つながりの付け直しはここ 1 か所。書き込みは `set` を通す。`open` → 変更 → `close` か `abort`。
+- 履歴には、`Mesh` の undo・redo を積む（`app.js` の `host.pushed`）。取り消しで編集中の所まで戻ると、編集の画面も開き直す（`wake`）。配置の操作は、先に `leaveEdit` を呼ぶ（`act` は自動で呼ぶ）。
+- 編集に入るとき、大きさを形に反映する。何も変えずに出たら、元の作品（図形の値）に戻す。
+- 編集中の形には仮の名前（`LIVE`）が付く。保存・ファイル・版には、必ず `stable` を通した作品を渡す（中身のハッシュの名前に直す）。
+- 辺の番号（`eid`）と面の番号は、形を変えると別のものになる。前の番号を使い回さない。消した面の `loop`・`verts` は例外を投げる。
+- 左右対称は、反対側も選んだうえで、`each` が反対側を鏡に映して同じ計算をする。
+- 新しい編集を足したら、`tests/edit.test.mjs` のでたらめな編集の一覧にも足す。
 
 ## 気を付けること
 
@@ -26,7 +37,7 @@
 
 ## テスト
 
-- `node --test vertexia/tests/calc.test.mjs` と `node vertexia/tests/run.mjs [名前の一部]`。絵は一時フォルダーの `vertexia-test/out` に残るので、見た目を変えたら必ず見る。
+- `node --test vertexia/tests/*.test.mjs` と `node vertexia/tests/run.mjs [名前の一部]`。絵は一時フォルダーの `vertexia-test/out` に残るので、見た目を変えたら必ず見る。
 
 ## 公開先
 
