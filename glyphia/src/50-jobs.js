@@ -11,5 +11,7 @@ const JOBS={
   /** 切り抜きから輪郭を作り直す。a.list = [{ crop, cp, th, blur }] */
   /** 濁点・小書きの字を作る。a = { list: [{ kind, g }], marks: { dk, hk }, ms, ss } */
   kana(a,tick){return a.list.map((q,i)=>{if(i%8===7)tick((i+1)/a.list.length);return makeKana(q.kind,q.g,a.marks[q.kind],a)})},
+  /** OTF を、ウェブページ用の WOFF2 にする。a = { otf } */
+  woff2(a){return woff2Of(a.otf)},
   trace(a){return a.list.map(q=>traceCrop(q.crop,q.cp,{th:q.th,blur:q.blur,d:a.d,sm:a.sm}))},
 };
