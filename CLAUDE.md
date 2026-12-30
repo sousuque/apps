@@ -114,7 +114,7 @@ atelia・Imagedit・moviedit・Moxion・Melodix・ScoreNoter・Folia は、直�
 
 ## はじめての人向けのガイド（`guide.html`）
 
-- moviedit・atelia・Imagedit・Moxion・Melodix・ScoreNoter・Audios・Wavision・Palettia・Patterna にある（atelia と Imagedit は `guide/index.html`）。
+- moviedit・atelia・Imagedit・Moxion・Melodix・ScoreNoter・Audios・Wavision・Palettia・Patterna・Glyphia にある（atelia と Imagedit は `guide/index.html`）。
 - 画像を撮る土台は `.guide/shoot.mjs`、リンク・画像・はみ出しの確認は `node .guide/check.mjs (アプリ)`。新しいガイドは、これを使う `(アプリ)/tools/guide-shots.mjs` を作り、本文の手順どおりに操作しながら撮る。
 - `.guide/` は公開するアプリではないので、一覧には載せない。
 

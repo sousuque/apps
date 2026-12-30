@@ -12,7 +12,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const TMP = path.join(os.tmpdir(), 'wavision-test'), OUT = path.join(TMP, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 export const wait = ms => new Promise(r => setTimeout(r, ms));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.json': 'application/json', '.wasm': 'application/wasm' };
 const CHROME = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome'].find(p => p && fs.existsSync(p));
 /* index.html の中の engine だけを取り出して、Node で動かす */
 export const engine = () => new Function(fs.readFileSync(path.join(ROOT, 'wavision/index.html'), 'utf8').match(/<script id="engine">([\s\S]*?)<\/script>/)[1] + ';return WV')();

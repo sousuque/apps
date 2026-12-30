@@ -29,3 +29,9 @@
 - カーニングは、文字種の切り替わる所ではブラウザで効かない（`kernWorks`。Chrome での実測に合わせてある）。
 - `12-geom.js` の当てはめと合成は、atelia の `fitCubic`・`fitPolyline`・`boolPieces`・`boolLoops` を写したもの。
 - 画面のテストの土台は `../scanscore/tests/lib.mjs` を使う。
+
+## ガイド（`guide.html`）
+
+- はじめての人向けの画像付きの手引き。ヘルプのメニューと起動画面から、別のタブで開く。
+- 機能・メニュー・画面の文・初めの値を変えたら、本文も合わせ、`node glyphia/tools/guide-shots.mjs` で画像を撮り直す。書いてある手順を実際に操作しながら撮るので、手順が通るかの確認にもなる。
+- 直したら `node .guide/check.mjs glyphia` でリンクと画像を確かめる。
