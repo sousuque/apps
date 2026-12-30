@@ -15,7 +15,8 @@ function buildFont(){
     catch(e){console.warn(e);toast('試し書きのフォントを作れませんでした',true)}
   });
 }
-const missing=()=>[...new Set(cpsOf(A.doc.test.text))].filter(c=>!inFont.has(c)&&!/\s/.test(chr(c)));
+/* 足りない字。「填」のように形を借りる字は、書けば両方に出る「塡」のほうを挙げる */
+const missing=()=>[...new Set(cpsOf(A.doc.test.text).filter(c=>!inFont.has(c)&&!/\s/.test(chr(c))).map(mainCp))];
 /* 足りない字だけ、別の書体で薄く出す */
 function markText(t){let out='',buf='',bad=false;const flush=()=>{if(buf)out+=bad?`<i>${esc(buf)}</i>`:esc(buf);buf=''};for(const c of t){const b=!inFont.has(c.codePointAt(0))&&!/\s/.test(c);if(b!==bad){flush();bad=b}buf+=c}flush();return out}
 function showText(){

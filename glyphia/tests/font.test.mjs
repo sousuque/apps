@@ -26,6 +26,18 @@ test('字が足りなくても書き出せる：1 字だけ・英数字だけ・
 test('漢字と、U+10000 以上の字も入れられる',()=>{
   const d=handDoc(E,[cp('漢'),cp('𠮷'),cp('あ')]);d.set.add=[cp('漢'),cp('𠮷')];const{r}=font(d);assert.deepEqual(r.bad,[]);assert.deepEqual(r.forms,[4,12]);assert.ok(r.map.get(cp('𠮷'))>0&&r.map.get(cp('漢'))>0);assert.ok(r.ur[1]>>>27&1&&r.ur[1]>>>25&1);
 });
+test('「𠮟塡剝頰」の形は「叱填剥頬」にも入る。右の字を自分で書いたら、その形を使う',()=>{
+  const A=[...'𠮟塡剝頰'].map(cp),B=[...'叱填剥頬'].map(cp),d=handDoc(E,[...A,cp('大')],{groups:['joyo']});d.kern=[[A[0],cp('大'),-40]];
+  const a=font(d);assert.deepEqual(a.r.bad,[]);assert.equal(a.f.cps.length,5,'字数は増えない');A.forEach((c,i)=>{assert.ok(a.r.map.get(c)>0);assert.equal(a.r.map.get(B[i]),a.r.map.get(c),E.chr(c))});assert.equal(a.r.kern.get(a.r.map.get(B[0])+','+a.r.map.get(cp('大'))),-40,'字間も同じに効く');
+  /* 範囲に足しただけで、まだ書いていない間は、左の形のまま */
+  const e={...d,set:E.rangeWith(d.set,[B[0],B[2]])};assert.deepEqual(e.set.add,[B[0],B[2]]);assert.equal(font(e).r.map.get(B[0]),font(e).r.map.get(A[0]));assert.deepEqual(E.checkDoc(JSON.parse(JSON.stringify(e))).doc.set,e.set,'読み直しても、足した字は残る');
+  /* 書いたら、別の形になる。ほかの 3 字はそのまま */
+  const own={...e,glyphs:{...e.glyphs,[hex(B[0])]:hand(E,B[0],{seed:5})}},o=font(own),shape=c=>JSON.stringify(o.r.glyph(o.r.map.get(c)).c);assert.deepEqual(o.r.bad,[]);assert.equal(o.f.cps.length,6);assert.notEqual(o.r.map.get(B[0]),o.r.map.get(A[0]));assert.notEqual(shape(B[0]),shape(A[0]));for(const i of[1,2,3])assert.equal(o.r.map.get(B[i]),o.r.map.get(A[i]));
+  /* 「直す」の字を除くと、また左の形になる。範囲から外した形は使わない */
+  const s=font({...own,glyphs:{...own.glyphs,[hex(B[0])]:{...own.glyphs[hex(B[0])],flag:1}}},{skip:true});assert.equal(s.r.map.get(B[0]),s.r.map.get(A[0]));
+  /* 右の字だけを書いた作品では、左の字は増えない。左を書いていなければ、右も入らない */
+  const r=handDoc(E,[B[2]]);r.set.add=[B[2]];const q=font(r).r;assert.ok(q.map.get(B[2])>0);assert.ok(!q.map.has(A[2]));assert.ok(!font(handDoc(E,[cp('大')],{groups:['joyo']})).r.map.has(B[0]));
+});
 test('範囲から外した字と、除くと決めた「直す」の字は入らない',()=>{
   const d=handDoc(E,[cp('あ'),cp('い'),cp('A')]);d.set.off=[cp('い')];d.glyphs[hex(cp('A'))].flag=1;assert.deepEqual(font(d).f.cps,[cp('A'),cp('あ')]);assert.deepEqual(font(d,{skip:true}).f.cps,[cp('あ')]);
 });

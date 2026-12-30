@@ -11,7 +11,7 @@ test('文字の組は、かな・英数字・記号の 295 字と、常用漢字
 });
 test('漢字の一覧：並びの要と、見分けにくい字',()=>{
   const J=E.GROUPS[4].cps,N=E.GROUPS[5].cps,at=(L,i,s)=>assert.equal(L.slice(i,i+[...s].length).map(E.chr).join(''),s);at(J,0,'亜哀挨愛曖');at(J,-0+J.length-5,'脇惑枠湾腕');at(N,0,'丑丞乃之乎');at(N,650,'黛鼎亞惡爲');
-  for(const c of '𠮟塡剝頰')assert.ok(J.includes(cp(c)),c);for(const c of '叱填剥頬')assert.equal(E.GROUP_OF.has(cp(c)),false,c);assert.ok(N.includes(cp('勒'))&&N.includes(cp('渾')));
+  for(const c of '𠮟塡剝頰')assert.ok(J.includes(cp(c)),c);for(const c of '叱填剥頬')assert.ok(!E.GROUP_OF.has(cp(c))&&E.canAdd(cp(c)),c);assert.equal([...'叱填剥頬'].map(c=>E.HINT.get(cp(c))).join(),'𠮟の異体,塡の異体,剝の異体,頰の異体');assert.ok(N.includes(cp('勒'))&&N.includes(cp('渾')));
   for(const c of[...J,...N])assert.ok(E.canAdd(c)&&/\p{Script=Han}/u.test(E.chr(c)),hex(c));
   /* ふつうの漢字と見かけの同じ互換漢字は、番号で持つ。別の字に変わっていないこと */
   const F=N.filter(c=>c>=0xf900&&c<=0xfaff);assert.equal(F.length,57);for(const c of F){const n=E.chr(c).normalize('NFC').codePointAt(0);assert.ok(J.includes(n)||N.includes(n),hex(c));assert.equal(E.HINT.get(c),E.chr(n)+'の異体')}assert.equal(E.HINT.get(cp('亞')),'亜の異体');

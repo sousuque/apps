@@ -1357,6 +1357,12 @@ const KANJI=new Set(GROUPS.filter(g=>g.kanji).map(g=>g.id));
 const GROUP_OF=new Map(GROUPS.flatMap(g=>g.cps.map(c=>[c,g.id])));
 /* Windows と Mac で入力される文字コードが違うもの。1 つの形を両方に入れる */
 const ALIAS=new Map([[0x301c,0xff5e],[0x2212,0xff0d]]);
+/* 常用漢字表の「𠮟塡剝頰」と、変換でよく出る「叱填剥頬」。左の形を、右の字にも入れる。右の字は自分で足して書くこともでき、そのときは書いた形を使う */
+const TWIN=new Map([[0x20b9f,0x53f1],[0x5861,0x586b],[0x525d,0x5265],[0x9830,0x982c]]);
+/* 形を借りる字 → 元の字 */
+const MAIN=new Map([...ALIAS,...TWIN].map(([a,b])=>[b,a]));
+/* 1 つの形を入れる文字コード。has(c) は、c が自分の形でフォントに入るか */
+const codesOf=(cp,has)=>{const a=ALIAS.get(cp)??TWIN.get(cp);return a&&!has(a)?[cp,a]:[cp]};
 const MAX_CHARS=4000;
 const hex=cp=>cp.toString(16).toUpperCase().padStart(4,'0'),cpOf=k=>parseInt(k,16);
 /* 字幅を形に合わせる字（英数字など）。ほかは全角 */
@@ -1369,7 +1375,7 @@ const EM={asc:880,desc:-120,cap:700,xh:480,low:-220,top:1000,bottom:-300};
 const HINT=new Map(Object.entries({'0':'数字','O':'大文字','o':'小文字','1':'数字','l':'小文字エル','I':'大文字アイ','|':'縦棒','\\':'逆斜線','-':'ハイフン','_':'下線','ー':'長音','−':'マイナス',"'":'引用符','"':'二重引用符','`':'逆引用符',',':'コンマ','.':'ピリオド','、':'読点','。':'句点','・':'中黒','へ':'ひらがな','べ':'ひらがな','ぺ':'ひらがな','ヘ':'カタカナ','ベ':'カタカナ','ペ':'カタカナ','〜':'波線','○':'まる','〇':'漢数字のゼロ','゛':'濁点','゜':'半濁点'}).map(([c,n])=>[c.codePointAt(0),n]));
 for(const c of cpsOf('ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ'))HINT.set(c,'小さい');
 /* 人名用漢字には、常用漢字とほとんど同じ形の異体字がある。どの字の異体かを添える */
-JINMEI_OLD.forEach((c,i)=>HINT.set(c,chr(JINMEI_NOW[i])+'の異体'));for(const[c,b]of[[0xfa46,'渚'],[0xfa16,'猪'],[0xfa4a,'琢'],[0xfa4f,'祐'],[0xfa53,'禎']])HINT.set(c,b+'の異体');
+JINMEI_OLD.forEach((c,i)=>HINT.set(c,chr(JINMEI_NOW[i])+'の異体'));for(const[c,b]of[[0xfa46,'渚'],[0xfa16,'猪'],[0xfa4a,'琢'],[0xfa4f,'祐'],[0xfa53,'禎']])HINT.set(c,b+'の異体');TWIN.forEach((b,a)=>HINT.set(b,chr(a)+'の異体'));
 
 /* 文章から、範囲に足せる字だけを拾う。空白・制御文字・結合文字・異体字セレクタ・絵文字は拾わない */
 const canAdd=cp=>!/[\p{C}\p{Z}\p{M}\p{Emoji_Presentation}]/u.test(chr(cp))&&![...ALIAS.values()].includes(cp);
@@ -2732,8 +2738,8 @@ const NOTDEF=[box(250,0,750,760),box(290,40,710,720,true)],NONE=[],WIDE_SPACE=[]
 /** 作品 → makeOTF に渡すもの。o.skip が真なら「直す」の字を除く。o.cps を渡せば、入れる字をそれに決める。o.w が l・b なら、太さ違いの名前と印を付ける（字は、太さを変えたものを渡す） */
 function fontInput(doc,o={}){
   const I=doc.info,cps=o.cps||charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)],cp);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
-  const glyphs=[{name:'.notdef',cps:[],adv:1000,dx:0,c:NOTDEF},{name:'space',cps:[0x20,0xa0],adv:doc.def.space,dx:0,c:NONE},{name:'uni3000',cps:[0x3000],adv:1000,dx:0,c:WIDE_SPACE}],id=new Map();
-  for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:ALIAS.has(cp)?[cp,ALIAS.get(cp)]:[cp],adv:m.adv,dx:m.dx,c:cleanOf(g.c).c})}
+  const glyphs=[{name:'.notdef',cps:[],adv:1000,dx:0,c:NOTDEF},{name:'space',cps:[0x20,0xa0],adv:doc.def.space,dx:0,c:NONE},{name:'uni3000',cps:[0x3000],adv:1000,dx:0,c:WIDE_SPACE}],id=new Map(),own=new Set(cps);
+  for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:codesOf(cp,c=>own.has(c)),adv:m.adv,dx:m.dx,c:cleanOf(g.c).c})}
   /* 縦書きの字形は、番号のない字として終わりに足す。日本語の字がなければ、縦書きの表は入れない */
   const vert=cps.some(c=>!isProp(c)&&c>=0x3000)?[]:null;if(vert)for(const cp of cps)if(vertKind(cp)){vert.push([id.get(cp),glyphs.length]);glyphs.push({name:gname(cp)+'.vert',cps:[],adv:1000,dx:0,c:vertC(cp,doc.glyphs[hex(cp)],doc.def)})}
   const kern=doc.kern.filter(([l,r,v])=>v&&id.has(l)&&id.has(r)).map(([l,r,v])=>[id.get(l),id.get(r),v]);
@@ -3277,7 +3283,7 @@ function toggleGroup(id){const s=A.doc.set,on=s.groups.includes(id),g=GROUPS.fin
 /** 字を足した範囲を返す（変えるだけで、まだ入れない）。多すぎれば null */
 const withChars=cps=>rangeWith(A.doc.set,cps);
 function addChars(cps){const n=charsOf(A.doc.set).length,set=withChars(cps);if(!set){tooMany();return 0}const k=charsOf(set).length-n;if(k)commit(`${k} 字を足す`,{set});return k}
-function addDialog(){dialog({title:'使う字を足す',sub:'漢字など',body:`<label class="fl"><span>文章か文字</span><textarea class="tf" id="dT" placeholder="例：手書きの文字で本を作る"></textarea></label><p class="hint" id="dC">まだ範囲にない字だけを拾います。</p>`,ok:'足す',setup:d=>{const t=$('#dT',d);t.addEventListener('input',()=>{const have=new Set(charsOf(A.doc.set)),N=[...new Set(cpsOf(t.value))].filter(c=>!have.has(c)&&canAdd(c));$('#dC',d).textContent=N.length?`${N.length} 字を足します：${N.slice(0,40).map(chr).join('')}${N.length>40?'…':''}`:'まだ範囲にない字だけを拾います。'})},onOk:d=>{const n=addChars(cpsOf($('#dT',d).value));if(!n){$('#dlgMsg').textContent='足せる字がありません。';return false}toast(`${n} 字を足しました`)}})}
+function addDialog(){dialog({title:'使う字を足す',sub:'漢字など',body:`<label class="fl"><span>文章か文字</span><textarea class="tf" id="dT" placeholder="例：手書きの文字で本を作る"></textarea></label><p class="hint" id="dC">まだ範囲にない字だけを拾います。</p>`,ok:'足す',setup:d=>{const t=$('#dT',d);t.addEventListener('input',()=>{const have=new Set(charsOf(A.doc.set)),N=[...new Set(cpsOf(t.value))].filter(c=>!have.has(c)&&canAdd(c)),B=N.filter(c=>have.has(MAIN.get(c)));$('#dC',d).textContent=N.length?`${N.length} 字を足します：${N.slice(0,40).map(chr).join('')}${N.length>40?'…':''}${B.length?`。「${B.map(chr).join('')}」は、足さなくても「${B.map(c=>chr(MAIN.get(c))).join('')}」の形で出ます`:''}`:'まだ範囲にない字だけを拾います。'})},onOk:d=>{const n=addChars(cpsOf($('#dT',d).value));if(!n){$('#dlgMsg').textContent='足せる字がありません。';return false}toast(`${n} 字を足しました`)}})}
 
 /* 重い計算を裏のスレッドで動かす。使えなければ、画面の側で動かす */
 let WK=null,wkN=0;const wkJobs=new Map();
@@ -3971,7 +3977,8 @@ $('#ePanel').addEventListener('click',()=>$('#ed').classList.toggle('pn-open'));
 }
 
 /* 字間（カーニング）。組は doc.kern の [左, 右, 値]。値が 0 の組は残さない */
-const MAIN=new Map([...ALIAS].map(([a,b])=>[b,a])),mainCp=c=>MAIN.get(c)??c;
+/* 組に使う字。形を借りている字は、元の字の組にする。「叱」などは、自分の形があればそのまま使う */
+function mainCp(c){const m=MAIN.get(c);if(!m)return c;const r=x=>inRange(A.doc.set,x);for(const ok of[x=>r(x)&&hasShape(G(x)),r])for(const x of[c,m])if(ok(x))return x;return TWIN.has(m)?c:m}
 const kernOf=(l,r)=>{const k=A.doc.kern.find(k=>k[0]===l&&k[1]===r);return k?k[2]:0};
 function setKern(l,r,v,merge){
   v=clamp(Math.round(v),-500,500);const K=A.doc.kern,i=K.findIndex(k=>k[0]===l&&k[1]===r);if(i<0?!v:K[i][2]===v)return false;if(i<0&&K.length>=KMAX){toast(`字間は ${KMAX.toLocaleString()} 組までです`,true);return false}
@@ -4083,7 +4090,8 @@ function buildFont(){
     catch(e){console.warn(e);toast('試し書きのフォントを作れませんでした',true)}
   });
 }
-const missing=()=>[...new Set(cpsOf(A.doc.test.text))].filter(c=>!inFont.has(c)&&!/\s/.test(chr(c)));
+/* 足りない字。「填」のように形を借りる字は、書けば両方に出る「塡」のほうを挙げる */
+const missing=()=>[...new Set(cpsOf(A.doc.test.text).filter(c=>!inFont.has(c)&&!/\s/.test(chr(c))).map(mainCp))];
 /* 足りない字だけ、別の書体で薄く出す */
 function markText(t){let out='',buf='',bad=false;const flush=()=>{if(buf)out+=bad?`<i>${esc(buf)}</i>`:esc(buf);buf=''};for(const c of t){const b=!inFont.has(c.codePointAt(0))&&!/\s/.test(c);if(b!==bad){flush();bad=b}buf+=c}flush();return out}
 function showText(){

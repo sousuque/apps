@@ -28,8 +28,8 @@ const NOTDEF=[box(250,0,750,760),box(290,40,710,720,true)],NONE=[],WIDE_SPACE=[]
 /** 作品 → makeOTF に渡すもの。o.skip が真なら「直す」の字を除く。o.cps を渡せば、入れる字をそれに決める。o.w が l・b なら、太さ違いの名前と印を付ける（字は、太さを変えたものを渡す） */
 function fontInput(doc,o={}){
   const I=doc.info,cps=o.cps||charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)],cp);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
-  const glyphs=[{name:'.notdef',cps:[],adv:1000,dx:0,c:NOTDEF},{name:'space',cps:[0x20,0xa0],adv:doc.def.space,dx:0,c:NONE},{name:'uni3000',cps:[0x3000],adv:1000,dx:0,c:WIDE_SPACE}],id=new Map();
-  for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:ALIAS.has(cp)?[cp,ALIAS.get(cp)]:[cp],adv:m.adv,dx:m.dx,c:cleanOf(g.c).c})}
+  const glyphs=[{name:'.notdef',cps:[],adv:1000,dx:0,c:NOTDEF},{name:'space',cps:[0x20,0xa0],adv:doc.def.space,dx:0,c:NONE},{name:'uni3000',cps:[0x3000],adv:1000,dx:0,c:WIDE_SPACE}],id=new Map(),own=new Set(cps);
+  for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:codesOf(cp,c=>own.has(c)),adv:m.adv,dx:m.dx,c:cleanOf(g.c).c})}
   /* 縦書きの字形は、番号のない字として終わりに足す。日本語の字がなければ、縦書きの表は入れない */
   const vert=cps.some(c=>!isProp(c)&&c>=0x3000)?[]:null;if(vert)for(const cp of cps)if(vertKind(cp)){vert.push([id.get(cp),glyphs.length]);glyphs.push({name:gname(cp)+'.vert',cps:[],adv:1000,dx:0,c:vertC(cp,doc.glyphs[hex(cp)],doc.def)})}
   const kern=doc.kern.filter(([l,r,v])=>v&&id.has(l)&&id.has(r)).map(([l,r,v])=>[id.get(l),id.get(r),v]);

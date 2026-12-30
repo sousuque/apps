@@ -17,6 +17,12 @@ const KANJI=new Set(GROUPS.filter(g=>g.kanji).map(g=>g.id));
 const GROUP_OF=new Map(GROUPS.flatMap(g=>g.cps.map(c=>[c,g.id])));
 /* Windows と Mac で入力される文字コードが違うもの。1 つの形を両方に入れる */
 const ALIAS=new Map([[0x301c,0xff5e],[0x2212,0xff0d]]);
+/* 常用漢字表の「𠮟塡剝頰」と、変換でよく出る「叱填剥頬」。左の形を、右の字にも入れる。右の字は自分で足して書くこともでき、そのときは書いた形を使う */
+const TWIN=new Map([[0x20b9f,0x53f1],[0x5861,0x586b],[0x525d,0x5265],[0x9830,0x982c]]);
+/* 形を借りる字 → 元の字 */
+const MAIN=new Map([...ALIAS,...TWIN].map(([a,b])=>[b,a]));
+/* 1 つの形を入れる文字コード。has(c) は、c が自分の形でフォントに入るか */
+const codesOf=(cp,has)=>{const a=ALIAS.get(cp)??TWIN.get(cp);return a&&!has(a)?[cp,a]:[cp]};
 const MAX_CHARS=4000;
 const hex=cp=>cp.toString(16).toUpperCase().padStart(4,'0'),cpOf=k=>parseInt(k,16);
 /* 字幅を形に合わせる字（英数字など）。ほかは全角 */
@@ -29,7 +35,7 @@ const EM={asc:880,desc:-120,cap:700,xh:480,low:-220,top:1000,bottom:-300};
 const HINT=new Map(Object.entries({'0':'数字','O':'大文字','o':'小文字','1':'数字','l':'小文字エル','I':'大文字アイ','|':'縦棒','\\':'逆斜線','-':'ハイフン','_':'下線','ー':'長音','−':'マイナス',"'":'引用符','"':'二重引用符','`':'逆引用符',',':'コンマ','.':'ピリオド','、':'読点','。':'句点','・':'中黒','へ':'ひらがな','べ':'ひらがな','ぺ':'ひらがな','ヘ':'カタカナ','ベ':'カタカナ','ペ':'カタカナ','〜':'波線','○':'まる','〇':'漢数字のゼロ','゛':'濁点','゜':'半濁点'}).map(([c,n])=>[c.codePointAt(0),n]));
 for(const c of cpsOf('ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ'))HINT.set(c,'小さい');
 /* 人名用漢字には、常用漢字とほとんど同じ形の異体字がある。どの字の異体かを添える */
-JINMEI_OLD.forEach((c,i)=>HINT.set(c,chr(JINMEI_NOW[i])+'の異体'));for(const[c,b]of[[0xfa46,'渚'],[0xfa16,'猪'],[0xfa4a,'琢'],[0xfa4f,'祐'],[0xfa53,'禎']])HINT.set(c,b+'の異体');
+JINMEI_OLD.forEach((c,i)=>HINT.set(c,chr(JINMEI_NOW[i])+'の異体'));for(const[c,b]of[[0xfa46,'渚'],[0xfa16,'猪'],[0xfa4a,'琢'],[0xfa4f,'祐'],[0xfa53,'禎']])HINT.set(c,b+'の異体');TWIN.forEach((b,a)=>HINT.set(b,chr(a)+'の異体'));
 
 /* 文章から、範囲に足せる字だけを拾う。空白・制御文字・結合文字・異体字セレクタ・絵文字は拾わない */
 const canAdd=cp=>!/[\p{C}\p{Z}\p{M}\p{Emoji_Presentation}]/u.test(chr(cp))&&![...ALIAS.values()].includes(cp);
