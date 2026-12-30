@@ -78,7 +78,7 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
   - atelia は、配色ごとにブランドカラーの組を 1 つ作り、`link`（`app`・`doc`・送ったときの `name` と色 `got`）を持たせる。同じ `doc` が届いたら入れ替えるが、atelia で色を変えた組は残して、別の組にする。付け替えた名前も残す（`receivePalette`）。
   - 作品を開いていないタブでも受け取れる `kind` は、`AppLink.init` の `free` に並べる（Folia の `font`）。送る側は、そのタブがあれば「待つ」にせず、すぐに渡す。
   - Palettia は、CSP の `script-src` に `'self'` を足して `applink.js` を読む。`connect-src 'none'` はそのままなので、写真は外に出ない。
-- `font` は、同じ作品（`from.app` と `from.doc`）からもう一度届いたら、前のフォントと入れ替える。中身が同じなら何も変えない（Glyphia は、同じ内容なら 1 バイトも違わないファイルを作る。作成時刻は、作品を作った時刻にしてある）。
+- `font` は、同じ作品の同じ太さ（`from.app`・`from.doc`・`from.sub`。`sub` は `l`・`b` か、ふつうなら `null`）からもう一度届いたら、前のフォントと入れ替える。中身が同じなら何も変えない（Glyphia は、同じ内容なら 1 バイトも違わないファイルを作る。作成時刻は、作品を作った時刻にしてある）。
   - atelia は、作品の `assets` に `type: 'font'` で入れ、`link` に送り元を持つ。入れ替えても `family`（文字が指している名前）は変えない。別の作品から同じ名前のものが届いたら、`(名前) 2` にする（`receiveFont`）。
   - Folia は、端末の `fonts` に入れ、`link` に送り元を持つ。書体の ID は中身のハッシュなので、入れ替えると ID が変わる。前の書体は、ほかの本が使っていることがあるので消さず、`next` に新しい ID を付けて一覧から隠す。開いている本はその場で入れ替え（取り消せる）、ほかの本は開いたときに尋ねる（`swapFonts`・`offerFonts`）。
   - 受け渡しを変えたら `node glyphia/tests/run.mjs i-link`（Folia）と `node atelia/tests/run.mjs font`（atelia）を動かす。どちらも本物を開いて往復する。

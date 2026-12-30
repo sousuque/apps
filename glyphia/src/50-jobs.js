@@ -13,5 +13,7 @@ const JOBS={
   kana(a,tick){return a.list.map((q,i)=>{if(i%8===7)tick((i+1)/a.list.length);return makeKana(q.kind,q.g,a.marks[q.kind],a)})},
   /** OTF を、ウェブページ用の WOFF2 にする。a = { otf } */
   woff2(a){return woff2Of(a.otf)},
+  /** 線の太さを変える。a = { list: [輪郭], k } */
+  weight(a){return a.list.map(c=>weighC(c,a.k))},
   trace(a){return a.list.map(q=>traceCrop(q.crop,q.cp,{th:q.th,blur:q.blur,d:a.d,sm:a.sm}))},
 };

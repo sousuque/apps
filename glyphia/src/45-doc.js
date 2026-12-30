@@ -25,20 +25,20 @@ function metrics(cp,g,def){
 const gname=cp=>cp===32?'space':cp>0xffff?'u'+hex(cp):'uni'+hex(cp);
 const box=(x0,y0,x1,y1,rev)=>{const P=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1}];return rev?P.reverse():P};
 const NOTDEF=[box(250,0,750,760),box(290,40,710,720,true)],NONE=[],WIDE_SPACE=[];
-/** 作品 → makeOTF に渡すもの。o.skip が真なら「直す」の字を除く */
+/** 作品 → makeOTF に渡すもの。o.skip が真なら「直す」の字を除く。o.cps を渡せば、入れる字をそれに決める。o.w が l・b なら、太さ違いの名前と印を付ける（字は、太さを変えたものを渡す） */
 function fontInput(doc,o={}){
-  const I=doc.info,cps=charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)],cp);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
+  const I=doc.info,cps=o.cps||charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)],cp);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
   const glyphs=[{name:'.notdef',cps:[],adv:1000,dx:0,c:NOTDEF},{name:'space',cps:[0x20,0xa0],adv:doc.def.space,dx:0,c:NONE},{name:'uni3000',cps:[0x3000],adv:1000,dx:0,c:WIDE_SPACE}],id=new Map();
   for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:ALIAS.has(cp)?[cp,ALIAS.get(cp)]:[cp],adv:m.adv,dx:m.dx,c:cleanOf(g.c).c})}
   /* 縦書きの字形は、番号のない字として終わりに足す。日本語の字がなければ、縦書きの表は入れない */
   const vert=cps.some(c=>!isProp(c)&&c>=0x3000)?[]:null;if(vert)for(const cp of cps)if(vertKind(cp)){vert.push([id.get(cp),glyphs.length]);glyphs.push({name:gname(cp)+'.vert',cps:[],adv:1000,dx:0,c:vertC(cp,doc.glyphs[hex(cp)],doc.def)})}
   const kern=doc.kern.filter(([l,r,v])=>v&&id.has(l)&&id.has(r)).map(([l,r,v])=>[id.get(l),id.get(r),v]);
   const asc=I.ascii||'Glyphia Font';
-  return{made:doc.made,now:o.now??Date.now(),glyphs,kern,vert,cps,names:{family:I.family.trim()||asc,ascii:asc,ps:asc.replace(/ /g,'')+'-Regular',ver:I.ver,by:I.by.trim(),copy:I.copy.trim()||(I.by.trim()?`© ${new Date(doc.made).getFullYear()} ${I.by.trim()}`:''),lic:I.lic.kind==='own'?I.lic.text.trim():L.text,url:L.url||''}};
+  return{made:doc.made,now:o.now??Date.now(),glyphs,kern,vert,cps,names:{family:I.family.trim()||asc,ascii:asc,ps:asc.replace(/ /g,'')+'-'+(o.w?WEIGHTS[o.w].en:'Regular'),...(o.w?{style:WEIGHTS[o.w].en,wt:WEIGHTS[o.w].cls}:{}),ver:I.ver,by:I.by.trim(),copy:I.copy.trim()||(I.by.trim()?`© ${new Date(doc.made).getFullYear()} ${I.by.trim()}`:''),lic:I.lic.kind==='own'?I.lic.text.trim():L.text,url:L.url||''}};
 }
 /* 中身が変わったかを見るための短い印 */
 function digest(s){let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return(b>>>0).toString(36)+(a>>>0).toString(36)}
-const fontMark=doc=>{const f=fontInput(doc,{now:0}),{ver,...names}=f.names;return digest(JSON.stringify([f.glyphs,f.kern,names]))};
+const fontMark=doc=>{const f=fontInput(doc,{now:0}),{ver,...names}=f.names;return digest(JSON.stringify([f.glyphs,f.kern,names,...(doc.wt?[doc.wt]:[])]))};
 const nextVer=v=>{const n=Math.min(999.999,(parseFloat(v)||1)+.001);return n.toFixed(3)};
 
 /** 作品が使っている画像の名前 */
@@ -84,7 +84,8 @@ function checkDoc(d){
   o.def={lsb:intIn(D.lsb,-500,2000,60),rsb:intIn(D.rsb,-500,2000,60),space:intIn(D.space,0,3000,300)};
   for(const[k,g]of Object.entries(d.glyphs||{})){const cp=/^[0-9A-F]{4,6}$/.test(k)?cpOf(k):0,x=okCp(cp)&&hex(cp)===k?checkGlyph(cp,g):null;if(x)o.glyphs[k]=x;else skip++}
   const seen=new Set();for(const p of Array.isArray(d.kern)?d.kern.slice(0,KMAX):[]){if(!Array.isArray(p)||!okCp(p[0])||!okCp(p[1])||!Number.isFinite(p[2])||seen.has(p[0]+','+p[1]))continue;seen.add(p[0]+','+p[1]);o.kern.push([p[0],p[1],intIn(p[2],-500,500,0)])}
-  o.test={text:strIn(T.text,LIM.text,TEST_TEXT),size:intIn(T.size,8,400,48),line:Math.round(numIn(T.line,1,3,1.5)*20)/20,kern:T.kern!==false,...(T.vert===true?{vert:true}:{})};
+  o.test={text:strIn(T.text,LIM.text,TEST_TEXT),size:intIn(T.size,8,400,48),line:Math.round(numIn(T.line,1,3,1.5)*20)/20,kern:T.kern!==false,...(T.vert===true?{vert:true}:{}),...(Object.hasOwn(WEIGHTS,T.wt)?{wt:T.wt}:{})};
+  if(d.wt&&typeof d.wt==='object'){const w={};for(const k in WEIGHTS)w[k]=intIn(d.wt[k],WEIGHTS[k].min,WEIGHTS[k].max,WEIGHTS[k].def);if(w.l!==WEIGHTS.l.def||w.b!==WEIGHTS.b.def)o.wt=w}
   const ids=new Set();for(const s of Array.isArray(d.sheets)?d.sheets.slice(-LIM.sheets):[]){if(!s||!Number.isInteger(s.id)||s.id<FREE_ID||s.id>65535||ids.has(s.id)||!SHEETS[s.kind]||!Array.isArray(s.chars)||!s.chars.length||!s.chars.every(okCp)||s.chars.length>SHEETS[s.kind].cap*PAGES_MAX)continue;ids.add(s.id);o.sheets.push({id:s.id,kind:s.kind,chars:s.chars.slice(),made:numIn(s.made,0,8e15,o.made)})}
   for(const s of Array.isArray(d.scans)?d.scans.slice(-LIM.scans):[])if(s&&okImg(s.img))o.scans.push({img:s.img,name:strIn(s.name,80),at:numIn(s.at,0,8e15,o.made)});
   return{doc:o,skip};

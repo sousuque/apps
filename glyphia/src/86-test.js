@@ -10,8 +10,8 @@ let fontDirty=true,fontN=0,FF=null,inFont=new Set(),buildT=0,building=null;
 /* 作品のフォントを読み込む。前のものは、新しいものに替わってから外す */
 function buildFont(){
   return building=(building||Promise.resolve()).then(async()=>{
-    if(!fontDirty||!A.doc)return;fontDirty=false;const id=A.id,f=fontInput(A.doc),fam='Glyphia-'+(++fontN);
-    try{const ff=new FontFace(fam,makeOTF(f).buffer);await ff.load();if(A.id!==id)return;document.fonts.add(ff);$('#vTest').style.setProperty('--tf',`"${fam}"`);if(FF)document.fonts.delete(FF);FF=ff;inFont=new Set([0x20,0xa0,0x3000,...f.glyphs.flatMap(g=>g.cps)])}
+    if(!fontDirty||!A.doc)return;fontDirty=false;const id=A.id,fam='Glyphia-'+(++fontN);
+    try{const f=await fontOf(A.doc.test.wt);if(A.id!==id)return;const ff=new FontFace(fam,makeOTF(f).buffer);await ff.load();if(A.id!==id)return;document.fonts.add(ff);$('#vTest').style.setProperty('--tf',`"${fam}"`);if(FF)document.fonts.delete(FF);FF=ff;inFont=new Set([0x20,0xa0,0x3000,...f.glyphs.flatMap(g=>g.cps)])}
     catch(e){console.warn(e);toast('試し書きのフォントを作れませんでした',true)}
   });
 }
@@ -21,7 +21,7 @@ function markText(t){let out='',buf='',bad=false;const flush=()=>{if(buf)out+=ba
 function showText(){
   const t=A.doc.test,v=$('#vTest');v.style.setProperty('--ts',t.size+'px');v.style.setProperty('--tl',t.line);v.classList.toggle('kern',t.kern);v.classList.toggle('nokern',!t.kern);
   const html=markText(t.text)+(/\n$|^$/.test(t.text)?' ':''),multi=mem.get('multi',false);$('.tbox',v).hidden=multi;$('#tRows').hidden=!multi;$('#tKern').setAttribute('aria-pressed',t.kern);$('#tMulti').setAttribute('aria-pressed',multi);
-  $('#tVert').setAttribute('aria-pressed',!!t.vert);if(v.classList.contains('v')!==!!t.vert){v.classList.toggle('v',!!t.vert);requestAnimationFrame(()=>{v.scrollLeft=t.vert?v.scrollWidth:0})}
+  $('#tVert').setAttribute('aria-pressed',!!t.vert);$$('#tWt .chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===(t.wt||'')));if(v.classList.contains('v')!==!!t.vert){v.classList.toggle('v',!!t.vert);requestAnimationFrame(()=>{v.scrollLeft=t.vert?v.scrollWidth:0})}
   if(multi)$('#tRows').innerHTML=[12,16,24,48,96].map(s=>`<div class="trow"><small>${s} px</small><p style="font-size:${s}px">${html}</p></div>`).join('');else $('#tMir').innerHTML=html;
   const n=missing().length;$('#tInfo').textContent=n?`足りない字 ${n}`:'';
 }

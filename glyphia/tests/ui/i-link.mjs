@@ -14,4 +14,8 @@ export default {
     await f.ev(id => __folia.goHome().then(() => __folia.openById(id)), one); await f.until(() => /新しい書体が届いています/.test(document.querySelector('dialog[open]')?.textContent || '')); await f.shot('glyphia-folia-offer'); R.eq('ほかの本は、前の書体のまま開く', await at(), r1[0].id); await f.ev(() => [...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === '入れ替える').click()); await f.until(id => __folia.S.book.pages[0].items[0].font === id, nu.id); R.is('尋ねてから入れ替える', true);
     R.eq('書体の一覧には、新しいものだけが出る', await f.ev(() => __folia.D.fontList().filter(x => !x.next).length), 1);
   },
+  async 'Folia に太さ違いを送る：別の書体になり、入れ替えは太さごと'(R, open) {
+    const p = await make(open, { title: 'ふとさ', groups: ['hira'] }); await fill(p, 'あい'); const f = await open('/folia/'); await f.until(() => window.__folia); await f.ev(async () => { window.K = await import('/folia/tests/kit.js'); }); const recs = () => f.ev(async () => (await K.idb.all('fonts')).map(r => [r.name, !!r.next]).sort((a, b) => a.join() < b.join() ? -1 : 1));
+    await sendFont(p, 'Folia'); await sendFont(p, 'Folia', '太い'); await f.until(async () => (await K.idb.all('fonts')).length === 2); R.eq('2 つの書体', await recs(), [['ふとさ 太い', false], ['ふとさ', false]]); await p.ev(() => setWeight('b', 120)); await sendFont(p, 'Folia', '太い'); await f.until(async () => (await K.idb.all('fonts')).length === 3); R.eq('太い版だけ新しくなる', await recs(), [['ふとさ 太い', false], ['ふとさ 太い', true], ['ふとさ', false]]);
+  },
 };

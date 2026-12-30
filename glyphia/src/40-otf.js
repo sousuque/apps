@@ -37,7 +37,7 @@ function charString(g){
   const out=o.u8(14).out.slice();CS.set(g.c,{adv:g.adv,dx:g.dx,out});return out;
 }
 function tableCFF(glyphs,N){
-  const strs=[],sid=s=>390+strs.push(ascii(s)),names=glyphs.slice(1).map(g=>sid(g.name)),full=sid(N.ascii),fam=sid(N.ascii),wt=sid('Regular'),ver=sid(N.ver);
+  const strs=[],sid=s=>390+strs.push(ascii(s)),names=glyphs.slice(1).map(g=>sid(g.name)),full=sid(N.ascii+(N.style?' '+N.style:'')),fam=sid(N.ascii),wt=sid(N.style||'Regular'),ver=sid(N.ver);
   const head=Uint8Array.of(1,0,4,4),nameI=cffIndex([ascii(N.ps)]),strI=cffIndex(strs),gsub=cffIndex([]),cs=cffIndex(glyphs.map(charString)),cset=new Bytes(names.length*2+1).u8(0);
   for(const s of names)cset.u16(s);
   const priv=new Bytes(8).int(0).u8(20).int(0).u8(21).out;
@@ -81,7 +81,10 @@ function tableCmap(map){
   return new Bytes(f4.n+f12.n+20).u16(0).u16(2).u16(3).u16(1).u32(20).u16(3).u16(10).u32(20+f4.n).raw(f4.out).raw(f12.out).out;
 }
 function tableName(N){
-  const recs=[],put=(lang,fam)=>{for(const[id,s]of[[0,N.copy],[1,fam],[2,'Regular'],[3,`${N.ver};${N.ps}`],[4,fam],[5,'Version '+N.ver],[6,N.ps],[9,N.by],[13,N.lic],[14,N.url]])if(s)recs.push([lang,id,utf16(s)])};
+  /* 太さ違いは、同じ家族の仲間として並ぶようにする。Bold は昔からの決まり（番号 1・2）で、Light は番号 16・17 で結び付ける。
+     Light の番号 1 は 31 字までに収める（それより長いと、使えない Windows のアプリがある） */
+  const st=N.style||'',lt=st&&st!=='Bold';
+  const recs=[],put=(lang,fam)=>{for(const[id,s]of[[0,N.copy],[1,lt?fam.slice(0,30-st.length).trim()+' '+st:fam],[2,lt||!st?'Regular':st],[3,`${N.ver};${N.ps}`],[4,st?fam+' '+st:fam],[5,'Version '+N.ver],[6,N.ps],[9,N.by],[13,N.lic],[14,N.url],[16,lt?fam:''],[17,lt?st:'']])if(s)recs.push([lang,id,utf16(s)])};
   put(0x409,N.ascii);put(0x411,N.family);
   const o=new Bytes(1024).u16(0).u16(recs.length).u16(6+recs.length*12);let p=0;
   for(const[l,id,b]of recs){o.u16(3).u16(1).u16(l).u16(id).u16(b.length).u16(p);p+=b.length}for(const r of recs)o.raw(r[2]);return o.out;
@@ -97,7 +100,7 @@ function makeOTF(F){
   const kana=cps.some(c=>c>=0x3041&&c<=0x30fa),latin=cps.some(c=>(c>=0x41&&c<=0x5a)||(c>=0x61&&c<=0x7a)),cpr=(latin?1:0)|(kana?1<<17:0);
   const T={'CFF ':tableCFF(glyphs,N),cmap:tableCmap(map),name:tableName(N)};
   if(F.kern&&F.kern.length)T.GPOS=tableGPOS(F.kern);
-  T.head=new Bytes(54).u32(0x10000).u32(vnum).u32(0).u32(0x5f0f3cf5).u16(3).u16(1000).u64(sec(F.made)).u64(sec(F.now)).u16(ext[0]).u16(ext[1]).u16(ext[2]).u16(ext[3]).u16(0).u16(8).u16(2).u16(0).u16(0).out;
+  T.head=new Bytes(54).u32(0x10000).u32(vnum).u32(0).u32(0x5f0f3cf5).u16(3).u16(1000).u64(sec(F.made)).u64(sec(F.now)).u16(ext[0]).u16(ext[1]).u16(ext[2]).u16(ext[3]).u16(N.style==='Bold'?1:0).u16(8).u16(2).u16(0).u16(0).out;
   T.hhea=new Bytes(36).u32(0x10000).u16(EM.top).u16(EM.bottom).u16(0).u16(maxA).u16(ext[0]).u16(Math.min(...bs.map((b,i)=>b?glyphs[i].adv-b[2]:0))).u16(ext[2]).u16(1).u16(0).u16(0).u32(0).u32(0).u16(0).u16(n).out;
   T.hmtx=glyphs.reduce((o,g,i)=>o.u16(g.adv).u16(bs[i]?bs[i][0]:0),new Bytes(n*4)).out;
   /* 縦書きの寸法。どの字も、送りは 1000、原点は枠の上端（880） */
@@ -108,7 +111,7 @@ function makeOTF(F){
   }
   T.maxp=new Bytes(6).u32(0x5000).u16(n).out;
   T.post=new Bytes(32).u32(0x30000).u32(0).u16(-100).u16(50).u32(0).u32(0).u32(0).u32(0).u32(0).out;
-  T['OS/2']=new Bytes(96).u16(4).u16(Math.round(glyphs.reduce((s,g)=>s+g.adv,0)/n)).u16(400).u16(5).u16(0).u16(650).u16(600).u16(0).u16(75).u16(650).u16(600).u16(0).u16(350).u16(50).u16(300).u16(0).raw(new Uint8Array(10)).u32(ur[0]).u32(ur[1]).u32(ur[2]).u32(ur[3]).tag('    ').u16(0x40).u16(Math.min(0xffff,cps[0])).u16(Math.min(0xffff,cps[cps.length-1])).u16(EM.asc).u16(EM.desc).u16(0).u16(EM.top).u16(-EM.bottom).u32(cpr).u32(0).u16(Math.max(0,hOf('x'))).u16(Math.max(0,hOf('H'))).u16(0).u16(32).u16(F.kern&&F.kern.length?2:1).out;
+  T['OS/2']=new Bytes(96).u16(4).u16(Math.round(glyphs.reduce((s,g)=>s+g.adv,0)/n)).u16(N.wt||400).u16(5).u16(0).u16(650).u16(600).u16(0).u16(75).u16(650).u16(600).u16(0).u16(350).u16(50).u16(300).u16(0).raw(new Uint8Array(10)).u32(ur[0]).u32(ur[1]).u32(ur[2]).u32(ur[3]).tag('    ').u16(N.style==='Bold'?0x20:0x40).u16(Math.min(0xffff,cps[0])).u16(Math.min(0xffff,cps[cps.length-1])).u16(EM.asc).u16(EM.desc).u16(0).u16(EM.top).u16(-EM.bottom).u32(cpr).u32(0).u16(Math.max(0,hOf('x'))).u16(Math.max(0,hOf('H'))).u16(0).u16(32).u16(F.kern&&F.kern.length?2:1).out;
   const tags=Object.keys(T).sort((a,b)=>a<b?-1:1),nt=tags.length,lg=Math.floor(Math.log2(nt)),hd=12+nt*16,size=tags.reduce((s,t)=>s+((T[t].length+3)&~3),hd),o=new Bytes(size);
   const sum=(b,a,z)=>{let s=0;for(let i=a;i<z;i+=4)s=(s+((b[i]<<24|b[i+1]<<16|b[i+2]<<8|b[i+3])>>>0))>>>0;return s};
   o.tag('OTTO').u16(nt).u16(16*2**lg).u16(lg).u16(nt*16-16*2**lg);

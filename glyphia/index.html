@@ -443,7 +443,7 @@ body:has(#strip:not([hidden])) .toasts{bottom:64px}
 
 <div class="obar" id="oList"><b id="lCount" aria-live="polite"></b><div class="chips" id="lFilter" role="group" aria-label="見せる字"><button class="chip" type="button" data-v="all">すべて</button><button class="chip" type="button" data-v="none">まだ</button><button class="chip" type="button" data-v="fix">直す</button><button class="chip" type="button" data-v="done">できた</button></div><span class="sp"></span><button class="btn sm" type="button" id="lSheet">用紙を作る</button><button class="btn sm" type="button" id="lScan">写真を取り込む</button><div class="chips" id="lSize" role="group" aria-label="枠の大きさ"><button class="chip" type="button" data-v="56">小</button><button class="chip" type="button" data-v="72">中</button><button class="chip" type="button" data-v="104">大</button></div></div>
 <div class="obar" id="oEdit" hidden><b id="tName"></b><div id="penSet"></div><span class="tip" id="tip"></span><span class="sp"></span><div class="tr"><button class="ib" type="button" id="bUndo" aria-label="取り消し" title="取り消し（Ctrl+Z）"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg></button><button class="ib" type="button" id="bRedo" aria-label="やり直し" title="やり直し（Ctrl+Shift+Z）"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg></button></div></div>
-<div class="obar" id="oTest" hidden><div id="tSet"></div><div class="chips" role="group" aria-label="試し書きの設定"><button class="chip" type="button" id="tVert" aria-pressed="false">縦書き</button><button class="chip" type="button" id="tKern" title="文字の組ごとの間隔を使う">カーニング</button><button class="chip" type="button" id="tMulti" title="12・16・24・48・96 px で並べる">大きさを並べる</button></div><button class="btn sm" type="button" id="tSample">見本の文章</button><span class="sp"></span><span class="tip" id="tInfo"></span></div>
+<div class="obar" id="oTest" hidden><div id="tSet"></div><div class="chips" id="tWt" role="group" aria-label="太さ"><button class="chip" type="button" data-v="l">細い</button><button class="chip" type="button" data-v="">ふつう</button><button class="chip" type="button" data-v="b">太い</button></div><i class="vs"></i><div class="chips" role="group" aria-label="試し書きの設定"><button class="chip" type="button" id="tVert" aria-pressed="false">縦書き</button><button class="chip" type="button" id="tKern" title="文字の組ごとの間隔を使う">カーニング</button><button class="chip" type="button" id="tMulti" title="12・16・24・48・96 px で並べる">大きさを並べる</button></div><button class="btn sm" type="button" id="tSample">見本の文章</button><span class="sp"></span><span class="tip" id="tInfo"></span></div>
 
 <div id="vList" class="view"><div id="grid" role="listbox" aria-multiselectable="true" aria-label="文字の一覧"></div></div>
 <div id="vEdit" class="view" hidden><div class="tcol" id="tools" role="group" aria-label="道具"><button class="tool sh" type="button" data-tool="sel" aria-label="選ぶ" title="選ぶ（V）"><svg class="i" aria-hidden="true"><use href="#i-select"/></svg></button><button class="tool sh" type="button" data-tool="node" aria-label="点" title="点（A）"><svg class="i" aria-hidden="true"><use href="#i-node"/></svg></button><button class="tool sh" type="button" data-tool="add" aria-label="点を足す" title="点を足す（P）"><svg class="i" aria-hidden="true"><use href="#i-nodeadd"/></svg></button><span class="tsep sh"></span><button class="tool" type="button" data-tool="pen" aria-label="書く" title="書く（B）"><svg class="i" aria-hidden="true"><use href="#i-brush"/></svg></button><button class="tool" type="button" data-tool="erase" aria-label="消す" title="消す（E）"><svg class="i" aria-hidden="true"><use href="#i-eraser"/></svg></button><button class="tool" type="button" data-tool="hand" aria-label="手のひら" title="手のひら（H）"><svg class="i" aria-hidden="true"><use href="#i-hand"/></svg></button></div><div id="stage" class="work"><canvas id="cv" tabindex="0" role="application" aria-label="文字を書く場所"></canvas></div></div>
@@ -2307,6 +2307,30 @@ function inkShape(ops,base){
   return list.length?cleanOf(shapeOf(list,INK_ERR)).c:[]; // 座標の丸めで残った、わずかな交わりも整えておく
 }
 
+/* 太さ違い：同じ字から、細い版と太い版を作る（仕様書の 14.8） */
+/* l = 細い、b = 太い。cls はフォントに入れる太さの数、min・max・def は、ふつうを 100 としたときの太さ */
+const WEIGHTS={l:{name:'細い',en:'Light',cls:300,min:50,max:90,def:70},b:{name:'太い',en:'Bold',cls:700,min:115,max:170,def:145}},wtOf=doc=>({l:doc.wt?.l??WEIGHTS.l.def,b:doc.wt?.b??WEIGHTS.b.def});
+/** 輪郭 cs（重なりをまとめたもの）の線の太さを k 倍にする。点の数は変えない。
+    ふちの点ごとに、そこの線の太さを測り、太さに比べて同じ割合だけ、ふちを外か内へ動かす。細い所が消えたり、太い所だけが膨らんだりしない */
+function weighC(cs,k){
+  if(k===1||!cs.length)return cs;
+  const E=[];for(const c of cs){const P=flatten(c,.5);for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];E.push(a.x,a.y,b.x-a.x,b.y-a.y)}}
+  const cap=strokeW(cs)*1.2,far=(x,y,dx,dy)=>{let m=1/0;for(let i=0;i<E.length;i+=4){const ex=E[i+2],ey=E[i+3],D=dx*ey-dy*ex;if(!D)continue;const ax=E[i]-x,ay=E[i+1]-y,t=(ax*ey-ay*ex)/D;if(t<=.01||t>=m)continue;const s=(ax*dy-ay*dx)/D;if(s>=0&&s<=1)m=t}return m};
+  return cs.map(c=>{
+    const n=c.length;if(n<2)return c;const S=segsOf(c),dir=(a,b)=>{const d=vsub(b,a);return Math.hypot(d.x,d.y)>1e-6?vunit(d):null};
+    const Q=c.map((p,j)=>{
+      const[a0,a1,a2,a3]=S[(j-1+n)%n],[b0,b1,b2,b3]=S[j],u=(a1&&(dir(a2,a3)||dir(a1,a3)))||dir(a0,a3),v=(b1&&(dir(b0,b1)||dir(b0,b2)))||dir(b0,b3)||u;if(!u||!v)return p;
+      /* 塗りを左に見て進むので、右が外側。角では、両側の辺が同じだけ動く向きと長さにする */
+      let m=v2(u.y+v.y,-u.x-v.x),L=Math.hypot(m.x,m.y),q=2/L;if(L<.5){m=v2(u.x-v.x,u.y-v.y);L=Math.hypot(m.x,m.y);q=1}m=v2(m.x/L,m.y/L);
+      const t=Math.min(cap,far(p.x-m.x*.3,p.y-m.y*.3,-m.x,-m.y)+.3);let r=t*(k-1)/2;
+      if(k>1)r=Math.min(r,far(p.x+m.x*.3,p.y+m.y*.3,m.x,m.y)*.3); // 向かいのふちとの間は、4 割以上残す
+      r*=Math.min(1.6,q);return{x:p.x+m.x*r,y:p.y+m.y*r};
+    });
+    const T=c.map((p,j)=>{const q=c[(j+1)%n],d=dist(p,q);return d>1?clamp(dist(Q[j],Q[(j+1)%n])/d,.3,3):1});
+    return c.map((p,j)=>{const h=(v,f)=>v&&vecOf(v[0]*f,v[1]*f);return withH({x:Math.round(Q[j].x),y:Math.round(Q[j].y),s:p.s},h(p.i,T[(j-1+n)%n]),h(p.o,T[j]))});
+  });
+}
+
 /* 字の状態と、直したほうがよい理由（仕様書の 13 章） */
 const ISSUE={high:'行の高さ（−300〜1000）からはみ出しています。アプリによっては切れて見えます',many:'点が 500 個より多くなっています。編集の「点を減らす」で減らせます',cut:'用紙の枠からはみ出して、切れているかもしれません',open:'閉じていない線を、まっすぐにつないで閉じました。形を確かめてください',deep:'余白が −200 より小さく、隣の字に深く重なります'};
 const hasShape=g=>!!(g&&g.c&&g.c.length);
@@ -2367,7 +2391,7 @@ function charString(g){
   const out=o.u8(14).out.slice();CS.set(g.c,{adv:g.adv,dx:g.dx,out});return out;
 }
 function tableCFF(glyphs,N){
-  const strs=[],sid=s=>390+strs.push(ascii(s)),names=glyphs.slice(1).map(g=>sid(g.name)),full=sid(N.ascii),fam=sid(N.ascii),wt=sid('Regular'),ver=sid(N.ver);
+  const strs=[],sid=s=>390+strs.push(ascii(s)),names=glyphs.slice(1).map(g=>sid(g.name)),full=sid(N.ascii+(N.style?' '+N.style:'')),fam=sid(N.ascii),wt=sid(N.style||'Regular'),ver=sid(N.ver);
   const head=Uint8Array.of(1,0,4,4),nameI=cffIndex([ascii(N.ps)]),strI=cffIndex(strs),gsub=cffIndex([]),cs=cffIndex(glyphs.map(charString)),cset=new Bytes(names.length*2+1).u8(0);
   for(const s of names)cset.u16(s);
   const priv=new Bytes(8).int(0).u8(20).int(0).u8(21).out;
@@ -2411,7 +2435,10 @@ function tableCmap(map){
   return new Bytes(f4.n+f12.n+20).u16(0).u16(2).u16(3).u16(1).u32(20).u16(3).u16(10).u32(20+f4.n).raw(f4.out).raw(f12.out).out;
 }
 function tableName(N){
-  const recs=[],put=(lang,fam)=>{for(const[id,s]of[[0,N.copy],[1,fam],[2,'Regular'],[3,`${N.ver};${N.ps}`],[4,fam],[5,'Version '+N.ver],[6,N.ps],[9,N.by],[13,N.lic],[14,N.url]])if(s)recs.push([lang,id,utf16(s)])};
+  /* 太さ違いは、同じ家族の仲間として並ぶようにする。Bold は昔からの決まり（番号 1・2）で、Light は番号 16・17 で結び付ける。
+     Light の番号 1 は 31 字までに収める（それより長いと、使えない Windows のアプリがある） */
+  const st=N.style||'',lt=st&&st!=='Bold';
+  const recs=[],put=(lang,fam)=>{for(const[id,s]of[[0,N.copy],[1,lt?fam.slice(0,30-st.length).trim()+' '+st:fam],[2,lt||!st?'Regular':st],[3,`${N.ver};${N.ps}`],[4,st?fam+' '+st:fam],[5,'Version '+N.ver],[6,N.ps],[9,N.by],[13,N.lic],[14,N.url],[16,lt?fam:''],[17,lt?st:'']])if(s)recs.push([lang,id,utf16(s)])};
   put(0x409,N.ascii);put(0x411,N.family);
   const o=new Bytes(1024).u16(0).u16(recs.length).u16(6+recs.length*12);let p=0;
   for(const[l,id,b]of recs){o.u16(3).u16(1).u16(l).u16(id).u16(b.length).u16(p);p+=b.length}for(const r of recs)o.raw(r[2]);return o.out;
@@ -2427,7 +2454,7 @@ function makeOTF(F){
   const kana=cps.some(c=>c>=0x3041&&c<=0x30fa),latin=cps.some(c=>(c>=0x41&&c<=0x5a)||(c>=0x61&&c<=0x7a)),cpr=(latin?1:0)|(kana?1<<17:0);
   const T={'CFF ':tableCFF(glyphs,N),cmap:tableCmap(map),name:tableName(N)};
   if(F.kern&&F.kern.length)T.GPOS=tableGPOS(F.kern);
-  T.head=new Bytes(54).u32(0x10000).u32(vnum).u32(0).u32(0x5f0f3cf5).u16(3).u16(1000).u64(sec(F.made)).u64(sec(F.now)).u16(ext[0]).u16(ext[1]).u16(ext[2]).u16(ext[3]).u16(0).u16(8).u16(2).u16(0).u16(0).out;
+  T.head=new Bytes(54).u32(0x10000).u32(vnum).u32(0).u32(0x5f0f3cf5).u16(3).u16(1000).u64(sec(F.made)).u64(sec(F.now)).u16(ext[0]).u16(ext[1]).u16(ext[2]).u16(ext[3]).u16(N.style==='Bold'?1:0).u16(8).u16(2).u16(0).u16(0).out;
   T.hhea=new Bytes(36).u32(0x10000).u16(EM.top).u16(EM.bottom).u16(0).u16(maxA).u16(ext[0]).u16(Math.min(...bs.map((b,i)=>b?glyphs[i].adv-b[2]:0))).u16(ext[2]).u16(1).u16(0).u16(0).u32(0).u32(0).u16(0).u16(n).out;
   T.hmtx=glyphs.reduce((o,g,i)=>o.u16(g.adv).u16(bs[i]?bs[i][0]:0),new Bytes(n*4)).out;
   /* 縦書きの寸法。どの字も、送りは 1000、原点は枠の上端（880） */
@@ -2438,7 +2465,7 @@ function makeOTF(F){
   }
   T.maxp=new Bytes(6).u32(0x5000).u16(n).out;
   T.post=new Bytes(32).u32(0x30000).u32(0).u16(-100).u16(50).u32(0).u32(0).u32(0).u32(0).u32(0).out;
-  T['OS/2']=new Bytes(96).u16(4).u16(Math.round(glyphs.reduce((s,g)=>s+g.adv,0)/n)).u16(400).u16(5).u16(0).u16(650).u16(600).u16(0).u16(75).u16(650).u16(600).u16(0).u16(350).u16(50).u16(300).u16(0).raw(new Uint8Array(10)).u32(ur[0]).u32(ur[1]).u32(ur[2]).u32(ur[3]).tag('    ').u16(0x40).u16(Math.min(0xffff,cps[0])).u16(Math.min(0xffff,cps[cps.length-1])).u16(EM.asc).u16(EM.desc).u16(0).u16(EM.top).u16(-EM.bottom).u32(cpr).u32(0).u16(Math.max(0,hOf('x'))).u16(Math.max(0,hOf('H'))).u16(0).u16(32).u16(F.kern&&F.kern.length?2:1).out;
+  T['OS/2']=new Bytes(96).u16(4).u16(Math.round(glyphs.reduce((s,g)=>s+g.adv,0)/n)).u16(N.wt||400).u16(5).u16(0).u16(650).u16(600).u16(0).u16(75).u16(650).u16(600).u16(0).u16(350).u16(50).u16(300).u16(0).raw(new Uint8Array(10)).u32(ur[0]).u32(ur[1]).u32(ur[2]).u32(ur[3]).tag('    ').u16(N.style==='Bold'?0x20:0x40).u16(Math.min(0xffff,cps[0])).u16(Math.min(0xffff,cps[cps.length-1])).u16(EM.asc).u16(EM.desc).u16(0).u16(EM.top).u16(-EM.bottom).u32(cpr).u32(0).u16(Math.max(0,hOf('x'))).u16(Math.max(0,hOf('H'))).u16(0).u16(32).u16(F.kern&&F.kern.length?2:1).out;
   const tags=Object.keys(T).sort((a,b)=>a<b?-1:1),nt=tags.length,lg=Math.floor(Math.log2(nt)),hd=12+nt*16,size=tags.reduce((s,t)=>s+((T[t].length+3)&~3),hd),o=new Bytes(size);
   const sum=(b,a,z)=>{let s=0;for(let i=a;i<z;i+=4)s=(s+((b[i]<<24|b[i+1]<<16|b[i+2]<<8|b[i+3])>>>0))>>>0;return s};
   o.tag('OTTO').u16(nt).u16(16*2**lg).u16(lg).u16(nt*16-16*2**lg);
@@ -2630,20 +2657,20 @@ function metrics(cp,g,def){
 const gname=cp=>cp===32?'space':cp>0xffff?'u'+hex(cp):'uni'+hex(cp);
 const box=(x0,y0,x1,y1,rev)=>{const P=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1}];return rev?P.reverse():P};
 const NOTDEF=[box(250,0,750,760),box(290,40,710,720,true)],NONE=[],WIDE_SPACE=[];
-/** 作品 → makeOTF に渡すもの。o.skip が真なら「直す」の字を除く */
+/** 作品 → makeOTF に渡すもの。o.skip が真なら「直す」の字を除く。o.cps を渡せば、入れる字をそれに決める。o.w が l・b なら、太さ違いの名前と印を付ける（字は、太さを変えたものを渡す） */
 function fontInput(doc,o={}){
-  const I=doc.info,cps=charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)],cp);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
+  const I=doc.info,cps=o.cps||charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)],cp);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
   const glyphs=[{name:'.notdef',cps:[],adv:1000,dx:0,c:NOTDEF},{name:'space',cps:[0x20,0xa0],adv:doc.def.space,dx:0,c:NONE},{name:'uni3000',cps:[0x3000],adv:1000,dx:0,c:WIDE_SPACE}],id=new Map();
   for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:ALIAS.has(cp)?[cp,ALIAS.get(cp)]:[cp],adv:m.adv,dx:m.dx,c:cleanOf(g.c).c})}
   /* 縦書きの字形は、番号のない字として終わりに足す。日本語の字がなければ、縦書きの表は入れない */
   const vert=cps.some(c=>!isProp(c)&&c>=0x3000)?[]:null;if(vert)for(const cp of cps)if(vertKind(cp)){vert.push([id.get(cp),glyphs.length]);glyphs.push({name:gname(cp)+'.vert',cps:[],adv:1000,dx:0,c:vertC(cp,doc.glyphs[hex(cp)],doc.def)})}
   const kern=doc.kern.filter(([l,r,v])=>v&&id.has(l)&&id.has(r)).map(([l,r,v])=>[id.get(l),id.get(r),v]);
   const asc=I.ascii||'Glyphia Font';
-  return{made:doc.made,now:o.now??Date.now(),glyphs,kern,vert,cps,names:{family:I.family.trim()||asc,ascii:asc,ps:asc.replace(/ /g,'')+'-Regular',ver:I.ver,by:I.by.trim(),copy:I.copy.trim()||(I.by.trim()?`© ${new Date(doc.made).getFullYear()} ${I.by.trim()}`:''),lic:I.lic.kind==='own'?I.lic.text.trim():L.text,url:L.url||''}};
+  return{made:doc.made,now:o.now??Date.now(),glyphs,kern,vert,cps,names:{family:I.family.trim()||asc,ascii:asc,ps:asc.replace(/ /g,'')+'-'+(o.w?WEIGHTS[o.w].en:'Regular'),...(o.w?{style:WEIGHTS[o.w].en,wt:WEIGHTS[o.w].cls}:{}),ver:I.ver,by:I.by.trim(),copy:I.copy.trim()||(I.by.trim()?`© ${new Date(doc.made).getFullYear()} ${I.by.trim()}`:''),lic:I.lic.kind==='own'?I.lic.text.trim():L.text,url:L.url||''}};
 }
 /* 中身が変わったかを見るための短い印 */
 function digest(s){let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return(b>>>0).toString(36)+(a>>>0).toString(36)}
-const fontMark=doc=>{const f=fontInput(doc,{now:0}),{ver,...names}=f.names;return digest(JSON.stringify([f.glyphs,f.kern,names]))};
+const fontMark=doc=>{const f=fontInput(doc,{now:0}),{ver,...names}=f.names;return digest(JSON.stringify([f.glyphs,f.kern,names,...(doc.wt?[doc.wt]:[])]))};
 const nextVer=v=>{const n=Math.min(999.999,(parseFloat(v)||1)+.001);return n.toFixed(3)};
 
 /** 作品が使っている画像の名前 */
@@ -2689,7 +2716,8 @@ function checkDoc(d){
   o.def={lsb:intIn(D.lsb,-500,2000,60),rsb:intIn(D.rsb,-500,2000,60),space:intIn(D.space,0,3000,300)};
   for(const[k,g]of Object.entries(d.glyphs||{})){const cp=/^[0-9A-F]{4,6}$/.test(k)?cpOf(k):0,x=okCp(cp)&&hex(cp)===k?checkGlyph(cp,g):null;if(x)o.glyphs[k]=x;else skip++}
   const seen=new Set();for(const p of Array.isArray(d.kern)?d.kern.slice(0,KMAX):[]){if(!Array.isArray(p)||!okCp(p[0])||!okCp(p[1])||!Number.isFinite(p[2])||seen.has(p[0]+','+p[1]))continue;seen.add(p[0]+','+p[1]);o.kern.push([p[0],p[1],intIn(p[2],-500,500,0)])}
-  o.test={text:strIn(T.text,LIM.text,TEST_TEXT),size:intIn(T.size,8,400,48),line:Math.round(numIn(T.line,1,3,1.5)*20)/20,kern:T.kern!==false,...(T.vert===true?{vert:true}:{})};
+  o.test={text:strIn(T.text,LIM.text,TEST_TEXT),size:intIn(T.size,8,400,48),line:Math.round(numIn(T.line,1,3,1.5)*20)/20,kern:T.kern!==false,...(T.vert===true?{vert:true}:{}),...(Object.hasOwn(WEIGHTS,T.wt)?{wt:T.wt}:{})};
+  if(d.wt&&typeof d.wt==='object'){const w={};for(const k in WEIGHTS)w[k]=intIn(d.wt[k],WEIGHTS[k].min,WEIGHTS[k].max,WEIGHTS[k].def);if(w.l!==WEIGHTS.l.def||w.b!==WEIGHTS.b.def)o.wt=w}
   const ids=new Set();for(const s of Array.isArray(d.sheets)?d.sheets.slice(-LIM.sheets):[]){if(!s||!Number.isInteger(s.id)||s.id<FREE_ID||s.id>65535||ids.has(s.id)||!SHEETS[s.kind]||!Array.isArray(s.chars)||!s.chars.length||!s.chars.every(okCp)||s.chars.length>SHEETS[s.kind].cap*PAGES_MAX)continue;ids.add(s.id);o.sheets.push({id:s.id,kind:s.kind,chars:s.chars.slice(),made:numIn(s.made,0,8e15,o.made)})}
   for(const s of Array.isArray(d.scans)?d.scans.slice(-LIM.scans):[])if(s&&okImg(s.img))o.scans.push({img:s.img,name:strIn(s.name,80),at:numIn(s.at,0,8e15,o.made)});
   return{doc:o,skip};
@@ -2772,6 +2800,8 @@ const JOBS={
   kana(a,tick){return a.list.map((q,i)=>{if(i%8===7)tick((i+1)/a.list.length);return makeKana(q.kind,q.g,a.marks[q.kind],a)})},
   /** OTF を、ウェブページ用の WOFF2 にする。a = { otf } */
   woff2(a){return woff2Of(a.otf)},
+  /** 線の太さを変える。a = { list: [輪郭], k } */
+  weight(a){return a.list.map(c=>weighC(c,a.k))},
   trace(a){return a.list.map(q=>traceCrop(q.crop,q.cp,{th:q.th,blur:q.blur,d:a.d,sm:a.sm}))},
 };
 
@@ -2811,7 +2841,7 @@ document.addEventListener('keydown',e=>{if(!OPEN||e.isComposing)return;const A=d
 let dlgBusy=false;const dlg=$('#dlg');
 function dialog({title,sub='',body='',ok='OK',warn=false,cancel='キャンセル',confirm=false,cls='',onOk,setup}){dlg.className=confirm?'confirm':cls;dlg.innerHTML=`<form method="dialog"><h2><span id="dlgT">${esc(title)}</span>${sub?`<small>${esc(sub)}</small>`:''}</h2>${body}<p class="hint" id="dlgMsg" role="status"></p><div class="acts">${cancel?`<button class="btn" type="button" data-x ${confirm?'autofocus':''}>${cancel}</button>`:''}${ok?`<button class="btn ${warn?'warn':'pri'}" type="submit">${ok}</button>`:''}</div></form>`;
   $('[data-x]',dlg)?.addEventListener('click',()=>{if(!dlgBusy)dlg.close()});$('form',dlg).addEventListener('submit',async e=>{e.preventDefault();if(dlgBusy)return;dlgBusy=true;const b=$('button[type=submit]',dlg),t=b?.textContent;if(b){b.disabled=true}let r;try{r=onOk?await onOk(dlg):true}catch(x){console.warn(x);r=false;$('#dlgMsg').textContent='処理できませんでした（もう一度試してください）'}dlgBusy=false;if(b){b.disabled=false;b.textContent=t}if(r!==false)dlg.close()});
-  if(dlg.open)dlg.close();dlg.showModal();setup&&setup(dlg);const f=$('[autofocus]',dlg)||$('input,select,textarea',dlg);f&&f.focus();if(f&&f.select)f.select()}
+  if(dlg.open)dlg.close();dlg.showModal();setup&&setup(dlg);const f=$('[autofocus]',dlg)||$('input,select,textarea',dlg);f&&f.focus();if(f&&f.select)f.select();dlg.scrollTop=0} // 長い案内で、下のボタンに合わせて送られたまま開かないように
 dlg.addEventListener('pointerdown',e=>{if(e.target!==dlg||dlgBusy)return;const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dlg.close()});dlg.addEventListener('cancel',e=>{if(dlgBusy)e.preventDefault()});
 const pick=(box,on)=>box.addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b||b.disabled)return;$$('.chip',box).forEach(x=>x.setAttribute('aria-pressed',x===b));on&&on(b.dataset.v)});
 
@@ -2884,7 +2914,7 @@ const G=cp=>A.doc.glyphs[hex(cp)]||null,Keep=window.AppKeep?.ok?window.AppKeep:n
 
 /* 変更 p = { glyphs: { 文字コード: 字か null }, set, def, info, kern, title }。前と後を履歴に残す。
    o.merge が同じ変更が続いたら（2 秒以内）、1 手にまとめる */
-const FIELDS=['set','def','info','kern','title','scans'];
+const FIELDS=['set','def','info','kern','title','scans','wt'];
 function commit(label,p,o={}){
   const b={},a={};
   for(const k of FIELDS)if(k in p&&JSON.stringify(p[k])!==JSON.stringify(A.doc[k])){b[k]=A.doc[k];a[k]=p[k]}
@@ -3808,7 +3838,8 @@ function glyphPanel(T,B){
 }
 function testPanel(T,B){
   const M=missing();T.innerHTML='Text<small>字間と足りない字</small>';const inR=M.filter(c=>charsOf(A.doc.set).includes(c)),out=M.filter(c=>!inR.includes(c)),add=out.filter(canAdd);
-  B.innerHTML=`<div class="inner"><div id="kC"></div><div class="sub">足りない字</div>${M.length?'':'<p class="hint">文章の字は、すべてそろっています。</p>'}${inR.length?`<div class="sub">まだ書いていない字（押すと書けます）</div><div class="miss">${inR.map(c=>`<button type="button" data-k="${hex(c)}" title="${esc(nameOf(c))}">${esc(chr(c))}</button>`).join('')}</div>`:''}${add.length?`<div class="sub">範囲にない字</div><div class="miss">${add.map(c=>`<button type="button" data-k="${hex(c)}" title="範囲に足す">${esc(chr(c))}</button>`).join('')}</div><div class="links"><button class="link" type="button" id="mA">${add.length} 字を範囲に足す</button></div>`:''}${M.length?'<p class="hint" style="margin-top:14px">足りない字は、薄い色の別の書体で出しています。</p>':''}</div>`;
+  B.innerHTML=`<div class="inner">${A.doc.test.wt?weightHTML(A.doc.test.wt):''}<div id="kC"></div><div class="sub">足りない字</div>${M.length?'':'<p class="hint">文章の字は、すべてそろっています。</p>'}${inR.length?`<div class="sub">まだ書いていない字（押すと書けます）</div><div class="miss">${inR.map(c=>`<button type="button" data-k="${hex(c)}" title="${esc(nameOf(c))}">${esc(chr(c))}</button>`).join('')}</div>`:''}${add.length?`<div class="sub">範囲にない字</div><div class="miss">${add.map(c=>`<button type="button" data-k="${hex(c)}" title="範囲に足す">${esc(chr(c))}</button>`).join('')}</div><div class="links"><button class="link" type="button" id="mA">${add.length} 字を範囲に足す</button></div>`:''}${M.length?'<p class="hint" style="margin-top:14px">足りない字は、薄い色の別の書体で出しています。</p>':''}</div>`;
+  if($('#tW'))wireSlider($('#tW'),null,v=>setWeight(A.doc.test.wt,v));
   B.onclick=e=>{const b=e.target.closest('.miss [data-k]');if(!b||A.view!=='test')return;const c=cpOf(b.dataset.k);if(!charsOf(A.doc.set).includes(c)&&!addChars([c]))return;edit(c)};$('#mA')?.addEventListener('click',()=>{const n=addChars(add);if(n)toast(`${n} 字を足しました`)});caretKern();
 }
 $('#ePanel').addEventListener('click',()=>$('#ed').classList.toggle('pn-open'));
@@ -3898,6 +3929,21 @@ function kanaDialog(){
     }});
 }
 
+/* 太さ違い：作品の字から、細い版・太い版の中身を作る（仕様書の 14.8）。作品の字は変えない */
+const WTC=new WeakMap(); // 字 → { l: { k, g }, b: { k, g } }。変わった字だけを作り直す
+async function weightDoc(w,doc=A.doc){
+  const k=wtOf(doc)[w]/100,L=[],out={};for(const h in doc.glyphs){const g=doc.glyphs[h];if(!hasShape(g))continue;const m=WTC.get(g)?.[w];if(m&&m.k===k)out[h]=m.g;else L.push([h,g])}
+  if(L.length){const R=await job('weight',{list:L.map(([,g])=>cleanOf(g.c).c),k});L.forEach(([h,g],i)=>{const{src,...q}=g;out[h]={...q,c:R[i]};WTC.set(g,{...WTC.get(g),[w]:{k,g:out[h]}})})}
+  return{...doc,glyphs:out};
+}
+/** 太さ w（なければ、ふつう）のフォントの中身。入れる字は、どの太さでも同じにする */
+async function fontOf(w,o={},doc=A.doc){const f=fontInput(doc,o);return w?fontInput(await weightDoc(w,doc),{...o,w,cps:f.cps}):f}
+/* 試し書きの、太さの切り替えと設定 */
+$('#tWt').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b||b.dataset.v===(A.doc.test.wt||''))return;const{wt,...t}=A.doc.test;A.doc={...A.doc,test:t};setTest(b.dataset.v?{wt:b.dataset.v}:{});fontDirty=true;refreshTest(true);panel()});
+const weightHTML=w=>{const W=WEIGHTS[w];return`<div class="sub">${W.name}版の太さ</div>${sliderHTML('tW','太さ',W.min,W.max,wtOf(A.doc)[w],W.def,'%')}<p class="hint" style="margin-bottom:22px">ふつうを 100 とした太さです。書き出しと送信にも使います。</p>`};
+/* はじめの値のままなら、作品には持たない */
+const setWeight=(w,v)=>{const t={...wtOf(A.doc),[w]:v};commit(`${WEIGHTS[w].name}版の太さ`,{wt:t.l===WEIGHTS.l.def&&t.b===WEIGHTS.b.def?undefined:t},{merge:'wt'+w})};
+
 /* 試し書き。書き出しと同じ makeOTF で作ったフォントを、ブラウザに読み込んで使う */
 const SAMPLES=[
   ['英字の全部入り','The quick brown fox jumps over the lazy dog.\nPACK MY BOX WITH FIVE DOZEN LIQUOR JUGS.\n0123456789 (!?) & @'],
@@ -3910,8 +3956,8 @@ let fontDirty=true,fontN=0,FF=null,inFont=new Set(),buildT=0,building=null;
 /* 作品のフォントを読み込む。前のものは、新しいものに替わってから外す */
 function buildFont(){
   return building=(building||Promise.resolve()).then(async()=>{
-    if(!fontDirty||!A.doc)return;fontDirty=false;const id=A.id,f=fontInput(A.doc),fam='Glyphia-'+(++fontN);
-    try{const ff=new FontFace(fam,makeOTF(f).buffer);await ff.load();if(A.id!==id)return;document.fonts.add(ff);$('#vTest').style.setProperty('--tf',`"${fam}"`);if(FF)document.fonts.delete(FF);FF=ff;inFont=new Set([0x20,0xa0,0x3000,...f.glyphs.flatMap(g=>g.cps)])}
+    if(!fontDirty||!A.doc)return;fontDirty=false;const id=A.id,fam='Glyphia-'+(++fontN);
+    try{const f=await fontOf(A.doc.test.wt);if(A.id!==id)return;const ff=new FontFace(fam,makeOTF(f).buffer);await ff.load();if(A.id!==id)return;document.fonts.add(ff);$('#vTest').style.setProperty('--tf',`"${fam}"`);if(FF)document.fonts.delete(FF);FF=ff;inFont=new Set([0x20,0xa0,0x3000,...f.glyphs.flatMap(g=>g.cps)])}
     catch(e){console.warn(e);toast('試し書きのフォントを作れませんでした',true)}
   });
 }
@@ -3921,7 +3967,7 @@ function markText(t){let out='',buf='',bad=false;const flush=()=>{if(buf)out+=ba
 function showText(){
   const t=A.doc.test,v=$('#vTest');v.style.setProperty('--ts',t.size+'px');v.style.setProperty('--tl',t.line);v.classList.toggle('kern',t.kern);v.classList.toggle('nokern',!t.kern);
   const html=markText(t.text)+(/\n$|^$/.test(t.text)?' ':''),multi=mem.get('multi',false);$('.tbox',v).hidden=multi;$('#tRows').hidden=!multi;$('#tKern').setAttribute('aria-pressed',t.kern);$('#tMulti').setAttribute('aria-pressed',multi);
-  $('#tVert').setAttribute('aria-pressed',!!t.vert);if(v.classList.contains('v')!==!!t.vert){v.classList.toggle('v',!!t.vert);requestAnimationFrame(()=>{v.scrollLeft=t.vert?v.scrollWidth:0})}
+  $('#tVert').setAttribute('aria-pressed',!!t.vert);$$('#tWt .chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===(t.wt||'')));if(v.classList.contains('v')!==!!t.vert){v.classList.toggle('v',!!t.vert);requestAnimationFrame(()=>{v.scrollLeft=t.vert?v.scrollWidth:0})}
   if(multi)$('#tRows').innerHTML=[12,16,24,48,96].map(s=>`<div class="trow"><small>${s} px</small><p style="font-size:${s}px">${html}</p></div>`).join('');else $('#tMir').innerHTML=html;
   const n=missing().length;$('#tInfo').textContent=n?`足りない字 ${n}`:'';
 }
@@ -3956,31 +4002,33 @@ async function verifyFont(bytes,f){
   }finally{box.remove();document.fonts.delete(ff)}
   return bad;
 }
-const fileOf=(I,ext='otf')=>I.ascii.replace(/ /g,'')+'-Regular.'+ext;
+const fileOf=(I,ext='otf',w='')=>`${I.ascii.replace(/ /g,'')}-${w?WEIGHTS[w].en:'Regular'}.${ext}`;
 const FNOTE={otf:'Word やデザインのアプリで使うときの形式です。',woff2:'ウェブページに載せるときの形式です。中身は OTF と同じで、大きさは 6 割ほどになります。パソコンには入れられません。'};
 function exportDialog(){
   if(!A.doc)return;endDraw();if(PHONE.matches&&matchMedia('(pointer:coarse)').matches){toast('書き出しは、パソコンかタブレットで使えます');return}
   const L=charsOf(A.doc.set),st=k=>L.filter(c=>stateOf(G(c),c)===k),none=st('none'),fix=st('fix'),n=L.length-none.length;if(!n){toast('まだ、形のある字がありません。先に字を書いてください');return}
   const I=A.doc.info,mark=fontMark(A.doc),ver=I.last&&I.last!==mark?nextVer(I.ver):I.ver,list=a=>esc(a.slice(0,60).map(chr).join(''))+(a.length>60?'…':''),FX={};
   for(const c of L)if(hasShape(G(c)))for(const k of cleanOf(G(c).c).fixes)(FX[k]??=[]).push(c);const mend=Object.keys(FX).length;
-  dialog({title:'フォントを書き出す',cls:'wide',ok:'書き出す',body:`<div class="chips" id="xK" style="margin-bottom:8px"><button class="chip" type="button" data-v="otf" aria-pressed="true">OTF（パソコンに入れる）</button><button class="chip" type="button" data-v="woff2" aria-pressed="false">WOFF2（ウェブページ）</button></div><p class="hint" id="xN" style="margin-bottom:16px">${FNOTE.otf}</p><div class="sum"><p>${n} 字を入れます。</p>${none.length?`<p class="hint">足りない字 ${none.length}：${list(none)}<br>ない字は入れません。使うアプリが、ほかのフォントで補います。</p>`:''}${fix.length?`<p class="hint">「直す」の字 ${fix.length}：${list(fix)}</p><label class="chk"><input type="checkbox" id="xS">「直す」の字を除く</label>`:''}${mend?`<div id="xM"><p class="hint">書き出すファイルでは、次を自動で直します（作品の形は変わりません）。<br>${Object.entries(FX).map(([k,a])=>`${FIXES[k]} ${a.length} 字：${list(a)}`).join('<br>')}</p><button class="link" type="button" id="xR">作品にも反映する</button></div>`:''}</div>${infoHTML({...I,ver},'x')}${ver!==I.ver?`<p class="hint">前の書き出しから中身が変わったので、版番号を ${I.ver} から上げています。</p>`:''}`,
-    setup:()=>{wireInfo('x');pick($('#xK'),v=>{$('#xN').textContent=FNOTE[v]});$('#xR')?.addEventListener('click',()=>{const N=[...new Set(Object.values(FX).flat())];commit(`${N.length} 字の輪郭を整える`,{glyphs:Object.fromEntries(N.map(c=>{const g=G(c);return[hex(c),{...g,c:cleanOf(g.c).c}]}))});$('#xM').innerHTML=`<p class="hint">${N.length} 字を整えました（取り消せます）。</p>`})},
+  dialog({title:'フォントを書き出す',cls:'wide',ok:'書き出す',body:`<div class="chips" id="xK" style="margin-bottom:8px"><button class="chip" type="button" data-v="otf" aria-pressed="true">OTF（パソコンに入れる）</button><button class="chip" type="button" data-v="woff2" aria-pressed="false">WOFF2（ウェブページ）</button></div><p class="hint" id="xN" style="margin-bottom:16px">${FNOTE.otf}</p><div class="chips" id="xW" role="group" aria-label="太さ" style="margin-bottom:16px">${['l','','b'].map(w=>`<button class="chip" type="button" data-v="${w}" aria-pressed="${!w}">${w?`${WEIGHTS[w].name}（${wtOf(A.doc)[w]}%）`:'ふつう'}</button>`).join('')}</div><div class="sum"><p>${n} 字を入れます。</p>${none.length?`<p class="hint">足りない字 ${none.length}：${list(none)}<br>ない字は入れません。使うアプリが、ほかのフォントで補います。</p>`:''}${fix.length?`<p class="hint">「直す」の字 ${fix.length}：${list(fix)}</p><label class="chk"><input type="checkbox" id="xS">「直す」の字を除く</label>`:''}${mend?`<div id="xM"><p class="hint">書き出すファイルでは、次を自動で直します（作品の形は変わりません）。<br>${Object.entries(FX).map(([k,a])=>`${FIXES[k]} ${a.length} 字：${list(a)}`).join('<br>')}</p><button class="link" type="button" id="xR">作品にも反映する</button></div>`:''}</div>${infoHTML({...I,ver},'x')}${ver!==I.ver?`<p class="hint">前の書き出しから中身が変わったので、版番号を ${I.ver} から上げています。</p>`:''}`,
+    setup:()=>{wireInfo('x');pick($('#xK'),v=>{$('#xN').textContent=FNOTE[v]});$('#xW').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true')});$('#xR')?.addEventListener('click',()=>{const N=[...new Set(Object.values(FX).flat())];commit(`${N.length} 字の輪郭を整える`,{glyphs:Object.fromEntries(N.map(c=>{const g=G(c);return[hex(c),{...g,c:cleanOf(g.c).c}]}))});$('#xM').innerHTML=`<p class="hint">${N.length} 字を整えました（取り消せます）。</p>`})},
     onOk:async d=>{
       const say=(t,id)=>{const m=$('#dlgMsg');m.textContent=t;m.classList.add('err-t');if(id)$('#'+id).focus();return false},r=readInfo('x',I);
       if(r.bad)return say(r.bad+'。',r.badId);if(!r.info.ascii)return say('英字の名前を入れてください。日本語に対応しないアプリで表示されます。','xA');
       if(JSON.stringify(r.info)!==JSON.stringify(I))commit('フォントの情報',{info:r.info});
-      const f=fontInput(A.doc,{skip:$('#xS',d)?.checked});if(!f.cps.length)return say('入れる字がありません。「直す」の字を除かずに書き出してください。');
+      const W=$$('#xW [aria-pressed=true]',d).map(b=>b.dataset.v);if(!W.length)return say('太さを 1 つ以上選んでください。');
+      const o={skip:$('#xS',d)?.checked},f=fontInput(A.doc,o);if(!f.cps.length)return say('入れる字がありません。「直す」の字を除かずに書き出してください。');
       /* WOFF2 は、OTF を裏のスレッドで縮める。どちらも、できたファイルそのものを読み込んで確かめる */
-      const ext=$('#xK [aria-pressed=true]',d).dataset.v;let bytes,bad;try{bytes=makeOTF(f);if(ext==='woff2'){$('#dlgMsg').textContent='ウェブページ用に縮めています…';bytes=await job('woff2',{otf:bytes})}bad=await verifyFont(bytes,f)}catch(e){console.warn(e);bad=['フォントを作れません']}
+      const ext=$('#xK [aria-pressed=true]',d).dataset.v,I2=A.doc.info,out=[];let bad=[];try{for(const w of W){if(W.length>1||w||ext==='woff2')$('#dlgMsg').textContent=`作っています…${W.length>1?` ${out.length+1} / ${W.length}`:''}`;const q=w?await fontOf(w,o):f;let b=makeOTF(q);if(ext==='woff2')b=await job('woff2',{otf:b});bad=await verifyFont(b,q);if(bad.length)break;out.push([fileOf(I2,ext,w),b,ext==='otf'])}}catch(e){console.warn(e);bad=['フォントを作れません']}
       if(bad.length)return say(`書き出しに失敗しました（${bad.slice(0,12).join('、')}${bad.length>12?` ほか ${bad.length-12} 件`:''}）。`);
-      saveAs(new Blob([bytes],{type:'font/'+ext}),fileOf(A.doc.info,ext));
-      A.doc={...A.doc,info:{...A.doc.info,last:fontMark(A.doc)}};A.ver++;touch();setTimeout(()=>howDialog(`${fileOf(A.doc.info,ext)}（${f.cps.length} 字、${Math.max(1,Math.round(bytes.length/1024))} KB）を書き出しました。`,ext),0);
+      /* 2 つ以上なら、ZIP 1 つにまとめる（続けて保存すると、ブラウザが止めることがあるため） */
+      const many=out.length>1,name=many?`${I2.ascii.replace(/ /g,'')}-${ext}.zip`:out[0][0],bytes=many?await zip(out):out[0][1];saveAs(new Blob([bytes],{type:many?'application/zip':'font/'+ext}),name);
+      A.doc={...A.doc,info:{...A.doc.info,last:fontMark(A.doc)}};A.ver++;touch();setTimeout(()=>howDialog(`${name}（${many?`${out.length} つの太さ、`:''}${f.cps.length} 字、${Math.max(1,Math.round(bytes.length/1024))} KB）を書き出しました。`,ext,W),0);
     }});
   if(!I.ascii)$('#xA').focus();
 }
-function howDialog(msg='',ext=''){
-  const I=A.doc?.info,fam=I?.ascii||'My Font',css=`@font-face {\n  font-family: "${fam}";\n  src: url("${fileOf({ascii:fam},'woff2')}") format("woff2");\n  font-display: swap;\n}\nh1 {\n  font-family: "${fam}", sans-serif;\n}`,web=ext==='woff2';
-  dialog({title:web?'ウェブページへの載せかた':'フォントの入れかた',cls:'wide',cancel:'',ok:'閉じる',body:`${msg?`<div class="sum"><p>${esc(msg)}</p></div>`:''}<dl class="how">${web?'':`<dt>Windows</dt><dd>ファイルを右クリックして「インストール」を選びます。前の版を入れてあれば、先に設定の「フォント」で消してから入れ、使うアプリを開き直します。</dd><dt>Mac</dt><dd>ファイルをダブルクリックし、Font Book で「インストール」を選びます。</dd><dt>atelia・Folia</dt><dd>ファイルを入れなくても、ファイルメニューの「atelia に送る…」「Folia に送る…」で直接渡せます。直したあとにもう一度送ると、前のフォントと入れ替わります。</dd>`}<dt>ウェブページ</dt><dd>${web?'書き出したファイル':'書き出しの画面で「WOFF2」を選んで作ったファイル'}を、ページと同じフォルダに置き、次の CSS を加えます。h1 の所は、使いたい所に合わせて変えてください。<pre id="hC">${esc(css)}</pre><button class="link" type="button" id="hB" style="margin-top:8px">CSS をコピー</button></dd></dl><p class="hint" style="margin-top:16px">ウェブページに載せたフォントは、見た人が取り出せます。配ってよいものだけを載せてください。</p>`,
+function howDialog(msg='',ext='',W=['']){
+  const I=A.doc?.info,fam=I?.ascii||'My Font',cls=w=>w?WEIGHTS[w].cls:400,top=W[W.length-1],css=W.map(w=>`@font-face {\n  font-family: "${fam}";\n  font-weight: ${cls(w)};\n  src: url("${fileOf({ascii:fam},'woff2',w)}") format("woff2");\n  font-display: swap;\n}\n`).join('')+`h1 {\n  font-family: "${fam}", sans-serif;\n  font-weight: ${cls(top)};\n}`,web=ext==='woff2';
+  dialog({title:web?'ウェブページへの載せかた':'フォントの入れかた',cls:'wide',cancel:'',ok:'閉じる',body:`${msg?`<div class="sum"><p>${esc(msg)}</p></div>`:''}${W.length>1?'<p class="hint">ZIP の中に、太さごとのファイルが入っています。先に、右クリックの「すべて展開」（Mac はダブルクリック）で取り出してください。</p>':''}<dl class="how">${web?'':`<dt>Windows</dt><dd>ファイルを右クリックして「インストール」を選びます。前の版を入れてあれば、先に設定の「フォント」で消してから入れ、使うアプリを開き直します。</dd><dt>Mac</dt><dd>ファイルをダブルクリックし、Font Book で「インストール」を選びます。</dd><dt>atelia・Folia</dt><dd>ファイルを入れなくても、ファイルメニューの「atelia に送る…」「Folia に送る…」で直接渡せます。直したあとにもう一度送ると、前のフォントと入れ替わります。</dd>`}<dt>ウェブページ</dt><dd>${web?'書き出したファイル':'書き出しの画面で「WOFF2」を選んで作ったファイル'}を、ページと同じフォルダに置き、次の CSS を加えます。h1 の所は、使いたい所に合わせて変えてください。<pre id="hC">${esc(css)}</pre><button class="link" type="button" id="hB" style="margin-top:8px">CSS をコピー</button></dd></dl><p class="hint" style="margin-top:16px">ウェブページに載せたフォントは、見た人が取り出せます。配ってよいものだけを載せてください。</p>`,
     setup:d=>$('#hB',d).addEventListener('click',async()=>{try{await navigator.clipboard.writeText(css);$('#dlgMsg').textContent='コピーしました。'}catch{const s=getSelection();s.selectAllChildren($('#hC',d));$('#dlgMsg').textContent='選んだ状態にしました。Ctrl+C でコピーしてください。'}})});
 }
 /* スマホでは書き出せないので、右上のボタンを「ファイルに保存」にする */
@@ -3991,18 +4039,18 @@ const mainBtn=()=>{const b=$('#eExport');b.textContent=PHONE.matches?'ファイ�
 const Link=window.AppLink?.ok&&window.AppLink.font?window.AppLink:null;
 /** 送るフォントを作る。英字の名前がまだなければ、作品ごとに違う仮の名前を入れる（印刷用の PDF などで、ほかの作品のフォントと混ざらないように）。
     作成時刻は作品を作った時刻にする。中身が同じなら同じファイルになり、受けた側で「変わったところがない」と分かる */
-async function linkFont(skip){
-  const I=A.doc.info,f=fontInput({...A.doc,info:{...I,ascii:I.ascii||'Glyphia '+A.id.replace(/[^a-z0-9]/gi,'').slice(-8)}},{skip,now:A.doc.made});if(!f.cps.length)throw Link.fail('入れる字がありません');
+async function linkFont(skip,w){
+  const I=A.doc.info,f=await fontOf(w,{skip,now:A.doc.made},{...A.doc,info:{...I,ascii:I.ascii||'Glyphia '+A.id.replace(/[^a-z0-9]/gi,'').slice(-8)}});if(!f.cps.length)throw Link.fail('入れる字がありません');
   const bytes=makeOTF(f),bad=await verifyFont(bytes,f);if(bad.length){console.warn(bad);throw Link.fail('フォントを作れませんでした')}
-  return{name:f.names.family,file:new File([bytes],f.names.ps+'.otf',{type:'font/otf'})};
+  return{name:f.names.family+(w?' '+WEIGHTS[w].name:''),file:new File([bytes],f.names.ps+'.otf',{type:'font/otf'})};
 }
 const linkMenu=()=>Link?[['atelia に送る…','',()=>Link.send('atelia')],['Folia に送る…','',()=>Link.send('folia')]]:[];
 Link?.init({
   app:'glyphia',slot:'#eExport',toast,current:()=>A.id?{doc:A.id,name:A.doc.title}:null,save:()=>save(),open:()=>false,font:()=>true,
   check:to=>{if(PHONE.matches&&coarse())return`${Link.NAMES[to]} に送る機能は、パソコンかタブレットで使えます`;endDraw();return charsOf(A.doc.set).some(c=>hasShape(G(c)))?'':'まだ、形のある字がありません。先に字を書いてください'},
-  options:()=>{const n=charsOf(A.doc.set).filter(c=>stateOf(G(c),c)==='fix').length;return n?[{k:'skip',label:`「直す」の字（${n} 字）`,v:false,list:[[false,'入れる'],[true,'除く']]}]:[]},
+  options:()=>{const n=charsOf(A.doc.set).filter(c=>stateOf(G(c),c)==='fix').length;return[{k:'wt',label:'太さ',v:'',list:[['','ふつう'],['l','細い'],['b','太い']]},...(n?[{k:'skip',label:`「直す」の字（${n} 字）`,v:false,list:[[false,'入れる'],[true,'除く']]}]:[])]},
   note:()=>{const L=charsOf(A.doc.set),n=L.filter(c=>!hasShape(G(c))).length;return n?[`まだの字 ${n} 字は入りません。送った先が、ほかの書体で補うか、□ で出します。`]:[]},
-  async render(q,job){job.tick(.2);await new Promise(r=>setTimeout(r));const font=await linkFont(q.opts.skip===true);job.tick(1);return{font}},
+  async render(q,job){job.tick(.2);await new Promise(r=>setTimeout(r));const w=Object.hasOwn(WEIGHTS,q.opts.wt)?q.opts.wt:'',font=await linkFont(q.opts.skip===true,w);job.tick(1);return{font,sub:w||null}} // 太さごとに、別のフォントとして届く,
 });
 
 /* はじめての案内。はじめて作品を作ったときに 1 度だけ出し、ヘルプからもう一度見られる */

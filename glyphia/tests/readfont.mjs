@@ -25,7 +25,7 @@ export function readFont(u){
   const kern=new Map();
   if(T.GPOS){const g=at('GPOS'),ll=g+d.getUint16(g+8);for(let i=0;i<d.getUint16(ll);i++){const l=ll+d.getUint16(ll+2+i*2);for(let j=0;j<d.getUint16(l+4);j++){let s=l+d.getUint16(l+6+j*2);if(d.getUint16(l)===9)s+=d.getUint32(s+4);const cv=s+d.getUint16(s+2);for(let k=0;k<d.getUint16(s+8);k++){const L=d.getUint16(cv+4+k*2),ps=s+d.getUint16(s+10+k*2);for(let m=0;m<d.getUint16(ps);m++)kern.set(L+','+d.getUint16(ps+2+m*4),d.getInt16(ps+4+m*4))}}}}
   const os=at('OS/2'),hh=at('hhea');
-  return{bad,tables:Object.keys(T),N,adv,lsb,map,forms,names,glyph,kern,ps:String.fromCharCode(...u.subarray(...ni[0])),ver:d.getUint32(at('head')+4)/65536,fsType:d.getUint16(os+8),cpr:d.getUint32(os+78),ur:[0,1,2,3].map(i=>d.getUint32(os+42+i*4)),asc:d.getInt16(hh+4),desc:d.getInt16(hh+6)};
+  return{bad,tables:Object.keys(T),N,adv,lsb,map,forms,names,glyph,kern,ps:String.fromCharCode(...u.subarray(...ni[0])),ver:d.getUint32(at('head')+4)/65536,fsType:d.getUint16(os+8),wt:d.getUint16(os+4),sel:d.getUint16(os+62),mac:d.getUint16(at('head')+44),cpr:d.getUint32(os+78),ur:[0,1,2,3].map(i=>d.getUint32(os+42+i*4)),asc:d.getInt16(hh+4),desc:d.getInt16(hh+6)};
 }
 /** 縦書きの表を読む → { alt: 横書きの番号 → 縦書きの番号, feats: 機能の名前, scripts, org: 原点の高さ, vadv, tsb, vhea } */
 export function readVert(u){

@@ -28,7 +28,7 @@ async function receive(it) {
 /** 書体が届いた。端末に入れ、どの本でも使えるようにする。同じ作品から前に届いた書体を今の本で使っていれば、入れ替える */
 async function receiveFont(it) {
   const app = Link.NAMES[it.from?.app] || "", f = Link.font(it.font); if (!f) { toast(`${app} の書体を読み込めませんでした`, true); return true; }
-  const r = await keepFont(new Uint8Array(await f.file.arrayBuffer()), f.file.name || "font.otf", { name: f.name, link: { app: String(it.from.app), doc: String(it.from.doc) } });
+  const r = await keepFont(new Uint8Array(await f.file.arrayBuffer()), f.file.name || "font.otf", { name: f.name, link: { app: String(it.from.app), doc: String(it.from.doc), ...(it.from.sub ? { sub: String(it.from.sub) } : {}) } });
   if (!r) { toast("書体を保存できませんでした（保存領域が足りない可能性があります）", true); return false; } if (r.why) { toast(`${app}「${f.name}」は使えません：${r.why}`, true); return true; }
   if (!S.book) { toast(`${app} の書体「${r.name}」を足しました。どの本でも使えます`); return true; }
   const n = swapFonts(r.id); fontsChanged(); bumpFaces(); toast(n ? `「${r.name}」を新しいものに入れ替えました（${n} か所）` : `${app} の書体「${r.name}」を足しました。文字を選ぶと、書体の一覧から使えます`); return !n || await save() !== false;

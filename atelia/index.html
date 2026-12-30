@@ -7561,11 +7561,11 @@ async function receivePhoto(it){
 async function receiveFont(it){
   const app=Link.NAMES[it.from?.app]||'',f=Link.font(it.font),doc=S.doc;if(!doc)return false;if(!f){toast(T`${app} のフォントを読み込めませんでした`,true);return true}
   exitSymbol(true);finishTextEdit();endCrop();
-  const mine=Object.values(doc.assets).filter(a=>a.type==='font'),old=mine.find(a=>a.link&&a.link.app===it.from.app&&a.link.doc===it.from.doc);
+  const mine=Object.values(doc.assets).filter(a=>a.type==='font'),old=mine.find(a=>a.link&&a.link.app===it.from.app&&a.link.doc===it.from.doc&&(a.link.sub||null)===(it.from.sub||null));
   let data;try{const raw=await readAsDataURL(f.file);data='data:font/otf;base64,'+raw.slice(raw.indexOf(',')+1)}catch(err){console.error(err);toast(T`${app} のフォントを読み込めませんでした`,true);return true}
   if(S.doc!==doc)return false;if(old&&old.data===data){toast(T`フォント「${old.family}」に、変わったところはありませんでした`);return true}
   let fam=old?old.family:f.name;if(!old){const used=n=>mine.some(a=>a.family===n)||BASE_FONTS.includes(n)||Object.hasOwn(WEBFONTS,n);for(let i=2;used(fam);i++)fam=`${f.name} ${i}`}
-  const a={id:uid(),type:'font',family:fam,mime:'font/otf',data,link:{app:it.from.app,doc:it.from.doc,docName:it.from.docName}},drop=id=>{const ff=FONT_FACES.get(id);if(ff){try{document.fonts.delete(ff)}catch{}FONT_FACES.delete(id)}};
+  const a={id:uid(),type:'font',family:fam,mime:'font/otf',data,link:{app:it.from.app,doc:it.from.doc,docName:it.from.docName,...(it.from.sub?{sub:it.from.sub}:{})}},drop=id=>{const ff=FONT_FACES.get(id);if(ff){try{document.fonts.delete(ff)}catch{}FONT_FACES.delete(id)}};
   try{await registerFont(a,true)}catch(err){console.error(err);toast(T`${app} のフォントを読み込めませんでした`,true);return true}
   if(S.doc!==doc){drop(a.id);return false}
   doc.assets[a.id]=a;if(old){drop(old.id);delete doc.assets[old.id]}

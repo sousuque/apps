@@ -6,7 +6,7 @@ const G=cp=>A.doc.glyphs[hex(cp)]||null,Keep=window.AppKeep?.ok?window.AppKeep:n
 
 /* 変更 p = { glyphs: { 文字コード: 字か null }, set, def, info, kern, title }。前と後を履歴に残す。
    o.merge が同じ変更が続いたら（2 秒以内）、1 手にまとめる */
-const FIELDS=['set','def','info','kern','title','scans'];
+const FIELDS=['set','def','info','kern','title','scans','wt'];
 function commit(label,p,o={}){
   const b={},a={};
   for(const k of FIELDS)if(k in p&&JSON.stringify(p[k])!==JSON.stringify(A.doc[k])){b[k]=A.doc[k];a[k]=p[k]}

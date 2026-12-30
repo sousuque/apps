@@ -118,7 +118,7 @@ export async function keepFont(b, file, { name, link } = {}) {
   const id = "u:" + [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map(v => v.toString(16).padStart(2, "0")).join("");
   try {
     await idb.put("fonts", { id, name, at: Date.now(), b: new Blob([b], { type: "font/otf" }), ...(link ? { link } : {}) });
-    if (link) for (const f of await idb.all("fonts")) if (f.id !== id && f.link?.app === link.app && f.link.doc === link.doc && f.next !== id) await idb.put("fonts", { ...f, next: id });
+    if (link) for (const f of await idb.all("fonts")) if (f.id !== id && f.link?.app === link.app && f.link.doc === link.doc && (f.link.sub || null) === (link.sub || null) && f.next !== id) await idb.put("fonts", { ...f, next: id });
   } catch (e) { console.warn(e); return null; }
   forget(id); await loadFonts(); return { id, name };
 }
