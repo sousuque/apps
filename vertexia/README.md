@@ -6,7 +6,7 @@
 
 仕様は [18-vertexia.md](18-vertexia.md)、開発の決まりは [CLAUDE.md](CLAUDE.md)。
 
-## 今できること（段階4まで）
+## 今できること（段階5まで）
 
 - **図形**：立方体、球、円柱、円すい、輪、平面、立体の文字（手持ちの TTF・OTF も使える）
 - **操作**：移動、回転、拡大縮小。取っ手、キー（G / R / S）、数値の欄のどれでも行える
@@ -23,6 +23,8 @@
 - **光と背景**：太陽、点、円すい状、面の光。まわりの明かり（スタジオ、空、夕方、HDR の画像）
 - **カメラ**：焦点距離、ぼけ、絵の大きさ。今の視点をカメラにする
 - **絵の書き出し**：標準（すぐ）と高品質（光の反射を計算。途中で止められる）。PNG・JPEG・背景が透明な PNG、4K まで
+- **動き**：時間軸に、位置・向き・大きさ・質感・光・カメラの印を付ける。速さの曲線、ずらす・伸び縮み、繰り返しの区間。線に沿う動き、いつも相手を向くカメラ。周りを回る・寄る・落ちて弾む・組み上がるなどのひな形
+- **動画の書き出し**：MP4、WebM、連番 PNG、動き付き GLB。4K まで、毎秒 24・30・60 こま。1 こまずつ描き、途中で止めても続きから作れる
 - **案内**：円柱から、取っ手付きのマグカップを作る
 - **保存**：端末への自動保存、版の履歴、作品ファイル（`.vertexia`）
 
@@ -36,11 +38,11 @@ npm のパッケージは不要です。画面のテストは手元の Chrome �
 node vertexia/tools/serve.mjs                # http://localhost:5196/vertexia/
 node --test vertexia/tests/*.test.mjs        # 計算
 node vertexia/tests/run.mjs                  # 画面（すべて。3 分ほど）
-node vertexia/tests/run.mjs 条件             # 名前の一部で選ぶ（work の条件1〜4 は段階1、mesh の条件は段階2、print の条件は段階3、look の条件は段階4 の完了の条件）
+node vertexia/tests/run.mjs 条件             # 名前の一部で選ぶ（work の条件1〜4 は段階1、mesh の条件は段階2、print の条件は段階3、look の条件は段階4、move の条件は段階5 の完了の条件）
 ```
 
 直したあとは `node vertexia/tools/stamp.mjs` を動かします。忘れると、1 度開いた端末に新しい版が届きません。
 
 ## 同梱しているもの
 
-three.js 0.188.0（MIT）、three-mesh-bvh 0.10.1（MIT）、Manifold 4.0.0（Apache-2.0）、fontkit（MIT）、BIZ UDPゴシック・BIZ UDP明朝（OFL-1.1）。利用条件は `vendor/` の各フォルダーにあります。three-mesh-bvh は、three.js の読み込み先だけを書き換えています。
+three.js 0.188.0（MIT）、three-mesh-bvh 0.10.1（MIT）、Manifold 4.0.0（Apache-2.0）、Mediabunny 1.66.8（MPL-2.0）、fontkit（MIT）、BIZ UDPゴシック・BIZ UDP明朝（OFL-1.1）。利用条件は `vendor/` の各フォルダーにあります。three-mesh-bvh は、three.js の読み込み先だけを書き換えています。

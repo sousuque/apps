@@ -1,13 +1,13 @@
 /* 作品を、高品質の描画（js/trace.js）が読む並びにする。画面には触れない。
    数の細かさを保つため、作品の真ん中を原点に、大きさをおよそ 1 にそろえる */
-import { ev, world, geoOf, worldBox } from './doc.js';
+import { ev, clock, world, geoOf, worldBox } from './doc.js';
 import { surface } from './geo.js';
 import { isEmpty, midOf, sizeOf, RAD } from './math.js';
 import { lin, mv, ms, matsOf, lightsOf, lv, intensity, frameOf, lookOf, drawable } from './look.js';
 /** 質感ごとの、画像の貼り方。画像を使わない質感は null */
-export const wraps = (o, t = 0) => { const L = matsOf(o).map(m => m.tex || m.btex ? { proj: ms(m, 'proj'), size: ms(m, 'tsize'), asp: ms(m, 'tasp') } : null); return L.some(Boolean) ? { L, s: ev(o.scale, t).map(Math.abs) } : null; };
+export const wraps = (o, t = clock.t) => { const L = matsOf(o).map(m => m.tex || m.btex ? { proj: ms(m, 'proj'), size: ms(m, 'tsize'), asp: ms(m, 'tasp') } : null); return L.some(Boolean) ? { L, s: ev(o.scale, t).map(Math.abs) } : null; };
 /** cam は目（look.js の camOf）、layer(名前, 凹凸か) は画像の番号 */
-export function buildScene(d, cam, { t = 0, env, layer = () => -1, depth = 12 } = {}) {
+export function buildScene(d, cam, { t = clock.t, env, layer = () => -1, depth = 12 } = {}) {
   const ids = drawable(d), K = lookOf(d), b = worldBox(d, d.root, t), c = isEmpty(b) ? [0, 0, 0] : midOf(b), R = isEmpty(b) ? .02 : Math.max(1e-6, Math.hypot(...sizeOf(b)) / 2), nm = (p, w = 1) => p.map((x, i) => (x - c[i] * w) / R), parts = [], mats = []; let n = 0;
   const mat = m => { const g = mv(m, 'glow', t), k = mv(m, 'glowp', t); mats.push(...mv(m, 'color', t).map(lin), mv(m, 'metal', t), mv(m, 'rough', t), mv(m, 'clear', t), mv(m, 'ior', t), 0, ...g.map(x => lin(x) * k), 0, m.tex ? layer(m.tex, false) : -1, m.btex ? layer(m.btex, true) : -1, mv(m, 'bump', t), 0); return mats.length / 16 - 1; };
   for (const id of ids) { const o = d.objs[id], s = surface(geoOf(o), o.smooth, wraps(o, t)), M = world(d, id, t); if (Math.abs(M.determinant()) < 1e-30) continue; const base = matsOf(o).map(mat); parts.push({ s, M, base }); n += s.index.length / 3; }

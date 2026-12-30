@@ -8,6 +8,8 @@ const JOB = {
     await T.run(samples, async (f, r) => { const now = performance.now(), done = (f + r) / samples; if (stop) return false; if (now - told > 100) { told = now; post({ done, samples: f, left: done > 0 ? (now - begin) * (1 - done) / done : null }); } if (now - shown > Math.max(400, (T.drew ?? 0) * 12)) { shown = now; await view(w, h, look); T.drew = performance.now() - now; shown = performance.now(); } });
     await view(w, h, look); post({ end: true, stopped: stop, samples: T.samples, ms: Math.round(performance.now() - begin) });
   },
+  /* 動画の 1 こま。はじめの 1 回だけ、画像と背景を渡す */
+  async frame({ S, images, w, h, samples, i }) { if (images) { stop = false; if (!T || T.lost) T = new Tracer(); } await T.load(S, images); T.size(w, h); const t0 = performance.now(); let told = 0; await T.run(samples, (f, r) => { if (stop) return false; const now = performance.now(); if (now - told > 200) { told = now; post({ part: (f + r) / samples, i }); } }); if (stop) { post({ frame: null, i }); return; } const p = T.read(); post({ frame: p, i, ms: performance.now() - t0 }, [p.data.buffer]); },
   async save({ type, quality, flat }) { const p = T.read(); let c = new OffscreenCanvas(p.width, p.height); c.getContext('2d').putImageData(p, 0, 0); if (flat) { const q = new OffscreenCanvas(p.width, p.height), x = q.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, p.width, p.height); x.drawImage(c, 0, 0); c = q; } post({ saved: await c.convertToBlob({ type, quality }) }); },
   async free() { T?.free(); T = null; },
 };

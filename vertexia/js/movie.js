@@ -1,0 +1,30 @@
+/* 動画作り：1 こまずつ描き、1 秒ごとの区切りで端末（IndexedDB「vertexia-movie」）に置く。途中で止まっても、ない区切りだけを作れば続きになる。
+   描く役（draw）と画面は、moving.js が受け持つ */
+import { zipStart } from './zip.js';
+let dbp = null; const open = () => dbp ??= new Promise((ok, ng) => { const q = indexedDB.open('vertexia-movie', 1); q.onupgradeneeded = () => { q.result.createObjectStore('jobs', { keyPath: 'id' }); q.result.createObjectStore('segs'); }; q.onsuccess = () => { q.result.onversionchange = () => { q.result.close(); dbp = null; }; ok(q.result); }; q.onerror = () => { dbp = null; ng(q.error); }; });
+const tx = async (stores, mode, fn) => { const d = await open(); return new Promise((ok, ng) => { const t = d.transaction(stores, mode), r = fn(...[].concat(stores).map(s => t.objectStore(s))); t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => ng(t.error ?? new Error('端末に置けませんでした')); }); };
+const range = id => IDBKeyRange.bound(id + ':', id + ':\uffff'), segKey = (id, k) => `${id}:${String(k).padStart(6, '0')}`;
+/** 作りかけの一覧（中身のデータは含まない）と、できている区切りの数 */
+export const jobs = async () => { const l = await tx('jobs', 'readonly', s => s.getAll()); return Promise.all(l.map(async j => ({ ...j, made: await tx('segs', 'readonly', s => s.count(range(j.id))) }))); };
+export const putJob = j => tx('jobs', 'readwrite', s => s.put(j)), dropJob = id => tx(['jobs', 'segs'], 'readwrite', (j, s) => { j.delete(id); s.delete(range(id)); });
+export const TYPES = { mp4: ['MP4', 'mp4', 'video/mp4'], webm: ['WebM', 'webm', 'video/webm'], png: ['連番 PNG（ZIP）', 'zip', 'application/zip'] };
+const CODECS = { mp4: ['avc1.640033', 'avc1.640034', 'avc1.4d0034', 'avc1.42003e'], webm: ['vp09.00.51.08', 'vp09.00.52.08', 'vp8'] };
+/** この端末で使える符号化の設定。なければ null */
+export async function config(type, w, h, fps) { if (type === 'png') return {}; if (!globalThis.VideoEncoder) return null; for (const codec of CODECS[type]) { const c = { codec, width: w, height: h, framerate: fps, bitrate: Math.round(Math.min(80e6, Math.max(2e6, w * h * fps * .13))), latencyMode: 'quality', ...(type === 'mp4' ? { avc: { format: 'avc' } } : {}) }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch { } } return null; }
+export const segments = s => Math.ceil(s.count / s.fps);
+/** job は { id, set: { type, w, h, fps, count, … }, codec }。draw(i) は i こま目を描いた canvas を返す（止めるときは null）。tick(できたこまの数) が false なら止める */
+export async function make(job, draw, tick) {
+  const { type, w, h, fps, count } = job.set, n = segments(job.set), have = new Set(await tx('segs', 'readonly', s => s.getAllKeys(range(job.id)))); let done = 0, drawn = 0; for (let k = 0; k < n; k++) if (have.has(segKey(job.id, k))) done += Math.min(fps, count - k * fps);
+  if (await tick(done, 0) === false) return null;
+  for (let k = 0; k < n; k++) { if (have.has(segKey(job.id, k))) continue; const from = k * fps, to = Math.min(from + fps, count); if (type === 'png') { const out = []; for (let i = from; i < to; i++) { const c = await draw(i); if (!c) return null; out.push(await c.convertToBlob({ type: 'image/png' })); drawn++; if (await tick(done + i - from + 1, drawn) === false) return null; } await tx('segs', 'readwrite', s => s.put({ png: out }, segKey(job.id, k))); done += to - from; continue; }
+    const pk = []; let cfg = null, err = null; const e = new VideoEncoder({ output: (c, m) => { const d = new Uint8Array(c.byteLength); c.copyTo(d); pk.push({ d, type: c.type, t: c.timestamp }); if (m?.decoderConfig) { const q = m.decoderConfig, b = q.description; cfg = { ...q, description: b ? new Uint8Array(ArrayBuffer.isView(b) ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : b.slice(0)) : undefined }; } }, error: x => { err = x; } });
+    try { e.configure(job.codec); for (let i = from; i < to; i++) { const c = await draw(i); if (!c) return null; if (err) throw err; const f = new VideoFrame(c, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps), alpha: 'discard' }); e.encode(f, { keyFrame: i === from }); f.close(); while (e.encodeQueueSize > 3 && !err) await new Promise(r => { const t = setTimeout(r, 200); e.addEventListener('dequeue', () => { clearTimeout(t); r(); }, { once: true }); }); drawn++; if (await tick(done + i - from + 1, drawn) === false) return null; } await e.flush(); if (err) throw err; } finally { if (e.state !== 'closed') e.close(); }
+    if (pk.length !== to - from || !cfg) throw new Error('動画にまとめられないこまがありました'); await tx('segs', 'readwrite', s => s.put({ pk, cfg }, segKey(job.id, k))); done += to - from; }
+  return join(job);
+}
+/* 区切りをつないで、1 本のファイルにする */
+async function join(job) {
+  const { type, fps, count } = job.set, n = segments(job.set), get = k => tx('segs', 'readonly', s => s.get(segKey(job.id, k))); if (type === 'png') { const out = [], z = zipStart({ write: b => { out.push(b); } }); let i = 0; for (let k = 0; k < n; k++) for (const b of (await get(k)).png) await z.add(`${String(++i).padStart(5, '0')}.png`, b); await z.end(); return new Blob(out, { type: 'application/zip' }); }
+  const MB = await import('../vendor/mediabunny/mediabunny.min.mjs'), kind = job.codec.codec.startsWith('avc') ? 'avc' : job.codec.codec.startsWith('vp09') ? 'vp9' : 'vp8', src = new MB.EncodedVideoPacketSource(kind), out = new MB.Output({ format: type === 'mp4' ? new MB.Mp4OutputFormat({ fastStart: 'in-memory' }) : new MB.WebMOutputFormat(), target: new MB.BufferTarget() }); out.addVideoTrack(src, { frameRate: fps }); await out.start(); let first = null, i = 0;
+  for (let k = 0; k < n; k++) { const g = await get(k), id = [...(g.cfg.description ?? [])].join(); if (first === null) first = id; else if (id !== first) { await tx('segs', 'readwrite', s => s.delete(range(job.id))); throw Object.assign(new Error('途中で、動画にまとめる部品の設定が変わりました。はじめから作り直します'), { again: true }); } for (const p of g.pk) { await src.add(new MB.EncodedPacket(p.d, p.type, i / fps, 1 / fps), i ? undefined : { decoderConfig: g.cfg }); i++; } } await out.finalize(); if (i !== count) throw new Error('こまの数が合いません'); return new Blob([out.target.buffer], { type: TYPES[type][2] });
+}

@@ -8,12 +8,12 @@
 
 ## しくみ
 
-- `js/core/` は計算だけ。DOM に触れない（Node のテストと Worker でも動かすため）。`doc.js` 作品と変更、`shapes.js` 図形、`geo.js` 形、`tri.js` 三角形に分ける、`io.js` 読み書き、`text.js` 文字、`solid.js` 立体の組み合わせ（Manifold）、`bvh.js`・`topo.js` 三角形を探す木とつながりの調べ、`check.js` 印刷前の検査、`repair.js` 修復、`look.js` 質感・光・カメラ・背景の決まり、`scene.js` 高品質の描画に渡す場面、`print.js` 造形台・材料・組み合わせの結果を作品に入れる、`mesh.js` 頂点の編集用のデータ、`ops.js` 頂点・辺・面の編集。
+- `js/core/` は計算だけ。DOM に触れない（Node のテストと Worker でも動かすため）。`doc.js` 作品と変更、`shapes.js` 図形、`geo.js` 形、`tri.js` 三角形に分ける、`io.js` 読み書き、`text.js` 文字、`solid.js` 立体の組み合わせ（Manifold）、`bvh.js`・`topo.js` 三角形を探す木とつながりの調べ、`check.js` 印刷前の検査、`repair.js` 修復、`motion.js` 印の編集・ひな形・つながり、`look.js` 質感・光・カメラ・背景の決まり、`scene.js` 高品質の描画に渡す場面、`print.js` 造形台・材料・組み合わせの結果を作品に入れる、`mesh.js` 頂点の編集用のデータ、`ops.js` 頂点・辺・面の編集。
 - `js/edit.js` は、1 つの物の頂点・辺・面を編集している間の状態（選択、変更の始まりと確定）。`js/guide.js` はマグカップの案内。
-- `js/view.js` 表示と、画面から物を探す処理。`js/tools.js` 画面の上の操作。`js/app.js` つなぎ。`js/printing.js` 印刷の画面。`js/looking.js` 質感の画面と絵を描く窓、`js/looks.js` 木・布などの模様、`js/assets.js` 形と画像の置き場、`js/render.js`・`js/trace.js` 高品質の描画（Worker の中の WebGL2）。`js/worker.js` 読み込み・文字・組み合わせ・検査・修復の計算。
+- `js/view.js` 表示と、画面から物を探す処理。`js/tools.js` 画面の上の操作。`js/app.js` つなぎ。`js/printing.js` 印刷の画面。`js/looking.js` 質感の画面と絵を描く窓、`js/moving.js` 動きの画面と動画を作る窓、`js/timeline.js` 時間軸、`js/movie.js` 動画の区切りとまとめ、`js/looks.js` 木・布などの模様、`js/assets.js` 形と画像の置き場、`js/render.js`・`js/trace.js` 高品質の描画（Worker の中の WebGL2）。`js/worker.js` 読み込み・文字・組み合わせ・検査・修復の計算。
 - 中はメートル・倍精度・Z が上。単位と上向きの違いは `io.js` だけで直す。
 - 作品（`S.doc`）と形は書き換えず、写しを作って入れ替える（履歴と共有しているため）。変更はすべて `commit` か `act` を通す。操作の途中は `preview` で見せ、`S.committed` が確定した作品。
-- 時間で変えられる値は `{ v, k }`。読むときは必ず `ev`、変えるときは `setProp` を使う（段階5で動きを足すため）。
+- 時間で変えられる値は `{ v, k }`。読むときは必ず `ev`、変えるときは `setProp` か `write` を使う（じかに `{ v }` を入れると、付けた動きが消える）。今の時刻は `doc.js` の `clock.t` 1 か所にあり、時刻を渡さない計算は、すべてこの時刻の形を見る（印刷・書き出しも同じ）。
 - 取っ手・キー・数値のどの操作も `tools.js` の `shift` で計算する。別の計算を足さない。
 - 読み込んだ形と文字は、中身のハッシュを名前にして `G`（メモリー）と IndexedDB の `geos` に置く。図形は値から作り直す。
 
@@ -44,6 +44,14 @@
 - 描き方は 3 つ（画面・標準・高品質）あり、色の仕上げ（`TONE`＝three.js の Neutral）、背景の光（`envMap`）、光の強さ（`intensity`）を共有する。どれかを変えたら、look の「描画の正しさ」のテスト（式の答えと比べる）を通す。
 - 標準は、`view.still` が少しずつずらした絵を重ねる。高品質は、小さな四角ずつ計算し、1 回を約 30ms に抑える。作品の写しを渡すので、描いている間も編集できる。
 - 画像は元のファイルのまま、形と同じ置き場（`geos`）に入れる。使っている名前は `assetsOf` で集める。`geos.sweep` と `refs` にも同じものを渡す（漏れると消える）。
+
+## 動き
+
+- 値は `{ v, k: [[ミリ秒, 値, 速さ], …] }`。3 つ目がなければ一定の速さ。印の時刻は、こまにそろえる（`snap`）。
+- 線に沿う（`follow` と `along`）・相手を向く（`aim`）は、`world` と `parentWorld` の中で効く。輪になる関係は `depends` で断り、読み込みでも直す。
+- 影や床の大きさは、時間を通した枠（`sweepBox`）から決める。こまごとに変えると、動画でちらつく。
+- 動画は 1 秒ごとの区切りを IndexedDB の `vertexia-movie` に置く。作りかけは作品と画像の写しを持つので、作品をあとで変えても続きは同じものになる。標準の描画は画面の描画を使うので、その間だけ編集を止める。
+- こまを描く所に、時間待ち（`setTimeout`）を入れない。裏のタブで極端に遅くなる。
 
 ## 気を付けること
 

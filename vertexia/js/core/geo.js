@@ -59,7 +59,9 @@ function uvOf(g, wrap) {
     const round = w.proj === 'ball' || w.proj === 'tube' && !up, turns = Math.max(1, Math.round(2 * Math.PI * r / z)), mid = round && Math.atan2(p[0][1] + p[1][1] + p[2][1] - c[1] * 3, p[0][0] + p[1][0] + p[2][0] - c[0] * 3); for (let j = 0; j < 3; j++) { const q = p[j]; let u, v; if (round) { const x = q[0] - c[0], y = q[1] - c[1], h = q[2] - c[2]; let a = Math.hypot(x, y) < r * 1e-6 ? mid : Math.atan2(y, x); while (a - mid > Math.PI) a -= 2 * Math.PI; while (a - mid < -Math.PI) a += 2 * Math.PI; u = a / (2 * Math.PI) * turns; v = w.proj === 'ball' ? Math.asin(Math.max(-1, Math.min(1, h / (Math.hypot(x, y, h) || 1)))) / (2 * Math.PI) * turns : q[2] / z; } else { u = (k === 0 ? q[1] : k === 1 ? -q[0] : q[0]) * g1 / z; v = (k === 2 ? q[1] : q[2]) / z; } o[t * 6 + j * 2] = u; o[t * 6 + j * 2 + 1] = v / (w.asp || 1); } } return o;
 }
 /** 描くための並び（質感の番号ごとに groups に分ける）。wrap があれば、画像の場所 uv も付ける */
-export function surface(g, deg = 30, wrap = null) {
+const kept = new WeakMap();
+export function surface(g, deg = 30, wrap = null) { let m = kept.get(g); if (!m) kept.set(g, m = new Map()); const k = deg + (wrap ? JSON.stringify(wrap) : ''); if (!m.has(k)) { if (m.size > 3) m.clear(); m.set(k, surf(g, deg, wrap)); } return m.get(k); }
+function surf(g, deg, wrap) {
   const b = buffers(g, deg, wrap && uvOf(g, wrap)), n = b.face.length; if (!g.fm) return { ...b, groups: [{ start: 0, count: n * 3, mat: 0 }] }; const at = new Map(); for (let t = 0; t < n; t++) { const m = g.fm[b.face[t]]; (at.get(m) ?? at.set(m, []).get(m)).push(t); }
   const index = new Uint32Array(n * 3), face = new Uint32Array(n), groups = []; let k = 0; for (const [m, l] of [...at].sort((x, y) => x[0] - y[0])) { groups.push({ start: k * 3, count: l.length * 3, mat: m }); for (const t of l) { index.set(b.index.subarray(t * 3, t * 3 + 3), k * 3); face[k++] = b.face[t]; } } return { ...b, index, face, groups };
 }

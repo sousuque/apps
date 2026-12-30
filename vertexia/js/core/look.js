@@ -1,5 +1,5 @@
 /* 質感・光・カメラ・背景の決まりと計算。画面には触れない。長さはメートル、Z が上 */
-import { ev, prop, world, parentWorld, geoOf, hidden, walk, worldBox, edit, setField, Refuse } from './doc.js';
+import { ev, prop, clock, write, world, parentWorld, geoOf, hidden, walk, worldBox, edit, setField, Refuse } from './doc.js';
 import { normalsOf, faceCount, faceOf, fmOf, withFm } from './geo.js';
 import { Vector3, isEmpty, sizeOf, midOf, RAD, quatOf, anglesOf, decompose } from './math.js';
 export const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4, srgb = c => c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055;
@@ -7,10 +7,10 @@ export const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4, s
 /** 時間で変えられる値：[はじめの値, 下, 上] */
 export const MPROPS = { color: [[.62, .67, .7], 0, 1], metal: [0, 0, 1], rough: [.55, 0, 1], clear: [0, 0, 1], ior: [1.5, 1, 3], glow: [[1, 1, 1], 0, 1], glowp: [0, 0, 1000], bump: [1, 0, 5] };
 export const MREST = { tex: null, btex: null, tsize: .02, tasp: 1, proj: 'box' }, PROJ = { box: '箱', flat: '上から', tube: '円柱', ball: '球' }, MAXSLOT = 32;
-export const mv = (m, k, t = 0) => m[k] ? ev(m[k], t) : MPROPS[k][0], ms = (m, k) => m[k] ?? MREST[k], matsOf = o => o.slots?.length ? [o, ...o.slots] : [o];
+export const mv = (m, k, t = clock.t) => m[k] ? ev(m[k], t) : MPROPS[k][0], ms = (m, k) => m[k] ?? MREST[k], matsOf = o => o.slots?.length ? [o, ...o.slots] : [o];
 /** 質感の値だけを取り出す・写す */
 export const matCopy = m => { const r = {}; for (const k in MPROPS) if (m[k]) r[k] = m[k]; for (const k in MREST) if (m[k] != null) r[k] = m[k]; return r; };
-export const matKey = (m, t = 0) => JSON.stringify([Object.keys(MPROPS).map(k => mv(m, k, t)), Object.keys(MREST).map(k => ms(m, k))]);
+export const matKey = (m, t = clock.t) => JSON.stringify([Object.keys(MPROPS).map(k => mv(m, k, t)), Object.keys(MREST).map(k => ms(m, k))]);
 const P = (name, color, metal, rough, more = {}) => ({ name, color, metal, rough, ...more });
 /** ひな形。art は、アプリの中で作る模様（js/looks.js） */
 export const PRESETS = [
@@ -23,16 +23,16 @@ export const PRESETS = [
 export const LIGHTS = { sun: { name: '太陽の光', power: 2.5, size: 1 }, point: { name: '点の光', power: 2, size: .002 }, spot: { name: '円すい状の光', power: 4, size: .002, angle: 50, soft: .3 }, area: { name: '面の光', power: 2.5, lw: .06, lh: .06 } };
 /** 値：[名前, 下, 上]。power は、太陽では当たる強さ、ほかは 10cm 離れた所での強さ（同じ 1 なら同じ明るさ）。size は太陽では見かけの角度（°）、ほかは半径 */
 export const LPROPS = { power: [0, 1e5], size: [0, 100], angle: [1, 170], soft: [0, 1], lw: [1e-4, 100], lh: [1e-4, 100] }, CPROPS = { focal: [50, 8, 500], fstop: [0, 0, 128], focus: [.2, 1e-4, 1e4] };
-export const lv = (o, k, t = 0) => o[k] ? ev(o[k], t) : LIGHTS[o.light][k] ?? 0, cv = (o, k, t = 0) => o[k] ? ev(o[k], t) : CPROPS[k][0];
+export const lv = (o, k, t = clock.t) => o[k] ? ev(o[k], t) : LIGHTS[o.light][k] ?? 0, cv = (o, k, t = clock.t) => o[k] ? ev(o[k], t) : CPROPS[k][0];
 /** 光の強さ（カンデラにあたる値）。太陽はそのまま */
-export const intensity = (o, t = 0) => o.light === 'sun' ? lv(o, 'power', t) : lv(o, 'power', t) * .01;
+export const intensity = (o, t = clock.t) => o.light === 'sun' ? lv(o, 'power', t) : lv(o, 'power', t) * .01;
 /** 物の世界での向き。right・up・out（見ている側と反対） */
-export function frameOf(d, id, t = 0) { const m = world(d, id, t), x = new Vector3(), y = new Vector3(), z = new Vector3(); m.extractBasis(x, y, z); z.normalize(); x.addScaledVector(z, -x.dot(z)).normalize(); y.crossVectors(z, x); return { pos: new Vector3().setFromMatrixPosition(m).toArray(), right: x.toArray(), up: y.toArray(), out: z.toArray() }; }
+export function frameOf(d, id, t = clock.t) { const m = world(d, id, t), x = new Vector3(), y = new Vector3(), z = new Vector3(); m.extractBasis(x, y, z); z.normalize(); x.addScaledVector(z, -x.dot(z)).normalize(); y.crossVectors(z, x); return { pos: new Vector3().setFromMatrixPosition(m).toArray(), right: x.toArray(), up: y.toArray(), out: z.toArray() }; }
 /** out（-見る向き）を向ける角度。上が Z の上を向くようにする */
 export function aim(out) { const [x, y, z] = out, l = Math.hypot(x, y, z) || 1; return [Math.acos(Math.max(-1, Math.min(1, z / l))) / RAD, 0, Math.hypot(x, y) < 1e-9 * l ? 0 : Math.atan2(x, -y) / RAD]; }
 export const tanOf = (focal, w, h) => { const k = 18 / focal, m = Math.max(w, h); return [k * w / m, k * h / m]; };
 /** カメラの物から、描くときの目 */
-export function camOf(d, id, w, h, t = 0) { const o = d.objs[id], f = frameOf(d, id, t), focal = cv(o, 'focal', t), n = cv(o, 'fstop', t); return { eye: f.pos, right: f.right, up: f.up, out: f.out, tan: tanOf(focal, w, h), persp: true, ap: n > 0 ? focal / 1000 / n / 2 : 0, focus: cv(o, 'focus', t) }; }
+export function camOf(d, id, w, h, t = clock.t) { const o = d.objs[id], f = frameOf(d, id, t), focal = cv(o, 'focal', t), n = cv(o, 'fstop', t); return { eye: f.pos, right: f.right, up: f.up, out: f.out, tan: tanOf(focal, w, h), persp: true, ap: n > 0 ? focal / 1000 / n / 2 : 0, focus: cv(o, 'focus', t) }; }
 export const lightsOf = d => [...walk(d)].filter(i => d.objs[i].light && !hidden(d, i)), camsOf = d => [...walk(d)].filter(i => d.objs[i].cam);
 
 /* ---------- 背景と、絵の設定 ---------- */
@@ -72,7 +72,7 @@ export const drawable = d => [...walk(d)].filter(i => geoOf(d.objs[i]) && !hidde
 
 /* ---------- 質感を変える。k は質感の番号（0 は物そのもの） ---------- */
 const at = (d, ids, k, fn) => edit(d, (n, own) => { for (const id of ids) { const o = own(id); if (!k) fn(o); else if (o.slots?.[k - 1]) { o.slots = [...o.slots]; fn(o.slots[k - 1] = { ...o.slots[k - 1] }); } } });
-export const setMat = (d, ids, k, key, v) => at(d, ids, k, m => { m[key] = { ...m[key], v }; });
+export const setMat = (d, ids, k, key, v) => at(d, ids, k, m => { m[key] = write(m[key], v, MPROPS[key][0]); });
 export const setRest = (d, ids, k, more) => at(d, ids, k, m => { for (const q in more) if (more[q] == null) delete m[q]; else m[q] = more[q]; });
 /** ひな形などで、質感をまるごと入れ替える */
 export const putMat = (d, ids, k, mat, name) => at(d, ids, k, m => { for (const q of [...Object.keys(MPROPS), ...Object.keys(MREST)]) delete m[q]; Object.assign(m, { color: prop(MPROPS.color[0]), metal: prop(0), rough: prop(.55) }, mat); if (k && name) m.name = name; });
@@ -87,4 +87,4 @@ export const paintGeo = (g, faces, k) => { const fm = Uint8Array.from({ length: 
 /** 質感 k を消した形。使っていた面は、物そのものの質感に戻る */
 export const dropSlot = (g, k) => withFm(g, Uint8Array.from({ length: faceCount(g) }, (_, f) => { const m = fmOf(g, f); return m === k ? 0 : m > k ? m - 1 : m; }));
 /** 世界での場所と向き（角度）を、物に入れる */
-export const setPose = (d, id, pos, rot) => edit(d, (n, own) => { const o = own(id), P = parentWorld(d, id), q = decompose(P).quat.invert().multiply(quatOf(rot)); o.pos = { ...o.pos, v: new Vector3(...pos).applyMatrix4(P.invert()).toArray() }; o.rot = { ...o.rot, v: anglesOf(q, ev(o.rot)) }; });
+export const setPose = (d, id, pos, rot) => edit(d, (n, own) => { const o = own(id), P = parentWorld(n, id), q = rot && decompose(P).quat.invert().multiply(quatOf(rot)); o.pos = write(o.pos, new Vector3(...pos).applyMatrix4(P.invert()).toArray()); if (rot) o.rot = write(o.rot, anglesOf(q, ev(o.rot))); });
