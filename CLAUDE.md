@@ -112,6 +112,12 @@ atelia・Imagedit・moviedit・Moxion・Melodix・ScoreNoter・Folia は、直�
 - 読み込めなくても各アプリが単独で動く形を保つ（`window.AppKeep?.ok` を見る）。
 - 文は「作品」で書き、アプリでの呼び名は `words` で置き換える。文を足したら、`atelia/index.html` の英語の辞書と `melodix/index.html` の `WORDS` にも足す（`atelia/tests/i18n.test.mjs` と `melodix/tests/i18n.test.mjs` が確かめる）。
 
+## はじめての人向けのガイド（`guide.html`）
+
+- moviedit・atelia・Imagedit・Moxion・Melodix・ScoreNoter・Audios・Wavision・Palettia・Patterna にある（atelia と Imagedit は `guide/index.html`）。
+- 画像を撮る土台は `.guide/shoot.mjs`、リンク・画像・はみ出しの確認は `node .guide/check.mjs (アプリ)`。新しいガイドは、これを使う `(アプリ)/tools/guide-shots.mjs` を作り、本文の手順どおりに操作しながら撮る。
+- `.guide/` は公開するアプリではないので、一覧には載せない。
+
 ## 元のリポジトリ
 
 - 2026-12-23 に、アプリごとのリポジトリから最新版を写した。元のリポジトリは 2026-12-28 に削除した（`quizstudio` だけは変更履歴を見るために、アーカイブ済み・非公開で残してある）。

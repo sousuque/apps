@@ -24,3 +24,9 @@
 
 - https://apps.sousuque.com/patterna/ （リポジトリ `sousuque/apps` の `patterna/`）
 - 作業の決まりは、リポジトリ直下の `CLAUDE.md` を見る。
+
+## ガイド（`guide.html`）
+
+- はじめての人向けの画像付きの手引き。ヘルプのメニューと起動画面から、別のタブで開く。
+- 機能・メニュー・画面の文・初めの値を変えたら、本文も合わせ、`node patterna/tools/guide-shots.mjs` で画像を撮り直す。書いてある手順を実際に操作しながら撮るので、手順が通るかの確認にもなる。
+- 直したら `node .guide/check.mjs patterna` でリンクと画像を確かめる。
