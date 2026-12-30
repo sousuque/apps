@@ -146,7 +146,7 @@ async function commitImport(){
     for(const[i,t]of L.entries()){const img=await putImg(await cropBlob(t.crop)),im={img,x:t.crop.x,y:t.crop.y,mg:t.crop.mg,th:+t.f.th.toFixed(4),blur:+t.f.blur.toFixed(3),d:me.d,sm:me.sm};glyphs[hex(t.cp)]={c:t.c,src:{kind:'sheet',im},...(t.cut?{cut:1}:{})};if(i%10===9)b.textContent=`取り込んでいます… ${Math.round(i/L.length*100)}%`}
     for(const f of new Set(L.map(t=>t.f))){const img=await putImg(await toBlob(grayCanvas(f.flatG,PAPER.w*PAGE_PPM,PAPER.h*PAGE_PPM),'image/jpeg',.82));if(!scans.some(s=>s.img===img))scans.push({img,name:pageName(f.page),at:Date.now()})}
     const set=withChars(L.map(t=>t.cp));if(!set)throw new Say(`文字は ${MAX_CHARS.toLocaleString()} 字までです`);
-    commit(`${L.length} 字を取り込む`,{glyphs,scans:scans.slice(-LIM.scans),set});A.filter='all';closeImport();setView('list');renderList();counts();toast(`${L.length} 字を取り込みました`);
+    commit(`${L.length} 字を取り込む`,{glyphs,scans:scans.slice(-LIM.scans),set});A.filter='all';closeImport();setView('list');renderList();counts();const k=kanaTodo().length;toast(`${L.length} 字を取り込みました${k?`。濁点・小書きの ${k} 字は、元の字から作れます（編集メニュー）`:''}`);
   }catch(e){if(!(e instanceof Say))console.warn(e);toast(e instanceof Say?e.message:'取り込めませんでした（ブラウザの保存領域が足りない可能性があります）',true)}
   finally{for(const s of['#imX','#imB'])$(s).disabled=false;$('#im3').inert=false;if(IM){IM.busy=false;imNext()}}
 }

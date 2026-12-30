@@ -17,10 +17,10 @@ function panel(){
 }
 function docPanel(T,B){
   const s=A.doc.set,d=A.doc.def,off=new Set(s.off);T.innerHTML='Font<small>作品の設定</small>';
-  B.innerHTML='<div class="accs">'+accHTML('range','文字の範囲','Characters',`<div class="chips" id="dG">${GROUPS.map(g=>`<button class="chip" type="button" data-v="${g.id}" aria-pressed="${s.groups.includes(g.id)}">${g.name} ${g.cps.length}</button>`).join('')}</div><p class="hint">全部で ${charsOf(s).length} 字。組から外しても、書いた字は残ります。</p><div class="links"><button class="link" type="button" id="dAdd">使う字を足す…</button>${s.off.length?`<button class="link" type="button" id="dBack">外した ${s.off.length} 字を戻す</button>`:''}</div>${s.add.length?`<p class="hint">足した字：${esc(s.add.slice(0,60).map(chr).join(''))}${s.add.length>60?'…':''}（${s.add.length} 字）</p>`:''}`)
+  B.innerHTML='<div class="accs">'+accHTML('range','文字の範囲','Characters',`<div class="chips" id="dG">${GROUPS.map(g=>`<button class="chip" type="button" data-v="${g.id}" aria-pressed="${s.groups.includes(g.id)}">${g.name} ${g.cps.length}</button>`).join('')}</div><p class="hint">全部で ${charsOf(s).length} 字。組から外しても、書いた字は残ります。</p><div class="links"><button class="link" type="button" id="dAdd">使う字を足す…</button>${kanaTodo().length?`<button class="link" type="button" id="dK">濁点・小書きを作る…（${kanaTodo().length} 字）</button>`:''}${s.off.length?`<button class="link" type="button" id="dBack">外した ${s.off.length} 字を戻す</button>`:''}</div>${s.add.length?`<p class="hint">足した字：${esc(s.add.slice(0,60).map(chr).join(''))}${s.add.length>60?'…':''}（${s.add.length} 字）</p>`:''}`)
     +accHTML('info','フォントの情報','Information',infoHTML(A.doc.info,'i')+(A.doc.info.ascii?'':'<p class="hint">英字の名前は、日本語に対応しないアプリで表示されます。</p>'))
     +accHTML('space','字幅','Spacing',`<div class="g2">${numField('dL','左の余白',d.lsb)}${numField('dR','右の余白',d.rsb)}</div><p class="hint">英数字の、はじめの余白。</p>${numField('dS','半角の空白の幅',d.space)}<p class="hint">1 文字の高さを 1000 とした値です。かなと漢字の幅は 1000 です。</p>`,false)+'</div>';
-  $('#dG').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)toggleGroup(b.dataset.v)});$('#dAdd').addEventListener('click',addDialog);$('#dBack')?.addEventListener('click',()=>commit('外した字を戻す',{set:{...A.doc.set,off:[]}}));
+  $('#dG').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)toggleGroup(b.dataset.v)});$('#dAdd').addEventListener('click',addDialog);$('#dK')?.addEventListener('click',kanaDialog);$('#dBack')?.addEventListener('click',()=>commit('外した字を戻す',{set:{...A.doc.set,off:[]}}));
   wireInfo('i',()=>{const{info,bad}=readInfo('i',A.doc.info);if(bad)toast(bad,true);commit('フォントの情報',{info},{merge:'info'})});
   for(const[id,k,a,b]of[['dL','lsb',-500,2000],['dR','rsb',-500,2000],['dS','space',0,3000]])wireNum($('#'+id),a,b,v=>commit('はじめの余白',{def:{...A.doc.def,[k]:v}},{merge:'def'+k}));
 }
@@ -34,30 +34,30 @@ function selPanel(T,B){
 /* 選んだ字の余白を、まとめて同じ値にする */
 function marginHTML(L){const M=L.map(c=>metrics(c,G(c),A.doc.def)),v=k=>M.every(m=>m[k]===M[0][k])?M[0][k]:'';return`<div class="sub" style="margin-top:22px">余白をそろえる</div><div class="g2">${numField('sL','左',v('l'))}${numField('sR','右',v('r'))}</div>${v('l')===''||v('r')===''?'<p class="hint">空の欄は、字によって違います。</p>':''}${L.some(c=>!isProp(c))?'<p class="hint">かなと漢字は、左を変えると字幅のまま動き、右を変えると字幅が変わります。</p><div class="links"><button class="link" type="button" id="sC2">かなと漢字を中央に置く</button></div>':''}`}
 function wireMargin(L){
-  const put=(label,f)=>commit(label,{glyphs:Object.fromEntries(L.map(c=>{const g=G(c),m=metrics(c,g,A.doc.def),q=f(c,m);return[hex(c),q?{...g,m:{...(g.m||{}),...q}}:g]}))}),R=v=>clamp(Math.round(v),-2000,2000);
+  const put=(label,f)=>commit(label,{glyphs:Object.fromEntries(L.map(c=>{const g=G(c),m=metrics(c,g,A.doc.def),q=f(c,m);return[hex(c),q?{...ownG(g),m:{...(g.m||{}),...q}}:g]}))}),R=v=>clamp(Math.round(v),-2000,2000);
   wireNum($('#sL'),-500,2000,v=>put('左の余白をそろえる',(c,m)=>isProp(c)?{l:v,r:m.r}:{x:R(v-m.b[0])}));wireNum($('#sR'),-500,2000,v=>put('右の余白をそろえる',(c,m)=>isProp(c)?{l:m.l,r:v}:{w:clamp(Math.round(m.b[2]+m.dx+v),0,3000)}));
   $('#sC2')?.addEventListener('click',()=>put('中央に置く',(c,m)=>isProp(c)?null:{x:R((m.adv-m.b[0]-m.b[2])/2)}));
 }
 function wireOk(B,cp){$$('[data-ok]',B).forEach(b=>b.addEventListener('click',()=>{const g=G(cp);commit('このままでよい',{glyphs:{[hex(cp)]:{...g,ok:[...(g.ok||[]),b.dataset.ok]}}})}))}
 function glyphPanel(T,B){
-  const cp=A.cur,g=G(cp),m=metrics(cp,g,A.doc.def),P=penOps(),prop=isProp(cp),nb=mem.get('near',{});T.innerHTML='Glyph<small>編集中の字</small>';
-  B.innerHTML='<div class="accs">'+accHTML('g','字','Character',`${bigHTML(cp,g)}${issHTML(g,cp)}<div class="chips"><button class="chip" type="button" id="gF" aria-pressed="${!!g?.flag}" ${hasShape(g)?'':'disabled'}>「直す」の印</button></div><div class="links"><button class="link del" type="button" id="gD" ${hasShape(g)?'':'disabled'}>この字を消す</button>${PHONE.matches?'':'<button class="link" type="button" id="gI">SVG・画像を入れる…</button>'}</div>`)
+  const cp=A.cur,g=G(cp),kn=originOf(cp),kb=kn&&hasShape(G(kn.base))?G(kn.base):null,m=metrics(cp,g,A.doc.def),P=penOps(),prop=isProp(cp),nb=mem.get('near',{});T.innerHTML='Glyph<small>編集中の字</small>';
+  B.innerHTML='<div class="accs">'+accHTML('g','字','Character',`${bigHTML(cp,g)}${issHTML(g,cp)}<div class="chips"><button class="chip" type="button" id="gF" aria-pressed="${!!g?.flag}" ${hasShape(g)?'':'disabled'}>「直す」の印</button></div><div class="links"><button class="link del" type="button" id="gD" ${hasShape(g)?'':'disabled'}>この字を消す</button>${PHONE.matches?'':'<button class="link" type="button" id="gI">SVG・画像を入れる…</button>'}${kb?`<button class="link" type="button" id="gK">「${chr(kn.base)}」から作${hasShape(g)?'り直す':'る'}</button>`:''}</div>${kb&&g?.made?`<p class="hint">${g.made===printOf(kb)?`「${chr(kn.base)}」から作った字です。`:`「${chr(kn.base)}」が、この字を作ったあとに変わっています。`}</p>`:''}`)
     +(hasShape(g)&&!PHONE.matches?accHTML('shape','輪郭','Outline',shapeHTML(g),SHAPE(A.tool)):'')
     +(P.length?accHTML('ink','書いた線','Strokes',sliderHTML('gW','太さ',...PEN.w,P[0].w,50)+sliderHTML('gS','手ぶれ補正',...PEN.sm,P[0].sm,30)+`<p class="hint">書いた ${P.length} 本の線すべてに使います。</p>`):'')
     +(imOf(g)?accHTML('im','元の画像','Source',sliderHTML('gD2','濃さ',-50,50,imOf(g).d,0)+sliderHTML('gN','なめらかさ',0,100,imOf(g).sm,50)+`<div class="chips" style="margin-top:8px"><button class="chip" type="button" id="gO" aria-pressed="${over}" ${imOf(g).fit?'disabled title="大きさを合わせた形には、重ねられません"':''}>画像を重ねる</button></div>${!['sheet','image','svg'].includes(g.src.kind)?'<p class="hint">動かすと元の画像から作り直すため、手で直した所と書き足した線は元に戻ります。</p>':''}`):'')
     +accHTML('w','字幅と余白','Spacing',hasShape(g)?`<div class="g2">${numField('gA','字幅',m.adv)}<span></span>${numField('gL','左の余白',m.l)}${numField('gR','右の余白',m.r)}</div>${!prop&&m.adv!==1000?'<p class="hint">全角（1000）ではありません。</p>':''}<div class="links">${prop?'':'<button class="link" type="button" id="gC">中央に置く</button>'}${g.m?'<button class="link" type="button" id="gM">はじめの値に戻す</button>':''}</div>`:'<p class="hint">字を書くと、ここで幅と余白を変えられます。</p>')
     +(PHONE.matches?'':accHTML('kern','字間','Kerning',kernHTML(cp),false))
     +accHTML('near','前後の字','Context',`<div class="g2">${tf('nL','前の字',nb.l||'',{ph:near('l')!=null?chr(near('l')):'なし',max:4})}${tf('nR','次の字',nb.r||'',{ph:near('r')!=null?chr(near('r')):'なし',max:4})}</div><p class="hint">並べて釣り合いを見る字。形のある字だけを出します。</p>`,false)+'</div>';
-  $('#gF').addEventListener('click',()=>setFlag(!g.flag));$('#gD').addEventListener('click',eraseGlyphs);$('#gI')?.addEventListener('click',chooseShape);wireOk(B,cp);
+  $('#gF').addEventListener('click',()=>setFlag(!g.flag));$('#gD').addEventListener('click',eraseGlyphs);$('#gI')?.addEventListener('click',chooseShape);$('#gK')?.addEventListener('click',()=>makeOne(cp));wireOk(B,cp);
   if($('[data-acc=shape]',B))wireShape();if($('[data-acc=kern]',B))wireKern(cp);
   if(P.length){wireSlider($('#gW'),v=>tryOps({w:v}),v=>setOps('線の太さ',{w:v}));wireSlider($('#gS'),v=>tryOps({sm:v}),v=>setOps('手ぶれ補正',{sm:v}))}
   if(imOf(g)){wireSlider($('#gD2'),v=>tryTrace({d:v}),v=>setTrace({d:v}));wireSlider($('#gN'),v=>tryTrace({sm:v}),v=>setTrace({sm:v}));$('#gO').addEventListener('click',e=>{over=!over;mem.set('over',over);e.currentTarget.setAttribute('aria-pressed',over);paint()})}
   if(hasShape(g)){
-    const put=q=>commit(`字幅：${chr(cp)}`,{glyphs:{[hex(cp)]:{...G(cp),m:{...(G(cp).m||{}),...q}}}},{merge:'m'+cp}),W=m.b[2]-m.b[0];
+    const put=q=>commit(`字幅：${chr(cp)}`,{glyphs:{[hex(cp)]:{...ownG(G(cp)),m:{...(G(cp).m||{}),...q}}}},{merge:'m'+cp}),W=m.b[2]-m.b[0];
     wireNum($('#gA'),0,3000,v=>put(prop?{l:m.l,r:clamp(Math.round(v-W-m.l),-500,2000)}:{w:v}));
     wireNum($('#gL'),-500,2000,v=>put(prop?{l:v,r:m.r}:{x:clamp(Math.round(v-m.b[0]),-2000,2000)}));
     wireNum($('#gR'),-500,2000,v=>put(prop?{l:m.l,r:v}:{x:clamp(Math.round(m.adv-v-m.b[2]),-2000,2000)}));
-    $('#gC')?.addEventListener('click',()=>put({x:Math.round((m.adv-m.b[0]-m.b[2])/2)}));$('#gM')?.addEventListener('click',()=>{const{m:_,...q}=G(cp);commit(`字幅：${chr(cp)}`,{glyphs:{[hex(cp)]:q}})});
+    $('#gC')?.addEventListener('click',()=>put({x:Math.round((m.adv-m.b[0]-m.b[2])/2)}));$('#gM')?.addEventListener('click',()=>{const{m:_,made,...q}=G(cp);commit(`字幅：${chr(cp)}`,{glyphs:{[hex(cp)]:q}})});
   }
   for(const[id,k]of[['nL','l'],['nR','r']])$('#'+id).addEventListener('change',e=>{const c=[...e.target.value.trim()][0]||'',o={...mem.get('near',{}),[k]:c};if(c&&!hasShape(G(c.codePointAt(0))))toast(`「${c}」はまだ書いていません`);mem.set('near',o);e.target.value=c;paint()});
 }

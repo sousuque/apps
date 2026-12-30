@@ -6,7 +6,7 @@ function pruneSel(){const c=contours();for(const k of ES.pts){const[i,j]=ptAt(k)
 const clearSel=()=>{ES.pts.clear();ES.cons.clear()};
 /** 手で直した形を入れる。書いた線の太さなどは、このあと変えられなくなる。元の画像は残す */
 function setC(label,c,o){
-  const g=G(A.cur);if(!g)return false;const{ok,cut,open,src,...rest}=g;live=null;c=c.filter(k=>k.length>1);
+  const g=G(A.cur);if(!g)return false;const{ok,cut,open,made,src,...rest}=g;live=null;c=c.filter(k=>k.length>1);
   return commit(`${label}：${chr(A.cur)}`,{glyphs:{[hex(A.cur)]:c.length?{...rest,c,src:{kind:'hand',...(imOf(g)?{im:imOf(g)}:{})}}:null}},o);
 }
 const toView=(x,y)=>[V.x+x*V.z,V.y-y*V.z],near2=(a,b,r)=>Math.hypot(a[0]-b[0],a[1]-b[1])<=r;
@@ -81,7 +81,7 @@ function shapeUp(e){
   if(a.m==='side'){const m=metrics(A.cur,G(A.cur),A.doc.def),v=a.v;if(v==null)return paint();if(isProp(A.cur))putM(a.side==='l'?{l:clamp(Math.round(m.b[0]-v),-500,2000),r:m.r}:{l:m.l,r:clamp(Math.round(v-m.b[2]),-500,2000)});else putM(a.side==='l'?{x:clamp(-v,-2000,2000),w:clamp(a.xr-v,0,3000)}:{w:clamp(v-a.xl,0,3000)});return}
   if(c&&c!==a.c)setC({pts:'点を動かす',handle:'曲線を直す',bend:'曲線を直す',move:'輪郭を動かす',scale:'拡大・縮小',rotate:'回転'}[a.m],c);paint();
 }
-const putM=q=>{const cp=A.cur,g=G(cp);if(g)commit(`字幅：${chr(cp)}`,{glyphs:{[hex(cp)]:{...g,m:{...(g.m||{}),...q}}}},{merge:'m'+cp})};
+const putM=q=>{const cp=A.cur,g=G(cp);if(g)commit(`字幅：${chr(cp)}`,{glyphs:{[hex(cp)]:{...ownG(g),m:{...(g.m||{}),...q}}}},{merge:'m'+cp})};
 cv.addEventListener('dblclick',e=>{if(A.tool!=='node'||hold)return;const[x,y]=at(e),S=toView(x,y);let k=null;contours().forEach((K,i)=>K.forEach((p,j)=>{if(near2(toView(p.x,p.y),S,8))k=ptKey(i,j)}));if(k){ES.pts=new Set([k]);toggleSmooth()}});
 
 /* ---------- 選んだものへの操作 ---------- */

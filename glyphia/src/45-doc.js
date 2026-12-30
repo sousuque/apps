@@ -65,7 +65,7 @@ function checkGlyph(cp,g){
     for(const o of s.ops){if(!o||!Array.isArray(o.p)||o.p.length%3||o.p.length>LIM.opPts||!o.p.every(v=>Number.isFinite(v)&&Math.abs(v)<=9000)){ok=false;break}ops.push({w:intIn(o.w,...PEN.w,50),sm:intIn(o.sm,...PEN.sm,30),...(o.pr?{pr:1}:{}),...(o.e?{e:1}:{}),p:o.p.slice()})}
     const base=s.base?checkContours(s.base):null;if(ok&&!(s.base&&!base)){const im=checkIm(s.im);out.src={kind:'pen',ops,...(base?{base}:{}),...(im?{im}:{})}}
   }else if(s&&['sheet','hand','image','svg'].includes(s.kind)){const im=checkIm(s.im);if(im)out.src={kind:s.kind,im};else if(s.kind==='hand'||s.kind==='svg')out.src={kind:s.kind}}
-  if(g.cut)out.cut=1;if(g.open)out.open=1;
+  if(g.cut)out.cut=1;if(g.open)out.open=1;if(typeof g.made==='string'&&/^[0-9a-z]{1,16}$/.test(g.made))out.made=g.made;
   if(g.flag)out.flag=1;if(Array.isArray(g.ok)){const k=g.ok.filter(x=>Object.hasOwn(ISSUE,x));if(k.length)out.ok=k}
   return out;
 }

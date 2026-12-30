@@ -105,7 +105,7 @@ function stroke(o){
   if(src.ops.length>LIM.ops){toast('線が多すぎます',true);return}
   setShape(o.e?'消す':'書く',g,src);
 }
-function setShape(label,g,src,o){const c=inkShape(src.ops,src.base),{ok,cut,open,...rest}=g||{};commit(`${label}：${chr(A.cur)}`,{glyphs:{[hex(A.cur)]:c.length?{...rest,c,src}:null}},o)}
+function setShape(label,g,src,o){const c=inkShape(src.ops,src.base),{ok,cut,open,made,...rest}=g||{};commit(`${label}：${chr(A.cur)}`,{glyphs:{[hex(A.cur)]:c.length?{...rest,c,src}:null}},o)}
 /* 書いた線の太さと手ぶれ補正を、あとから変える */
 const penOps=()=>{const s=G(A.cur)?.src;return s?.kind==='pen'?s.ops.filter(o=>!o.e):[]};
 const reOps=ch=>{const s=G(A.cur).src;return{...s,ops:s.ops.map(o=>o.e?o:{...o,...ch})}};
@@ -115,7 +115,7 @@ function setOps(label,ch){cancelAnimationFrame(liveT);live=null;if(penOps().leng
 /* 取り込んだ字を、元の画像から作り直す。書き足した線は消える（取り消せる） */
 let imT=0;const traceIm=async(im,ch)=>{const q=await cropOf(im);if(!q)return null;const r=traceCrop(q,A.cur,{th:im.th,blur:im.blur,d:im.d,sm:im.sm,...ch});return im.fit?{...r,c:fitToCell(r.c,A.cur)}:r};
 function tryTrace(ch){const n=++imT,cp=A.cur,im=imOf(G(cp));if(im)requestAnimationFrame(async()=>{if(n!==imT)return;const r=await traceIm(im,ch);if(r&&n===imT&&A.cur===cp){live=r.c;paint()}})}
-async function setTrace(ch){const n=++imT,cp=A.cur,g=G(cp),im=imOf(g);if(!im)return;const r=await traceIm(im,ch);live=null;if(!r){toast('元の画像が見つかりません',true);return}if(n!==imT||A.cur!==cp)return;if(!r.c.length){toast('この濃さでは、形がなくなります');paint();panel();return}const{ok,cut,open,src,...rest}=g;commit(`元の画像から作り直す：${chr(cp)}`,{glyphs:{[hex(cp)]:{...rest,c:r.c,src:{kind:!im.tr?'sheet':src.kind==='svg'?'svg':'image',im:{...im,...ch}},...(r.cut?{cut:1}:{})}}},{merge:'im'+cp});paint()}
+async function setTrace(ch){const n=++imT,cp=A.cur,g=G(cp),im=imOf(g);if(!im)return;const r=await traceIm(im,ch);live=null;if(!r){toast('元の画像が見つかりません',true);return}if(n!==imT||A.cur!==cp)return;if(!r.c.length){toast('この濃さでは、形がなくなります');paint();panel();return}const{ok,cut,open,made,src,...rest}=g;commit(`元の画像から作り直す：${chr(cp)}`,{glyphs:{[hex(cp)]:{...rest,c:r.c,src:{kind:!im.tr?'sheet':src.kind==='svg'?'svg':'image',im:{...im,...ch}},...(r.cut?{cut:1}:{})}}},{merge:'im'+cp});paint()}
 
 /* 字を移る */
 const order=()=>{const L=charsOf(A.doc.set);return A.todo?L.filter(c=>c===A.cur||stateOf(G(c),c)!=='done'):L};
