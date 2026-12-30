@@ -9,6 +9,9 @@ function near(side){
   const r=REP(A.cur).codePointAt(0);if(hasShape(G(r))&&r!==A.cur)return r;
   const g=rangeOf(A.doc.set).find(g=>g.cps.includes(A.cur));return(g?g.cps:[]).find(c=>c!==A.cur&&hasShape(G(c)))??null;
 }
+/* 取り込んだ字の、元の画像。薄く重ねて見比べる */
+const imOf=g=>g?.src?.im||null;let under={k:'',cv:null},over=mem.get('over',false);
+function loadUnder(){const im=over&&imOf(G(A.cur)),k=im?im.img:'';if(under.k===k)return;under={k,cv:null};if(im)cropOf(im).then(q=>{if(!q||under.k!==k)return;const c=document.createElement('canvas');c.width=q.w;c.height=q.h;const x=c.getContext('2d'),d=x.createImageData(q.w,q.h);for(let i=0;i<q.ink.length;i++){d.data[i*4]=20;d.data[i*4+1]=130;d.data[i*4+2]=160;d.data[i*4+3]=q.ink[i]}x.putImageData(d,0,0);under={k,cv:c,q};paint()})}
 const curGlyph=()=>live?{...(G(A.cur)||{}),c:live}:G(A.cur);
 /** 今の字の左右の端（枠の座標） */
 function edges(){const m=metrics(A.cur,curGlyph(),A.doc.def);if(isProp(A.cur)&&!m.b)return[300,700];return[-m.dx,-m.dx+m.adv]}
@@ -30,6 +33,7 @@ function draw(){
   const er=op&&op.e;
   if(er){lay??=document.createElement('canvas');if(lay.width!==w||lay.height!==h){lay.width=w;lay.height=h}const k=lay.getContext('2d');k.setTransform(1,0,0,1,0,0);k.globalCompositeOperation='source-over';k.clearRect(0,0,w,h);world(k);k.fillStyle=COL.ink;if(hasShape(g))k.fill(path2(g.c));k.globalCompositeOperation='destination-out';if(opLoop)k.fill(opLoop);c.setTransform(1,0,0,1,0,0);c.drawImage(lay,0,0);world(c)}
   else{c.fillStyle=COL.ink;if(hasShape(g))c.fill(path2(g.c));if(opLoop)c.fill(opLoop)}
+  if(over){loadUnder();if(under.cv){const{x,y,mg}=under.q,u=1000/TR;c.save();c.globalAlpha=.75;c.translate(B.x0+(x-mg)*u,B.y1-(y-mg)*u);c.scale(u,-u);c.drawImage(under.cv,0,0);c.restore()}}
   /* 目盛りの名前 */
   c.setTransform(dp,0,0,dp,0,0);c.font=`300 11px ${getComputedStyle(document.body).fontFamily}`;c.textBaseline='bottom';c.fillStyle=COL.ink;c.globalAlpha=.6;
   const L=isProp(A.cur)?[[EM.cap,'大文字の高さ'],[EM.xh,'小文字の高さ'],[0,'ベースライン'],[EM.low,'下の線']]:[[0,'ベースライン']];for(const[y,t]of L){const sy=V.y-y*V.z;if(sy>14&&sy<r.height)c.fillText(t,8,sy-2)}
@@ -93,16 +97,21 @@ cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.a
 /** 線を 1 本加えて、形を作り直す。前からあった形（取り込みなど）は base に残す */
 function stroke(o){
   const g=G(A.cur),pens=g?.src?.kind==='pen';if(o.e&&!hasShape(g))return;
-  const src=pens?{...g.src,ops:[...g.src.ops,o]}:{kind:'pen',ops:[o],...(hasShape(g)?{base:g.c}:{})};
+  const src=pens?{...g.src,ops:[...g.src.ops,o]}:{kind:'pen',ops:[o],...(hasShape(g)?{base:g.c}:{}),...(imOf(g)?{im:imOf(g)}:{})};
   if(src.ops.length>LIM.ops){toast('線が多すぎます',true);return}
   setShape(o.e?'消す':'書く',g,src);
 }
-function setShape(label,g,src,o){const c=inkShape(src.ops,src.base),{ok,...rest}=g||{};commit(`${label}：${chr(A.cur)}`,{glyphs:{[hex(A.cur)]:c.length?{...rest,c,src}:null}},o)}
+function setShape(label,g,src,o){const c=inkShape(src.ops,src.base),{ok,cut,...rest}=g||{};commit(`${label}：${chr(A.cur)}`,{glyphs:{[hex(A.cur)]:c.length?{...rest,c,src}:null}},o)}
 /* 書いた線の太さと手ぶれ補正を、あとから変える */
 const penOps=()=>{const s=G(A.cur)?.src;return s?.kind==='pen'?s.ops.filter(o=>!o.e):[]};
 const reOps=ch=>{const s=G(A.cur).src;return{...s,ops:s.ops.map(o=>o.e?o:{...o,...ch})}};
 let liveT=0;function tryOps(ch){cancelAnimationFrame(liveT);liveT=requestAnimationFrame(()=>{if(!penOps().length)return;const s=reOps(ch);live=inkShape(s.ops,s.base);paint()})}
 function setOps(label,ch){cancelAnimationFrame(liveT);live=null;if(penOps().length)setShape(label,G(A.cur),reOps(ch));paint()}
+
+/* 取り込んだ字を、元の画像から作り直す。書き足した線は消える（取り消せる） */
+let imT=0;const traceIm=async(im,ch)=>{const q=await cropOf(im);return q&&traceCrop(q,A.cur,{th:im.th,blur:im.blur,d:im.d,sm:im.sm,...ch})};
+function tryTrace(ch){const n=++imT,cp=A.cur,im=imOf(G(cp));if(im)requestAnimationFrame(async()=>{if(n!==imT)return;const r=await traceIm(im,ch);if(r&&n===imT&&A.cur===cp){live=r.c;paint()}})}
+async function setTrace(ch){const n=++imT,cp=A.cur,g=G(cp),im=imOf(g);if(!im)return;const r=await traceIm(im,ch);live=null;if(!r){toast('元の画像が見つかりません',true);return}if(n!==imT||A.cur!==cp)return;if(!r.c.length){toast('この濃さでは、形がなくなります');paint();panel();return}const{ok,cut,src,...rest}=g;commit(`元の画像から作り直す：${chr(cp)}`,{glyphs:{[hex(cp)]:{...rest,c:r.c,src:{kind:'sheet',im:{...im,...ch}},...(r.cut?{cut:1}:{})}}},{merge:'im'+cp});paint()}
 
 /* 字を移る */
 const order=()=>{const L=charsOf(A.doc.set);return A.todo?L.filter(c=>c===A.cur||stateOf(G(c))!=='done'):L};

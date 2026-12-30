@@ -59,18 +59,18 @@ function fitCubic(d,t1,t2,err2,depth){
 }
 /* 閉じた折れ線 → 輪郭。35° より鋭い所と、線どうしが交わった所は角として残す。長くまっすぐな辺は、そのまま線にする */
 const LONG=150;
-function fitLoop(pts,err){
+function fitLoop(pts,err,o={}){ // o.only が真なら、角は p.c の印だけで決める（画像の境目用）。o.span は、向きを測る点の数
   const P=[];for(const p of pts){const l=P[P.length-1];if(l&&dist(l,p)<1e-9){l.c=l.c||p.c;continue}P.push({x:p.x,y:p.y,c:!!p.c})}
   if(P.length>1&&dist(P[0],P[P.length-1])<1e-9)P.pop();
   const n=P.length;if(n<3)return null;
   const at=i=>P[((i%n)+n)%n],turn=i=>{const u=vsub(at(i),at(i-1)),v=vsub(at(i+1),at(i)),L=Math.hypot(u.x,u.y)*Math.hypot(v.x,v.y);return L<1e-18?0:Math.acos(clamp(vdot(u,v)/L,-1,1))};
-  const isC=P.map((p,i)=>{const t=turn(i);return t>35*D2R||(p.c&&t>14*D2R)}),line=P.map((p,i)=>dist(p,at(i+1))>=LONG);
-  let idx=[];for(let i=0;i<n;i++)if(isC[i]||line[i]||line[(i-1+n)%n])idx.push(i);if(!idx.length)idx=[0,n>>1];
+  const isC=P.map((p,i)=>{if(o.only)return p.c;const t=turn(i);return t>35*D2R||(p.c&&t>14*D2R)}),line=P.map((p,i)=>dist(p,at(i+1))>=LONG);
+  let idx=[];for(let i=0;i<n;i++)if(isC[i]||line[i]||line[(i-1+n)%n])idx.push(i);if(!idx.length){let a=0,b=0;for(let i=1;i<n;i++){if(P[i].y>P[a].y)a=i;if(P[i].y<P[b].y)b=i}idx=a===b?[0,n>>1]:[Math.min(a,b),Math.max(a,b)]} // 角がなければ、上と下の端から始める
   const bez=[];
-  idx.forEach((s,k)=>{
-    const e=k===idx.length-1?idx[0]+n:idx[k+1],d=[];for(let i=s;i<=e;i++)d.push(at(i));if(d.length<2)return;
+  idx.forEach((s,j)=>{
+    const e=j===idx.length-1?idx[0]+n:idx[j+1],d=[];for(let i=s;i<=e;i++)d.push(at(i));if(d.length<2)return;
     if(e===s+1&&line[s%n]){bez.push([d[0],d[0],d[1],d[1]]);return}
-    const t1=isC[s%n]?vunit(vsub(at(s+1),at(s))):vunit(vsub(line[(s-1+n)%n]?at(s):at(s+1),at(s-1))),t2=isC[e%n]?vunit(vsub(at(e-1),at(e))):vunit(vsub(line[e%n]?at(e):at(e-1),at(e+1)));
+    const k=clamp(o.span||1,1,Math.max(1,(e-s)>>1)),t1=isC[s%n]?vunit(vsub(at(s+k),at(s))):vunit(vsub(line[(s-1+n)%n]?at(s):at(s+k),at(s-k))),t2=isC[e%n]?vunit(vsub(at(e-k),at(e))):vunit(vsub(line[e%n]?at(e):at(e-k),at(e+k)));
     /* 点の間が空いていると、その間のふくらみを見逃す。12 単位ごとに点を補ってから当てはめる */
     const q=[d[0]];for(let i=1;i<d.length;i++){const a=d[i-1],b=d[i],m=Math.ceil(dist(a,b)/12);for(let j=1;j<=m;j++)q.push(j===m?b:v2(a.x+(b.x-a.x)*j/m,a.y+(b.y-a.y)*j/m))}
     for(const b of fitCubic(q,t1,t2,err*err,0)){

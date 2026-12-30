@@ -36,10 +36,12 @@ function glyphPanel(T,B){
   const cp=A.cur,g=G(cp),m=metrics(cp,g,A.doc.def),P=penOps(),prop=isProp(cp),nb=mem.get('near',{});T.innerHTML='Glyph<small>編集中の字</small>';
   B.innerHTML='<div class="accs">'+accHTML('g','字','Character',`${bigHTML(cp,g)}${issHTML(g)}<div class="chips"><button class="chip" type="button" id="gF" aria-pressed="${!!g?.flag}" ${hasShape(g)?'':'disabled'}>「直す」の印</button></div><div class="links"><button class="link del" type="button" id="gD" ${hasShape(g)?'':'disabled'}>この字を消す</button></div>`)
     +(P.length?accHTML('ink','書いた線','Strokes',sliderHTML('gW','太さ',...PEN.w,P[0].w,50)+sliderHTML('gS','手ぶれ補正',...PEN.sm,P[0].sm,30)+`<p class="hint">書いた ${P.length} 本の線すべてに使います。</p>`):'')
+    +(imOf(g)?accHTML('im','元の画像','Source',sliderHTML('gD2','濃さ',-50,50,imOf(g).d,0)+sliderHTML('gN','なめらかさ',0,100,imOf(g).sm,50)+`<div class="chips" style="margin-top:8px"><button class="chip" type="button" id="gO" aria-pressed="${over}">画像を重ねる</button></div>${g.src.kind==='pen'?'<p class="hint">動かすと元の画像から作り直すため、書き足した線と消した所は元に戻ります。</p>':''}`):'')
     +accHTML('w','字幅と余白','Spacing',hasShape(g)?`<div class="g2">${numField('gA','字幅',m.adv)}<span></span>${numField('gL','左の余白',m.l)}${numField('gR','右の余白',m.r)}</div>${!prop&&m.adv!==1000?'<p class="hint">全角（1000）ではありません。</p>':''}<div class="links">${prop?'':'<button class="link" type="button" id="gC">中央に置く</button>'}${g.m?'<button class="link" type="button" id="gM">はじめの値に戻す</button>':''}</div>`:'<p class="hint">字を書くと、ここで幅と余白を変えられます。</p>')
     +accHTML('near','前後の字','Context',`<div class="g2">${tf('nL','前の字',nb.l||'',{ph:near('l')!=null?chr(near('l')):'なし',max:4})}${tf('nR','次の字',nb.r||'',{ph:near('r')!=null?chr(near('r')):'なし',max:4})}</div><p class="hint">並べて釣り合いを見る字。形のある字だけを出します。</p>`,false)+'</div>';
   $('#gF').addEventListener('click',()=>setFlag(!g.flag));$('#gD').addEventListener('click',eraseGlyphs);wireOk(B,cp);
   if(P.length){wireSlider($('#gW'),v=>tryOps({w:v}),v=>setOps('線の太さ',{w:v}));wireSlider($('#gS'),v=>tryOps({sm:v}),v=>setOps('手ぶれ補正',{sm:v}))}
+  if(imOf(g)){wireSlider($('#gD2'),v=>tryTrace({d:v}),v=>setTrace({d:v}));wireSlider($('#gN'),v=>tryTrace({sm:v}),v=>setTrace({sm:v}));$('#gO').addEventListener('click',e=>{over=!over;mem.set('over',over);e.currentTarget.setAttribute('aria-pressed',over);paint()})}
   if(hasShape(g)){
     const put=q=>commit(`字幅：${chr(cp)}`,{glyphs:{[hex(cp)]:{...G(cp),m:{...(G(cp).m||{}),...q}}}},{merge:'m'+cp}),W=m.b[2]-m.b[0];
     wireNum($('#gA'),0,3000,v=>put(prop?{l:m.l,r:clamp(Math.round(v-W-m.l),-500,2000)}:{w:v}));

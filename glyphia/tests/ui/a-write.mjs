@@ -2,7 +2,7 @@ import { make, line, info, cur, saved, fill, U, soon } from '../kit.mjs';
 export default {
   async '作って・書いて・取り消して・読み込み直す'(R, open) {
     const p = await open(U);
-    await p.click('#hNew'); await p.fill('#dN', 'わたしの字'); await p.click('#dG [data-v=sym]'); await p.click('#dlg button[type=submit]'); await soon(p, () => A.id && !dlg.open);
+    await p.click('#hNew'); await p.fill('#dN', 'わたしの字'); await p.click('#nG [data-v=sym]'); await p.click('#dlg button[type=submit]'); await soon(p, () => A.id && !dlg.open);
     R.eq('選んだ組だけになる', await p.ev(() => [A.doc.title, A.doc.set.groups, charsOf(A.doc.set).length]), ['わたしの字', ['latin', 'hira', 'kata'], 263]);
     await p.dbl('[data-k="3042"]'); R.eq('ダブルクリックで編集に移る', [await cur(p), await p.ev(() => A.view)], ['あ', 'edit']);
     await line(p, [[200, 400], [800, 400]]); let a = await info(p, 'あ');

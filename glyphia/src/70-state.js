@@ -6,7 +6,7 @@ const G=cp=>A.doc.glyphs[hex(cp)]||null,Keep=window.AppKeep?.ok?window.AppKeep:n
 
 /* 変更 p = { glyphs: { 文字コード: 字か null }, set, def, info, kern, title }。前と後を履歴に残す。
    o.merge が同じ変更が続いたら（2 秒以内）、1 手にまとめる */
-const FIELDS=['set','def','info','kern','title'];
+const FIELDS=['set','def','info','kern','title','scans'];
 function commit(label,p,o={}){
   const b={},a={};
   for(const k of FIELDS)if(k in p&&JSON.stringify(p[k])!==JSON.stringify(A.doc[k])){b[k]=A.doc[k];a[k]=p[k]}
@@ -74,7 +74,7 @@ async function openWork(id){
 async function createWork(title,groups){const id=rid(),d=newDoc(title,groups);show(id,d,null,true);Keep?.enter(id,{fresh:true});await save()}
 async function goHome(){
   if(A.id){endDraw();if(!Keep?.away&&A.ver!==savedVer&&!await save())return;Keep?.leave()}
-  A.id=null;A.doc=null;$('#ed').hidden=true;$('#ed').classList.remove('pn-open');$('#home').hidden=false;document.title='Glyphia';history.replaceState(null,'',location.pathname+location.search);await recent();scrollTo(0,0);
+  closeImport();A.id=null;A.doc=null;$('#ed').hidden=true;$('#ed').classList.remove('pn-open');$('#home').hidden=false;document.title='Glyphia';history.replaceState(null,'',location.pathname+location.search);await recent();scrollTo(0,0);
 }
 async function recent(){
   const box=$('#hRecent');let L=[];try{L=await listWorks()}catch(e){console.warn(e);box.innerHTML='<p class="hint err-t">このブラウザでは作品を保存できません（プライベートモードなど）。</p>';return}
@@ -88,11 +88,11 @@ $('#hRecent').addEventListener('click',async e=>{
   const load=async()=>{const r=await readWork(id),c=checkDoc(r.doc);if(!c)throw new Error('読めない作品');return{doc:c.doc,hist:r.hist}};
   if(k==='copy'){try{const{doc}=await load();await putWork(rid(),{...doc,title:(doc.title+' のコピー').slice(0,LIM.title),at:Date.now()},{undo:[],redo:[]});await recent()}catch(x){console.warn(x);toast('複製できませんでした',true)}}
   if(k==='name')dialog({title:'名前の変更',body:`<label class="field"><span>作品名</span><input class="in" id="dN" maxlength="${LIM.title}" value="${esc(name)}"></label>`,ok:'変更する',onOk:async()=>{const v=$('#dN').value.trim();if(!v)return false;const{doc,hist}=await load();await putWork(id,{...doc,title:v},{undo:hist?.undo||[],redo:hist?.redo||[]});await recent()}});
-  if(k==='del')dialog({title:'作品を削除',confirm:true,body:`<p>「${esc(name)}」を削除します。書いた文字と版の履歴も消え、元に戻せません。書き出したフォントのファイルは消えません。</p>`,ok:'削除する',warn:true,onOk:async()=>{await dropWork(id);await Keep?.drop(id);await recent()}});
+  if(k==='del')dialog({title:'作品を削除',confirm:true,body:`<p>「${esc(name)}」を削除します。書いた文字と版の履歴も消え、元に戻せません。書き出したフォントのファイルは消えません。</p>`,ok:'削除する',warn:true,onOk:async()=>{await dropWork(id);await Keep?.drop(id);await recent();sweepImgs()}});
 });
-$('#hNew').addEventListener('click',()=>dialog({title:'新しいフォント',body:`<label class="field"><span>名前（あとで変えられます）</span><input class="in" id="dN" maxlength="${LIM.title}" value="無題のフォント"></label><div class="field"><span>作る文字</span><div class="chips" id="dG" style="margin-top:8px">${GROUPS.map(g=>`<button class="chip" type="button" aria-pressed="true" data-v="${g.id}">${g.name} ${g.cps.length}</button>`).join('')}</div></div><p class="hint">あとから増やしたり、漢字などを足したりできます。全部の字がそろわなくても書き出せます。</p>`,ok:'作る',
-  setup:d=>$('#dG',d).addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true')}),
-  onOk:async d=>{const gs=$$('#dG .chip[aria-pressed=true]',d).map(b=>b.dataset.v);await createWork($('#dN',d).value.trim()||'無題のフォント',gs)}}));
+$('#hNew').addEventListener('click',()=>dialog({title:'新しいフォント',body:`<label class="field"><span>名前（あとで変えられます）</span><input class="in" id="dN" maxlength="${LIM.title}" value="無題のフォント"></label><div class="field"><span>作る文字</span><div class="chips" id="nG" style="margin-top:8px">${GROUPS.map(g=>`<button class="chip" type="button" aria-pressed="true" data-v="${g.id}">${g.name} ${g.cps.length}</button>`).join('')}</div></div><p class="hint">あとから増やしたり、漢字などを足したりできます。全部の字がそろわなくても書き出せます。</p>`,ok:'作る',
+  setup:d=>$('#nG',d).addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true')}),
+  onOk:async d=>{const gs=$$('#nG .chip[aria-pressed=true]',d).map(b=>b.dataset.v);await createWork($('#dN',d).value.trim()||'無題のフォント',gs)}}));
 $('#eHome').addEventListener('click',goHome);
 {const n=$('#eName');n.addEventListener('change',()=>{const v=n.value.trim();if(v)commit('名前の変更',{title:v.slice(0,LIM.title)});n.value=A.doc.title;document.title=A.doc.title+' — Glyphia'});n.addEventListener('keydown',e=>{if(e.isComposing)return;if(e.key==='Enter')n.blur();if(e.key==='Escape'){n.value=A.doc.title;n.blur()}})}
 
@@ -108,7 +108,7 @@ for(const s of['#views','#vtabs'])$(s).addEventListener('click',e=>{const b=e.ta
 /* 編集できるタブを 1 つにし、版の履歴を残す（../keep.js） */
 Keep?.init({
   app:'glyphia',toast,current:()=>A.id?{doc:A.id,name:A.doc.title}:null,save,
-  snap:async(id,live)=>{const d=live&&A.id===id?A.doc:checkDoc((await readWork(id)).doc)?.doc;if(!d)return null;const{at,...rest}=d,m=metaOf(id,d);return{at,title:d.title,info:`${m.n} / ${m.all} 字`,thumb:m.thumb,data:JSON.stringify(rest)}},
+  snap:async(id,live)=>{const d=live&&A.id===id?A.doc:checkDoc((await readWork(id)).doc)?.doc;if(!d)return null;const{at,...rest}=d,m=metaOf(id,d);return{at,title:d.title,info:`${m.n} / ${m.all} 字`,thumb:m.thumb,data:JSON.stringify(rest),refs:[...new Set(imgsOf(d))]}},
   reload:id=>openWork(id),home:goHome,pic:t=>{const s=document.createElement('span');s.innerHTML=thumbSVG(t);return s.firstElementChild},stop:()=>endDraw(),
   restore:async({doc:id,title,data},copy)=>{const c=checkDoc({...JSON.parse(data),at:Date.now()});if(!c)return false;const nid=copy?rid():id,d=copy?{...c.doc,title:(title+' の版').slice(0,LIM.title)}:c.doc;await putWork(nid,d,{undo:[],redo:[]});if(copy)await goHome();return openWork(nid)},
 });
