@@ -11,13 +11,29 @@ export const SHAPES = {
   plane: { name: '平面', p: { x: len('幅', 40), y: len('奥行き', 40) } },
   text: { name: '文字', p: { size: len('文字の大きさ', 20), depth: len('厚み', 4) } },
 };
-export const defaults = type => Object.fromEntries(Object.entries(SHAPES[type].p).map(([k, d]) => [k, d.def]));
+/* 図形の一覧には出さない形。SVG から作る（輪郭は、物の outline にある） */
+const SPECIAL = { art: { name: 'SVG の形', p: { width: len('幅', 40), depth: len('厚み', 4), deg: { label: '回す角度', kind: 'deg', def: 360, min: 1, max: 360 }, seg: int('周りの分割', 64, 3, 512) } } };
+export const defOf = type => SHAPES[type] ?? SPECIAL[type];
+export const defaults = type => Object.fromEntries(Object.entries(defOf(type).p).map(([k, d]) => [k, d.def]));
 /** 読み込んだ値を、使える範囲に直す */
 export function tidyShape(s) {
-  const D = SHAPES[s?.type]; if (!D) return null; const p = {}; for (const k in D.p) { const d = D.p[k]; let v = Number(s.p?.[k]); if (!Number.isFinite(v)) v = d.def; v = Math.min(d.max, Math.max(d.min, v)); p[k] = d.kind === 'int' ? Math.round(v) : v; }
+  const D = typeof s?.type === 'string' && (Object.hasOwn(SHAPES, s.type) || Object.hasOwn(SPECIAL, s.type)) ? defOf(s.type) : null; if (!D) return null; const p = {}; for (const k in D.p) { const d = D.p[k]; let v = Number(s.p?.[k]); if (!Number.isFinite(v)) v = d.def; v = Math.min(d.max, Math.max(d.min, v)); p[k] = d.kind === 'int' ? Math.round(v) : v; }
   if (s.type === 'torus') p.w = Math.min(p.w, p.d / 2);
   if (s.type === 'text') { p.text = String(s.p?.text ?? 'Vertexia').slice(0, 500); p.font = String(s.p?.font ?? 'gothic').slice(0, 80); }
+  if (s.type === 'art') p.mode = ['out', 'left', 'mid', 'line'].includes(s.p?.mode) ? s.p.mode : 'out';
   return { type: s.type, p };
+}
+/* 輪郭 { h: 縦 ÷ 横, out, half, line }。どれも { pts: [x, y, …], rings: [点の数], caps: [番号の並び] }。横の長さを 1 とし、x は左端が 0（half は真ん中が 0）、y は下が 0 */
+const part = q => { if (!q || !Array.isArray(q.pts) || !Array.isArray(q.rings) || !Array.isArray(q.caps)) return null; const n = q.pts.length / 2; if (n < 3 || n > 6e4 || !Number.isInteger(n) || !q.pts.every(v => Number.isFinite(v) && Math.abs(v) < 1e4) || !q.rings.every(r => Number.isInteger(r) && r > 2) || q.rings.reduce((a, b) => a + b, 0) !== n || !q.caps.every(c => Array.isArray(c) && c.length > 2 && c.every(v => Number.isInteger(v) && v >= 0 && v < n))) return null; return { pts: q.pts, rings: q.rings, caps: q.caps }; };
+export function tidyOutline(o) { const out = part(o?.out), line = part(o?.line); if (!out && !line) return undefined; return { h: Number.isFinite(o.h) ? Math.min(1e4, Math.max(1e-4, o.h)) : 1, out, half: part(o.half), line }; }
+const arts = new WeakMap();
+/** SVG の輪郭から作った形。mode は、out 厚みを付ける、left 左端を軸に回す、mid 真ん中を軸に回す、line 線を壺のように回す */
+export function artGeo(o, p) { let m = arts.get(o); if (!m) arts.set(o, m = new Map()); const k = JSON.stringify(p); let g = m.get(k); if (!g) { if (m.size > 60) m.clear(); m.set(k, g = art(o, p)); } return g; }
+function art(o, p) {
+  const q = (p.mode === 'line' ? o.line : p.mode === 'mid' ? o.half : null) ?? o.out ?? o.line, n = q.pts.length / 2, w = p.width, X = i => q.pts[i * 2] * w, Y = i => (q.pts[i * 2 + 1] - o.h / 2) * w, pos = [], F = [];
+  if (p.mode === 'out') { for (const z of [-p.depth / 2, p.depth / 2]) for (let i = 0; i < n; i++) pos.push(X(i) - w / 2, Y(i), z); for (const c of q.caps) F.push([...c].reverse(), c.map(v => v + n)); let s = 0; for (const r of q.rings) { for (let i = 0; i < r; i++) { const a = s + i, b = s + (i + 1) % r; F.push([a, b, b + n, a + n]); } s += r; } return geo(pos, F); }
+  const full = p.deg >= 359.999, seg = full ? p.seg : Math.max(1, Math.round(p.seg * p.deg / 360)), cols = full ? seg : seg + 1, at = [], on = i => X(i) < w * 1e-6; for (let i = 0; i < n; i++) { if (on(i)) { at.push([pos.length / 3]); pos.push(0, 0, Y(i)); continue; } const l = []; for (let j = 0; j < cols; j++) { const [c, s] = full ? turn(j, seg) : [Math.cos(j / seg * p.deg * Math.PI / 180), Math.sin(j / seg * p.deg * Math.PI / 180)]; l.push(pos.length / 3); pos.push(X(i) * c, X(i) * s, Y(i)); } at.push(l); } const V = (i, j) => at[i].length === 1 ? at[i][0] : at[i][j % cols];
+  let s = 0; for (const r of q.rings) { for (let i = 0; i < r; i++) { const a = s + i, b = s + (i + 1) % r; if (on(a) && on(b)) continue; for (let j = 0; j < seg; j++) { const l = [V(a, j), V(a, j + 1), V(b, j + 1), V(b, j)].filter((v, k, m) => v !== m[(k + 1) % m.length]); if (l.length > 2) F.push(l); } } s += r; } if (!full) for (const c of q.caps) F.push(c.map(v => V(v, 0)), c.map(v => V(v, seg)).reverse()); return geo(pos, F);
 }
 const MAKE = {
   box({ x, y, z }) { const a = x / 2, b = y / 2, c = z / 2; return [[-a, -b, -c, a, -b, -c, a, b, -c, -a, b, -c, -a, -b, c, a, -b, c, a, b, c, -a, b, c], [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]]; },

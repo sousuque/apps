@@ -69,7 +69,7 @@ export class Tools {
     if (Math.abs(k) < .001) k = .001; const f = [0, 1, 2].map(i => op.axis === null || (i === op.axis) !== op.plane ? k : 1); op.changed = k !== 1; return [k === 1 && !op.edit ? base : this.put(op, { f }), `拡大縮小${tag}　${+k.toFixed(4)} 倍`];
   }
   /* 選んだ物の、向き n でいちばん低い所 */
-  low(d, ids, n) { let m = Infinity; for (const id of ids.flatMap(i => D.under(d, i))) { const g = D.geoOf(d.objs[id]); if (!g || D.hidden(d, id)) continue; const e = D.world(d, id).elements, a = n.x * e[0] + n.y * e[1] + n.z * e[2], b = n.x * e[4] + n.y * e[5] + n.z * e[6], c = n.x * e[8] + n.y * e[9] + n.z * e[10], w = n.x * e[12] + n.y * e[13] + n.z * e[14]; for (let i = 0; i < g.pos.length; i += 3) { const s = a * g.pos[i] + b * g.pos[i + 1] + c * g.pos[i + 2]; if (s + w < m) m = s + w; } } return m; }
+  low(d, ids, n) { let m = Infinity; for (const id of ids.flatMap(i => D.under(d, i))) { const g = D.geoOf(d.objs[id], d); if (!g || D.hidden(d, id)) continue; const e = D.world(d, id).elements, a = n.x * e[0] + n.y * e[1] + n.z * e[2], b = n.x * e[4] + n.y * e[5] + n.z * e[6], c = n.x * e[8] + n.y * e[9] + n.z * e[10], w = n.x * e[12] + n.y * e[13] + n.z * e[14]; for (let i = 0; i < g.pos.length; i += 3) { const s = a * g.pos[i] + b * g.pos[i + 1] + c * g.pos[i + 2]; if (s + w < m) m = s + w; } } return m; }
   /** 操作の途中のキー。使ったら true */
   key(e, name) {
     const op = this.op; if (!op) return false; const k = name.replace(/^Num/, ''), plain = !e.ctrlKey && !e.metaKey && !e.altKey;

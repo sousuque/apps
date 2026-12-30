@@ -1,7 +1,8 @@
 /* 動き：時間軸の印（キー）の編集、線に沿う動き、ひな形。画面には触れない。時刻はミリ秒。
    印は、値 { v, k: [[時刻, 値, 速さの変わり方], …] } の k。速さの変わり方は、その印から次の印までに効く（読む側は doc.js の ev） */
-import { ev, prop, edit, clock, setField, newObj, addTo, freeName, tops, walk, geoOf, under, worldBox, Refuse } from './doc.js';
+import { ev, prop, edit, clock, setField, newObj, addTo, freeName, tops, walk, baseOf, under, worldBox, Refuse } from './doc.js';
 import { subject, frameOf, aim, camsOf, setPose } from './look.js';
+import { MODS } from './mods.js';
 import { midOf, sizeOf, emptyBox, join } from './math.js';
 export const ANIM = { len: 5000, fps: 30, loop: null }, FPS = [24, 30, 60], animOf = d => ({ ...ANIM, ...d.anim }), EPS = .02;
 /** 値の名前と、画面での呼び名 */
@@ -13,9 +14,11 @@ export function cleanAnim(x) { if (!x || typeof x !== 'object') return undefined
 /* ---------- 印。1 つの印は { id, slot, key, t }。slot は質感の番号（-1 は物の値、0 からは slots） ---------- */
 export const trackKey = x => x.id + '|' + x.slot + '|' + x.key, keyName = x => trackKey(x) + '|' + x.t.toFixed(2);
 /** 動きの付いた値すべて */
-export function tracks(d, ids = [...walk(d)]) { const out = []; for (const id of ids) { const o = d.objs[id]; if (!o) continue; for (const key in NAMES) if (o[key]?.k?.length) out.push({ id, slot: -1, key, p: o[key] }); (o.slots ?? []).forEach((m, slot) => { for (const key in NAMES) if (m[key]?.k?.length) out.push({ id, slot, key, p: m[key] }); }); } return out; }
+export function tracks(d, ids = [...walk(d)]) { const out = []; for (const id of ids) { const o = d.objs[id]; if (!o) continue; for (const key in NAMES) if (o[key]?.k?.length) out.push({ id, slot: -1, key, p: o[key] }); (o.slots ?? []).forEach((m, slot) => { for (const key in NAMES) if (m[key]?.k?.length) out.push({ id, slot, key, p: m[key] }); }); for (const m of o.mods ?? []) for (const key in MODS[m.type].p) if (m[key]?.k?.length) out.push({ id, slot: 'm' + m.id, key, p: m[key] }); } return out; }
 export const moving = d => tracks(d).length > 0 || Object.values(d.objs).some(o => o.follow || o.aim);
-const holder = (n, own, x) => { const o = own(x.id); if (x.slot < 0) return o; o.slots = [...o.slots]; return o.slots[x.slot] = { ...o.slots[x.slot] }; }, src = (d, x) => (x.slot < 0 ? d.objs[x.id] : d.objs[x.id]?.slots?.[x.slot])?.[x.key];
+/** 値を持っている所。slot は、-1 が物、0 からが質感、'm…' が加工 */
+export const heldBy = (o, slot) => typeof slot === 'string' ? o?.mods?.find(m => 'm' + m.id === slot) : slot < 0 ? o : o?.slots?.[slot];
+const holder = (n, own, x) => { const o = own(x.id); if (x.slot < 0) return o; if (typeof x.slot === 'string') { const i = o.mods.findIndex(m => 'm' + m.id === x.slot); o.mods = [...o.mods]; return o.mods[i] = { ...o.mods[i] }; } o.slots = [...o.slots]; return o.slots[x.slot] = { ...o.slots[x.slot] }; }, src = (d, x) => heldBy(d.objs[x.id], x.slot)?.[x.key];
 const sortK = k => k.sort((a, b) => a[0] - b[0]);
 /* 値の印の並びを変える。空になったら、今の値のまま止まった値にする */
 const rekey = (d, m) => edit(d, (n, own) => { for (const { x, k } of m) { const p = src(d, x), h = holder(n, own, x); if (k.length) h[x.key] = { v: p.v, k: sortK(k) }; else h[x.key] = { v: ev(p) }; } });
@@ -42,6 +45,10 @@ export const setLen = (d, len, stretch) => { const a = animOf(d), f = len / a.le
 const memo = new WeakMap(); export function sweepBox(d) { let b = memo.get(d); if (b) return b; b = emptyBox(); const a = animOf(d), T = new Set([0, a.len]); for (let i = 1; i < 24; i++) T.add(a.len * i / 24); for (const x of tracks(d)) if (T.size < 80) for (const q of x.p.k) if (q[0] <= a.len) T.add(q[0]); for (const t of T) b = join(b, worldBox(d, d.root, t)); memo.set(d, b); return b; }
 
 /* ---------- つながり ---------- */
+/** a の形が、b の形を使って作られているか */
+export const builds = (d, a, b, seen = new Set()) => a === b || !seen.has(a) && !!seen.add(a) && (d.objs[a]?.mods ?? []).some(m => m.type === 'bool' && m.ref && builds(d, m.ref, b, seen));
+/** 印の行の名前 */
+export const label = (o, x) => typeof x.slot === 'string' ? (m => MODS[m.type].name + ' ' + MODS[m.type].p[x.key].label)(heldBy(o, x.slot)) : (x.slot >= 0 ? (o.slots[x.slot].name ?? '') + ' ' : '') + NAMES[x.key];
 /** a が、親・線・向く相手をたどって b によるか */
 export function depends(d, a, b, seen = new Set()) { if (a === b) return true; if (seen.has(a)) return false; seen.add(a); const o = d.objs[a]; return !!o && [o.follow ? o.follow.id : o.parent, o.aim].some(i => i && depends(d, i, b, seen)); }
 export function follow(d, ids, line, turn = true) { return edit(d, (n, own) => { for (const id of ids) { if (line && depends(d, line, id)) throw new Refuse('自分につながっている線には、沿わせられません'); const o = own(id); if (!line) { const f = frameOf(d, id); delete o.follow; delete o.along; const m = setPose({ ...n, objs: { ...n.objs, [id]: o } }, id, f.pos, null); n.objs[id] = m.objs[id]; continue; } const first = !o.follow; o.follow = { id: line, turn }; if (first) { o.pos = prop([0, 0, 0]); if (turn) o.rot = prop([0, 0, 0]); } if (!o.along) o.along = { v: 0, k: [[0, 0], [animOf(d).len, 1]] }; } }); }
@@ -64,4 +71,4 @@ export const TEMPLATES = {
   appear: { name: '現れる', note: '選んだ物が、順に大きくなって出てきます', make(d, ids) { ids = body(d, ids); const a = animOf(d), n = ids.length, each = Math.min(700, a.len * .8 / (1 + (n - 1) * .4)); ids.forEach((id, i) => { const s = ev(d.objs[id].scale, a.len), z = s.map(x => x * 1e-3), t = snap(i * each * .4, a.fps); d = setK(d, id, 'scale', [...(t ? [[0, z, 'h']] : []), [t, z, [.2, .9, .3, 1.25]], [snap(t + each, a.fps), s]]); }); return [d, ids]; } },
 };
 const up = (p, h) => [p[0], p[1], p[2] + h];
-const body = (d, ids) => { const l = tops(d, ids).filter(i => [...under(d, i)].some(k => geoOf(d.objs[k]))); if (!l.length) throw new Refuse('先に、動かす物を選んでください'); if (l.some(i => d.objs[i].lock)) throw new Refuse('固定されている物があります'); return l; };
+const body = (d, ids) => { const l = tops(d, ids).filter(i => [...under(d, i)].some(k => baseOf(d.objs[k]))); if (!l.length) throw new Refuse('先に、動かす物を選んでください'); if (l.some(i => d.objs[i].lock)) throw new Refuse('固定されている物があります'); return l; };

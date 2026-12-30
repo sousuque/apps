@@ -14,6 +14,9 @@ const JOB = {
   async text({ font: id, data, p }) { const f = await font(id, data), r = await textGeo(f, p); return { name: await nameOf(r.geo), geo: r.geo, miss: r.miss }; },
   /* 立体の計算（WASM）は、使うときに読む */
   async bool({ op, list, gap, inv }) { const s = await solid(), r = s.bool(op, op === 'add' ? explode(list) : list, { gap, inv }); return { name: await nameOf(r.g), geo: r.g }; },
+  /* 加工 1 つ分。{ g, err } を返す */
+  async mod({ type, g, a }) { const M = await import('./core/mods.js'); if (!M.host.solid) await M.load(); return M.step(type, g, a); },
+  async svg({ text }) { return (await import('./core/svg.js')).outlineOf(text); },
   async gap({ a, b }) { const s = await solid(), far = 10; return s.minGap(a, b, far); },
   async check({ parts, opt }) { const r = inspect(parts, opt); if (r.closed && parts.length > 1 && r.issues.some(x => x.kind === 'overlap')) { const v = (await solid()).unionVolume(parts); if (v != null) r.volume = v * 1e9; } return r; },
   async repair({ list, opt }) { const out = []; for (const x of list) { const r = repair(x.g, x.m, opt, x.flip); out.push({ id: x.id, same: r.same, log: r.log, ...(r.same ? {} : { geo: r.g, name: await nameOf(r.g) }) }); } return out; },

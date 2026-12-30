@@ -13,7 +13,7 @@ export function keepLive(g) { const n = hexName(); LIVE.add(n); G.set(n, g); ret
 export class Edit {
   /* host: { opts（sym・prop・radius・xray・norm・show）, view, pushed(名前, 前の選択, 後の選択) } */
   constructor(doc, id, host) {
-    const o = doc.objs[id]; this.id = id; this.orig = doc; this.host = host; let g = D.geoOf(o), base; if (D.ev(o.scale).some(v => v !== 1)) { const r = D.bake(doc, id); g = r.geo; this.live = keepLive(g); base = r.apply(this.live); } else { this.live = keepLive(g); base = D.edit(doc, (n, own) => { const q = own(id); delete q.shape; q.mesh = this.live; }); }
+    const o = doc.objs[id]; this.id = id; this.orig = doc; this.host = host; let g = D.baseOf(o), base; if (D.ev(o.scale).some(v => v !== 1)) { const r = D.bake(doc, id); g = r.geo; this.live = keepLive(g); base = r.apply(this.live); } else { this.live = keepLive(g); base = D.edit(doc, (n, own) => { const q = own(id); delete q.shape; q.mesh = this.live; }); }
     this.doc = { ...base, at: doc.at }; this.m = Mesh.fromGeo(g); this.mode = 'f'; this.V = new Set(); this.E = new Set(); this.F = new Set(); this.side = [1, 1, 1]; this.op = null; this.place();
   }
   get opts() { return this.host.opts; } get xray() { return this.opts.xray; } get norm() { return this.opts.norm; } get changed() { return this.m.undoList.length > 0; }

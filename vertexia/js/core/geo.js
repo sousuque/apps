@@ -19,10 +19,13 @@ const memo = f => { const w = new WeakMap(); return g => { let v = w.get(g); if 
 export const boxOf = memo(g => grow(emptyBox(), used(g)));
 /* どの面にも使われていない頂点を除いた位置 */
 const used = g => { const u = new Uint8Array(g.pos.length / 3); let n = 0; for (const v of g.idx) if (!u[v]) { u[v] = 1; n++; } if (n === u.length) return g.pos; const o = new Float64Array(n * 3); let k = 0; for (let v = 0; v < u.length; v++) if (u[v]) { o.set(g.pos.subarray(v * 3, v * 3 + 3), k); k += 3; } return o; };
+/* へこみのない四角形か。tri.js と同じ決め方で、メモリーを使わない（数が多いときの近道。真なら tri.js も同じ分け方になる） */
+const X4 = new Float64Array(4), Y4 = new Float64Array(4);
+function quad(l, p) { let n0 = 0, n1 = 0, n2 = 0; for (let i = 0; i < 4; i++) { const a = l[i] * 3, b = l[(i + 1) & 3] * 3; n0 += (p[a + 1] - p[b + 1]) * (p[a + 2] + p[b + 2]); n1 += (p[a + 2] - p[b + 2]) * (p[a] + p[b]); n2 += (p[a] - p[b]) * (p[a + 1] + p[b + 1]); } const A = Math.abs(n0), B = Math.abs(n1), C = Math.abs(n2), k = A > B && A > C ? 0 : B > C ? 1 : 2, s = Math.sign(k === 0 ? n0 : k === 1 ? n1 : n2) || 1, u = (k + 1) % 3, v = (k + 2) % 3, o = l[0] * 3; let size = 0; for (let i = 0; i < 4; i++) { X4[i] = (p[l[i] * 3 + u] - p[o + u]) * s; Y4[i] = p[l[i] * 3 + v] - p[o + v]; size = Math.max(size, Math.abs(X4[i]), Math.abs(Y4[i])); } const e = size * size * 1e-12; for (let i = 0; i < 4; i++) { const b = (i + 1) & 3, c = (i + 2) & 3; if ((X4[b] - X4[i]) * (Y4[c] - Y4[i]) - (Y4[b] - Y4[i]) * (X4[c] - X4[i]) <= e) return false; } return true; }
 /** 三角形 { idx, face }。画面・書き出し・計算のどれも、必ずこれを使う */
 export const trisOf = memo(g => {
   const F = faceCount(g), n = g.idx.length - 2 * F, idx = new Uint32Array(n * 3), face = new Uint32Array(n); let k = 0;
-  for (let f = 0; f < F; f++) { const l = faceOf(g, f); if (l.length === 3) { idx.set(l, k * 3); face[k++] = f; } else for (const t of triangulate(l, g.pos)) { idx.set(t, k * 3); face[k++] = f; } }
+  for (let f = 0; f < F; f++) { const l = faceOf(g, f); if (l.length === 3) { idx.set(l, k * 3); face[k++] = f; } else if (l.length === 4 && quad(l, g.pos)) { idx[k * 3] = l[0]; idx[k * 3 + 1] = l[1]; idx[k * 3 + 2] = l[2]; face[k++] = f; idx[k * 3] = l[0]; idx[k * 3 + 1] = l[2]; idx[k * 3 + 2] = l[3]; face[k++] = f; } else for (const t of triangulate(l, g.pos)) { idx.set(t, k * 3); face[k++] = f; } }
   return { idx, face };
 });
 /** 面の辺（重なりを除く） */
@@ -43,14 +46,16 @@ export function buffers(g, deg = 30, uvs = null) {
   const T = trisOf(g), N = normalsOf(g), nv = g.pos.length / 3, F = faceCount(g), unit = new Float64Array(N.length); for (let f = 0; f < F; f++) { const l = Math.hypot(N[f * 3], N[f * 3 + 1], N[f * 3 + 2]) || 1; for (let k = 0; k < 3; k++) unit[f * 3 + k] = N[f * 3 + k] / l; }
   const head = new Int32Array(nv + 1); for (const v of g.idx) head[v + 1]++; for (let v = 0; v < nv; v++) head[v + 1] += head[v]; const at = head.slice(), list = new Int32Array(g.idx.length);
   for (let f = 0; f < F; f++) for (let i = g.off[f]; i < g.off[f + 1]; i++) list[at[g.idx[i]]++] = f;
-  const cos = Math.cos(deg * Math.PI / 180) - 1e-9, seen = new Map(), P = [], M = [], Q = [], from = [], out = new Uint32Array(T.idx.length);
-  for (let i = 0; i < T.idx.length; i++) {
-    const v = T.idx[i], f = T.face[Math.floor(i / 3)], ux = unit[f * 3], uy = unit[f * 3 + 1], uz = unit[f * 3 + 2]; let x = 0, y = 0, z = 0; const a = head[v], b = head[v + 1];
+  /* 頂点ごとに、もう作った描画用の頂点を鎖でつないで持ち、向き（と画像の場所）が同じものを使い回す */
+  const cos = Math.cos(deg * Math.PI / 180) - 1e-9, n3 = T.idx.length, chain = new Int32Array(nv).fill(-1), link = new Int32Array(n3), from = new Int32Array(n3), P = new Float32Array(n3 * 3), M = new Float32Array(n3 * 3), Q = uvs && new Float32Array(n3 * 2), out = new Uint32Array(n3); let made = 0;
+  for (let i = 0; i < n3; i++) {
+    const v = T.idx[i], f = T.face[(i / 3) | 0], ux = unit[f * 3], uy = unit[f * 3 + 1], uz = unit[f * 3 + 2]; let x = 0, y = 0, z = 0; const a = head[v], b = head[v + 1];
     if (deg > 0 && b - a <= 256) for (let j = a; j < b; j++) { const q = list[j] * 3; if (unit[q] * ux + unit[q + 1] * uy + unit[q + 2] * uz >= cos) { x += N[q]; y += N[q + 1]; z += N[q + 2]; } }
     let l = Math.hypot(x, y, z); if (!l) { x = ux; y = uy; z = uz; l = Math.hypot(x, y, z); if (!l) { z = 1; l = 1; } } x = Math.fround(x / l); y = Math.fround(y / l); z = Math.fround(z / l);
-    const k = v + '|' + Math.round(x * 1e5) + '|' + Math.round(y * 1e5) + '|' + Math.round(z * 1e5) + (uvs ? '|' + Math.round(uvs[i * 2] * 1e5) + '|' + Math.round(uvs[i * 2 + 1] * 1e5) : ''); let n = seen.get(k); if (n === undefined) { seen.set(k, n = from.length); from.push(v); M.push(x, y, z); P.push(g.pos[v * 3], g.pos[v * 3 + 1], g.pos[v * 3 + 2]); if (uvs) Q.push(uvs[i * 2], uvs[i * 2 + 1]); } out[i] = n;
+    let n = chain[v]; while (n >= 0 && !(Math.abs(M[n * 3] - x) < 1e-5 && Math.abs(M[n * 3 + 1] - y) < 1e-5 && Math.abs(M[n * 3 + 2] - z) < 1e-5 && (!uvs || Math.abs(Q[n * 2] - uvs[i * 2]) < 1e-5 && Math.abs(Q[n * 2 + 1] - uvs[i * 2 + 1]) < 1e-5))) n = link[n];
+    if (n < 0) { n = made++; link[n] = chain[v]; chain[v] = n; from[n] = v; M[n * 3] = x; M[n * 3 + 1] = y; M[n * 3 + 2] = z; P[n * 3] = g.pos[v * 3]; P[n * 3 + 1] = g.pos[v * 3 + 1]; P[n * 3 + 2] = g.pos[v * 3 + 2]; if (uvs) { Q[n * 2] = uvs[i * 2]; Q[n * 2 + 1] = uvs[i * 2 + 1]; } } out[i] = n;
   }
-  return { position: Float32Array.from(P), normal: Float32Array.from(M), index: out, face: T.face, uv: uvs ? Float32Array.from(Q) : null };
+  return { position: P.slice(0, made * 3), normal: M.slice(0, made * 3), index: out, face: T.face, uv: uvs ? Q.slice(0, made * 2) : null };
 }
 /* 三角形の角ごとの、画像の中の場所（1 で画像 1 枚分）。wrap は { L: 質感ごとの { proj, size（横の長さ）, asp（縦 ÷ 横） }, s: 物の大きさの倍率 }。どの面でも裏返しにならない */
 function uvOf(g, wrap) {

@@ -1,5 +1,5 @@
 /* 質感・光・カメラ・背景の決まりと計算。画面には触れない。長さはメートル、Z が上 */
-import { ev, prop, clock, write, world, parentWorld, geoOf, hidden, walk, worldBox, edit, setField, Refuse } from './doc.js';
+import { ev, prop, clock, write, world, parentWorld, baseOf, hidden, walk, worldBox, edit, setField, Refuse } from './doc.js';
 import { normalsOf, faceCount, faceOf, fmOf, withFm } from './geo.js';
 import { Vector3, isEmpty, sizeOf, midOf, RAD, quatOf, anglesOf, decompose } from './math.js';
 export const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4, srgb = c => c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055;
@@ -68,7 +68,7 @@ export function bumpToNormal(px, w, h) { const H = new Float32Array(w * h), o = 
 export function subject(d, ids = d.root) { const b = worldBox(d, ids); return isEmpty(b) ? { at: [0, 0, .01], r: .02 } : { at: midOf(b), r: Math.max(1e-4, Math.hypot(...sizeOf(b)) / 2) }; }
 /** 光の置き場所と、ほどよい強さ */
 export function lightAt(d, type, ids) { const { at, r } = subject(d, ids), n = { sun: [-.55, -.6, .9], point: [.75, -.6, .9], spot: [-.8, -.7, 1.1], area: [-.9, -.75, .85] }[type], l = Math.hypot(...n), k = r * 3.2, pos = at.map((x, i) => x + n[i] / l * k), D = k / .1, more = { pos: prop(pos), rot: prop(aim(n)) }; if (type !== 'sun') { more.power = prop(+(LIGHTS[type].power * D * D).toPrecision(3)); if (type === 'area') { more.lw = prop(+(r * 1.6).toPrecision(2)); more.lh = prop(+(r * 1.6).toPrecision(2)); } else more.size = prop(+(r * .1).toPrecision(2)); } return more; }
-export const drawable = d => [...walk(d)].filter(i => geoOf(d.objs[i]) && !hidden(d, i));
+export const drawable = d => [...walk(d)].filter(i => baseOf(d.objs[i]) && !hidden(d, i));
 
 /* ---------- 質感を変える。k は質感の番号（0 は物そのもの） ---------- */
 const at = (d, ids, k, fn) => edit(d, (n, own) => { for (const id of ids) { const o = own(id); if (!k) fn(o); else if (o.slots?.[k - 1]) { o.slots = [...o.slots]; fn(o.slots[k - 1] = { ...o.slots[k - 1] }); } } });
