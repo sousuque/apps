@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>はじめての楽譜の読み取り — ScanScore ガイド</title>
+<meta name="description" content="ScanScore を使って、はじめて紙の楽譜をデータにする人のための手引き">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cstyle%3Eg%7Bstroke:%231f4d5c;fill:none%7D@media(prefers-color-scheme:dark)%7Bg%7Bstroke:%238ec5d3%7D%7D%3C/style%3E%3Cg stroke-width='2'%3E%3Cpath d='M4 10V4h6M22 4h6v6M28 22v6h-6M10 28H4v-6M19 20V8'/%3E%3Cellipse cx='15' cy='20' rx='4' ry='3'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;500&display=swap">
+<script>/* アプリで選んだテーマに合わせる */try{const t=JSON.parse(localStorage.getItem("scanscore.theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+:root{color-scheme:light;--bg:#ecedef;--ink:#16181d;--mute:#666c75;--line:#c5c9cf;--acc:#1f4d5c;--ph:#d8dbe0;--warn:#a3312a;--ease:cubic-bezier(.2,.7,.1,1)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141619;--ink:#e4e6e9;--mute:#979da6;--line:#363a41;--acc:#8ec5d3;--ph:#23262b;--warn:#f08a80}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141619;--ink:#e4e6e9;--mute:#979da6;--line:#363a41;--acc:#8ec5d3;--ph:#23262b;--warn:#f08a80}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{font:300 16px/1.9 "Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;letter-spacing:.04em;background:var(--bg);color:var(--ink);overflow-wrap:anywhere;line-break:strict}
+::selection{background:var(--acc);color:var(--bg)}
+a{color:var(--acc);text-underline-offset:.3em;text-decoration-thickness:1px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.w{max-width:1100px;margin:0 auto;padding:0 24px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-top:24px;padding-bottom:24px;font-size:14px}
+.top b{font-weight:500;letter-spacing:.06em}
+.hero{padding-top:72px;padding-bottom:64px}
+.hero h1{font-weight:300;font-size:clamp(36px,7vw,80px);line-height:1.25;letter-spacing:0;word-break:keep-all}
+.hero p{max-width:34em;margin-top:24px}
+.meta{font-size:13px;color:var(--mute);letter-spacing:.1em}
+.layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:48px;border-top:1px solid var(--line)}
+.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:40px 0;font-size:14px}
+.toc h2{font-size:13px;font-weight:500;letter-spacing:.12em;margin-bottom:12px}
+.toc ol{list-style:none}
+.toc a{display:block;padding:3px 0;color:var(--mute);text-decoration:none;transition:color .3s}
+.toc a:hover,.toc a[aria-current]{color:var(--acc)}
+.toc a[aria-current]{text-decoration:underline}
+section{padding:64px 0;border-bottom:1px solid var(--line)}
+section>h2{font-weight:300;font-size:clamp(24px,3.4vw,34px);line-height:1.5;margin-bottom:20px}
+section>h2 small{display:block;font-size:13px;color:var(--mute);letter-spacing:.12em;margin-bottom:6px}
+h3{font-weight:500;font-size:17px;letter-spacing:.08em;margin:40px 0 12px}
+p{margin-bottom:14px;max-width:44em}
+ul,ol.plain{margin:0 0 16px 1.3em;max-width:44em}
+li{margin-bottom:4px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.7;margin:8px 0 20px;border-top:1px solid var(--line)}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+th{font-weight:500;width:30%}
+thead th{font-size:13px;color:var(--mute);letter-spacing:.1em;font-weight:300}
+kbd{display:inline-block;padding:0 9px;border:1px solid var(--line);border-radius:999px;font:12px/1.8 ui-monospace,Consolas,monospace;letter-spacing:0;white-space:nowrap}
+.ui{font-weight:500}
+figure{margin:24px 0 32px}
+.shot{position:relative;display:block;border:1px solid var(--line)}
+.shot img{display:block;width:100%;height:auto}
+figcaption{font-size:13px;color:var(--mute);letter-spacing:.06em;margin-top:8px}
+.pin,.num{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:999px;background:var(--acc);color:var(--bg);font:500 13px/1 ui-monospace,Consolas,monospace;letter-spacing:0}
+.pin{position:absolute;transform:translate(-50%,-50%)}
+.steps{list-style:none;counter-reset:s}
+.steps>li{counter-increment:s;position:relative;padding:28px 0 12px 56px;border-top:1px solid var(--line)}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:30px;width:34px;height:34px;border:1px solid var(--acc);border-radius:999px;color:var(--acc);display:grid;place-items:center;font:14px ui-monospace,Consolas,monospace}
+.steps h3{margin:2px 0 10px}
+.note{border-left:1px solid var(--acc);padding:2px 0 2px 16px;margin:16px 0;max-width:44em;font-size:15px}
+.note.warn{border-color:var(--warn)}
+.note b{font-weight:500}
+details{border-bottom:1px solid var(--line)}
+details:first-of-type{border-top:1px solid var(--line)}
+summary{cursor:pointer;padding:14px 0;font-weight:500;transition:color .3s}
+summary:hover{color:var(--acc)}
+details>div{padding:0 0 8px}
+.check{list-style:none;margin-left:0}
+.check label{display:flex;gap:12px;align-items:baseline;cursor:pointer}
+.check input{accent-color:var(--acc)}
+footer{padding-top:40px;padding-bottom:40px;font-size:13px;color:var(--mute)}
+@media(max-width:820px){
+  .layout{grid-template-columns:minmax(0,1fr);gap:0}
+  .toc{position:static;max-height:none;border-bottom:1px solid var(--line)}
+  .toc ol{columns:2;column-gap:24px}
+  .steps>li{padding-left:0;padding-top:72px}
+  th{width:38%}
+  .pin{width:18px;height:18px;font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media print{.toc,.top{display:none}.layout{display:block}section{padding:24px 0}figure,tr,.steps h3{break-inside:avoid}}
+/* このガイドだけの部品 */
+.mini{display:block;width:180px;max-width:100%;height:auto;margin-top:8px;border:1px solid var(--line)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:24px;margin:24px 0 32px}
+.cards figure{margin:0}
+.cards img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+.cards figcaption{line-height:1.7}
+.cards b{display:block;font-weight:500;font-size:15px;color:var(--ink)}
+.small{max-width:420px}
+.small img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+
+<nav class="w top"><b>ScanScore</b><a href="./" target="_blank" rel="noopener">アプリを開く（別のタブ）</a></nav>
+
+<header class="w hero">
+  <p class="meta">Beginner's guide</p>
+  <h1>はじめての<wbr>楽譜の読み取り</h1>
+  <p>紙の楽譜を読み取り、音で聞いたり、ドレミを振ったり、ほかのアプリで続きを作ったりするための手引きです。前半は、アプリに入っている見本で練習します。後半で、自分の楽譜をきれいに読み取る方法と、間違いの直し方を説明します。このページとアプリを別々のタブで開き、手を動かしながら読み進めてください。</p>
+  <p class="meta">見本での練習の目安　10 分ほど</p>
+</header>
+
+<div class="w layout">
+<nav class="toc" aria-label="目次">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#prepare">はじめる前に</a></li>
+    <li><a href="#words">基本の考え方</a></li>
+    <li><a href="#screen">画面の見かた</a></li>
+    <li><a href="#first">見本で練習する</a></li>
+    <li><a href="#scan">自分の楽譜を読み取る</a></li>
+    <li><a href="#check">確かめる順番</a></li>
+    <li><a href="#fix">間違いを直す</a></li>
+    <li><a href="#names">ドレミを振る</a></li>
+    <li><a href="#export">書き出して使う</a></li>
+    <li><a href="#save">保存する</a></li>
+    <li><a href="#trouble">困ったとき</a></li>
+    <li><a href="#keys">キー操作の一覧</a></li>
+    <li><a href="#glossary">用語集</a></li>
+    <li><a href="#next">次の一歩</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section id="prepare">
+<h2><small>Before you start</small>はじめる前に</h2>
+<p>ScanScore は、ブラウザだけで動くアプリです。インストールも会員登録もいりません。読み取りは端末の中だけで行い、楽譜は外に送りません。</p>
+<p>練習には、用意するものはありません。自分の楽譜を読み取るときは、次のものを使います。</p>
+<table>
+<tr><th>楽譜</th><td>印刷された五線譜。PDF か、スキャンした画像</td></tr>
+<tr><th>ブラウザ</th><td>Chrome か Edge の最新版をおすすめします</td></tr>
+<tr><th>スピーカー</th><td>読み取った結果を、音で確かめるために使います</td></tr>
+</table>
+<p class="note warn"><b>手書きの楽譜、タブ譜、打楽器の 1 線譜は読み取れません。</b>歌詞、コードネーム、強弱記号も読み取りません。</p>
+<figure>
+<a class="shot" href="guide-img/home.webp" target="_blank"><img src="guide-img/home.webp" width="1440" height="900" loading="lazy" alt="起動画面。ファイルを選ぶボタンと、見本で試すボタンがある"></a>
+<figcaption>起動画面。画像はクリックすると大きく表示します</figcaption>
+</figure>
+</section>
+
+<section id="words">
+<h2><small>Basics</small>基本の考え方</h2>
+<p>ScanScore は、画像の中の音符を見つけて、<strong>高さと長さを持つデータ</strong>に変えます。データになると、鳴らす、直す、移調する、といったことができます。</p>
+<table>
+<tr><th>原本</th><td>読み込んだ元の画像</td></tr>
+<tr><th>読み取り</th><td>アプリが見つけた音符</td></tr>
+<tr><th>要確認</th><td>拍の数が合わないなど、間違っているかもしれない小節に付く印</td></tr>
+<tr><th>MusicXML</th><td>楽譜のファイル形式。ほとんどの楽譜作成ソフトで開けます</td></tr>
+<tr><th>MIDI</th><td>演奏のファイル形式。作曲ソフトなどで鳴らせます</td></tr>
+</table>
+<p>読み取りには、必ず少し間違いが出ます。<strong>読み取る → 確かめる → 直す</strong>をひと組と考えてください。</p>
+</section>
+
+<section id="screen">
+<h2><small>Screen</small>画面の見かた</h2>
+<figure>
+<a class="shot" href="guide-img/over.webp" target="_blank"><img src="guide-img/over.webp" width="1440" height="900" loading="lazy" alt="元の楽譜に、読み取った音符が色付きで重なっている"><span class="pin" style="left:39.7%;top:2.6%">1</span><span class="pin" style="left:9.2%;top:7.3%">2</span><span class="pin" style="left:26.8%;top:7.3%">3</span><span class="pin" style="left:37.2%;top:7.3%">4</span><span class="pin" style="left:89.5%;top:7.3%">5</span><span class="pin" style="left:36%;top:50%">6</span><span class="pin" style="left:89%;top:28%">7</span></a>
+<figcaption>読み取ったあとの画面</figcaption>
+</figure>
+<table>
+<tr><th><span class="num">1</span>　メニュー</th><td>ファイル、編集、表示、ヘルプ。左上の名前は、クリックすると変えられます</td></tr>
+<tr><th><span class="num">2</span>　道具</th><td>選択、音符、休符、小節線。ふだんは「選択」にしておきます</td></tr>
+<tr><th><span class="num">3</span>　見え方</th><td>原本、重ねる、読み取り。<kbd>Tab</kbd> で順に切り替わります</td></tr>
+<tr><th><span class="num">4</span>　ドレミ</th><td>音符に音の名前を振ります</td></tr>
+<tr><th><span class="num">5</span>　再生</th><td>鳴らす、前後の小節へ移る。右は、今の小節と全体の数です</td></tr>
+<tr><th><span class="num">6</span>　楽譜</th><td>色の付いた音符が、読み取った音符です</td></tr>
+<tr><th><span class="num">7</span>　設定</th><td>選んだもの（楽譜全体、音符、小節）によって中身が変わります</td></tr>
+</table>
+</section>
+
+<section id="first">
+<h2><small>Practice</small>見本で練習する</h2>
+<p>「よろこびの歌」の見本を読み取り、確かめて、書き出すまでをひと通り行います。</p>
+<ol class="steps">
+<li>
+<h3>見本を読み取る</h3>
+<p>起動画面の<span class="ui">見本で試す</span>を押します。少し待つと、16 小節の楽譜が出ます。はじめて使うときは短い案内が出るので、<span class="ui">次へ</span>で読むか、<span class="ui">スキップ</span>で閉じます。</p>
+</li>
+<li>
+<h3>元の楽譜と見比べる</h3>
+<p>上の<span class="ui">原本</span>、<span class="ui">重ねる</span>、<span class="ui">読み取り</span>を押して、見え方を変えます。</p>
+<figure>
+<a class="shot" href="guide-img/read.webp" target="_blank"><img src="guide-img/read.webp" width="1440" height="900" loading="lazy" alt="白い紙に、読み取った音符だけがきれいに並んでいる"></a>
+<figcaption>「読み取り」では、データになった音符だけが見えます</figcaption>
+</figure>
+<p><span class="ui">重ねる</span>がいちばん使いやすい見え方です。灰色の音符が残っていれば読み落とし、色付きの音符がずれていれば読み間違いです。</p>
+</li>
+<li>
+<h3>音で確かめる</h3>
+<p><kbd>Space</kbd> を押すと鳴ります。もう一度押すと止まります。</p>
+<figure>
+<a class="shot" href="guide-img/play.webp" target="_blank"><img src="guide-img/play.webp" width="1440" height="900" loading="lazy" alt="再生中の位置に縦の線が出ている"></a>
+<figcaption>縦の線が、今鳴っている所です</figcaption>
+</figure>
+<p>知っている曲なら、目で見るより耳で聞くほうが、間違いに早く気づきます。</p>
+</li>
+<li>
+<h3>ドレミを振る</h3>
+<p>上の<span class="ui">ドレミ</span>を押すと、音符の下に音の名前が出ます。もう一度押すと消えます。</p>
+<figure>
+<a class="shot" href="guide-img/names.webp" target="_blank"><img src="guide-img/names.webp" width="1440" height="900" loading="lazy" alt="音符の下に「ファ♯」「ソ」「ラ」などの名前が並んでいる"></a>
+<figcaption>和音は、高い音から縦に並びます</figcaption>
+</figure>
+</li>
+<li>
+<h3>音符を直してみる</h3>
+<p>2 小節目の 2 つ目の音符を押します。右に「ソ（G4）」と出ます。</p>
+<figure>
+<a class="shot" href="guide-img/note.webp" target="_blank"><img src="guide-img/note.webp" width="1440" height="900" loading="lazy" alt="音符が 1 つ選ばれ、右に高さ、臨時記号、長さの設定が出ている"></a>
+<figcaption>選んだ音符は、枠で囲まれます</figcaption>
+</figure>
+<p><span class="ui">上げる</span>を押すと「ラ」になり、<span class="ui">下げる</span>で「ソ」に戻ります。キーの <kbd>↑</kbd> <kbd>↓</kbd> でも動きます。</p>
+<p>次に、わざと間違えてみます。「長さ」の<span class="ui">8 分</span>を押してください。</p>
+<figure>
+<a class="shot" href="guide-img/warn.webp" target="_blank"><img src="guide-img/warn.webp" width="1440" height="900" loading="lazy" alt="2 小節目の上に「2 要確認」という印が付いている"></a>
+<figcaption>拍の数が足りなくなったので、印が付きました</figcaption>
+</figure>
+<p>拍が合わないと、このように「要確認」の印が出ます。<kbd>Ctrl+Z</kbd> を押すと元に戻り、印も消えます。</p>
+</li>
+<li>
+<h3>題名とテンポを入れる</h3>
+<p><kbd>Esc</kbd> を押して選択を外すと、右が楽譜全体の設定になります。「題名」を「よろこびの歌」に、「テンポ」を「108」にします。</p>
+</li>
+<li>
+<h3>書き出す</h3>
+<p>右上の<span class="ui">書き出す</span>を押します。<span class="ui">PDF（音名入り）</span>を選ぶと、ドレミを振った楽譜になります。下の<span class="ui">書き出す</span>を押すと保存されます。</p>
+<figure>
+<a class="shot" href="guide-img/export.webp" target="_blank"><img src="guide-img/export.webp" width="1440" height="900" loading="lazy" alt="ファイル名、形式、紙面を選ぶ画面"></a>
+<figcaption>形式は、使い道に合わせて選びます</figcaption>
+</figure>
+</li>
+</ol>
+<p><strong>これで、ひと通りの流れは終わりです。</strong>次は自分の楽譜で試してください。</p>
+</section>
+
+<section id="scan">
+<h2><small>Your own scores</small>自分の楽譜を読み取る</h2>
+<h3>きれいに取り込む</h3>
+<p>結果の良し悪しは、ほとんど画像で決まります。</p>
+<table>
+<tr><th>スキャナー</th><td>300 dpi、白黒かグレー。紙をまっすぐに置きます</td></tr>
+<tr><th>スマートフォン</th><td>明るい所で、紙全体を真上から。影が入らないようにします</td></tr>
+<tr><th>PDF</th><td>そのまま開けます。ダウンロードした楽譜の PDF も使えます</td></tr>
+</table>
+<ul>
+<li>本の楽譜は、とじ目の近くが曲がらないように、しっかり開いて押さえます。</li>
+<li>ピントが合っているかを、五線の細い線で確かめます。</li>
+<li>書き込みの多い楽譜は、消してからか、別の 1 部を使います。</li>
+</ul>
+<p class="note warn"><b>楽譜には著作権があります。</b>自分で使うためだけに読み取り、作ったデータや PDF を人に配ったり、公開したりしないでください。作曲者の権利が切れた曲でも、楽譜の編曲や解説に権利が残っていることがあります。</p>
+<h3>開く</h3>
+<p>起動画面にファイルをドラッグするか、<span class="ui">ファイルを選ぶ</span>を押します。何枚かの画像をまとめて選ぶと、<strong>名前の順</strong>に 1 つの楽譜になります。「01.jpg」「02.jpg」のように番号を付けておくと確実です。</p>
+<p>あとからページを足すときは、<span class="ui">ファイル</span>の<span class="ui">ページを足す…</span>を使います。</p>
+</section>
+
+<section id="check">
+<h2><small>Checking</small>確かめる順番</h2>
+<p>次の順番で見ると、早く済みます。</p>
+<ol class="steps">
+<li>
+<h3>要確認の小節を見る</h3>
+<p>何も選んでいないとき、右の「確かめる」に小節の番号が並びます。番号を押すと、その小節へ移ります。小節を選ぶと、右に理由が出ます。</p>
+<p>見比べて正しければ、<span class="ui">確かめたので外す</span>を押します。</p>
+</li>
+<li>
+<h3>段のはじめを見る</h3>
+<p>音部記号と調号が違うと、その段の音がすべてずれます。1 つ直せばまとめて直るので、<strong>音符より先に</strong>確かめます。</p>
+</li>
+<li>
+<h3>通して聞く</h3>
+<p>最後に <kbd>Space</kbd> で聞きます。おかしい所があれば止めて、その小節を押します。</p>
+</li>
+</ol>
+</section>
+
+<section id="fix">
+<h2><small>Fixing</small>間違いを直す</h2>
+<h3>音符を直す</h3>
+<p>音符を押して選びます。<kbd>Shift</kbd> を押しながら押すと、いくつも選べます。</p>
+<table>
+<tr><th>高さ</th><td><kbd>↑</kbd> <kbd>↓</kbd>。<kbd>Shift</kbd> を足すと 1 オクターブ動きます</td></tr>
+<tr><th>長さ</th><td><kbd>2</kbd>〜<kbd>7</kbd>。数が大きいほど長く、<kbd>5</kbd> が 4 分音符です</td></tr>
+<tr><th>付点・タイ</th><td><kbd>.</kbd> と <kbd>T</kbd></td></tr>
+<tr><th>♯・♭・♮</th><td><kbd>+</kbd> <kbd>-</kbd> <kbd>=</kbd></td></tr>
+<tr><th>和音の中の 1 音</th><td>選んだ和音を、もう一度押します</td></tr>
+<tr><th>消す</th><td><kbd>Delete</kbd></td></tr>
+</table>
+<h3>抜けた音符を足す</h3>
+<p><kbd>N</kbd> を押して<span class="ui">音符</span>の道具にし、右で長さを選んでから、五線の上を押します。すでにある同じ長さの音符の上か下を押すと、和音になります。休符は <kbd>R</kbd> です。終わったら <kbd>V</kbd> で選択に戻します。</p>
+<h3>小節を直す</h3>
+<p>音符のない所を押すと、小節を選べます。</p>
+<figure>
+<a class="shot" href="guide-img/bar.webp" target="_blank"><img src="guide-img/bar.webp" width="1440" height="900" loading="lazy" alt="5 小節目が枠で囲まれ、右に拍子、調号、音部記号、くり返しの設定が出ている"></a>
+<figcaption>小節の設定。くり返しや、1 番・2 番のかっこも付けられます</figcaption>
+</figure>
+<table>
+<tr><th>拍子が違う</th><td>変わり目の小節を選び、「拍子」を直します。その先の小節も変わります</td></tr>
+<tr><th>調号が違う</th><td>「調号」を直します。次に調が変わる所まで変わります</td></tr>
+<tr><th>音部記号が違う</th><td>段のはじめの小節を選んで直します。その段だけに効きます</td></tr>
+<tr><th>小節線が多い・足りない</th><td><kbd>B</kbd> の道具で、線を押すと外れ、何もない所を押すと付きます</td></tr>
+</table>
+<p>うまく読めなかったページは、<span class="ui">編集</span>の<span class="ui">このページを読み直す</span>で、はじめから読み取れます。それまでに直した内容は消えるので、先に試してください。横向きのままなら、<span class="ui">右に 90° 回して読み直す</span>を使います。</p>
+</section>
+
+<section id="names">
+<h2><small>Note names</small>ドレミを振る</h2>
+<p>右の「音名を振る」で、書き方を選べます。</p>
+<table>
+<tr><th><span class="ui">ドレミ</span>・<span class="ui">CDE</span></th><td>カタカナか、英語の音の名前</td></tr>
+<tr><th><span class="ui">固定ド</span></th><td>ハ（C）の音を、いつも「ド」と読みます。ピアノなど、鍵盤の位置を知りたいときに</td></tr>
+<tr><th><span class="ui">移動ド</span></th><td>調の主な音を「ド」と読みます。歌や合唱で、節を覚えたいときに</td></tr>
+<tr><th>場所</th><td>五線の下か上。歌詞が下にある楽譜では、上にすると重なりません</td></tr>
+</table>
+<p><span class="ui">音名入りの PDF を書き出す…</span>で、印刷できる楽譜になります。「紙面」が<span class="ui">元の画像</span>なら元の楽譜に書き足した形に、<span class="ui">読み取った楽譜だけ</span>なら音符だけのすっきりした形になります。</p>
+</section>
+
+<section id="export">
+<h2><small>Export</small>書き出して使う</h2>
+<table>
+<tr><th>MusicXML</th><td>楽譜作成ソフトで続きを作るとき。迷ったらこれを選びます</td></tr>
+<tr><th>MXL</th><td>中身は MusicXML と同じで、ファイルが小さくなります</td></tr>
+<tr><th>MIDI</th><td>作曲ソフトや、鍵盤の練習アプリで鳴らすとき</td></tr>
+<tr><th>PDF（音名入り）</th><td>印刷して練習するとき</td></tr>
+</table>
+<h3>ほかのアプリに送る</h3>
+<p><span class="ui">ファイル</span>のメニューから、ファイルにせずに送れます。</p>
+<table>
+<tr><th>ScoreNoter</th><td>歌詞や強弱を付ける、移調する、楽譜として印刷する。使い方は <a href="../scorenoter/guide.html" target="_blank" rel="noopener">ScoreNoter のガイド</a>へ</td></tr>
+<tr><th>Melodix</th><td>音色を変えて鳴らす、伴奏を足す。使い方は <a href="../melodix/guide.html" target="_blank" rel="noopener">Melodix のガイド</a>へ</td></tr>
+</table>
+<p>送った先で読み取りの間違いに気づいたら、そのアプリの「ファイル」から ScanScore に戻って直せます。変わった所だけが反映され、足した歌詞などは残ります。</p>
+</section>
+
+<section id="save">
+<h2><small>Saving</small>保存する</h2>
+<p>作品は<strong>自動で保存されます</strong>。名前の右に「保存済み」と出ていれば、そのままブラウザを閉じてかまいません。次に開くと、起動画面の「Recent」に並んでいます。</p>
+<p class="note warn"><b>保存の場所は、今使っているブラウザの中だけです。</b>閲覧データを消すと、作品も消えることがあります。大切な楽譜は、<span class="ui">ファイル</span>の<span class="ui">作品をファイルに保存</span>で残してください。元の画像も一緒に入るので、別のパソコンでも続きを直せます。</p>
+</section>
+
+<section id="trouble">
+<h2><small>Troubleshooting</small>困ったとき</h2>
+<details><summary>音符がほとんど読まれない</summary><div><p>画像が小さいか、ぼけています。300 dpi でスキャンし直すか、もっと近くから撮ってください。</p></div></details>
+<details><summary>全部の音がずれている</summary><div><p>音部記号か調号の読み間違いです。段のはじめの小節を選んで直してください。</p></div></details>
+<details><summary>要確認の印がたくさん付く</summary><div><p>拍子の読み間違いが考えられます。最初の小節の「拍子」を確かめてください。</p></div></details>
+<details><summary>はじめの小節に印が付く</summary><div><p>1 拍目より前から始まる曲（弱起）では、拍が足りないのが正しい形です。<span class="ui">確かめたので外す</span>を押してください。</p></div></details>
+<details><summary>音が出ない</summary><div><p>パソコンの音量と、「パート」の<span class="ui">ミュート</span>を確かめてください。</p></div></details>
+<details><summary>右手と左手が別のパートになった</summary><div><p>「パート」の<span class="ui">下の段と大譜表にする</span>を押すと、1 つにまとまります。</p></div></details>
+<details><summary>歌詞や題名が消えた</summary><div><p>文字は読み取りません。題名は「楽譜の情報」に入れ、歌詞は ScoreNoter で付けてください。</p></div></details>
+<details><summary>くり返しが 1 回しか鳴らない</summary><div><p>アプリの中の再生は、くり返しの所も 1 回だけ鳴らします。MIDI では、書き出しの画面で<span class="ui">くり返して書く</span>を選ぶと、くり返した演奏になります。</p></div></details>
+</section>
+
+<section id="keys">
+<h2><small>Shortcuts</small>キー操作の一覧</h2>
+<p>アプリの中では <kbd>?</kbd> でいつでも見られます。Mac では <kbd>Ctrl</kbd> を <kbd>⌘</kbd> と読み替えてください。</p>
+<table>
+<tr><th><kbd>Space</kbd></th><td>再生・停止</td></tr>
+<tr><th><kbd>Tab</kbd></th><td>見え方を切り替える</td></tr>
+<tr><th><kbd>D</kbd></th><td>ドレミを振る・消す</td></tr>
+<tr><th><kbd>V</kbd> <kbd>N</kbd> <kbd>R</kbd> <kbd>B</kbd></th><td>選択・音符・休符・小節線</td></tr>
+<tr><th><kbd>←</kbd> <kbd>→</kbd></th><td>前・次の音符（<kbd>Ctrl</kbd> を足すと小節）</td></tr>
+<tr><th><kbd>↑</kbd> <kbd>↓</kbd></th><td>高さ（<kbd>Shift</kbd> を足すと 1 オクターブ）</td></tr>
+<tr><th><kbd>2</kbd>〜<kbd>7</kbd></th><td>長さ。32 分から全音符まで</td></tr>
+<tr><th><kbd>.</kbd> <kbd>T</kbd> <kbd>Ctrl+3</kbd></th><td>付点・タイ・3 連符</td></tr>
+<tr><th><kbd>+</kbd> <kbd>-</kbd> <kbd>=</kbd></th><td>♯・♭・♮</td></tr>
+<tr><th><kbd>Delete</kbd></th><td>選んだものを消す</td></tr>
+<tr><th><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Shift+Z</kbd></th><td>取り消し・やり直し</td></tr>
+<tr><th><kbd>Ctrl+O</kbd> <kbd>Ctrl+S</kbd> <kbd>Ctrl+E</kbd></th><td>開く・ファイルに保存・書き出す</td></tr>
+<tr><th><kbd>PageUp</kbd> <kbd>PageDown</kbd></th><td>前・次のページ</td></tr>
+</table>
+</section>
+
+<section id="glossary">
+<h2><small>Glossary</small>用語集</h2>
+<table>
+<tr><th>大譜表</th><td>ピアノの楽譜のように、2 段の五線をひと組にしたもの</td></tr>
+<tr><th>音部記号</th><td>段の左端の記号。ト音記号やヘ音記号で、線の高さの意味が変わります</td></tr>
+<tr><th>調号</th><td>音部記号の右に並ぶ ♯ や ♭。その段の同じ名前の音すべてに効きます</td></tr>
+<tr><th>臨時記号</th><td>音符のすぐ左に付く ♯ や ♭。その小節の中だけで効きます</td></tr>
+<tr><th>声部</th><td>同じ段の中で、別々に動く旋律</td></tr>
+<tr><th>連符</th><td>1 拍を 3 つや 5 つに等しく分けた音符</td></tr>
+<tr><th>タイ</th><td>同じ高さの 2 つの音をつなぎ、1 つの長い音にする線</td></tr>
+<tr><th>dpi</th><td>画像の細かさ。1 インチに並ぶ点の数です</td></tr>
+</table>
+</section>
+
+<section id="next">
+<h2><small>Next step</small>次の一歩</h2>
+<ul class="check">
+<li><label><input type="checkbox">1 ページの短い曲をスキャンして、要確認の印をなくす</label></li>
+<li><label><input type="checkbox">練習中の曲にドレミを振り、PDF にして印刷する</label></li>
+<li><label><input type="checkbox">右手だけを鳴らして、左手の練習をする</label></li>
+<li><label><input type="checkbox">ScoreNoter に送って、歌いやすい高さに移調する</label></li>
+<li><label><input type="checkbox">Melodix に送って、別の楽器の音で聞いてみる</label></li>
+</ul>
+<p>はじめは、音の少ない短い曲がおすすめです。直し方に慣れると、長い曲でも要確認の小節だけを順に見て、手早く仕上げられます。</p>
+</section>
+
+</main>
+</div>
+
+<footer class="w">© 2026 Sousuqué</footer>
+<script>
+// 目次で、今読んでいる章を示す
+const links = [...document.querySelectorAll('.toc a')];
+const secs = links.map(a => document.querySelector(a.hash));
+const mark = () => {
+  let i = 0;
+  secs.forEach((s, k) => { if (s.getBoundingClientRect().top < innerHeight * 0.3) i = k; });
+  if (innerHeight + scrollY >= document.body.scrollHeight - 4) i = secs.length - 1;
+  links.forEach((a, k) => k === i ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
+};
+addEventListener('scroll', mark, { passive: true });
+mark();
+</script>
+</body>
+</html>
