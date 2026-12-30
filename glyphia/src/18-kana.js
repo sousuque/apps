@@ -7,8 +7,8 @@ function originOf(cp){
   const b=SMALL.get(cp);if(b)return{kind:'sm',base:b};if(cp<0x3041||cp>0x30ff)return null;
   const[x,m,z]=cpsOf(chr(cp).normalize('NFD'));return z||m!==0x3099&&m!==0x309a?null:{kind:m===0x3099?'dk':'hk',base:x};
 }
-/* 元の字の形と余白の印。直したかどうかを見分ける。保存して開き直しても変わらないように、値の並び順をここで決める */
-const PRINT=new WeakMap(),printOf=g=>{let p=PRINT.get(g);if(!p){const m=g.m||{};PRINT.set(g,p=digest(JSON.stringify([g.c.map(c=>c.map(q=>[q.x,q.y,q.i||0,q.o||0,q.s&&(q.i||q.o)?1:0])),['l','r','w','x'].map(k=>m[k]??null)])))}return p};
+/* 元の字の形と余白（あれば縦書きのずらしも）の印。直したかどうかを見分ける。保存して開き直しても変わらないように、値の並び順をここで決める */
+const PRINT=new WeakMap(),printOf=g=>{let p=PRINT.get(g);if(!p){const m=g.m||{};PRINT.set(g,p=digest(JSON.stringify([g.c.map(c=>c.map(q=>[q.x,q.y,q.i||0,q.o||0,q.s&&(q.i||q.o)?1:0])),['l','r','w','x'].map(k=>m[k]??null),...(g.v?[[g.v.x,g.v.y]]:[])])))}return p};
 /* 手を加えた字から、「元の字から作った」印を外す */
 const ownG=({made,...g})=>g;
 /** 範囲の字のうち、作れるものの一覧 [{ cp, kind, base, st }]。st = none（まだ）・old（元の字を直した）・made（前に作った）・own（自分で書いた）・lack（元の字がない） */

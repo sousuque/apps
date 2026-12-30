@@ -30,9 +30,11 @@ function fontInput(doc,o={}){
   const I=doc.info,cps=charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)],cp);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
   const glyphs=[{name:'.notdef',cps:[],adv:1000,dx:0,c:NOTDEF},{name:'space',cps:[0x20,0xa0],adv:doc.def.space,dx:0,c:NONE},{name:'uni3000',cps:[0x3000],adv:1000,dx:0,c:WIDE_SPACE}],id=new Map();
   for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:ALIAS.has(cp)?[cp,ALIAS.get(cp)]:[cp],adv:m.adv,dx:m.dx,c:cleanOf(g.c).c})}
+  /* 縦書きの字形は、番号のない字として終わりに足す。日本語の字がなければ、縦書きの表は入れない */
+  const vert=cps.some(c=>!isProp(c)&&c>=0x3000)?[]:null;if(vert)for(const cp of cps)if(vertKind(cp)){vert.push([id.get(cp),glyphs.length]);glyphs.push({name:gname(cp)+'.vert',cps:[],adv:1000,dx:0,c:vertC(cp,doc.glyphs[hex(cp)],doc.def)})}
   const kern=doc.kern.filter(([l,r,v])=>v&&id.has(l)&&id.has(r)).map(([l,r,v])=>[id.get(l),id.get(r),v]);
   const asc=I.ascii||'Glyphia Font';
-  return{made:doc.made,now:o.now??Date.now(),glyphs,kern,cps,names:{family:I.family.trim()||asc,ascii:asc,ps:asc.replace(/ /g,'')+'-Regular',ver:I.ver,by:I.by.trim(),copy:I.copy.trim()||(I.by.trim()?`© ${new Date(doc.made).getFullYear()} ${I.by.trim()}`:''),lic:I.lic.kind==='own'?I.lic.text.trim():L.text,url:L.url||''}};
+  return{made:doc.made,now:o.now??Date.now(),glyphs,kern,vert,cps,names:{family:I.family.trim()||asc,ascii:asc,ps:asc.replace(/ /g,'')+'-Regular',ver:I.ver,by:I.by.trim(),copy:I.copy.trim()||(I.by.trim()?`© ${new Date(doc.made).getFullYear()} ${I.by.trim()}`:''),lic:I.lic.kind==='own'?I.lic.text.trim():L.text,url:L.url||''}};
 }
 /* 中身が変わったかを見るための短い印 */
 function digest(s){let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return(b>>>0).toString(36)+(a>>>0).toString(36)}
@@ -66,6 +68,7 @@ function checkGlyph(cp,g){
     for(const o of s.ops){if(!o||!Array.isArray(o.p)||o.p.length%3||o.p.length>LIM.opPts||!o.p.every(v=>Number.isFinite(v)&&Math.abs(v)<=9000)){ok=false;break}ops.push({w:intIn(o.w,...PEN.w,50),sm:intIn(o.sm,...PEN.sm,30),...(o.pr?{pr:1}:{}),...(o.e?{e:1}:{}),p:o.p.slice()})}
     const base=s.base?checkContours(s.base):null;if(ok&&!(s.base&&!base)){const im=checkIm(s.im);out.src={kind:'pen',ops,...(base?{base}:{}),...(im?{im}:{})}}
   }else if(s&&['sheet','hand','image','svg'].includes(s.kind)){const im=checkIm(s.im);if(im)out.src={kind:s.kind,im};else if(s.kind==='hand'||s.kind==='svg')out.src={kind:s.kind}}
+  if(vertKind(cp)&&g.v&&typeof g.v==='object'){const v={x:intIn(g.v.x,-500,500,0),y:intIn(g.v.y,-500,500,0)};if(v.x||v.y)out.v=v}
   if(g.cut)out.cut=1;if(g.open)out.open=1;if(typeof g.made==='string'&&/^[0-9a-z]{1,16}$/.test(g.made))out.made=g.made;
   if(g.flag)out.flag=1;if(Array.isArray(g.ok)){const k=g.ok.filter(x=>Object.hasOwn(ISSUE,x));if(k.length)out.ok=k}
   return out;
@@ -81,7 +84,7 @@ function checkDoc(d){
   o.def={lsb:intIn(D.lsb,-500,2000,60),rsb:intIn(D.rsb,-500,2000,60),space:intIn(D.space,0,3000,300)};
   for(const[k,g]of Object.entries(d.glyphs||{})){const cp=/^[0-9A-F]{4,6}$/.test(k)?cpOf(k):0,x=okCp(cp)&&hex(cp)===k?checkGlyph(cp,g):null;if(x)o.glyphs[k]=x;else skip++}
   const seen=new Set();for(const p of Array.isArray(d.kern)?d.kern.slice(0,KMAX):[]){if(!Array.isArray(p)||!okCp(p[0])||!okCp(p[1])||!Number.isFinite(p[2])||seen.has(p[0]+','+p[1]))continue;seen.add(p[0]+','+p[1]);o.kern.push([p[0],p[1],intIn(p[2],-500,500,0)])}
-  o.test={text:strIn(T.text,LIM.text,TEST_TEXT),size:intIn(T.size,8,400,48),line:Math.round(numIn(T.line,1,3,1.5)*20)/20,kern:T.kern!==false};
+  o.test={text:strIn(T.text,LIM.text,TEST_TEXT),size:intIn(T.size,8,400,48),line:Math.round(numIn(T.line,1,3,1.5)*20)/20,kern:T.kern!==false,...(T.vert===true?{vert:true}:{})};
   const ids=new Set();for(const s of Array.isArray(d.sheets)?d.sheets.slice(-LIM.sheets):[]){if(!s||!Number.isInteger(s.id)||s.id<FREE_ID||s.id>65535||ids.has(s.id)||!SHEETS[s.kind]||!Array.isArray(s.chars)||!s.chars.length||!s.chars.every(okCp)||s.chars.length>SHEETS[s.kind].cap*PAGES_MAX)continue;ids.add(s.id);o.sheets.push({id:s.id,kind:s.kind,chars:s.chars.slice(),made:numIn(s.made,0,8e15,o.made)})}
   for(const s of Array.isArray(d.scans)?d.scans.slice(-LIM.scans):[])if(s&&okImg(s.img))o.scans.push({img:s.img,name:strIn(s.name,80),at:numIn(s.at,0,8e15,o.made)});
   return{doc:o,skip};

@@ -1,5 +1,5 @@
 /* OpenType（CFF）のフォントを書き出す（仕様書の 14.3）。
-   makeOTF({ names, made, now, glyphs: [{ name, cps, adv, dx, c }], kern: [[左の番号, 右の番号, 値]] }) → Uint8Array
+   makeOTF({ names, made, now, glyphs: [{ name, cps, adv, dx, c }], kern: [[左の番号, 右の番号, 値]], vert: [[横書きの番号, 縦書きの番号]]（なければ縦書きの表を入れない） }) → Uint8Array
    glyphs の 0 番は .notdef。c は輪郭、dx は左右のずらし */
 class Bytes{
   constructor(n=256){this.b=new Uint8Array(n);this.n=0}
@@ -63,6 +63,13 @@ function tableGPOS(kern){
   let q=tabs.length*8;tabs.forEach((t,i)=>{ll.u16(1).u16(2).u32(q-i*8);q+=t.length});for(const t of tabs)ll.raw(t);
   return new Bytes(ll.n+200).u32(0x10000).u16(10).u16(10+sl.n).u16(10+sl.n+fl.n).raw(sl.out).raw(fl.out).raw(ll.out).out;
 }
+/* 縦書きの字形への差し替え（vert と vrt2。中身は同じ） */
+function tableGSUB(vert){
+  const V=[...vert].sort((a,b)=>a[0]-b[0]),SC=['DFLT','hani','kana','latn'],sl=new Bytes(100).u16(SC.length);SC.forEach((s,i)=>sl.tag(s).u16(2+SC.length*6+i*14));for(const _ of SC)sl.u16(4).u16(0).u16(0).u16(0xffff).u16(2).u16(0).u16(1);
+  const fl=new Bytes(32).u16(2).tag('vert').u16(14).tag('vrt2').u16(20);for(let i=0;i<2;i++)fl.u16(0).u16(1).u16(0);
+  const ll=new Bytes(1024).u16(1).u16(4).u16(1).u16(0).u16(1).u16(8).u16(2).u16(6+V.length*2).u16(V.length);for(const[,g]of V)ll.u16(g);ll.u16(1).u16(V.length);for(const[g]of V)ll.u16(g);
+  return new Bytes(ll.n+200).u32(0x10000).u16(10).u16(10+sl.n).u16(10+sl.n+fl.n).raw(sl.out).raw(fl.out).raw(ll.out).out;
+}
 function tableCmap(map){
   const seg=[],bmp=map.filter(m=>m[0]<0xffff),wide=bmp.length<map.length;
   const runs=(L,out)=>{for(const[c,g]of L){const s=out[out.length-1];if(s&&c===s.e+1&&g-c===s.d)s.e=c;else out.push({s:c,e:c,d:g-c})}return out};
@@ -93,6 +100,12 @@ function makeOTF(F){
   T.head=new Bytes(54).u32(0x10000).u32(vnum).u32(0).u32(0x5f0f3cf5).u16(3).u16(1000).u64(sec(F.made)).u64(sec(F.now)).u16(ext[0]).u16(ext[1]).u16(ext[2]).u16(ext[3]).u16(0).u16(8).u16(2).u16(0).u16(0).out;
   T.hhea=new Bytes(36).u32(0x10000).u16(EM.top).u16(EM.bottom).u16(0).u16(maxA).u16(ext[0]).u16(Math.min(...bs.map((b,i)=>b?glyphs[i].adv-b[2]:0))).u16(ext[2]).u16(1).u16(0).u16(0).u32(0).u32(0).u16(0).u16(n).out;
   T.hmtx=glyphs.reduce((o,g,i)=>o.u16(g.adv).u16(bs[i]?bs[i][0]:0),new Bytes(n*4)).out;
+  /* 縦書きの寸法。どの字も、送りは 1000、原点は枠の上端（880） */
+  if(F.vert){
+    const tsb=bs.map(b=>b?EM.asc-b[3]:0),H=bs.map(b=>b?b[3]-b[1]:0);if(F.vert.length)T.GSUB=tableGSUB(F.vert);
+    T.vhea=new Bytes(36).u32(0x11000).u16(500).u16(-500).u16(0).u16(1000).u16(Math.min(...tsb)).u16(Math.min(...tsb.map((t,i)=>bs[i]?1000-t-H[i]:0))).u16(Math.max(...tsb.map((t,i)=>t+H[i]))).u16(0).u16(1).u16(0).u32(0).u32(0).u16(0).u16(n).out;
+    T.vmtx=tsb.reduce((o,t)=>o.u16(1000).u16(t),new Bytes(n*4)).out;T.VORG=new Bytes(8).u16(1).u16(0).u16(EM.asc).u16(0).out;
+  }
   T.maxp=new Bytes(6).u32(0x5000).u16(n).out;
   T.post=new Bytes(32).u32(0x30000).u32(0).u16(-100).u16(50).u32(0).u32(0).u32(0).u32(0).u32(0).out;
   T['OS/2']=new Bytes(96).u16(4).u16(Math.round(glyphs.reduce((s,g)=>s+g.adv,0)/n)).u16(400).u16(5).u16(0).u16(650).u16(600).u16(0).u16(75).u16(650).u16(600).u16(0).u16(350).u16(50).u16(300).u16(0).raw(new Uint8Array(10)).u32(ur[0]).u32(ur[1]).u32(ur[2]).u32(ur[3]).tag('    ').u16(0x40).u16(Math.min(0xffff,cps[0])).u16(Math.min(0xffff,cps[cps.length-1])).u16(EM.asc).u16(EM.desc).u16(0).u16(EM.top).u16(-EM.bottom).u32(cpr).u32(0).u16(Math.max(0,hOf('x'))).u16(Math.max(0,hOf('H'))).u16(0).u16(32).u16(F.kern&&F.kern.length?2:1).out;

@@ -345,6 +345,8 @@ dialog .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margi
 .tmir{pointer-events:none;color:var(--ink);user-select:none}.tmir i{font-style:normal;color:var(--mute);opacity:.6}
 .tin{display:block;height:100%;resize:none;outline:0;background:none;color:transparent;caret-color:var(--ink);overflow:hidden;user-select:text;-webkit-user-select:text}
 .tin::selection{background:color-mix(in srgb,var(--acc) 30%,transparent);color:transparent}
+/* 縦書き：右から左へ。長い文章は、横に送る */
+#vTest.v .tbox{height:100%;min-height:0;width:max-content;min-width:100%}.v .tmir,.v .tin{writing-mode:vertical-rl;height:100%}.v .tmir{width:max-content;justify-self:end}.v #tRows{display:flex;flex-direction:row-reverse;align-items:flex-start;gap:36px;width:max-content;min-width:100%}.v .trow{flex:none;padding:0;border:0}.v .trow small{margin-bottom:12px;text-align:right}.v .trow p{writing-mode:vertical-rl;inline-size:max-content;max-inline-size:calc(100vh - 230px)}
 .nokern .tmir,.nokern .tin,.nokern .trow p{font-kerning:none}.kern .tmir,.kern .tin,.kern .trow p{font-kerning:normal}
 .trow{padding:14px 0;border-bottom:1px solid var(--line)}.trow small{display:block;font-size:11px;letter-spacing:.06em}
 .trow p{font-family:var(--tf,var(--font)),var(--font);font-weight:400;font-synthesis:none;line-height:var(--tl,1.5);letter-spacing:0;white-space:pre-wrap;overflow-wrap:anywhere}.trow p i{font-style:normal;color:var(--mute);opacity:.6}
@@ -441,7 +443,7 @@ body:has(#strip:not([hidden])) .toasts{bottom:64px}
 
 <div class="obar" id="oList"><b id="lCount" aria-live="polite"></b><div class="chips" id="lFilter" role="group" aria-label="見せる字"><button class="chip" type="button" data-v="all">すべて</button><button class="chip" type="button" data-v="none">まだ</button><button class="chip" type="button" data-v="fix">直す</button><button class="chip" type="button" data-v="done">できた</button></div><span class="sp"></span><button class="btn sm" type="button" id="lSheet">用紙を作る</button><button class="btn sm" type="button" id="lScan">写真を取り込む</button><div class="chips" id="lSize" role="group" aria-label="枠の大きさ"><button class="chip" type="button" data-v="56">小</button><button class="chip" type="button" data-v="72">中</button><button class="chip" type="button" data-v="104">大</button></div></div>
 <div class="obar" id="oEdit" hidden><b id="tName"></b><div id="penSet"></div><span class="tip" id="tip"></span><span class="sp"></span><div class="tr"><button class="ib" type="button" id="bUndo" aria-label="取り消し" title="取り消し（Ctrl+Z）"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg></button><button class="ib" type="button" id="bRedo" aria-label="やり直し" title="やり直し（Ctrl+Shift+Z）"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg></button></div></div>
-<div class="obar" id="oTest" hidden><div id="tSet"></div><div class="chips" role="group" aria-label="試し書きの設定"><button class="chip" type="button" id="tKern" title="文字の組ごとの間隔を使う">カーニング</button><button class="chip" type="button" id="tMulti" title="12・16・24・48・96 px で並べる">大きさを並べる</button></div><button class="btn sm" type="button" id="tSample">見本の文章</button><span class="sp"></span><span class="tip" id="tInfo"></span></div>
+<div class="obar" id="oTest" hidden><div id="tSet"></div><div class="chips" role="group" aria-label="試し書きの設定"><button class="chip" type="button" id="tVert" aria-pressed="false">縦書き</button><button class="chip" type="button" id="tKern" title="文字の組ごとの間隔を使う">カーニング</button><button class="chip" type="button" id="tMulti" title="12・16・24・48・96 px で並べる">大きさを並べる</button></div><button class="btn sm" type="button" id="tSample">見本の文章</button><span class="sp"></span><span class="tip" id="tInfo"></span></div>
 
 <div id="vList" class="view"><div id="grid" role="listbox" aria-multiselectable="true" aria-label="文字の一覧"></div></div>
 <div id="vEdit" class="view" hidden><div class="tcol" id="tools" role="group" aria-label="道具"><button class="tool sh" type="button" data-tool="sel" aria-label="選ぶ" title="選ぶ（V）"><svg class="i" aria-hidden="true"><use href="#i-select"/></svg></button><button class="tool sh" type="button" data-tool="node" aria-label="点" title="点（A）"><svg class="i" aria-hidden="true"><use href="#i-node"/></svg></button><button class="tool sh" type="button" data-tool="add" aria-label="点を足す" title="点を足す（P）"><svg class="i" aria-hidden="true"><use href="#i-nodeadd"/></svg></button><span class="tsep sh"></span><button class="tool" type="button" data-tool="pen" aria-label="書く" title="書く（B）"><svg class="i" aria-hidden="true"><use href="#i-brush"/></svg></button><button class="tool" type="button" data-tool="erase" aria-label="消す" title="消す（E）"><svg class="i" aria-hidden="true"><use href="#i-eraser"/></svg></button><button class="tool" type="button" data-tool="hand" aria-label="手のひら" title="手のひら（H）"><svg class="i" aria-hidden="true"><use href="#i-hand"/></svg></button></div><div id="stage" class="work"><canvas id="cv" tabindex="0" role="application" aria-label="文字を書く場所"></canvas></div></div>
@@ -1806,8 +1808,8 @@ function originOf(cp){
   const b=SMALL.get(cp);if(b)return{kind:'sm',base:b};if(cp<0x3041||cp>0x30ff)return null;
   const[x,m,z]=cpsOf(chr(cp).normalize('NFD'));return z||m!==0x3099&&m!==0x309a?null:{kind:m===0x3099?'dk':'hk',base:x};
 }
-/* 元の字の形と余白の印。直したかどうかを見分ける。保存して開き直しても変わらないように、値の並び順をここで決める */
-const PRINT=new WeakMap(),printOf=g=>{let p=PRINT.get(g);if(!p){const m=g.m||{};PRINT.set(g,p=digest(JSON.stringify([g.c.map(c=>c.map(q=>[q.x,q.y,q.i||0,q.o||0,q.s&&(q.i||q.o)?1:0])),['l','r','w','x'].map(k=>m[k]??null)])))}return p};
+/* 元の字の形と余白（あれば縦書きのずらしも）の印。直したかどうかを見分ける。保存して開き直しても変わらないように、値の並び順をここで決める */
+const PRINT=new WeakMap(),printOf=g=>{let p=PRINT.get(g);if(!p){const m=g.m||{};PRINT.set(g,p=digest(JSON.stringify([g.c.map(c=>c.map(q=>[q.x,q.y,q.i||0,q.o||0,q.s&&(q.i||q.o)?1:0])),['l','r','w','x'].map(k=>m[k]??null),...(g.v?[[g.v.x,g.v.y]]:[])])))}return p};
 /* 手を加えた字から、「元の字から作った」印を外す */
 const ownG=({made,...g})=>g;
 /** 範囲の字のうち、作れるものの一覧 [{ cp, kind, base, st }]。st = none（まだ）・old（元の字を直した）・made（前に作った）・own（自分で書いた）・lack（元の字がない） */
@@ -1914,6 +1916,21 @@ function makeKana(kind,g,part,o={}){
     if(!pick||cost<pick.cost)pick={Q,at,cost};if(at.cost<4900)break}
   const{Q,at}=pick,x1=at.x+mb[2]+dx+25,r=glyphOf(joinPart(Q,scalePart(M,1,Math.round(at.x),Math.round(at.y),1))),nm=x1>adv+1?{...m,w:Math.round(x1)}:m;
   return{...r,...(Object.keys(nm).length?{m:nm}:{}),...(at.d<gap*.6?{tight:1}:{})};
+}
+
+/* 縦書き用の字形（仕様書の 14.6）。横書きの形から作り、フォントの vert 機能で差し替える */
+const VMARK=new Set(cpsOf('、。，．')),VTURN=new Set(cpsOf('「」『』（）〔〕［］｛｝〈〉《》【】〘〙〚〛〝〟…‥―—–‐＝−：；')),VFLIP=new Set(cpsOf('ー〜')),VMID=(EM.asc+EM.desc)/2;
+/** 縦書きで形か位置を変える字の種類。mark（句読点）・small（小書き）・turn（右に 90° 回す）・flip（回して裏返す）。変えない字は null */
+const vertKind=cp=>VMARK.has(cp)?'mark':SMALL.has(cp)?'small':VTURN.has(cp)?'turn':VFLIP.has(cp)?'flip':null;
+const VERTC=new WeakMap();
+/** 縦書きの形。枠は横書きと同じ 1000 × 1000（Y −120〜880）で、字幅は 1000。g.v = { x, y } は、利用者が決めたずらし */
+function vertC(cp,g,def){
+  let r=VERTC.get(g);if(r)return r;const k=vertKind(cp),K=cleanOf(g.c).c,m=metrics(cp,g,def),b=m.b,p=m.dx+(1000-m.adv)/2,v=g.v||{x:0,y:0};let M;
+  /* 字を並べる向きが変わるので、左の余白を上の余白に、下の余白を右の余白に読み替える。小書きは、縦と横の長さが違うので、左右の余白ではなく真ん中で読み替える */
+  if(k==='mark'||k==='small'){const right=b[1]-EM.desc,x=1000-right-b[2],y=k==='mark'?EM.asc-(b[0]+p)-b[3]:EM.asc-((b[0]+b[2])/2+p)-(b[1]+b[3])/2;M=[1,0,0,1,x,y]}
+  else if(k==='turn')M=[0,-1,1,0,500-VMID,VMID+500-p]; // (x, y) → (500 + (y − 中央), 中央 − (x − 500))
+  else M=[0,-1,-1,0,500+VMID,VMID+500-p]; // 回したあと左右を裏返す。書き始めが上に来て、筆の入りの向きも縦書きの形になる
+  M[4]+=v.x;M[5]+=v.y;r=transformC(K,null,M);VERTC.set(g,r);return r;
 }
 
 /* 記入用紙の寸法と識別コード（仕様書の 6 章）。単位は mm、A4 の左上が原点 */
@@ -2312,7 +2329,7 @@ function stateOf(g,cp){
 }
 
 /* OpenType（CFF）のフォントを書き出す（仕様書の 14.3）。
-   makeOTF({ names, made, now, glyphs: [{ name, cps, adv, dx, c }], kern: [[左の番号, 右の番号, 値]] }) → Uint8Array
+   makeOTF({ names, made, now, glyphs: [{ name, cps, adv, dx, c }], kern: [[左の番号, 右の番号, 値]], vert: [[横書きの番号, 縦書きの番号]]（なければ縦書きの表を入れない） }) → Uint8Array
    glyphs の 0 番は .notdef。c は輪郭、dx は左右のずらし */
 class Bytes{
   constructor(n=256){this.b=new Uint8Array(n);this.n=0}
@@ -2376,6 +2393,13 @@ function tableGPOS(kern){
   let q=tabs.length*8;tabs.forEach((t,i)=>{ll.u16(1).u16(2).u32(q-i*8);q+=t.length});for(const t of tabs)ll.raw(t);
   return new Bytes(ll.n+200).u32(0x10000).u16(10).u16(10+sl.n).u16(10+sl.n+fl.n).raw(sl.out).raw(fl.out).raw(ll.out).out;
 }
+/* 縦書きの字形への差し替え（vert と vrt2。中身は同じ） */
+function tableGSUB(vert){
+  const V=[...vert].sort((a,b)=>a[0]-b[0]),SC=['DFLT','hani','kana','latn'],sl=new Bytes(100).u16(SC.length);SC.forEach((s,i)=>sl.tag(s).u16(2+SC.length*6+i*14));for(const _ of SC)sl.u16(4).u16(0).u16(0).u16(0xffff).u16(2).u16(0).u16(1);
+  const fl=new Bytes(32).u16(2).tag('vert').u16(14).tag('vrt2').u16(20);for(let i=0;i<2;i++)fl.u16(0).u16(1).u16(0);
+  const ll=new Bytes(1024).u16(1).u16(4).u16(1).u16(0).u16(1).u16(8).u16(2).u16(6+V.length*2).u16(V.length);for(const[,g]of V)ll.u16(g);ll.u16(1).u16(V.length);for(const[g]of V)ll.u16(g);
+  return new Bytes(ll.n+200).u32(0x10000).u16(10).u16(10+sl.n).u16(10+sl.n+fl.n).raw(sl.out).raw(fl.out).raw(ll.out).out;
+}
 function tableCmap(map){
   const seg=[],bmp=map.filter(m=>m[0]<0xffff),wide=bmp.length<map.length;
   const runs=(L,out)=>{for(const[c,g]of L){const s=out[out.length-1];if(s&&c===s.e+1&&g-c===s.d)s.e=c;else out.push({s:c,e:c,d:g-c})}return out};
@@ -2406,6 +2430,12 @@ function makeOTF(F){
   T.head=new Bytes(54).u32(0x10000).u32(vnum).u32(0).u32(0x5f0f3cf5).u16(3).u16(1000).u64(sec(F.made)).u64(sec(F.now)).u16(ext[0]).u16(ext[1]).u16(ext[2]).u16(ext[3]).u16(0).u16(8).u16(2).u16(0).u16(0).out;
   T.hhea=new Bytes(36).u32(0x10000).u16(EM.top).u16(EM.bottom).u16(0).u16(maxA).u16(ext[0]).u16(Math.min(...bs.map((b,i)=>b?glyphs[i].adv-b[2]:0))).u16(ext[2]).u16(1).u16(0).u16(0).u32(0).u32(0).u16(0).u16(n).out;
   T.hmtx=glyphs.reduce((o,g,i)=>o.u16(g.adv).u16(bs[i]?bs[i][0]:0),new Bytes(n*4)).out;
+  /* 縦書きの寸法。どの字も、送りは 1000、原点は枠の上端（880） */
+  if(F.vert){
+    const tsb=bs.map(b=>b?EM.asc-b[3]:0),H=bs.map(b=>b?b[3]-b[1]:0);if(F.vert.length)T.GSUB=tableGSUB(F.vert);
+    T.vhea=new Bytes(36).u32(0x11000).u16(500).u16(-500).u16(0).u16(1000).u16(Math.min(...tsb)).u16(Math.min(...tsb.map((t,i)=>bs[i]?1000-t-H[i]:0))).u16(Math.max(...tsb.map((t,i)=>t+H[i]))).u16(0).u16(1).u16(0).u32(0).u32(0).u16(0).u16(n).out;
+    T.vmtx=tsb.reduce((o,t)=>o.u16(1000).u16(t),new Bytes(n*4)).out;T.VORG=new Bytes(8).u16(1).u16(0).u16(EM.asc).u16(0).out;
+  }
   T.maxp=new Bytes(6).u32(0x5000).u16(n).out;
   T.post=new Bytes(32).u32(0x30000).u32(0).u16(-100).u16(50).u32(0).u32(0).u32(0).u32(0).u32(0).out;
   T['OS/2']=new Bytes(96).u16(4).u16(Math.round(glyphs.reduce((s,g)=>s+g.adv,0)/n)).u16(400).u16(5).u16(0).u16(650).u16(600).u16(0).u16(75).u16(650).u16(600).u16(0).u16(350).u16(50).u16(300).u16(0).raw(new Uint8Array(10)).u32(ur[0]).u32(ur[1]).u32(ur[2]).u32(ur[3]).tag('    ').u16(0x40).u16(Math.min(0xffff,cps[0])).u16(Math.min(0xffff,cps[cps.length-1])).u16(EM.asc).u16(EM.desc).u16(0).u16(EM.top).u16(-EM.bottom).u32(cpr).u32(0).u16(Math.max(0,hOf('x'))).u16(Math.max(0,hOf('H'))).u16(0).u16(32).u16(F.kern&&F.kern.length?2:1).out;
@@ -2450,9 +2480,11 @@ function fontInput(doc,o={}){
   const I=doc.info,cps=charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)],cp);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
   const glyphs=[{name:'.notdef',cps:[],adv:1000,dx:0,c:NOTDEF},{name:'space',cps:[0x20,0xa0],adv:doc.def.space,dx:0,c:NONE},{name:'uni3000',cps:[0x3000],adv:1000,dx:0,c:WIDE_SPACE}],id=new Map();
   for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:ALIAS.has(cp)?[cp,ALIAS.get(cp)]:[cp],adv:m.adv,dx:m.dx,c:cleanOf(g.c).c})}
+  /* 縦書きの字形は、番号のない字として終わりに足す。日本語の字がなければ、縦書きの表は入れない */
+  const vert=cps.some(c=>!isProp(c)&&c>=0x3000)?[]:null;if(vert)for(const cp of cps)if(vertKind(cp)){vert.push([id.get(cp),glyphs.length]);glyphs.push({name:gname(cp)+'.vert',cps:[],adv:1000,dx:0,c:vertC(cp,doc.glyphs[hex(cp)],doc.def)})}
   const kern=doc.kern.filter(([l,r,v])=>v&&id.has(l)&&id.has(r)).map(([l,r,v])=>[id.get(l),id.get(r),v]);
   const asc=I.ascii||'Glyphia Font';
-  return{made:doc.made,now:o.now??Date.now(),glyphs,kern,cps,names:{family:I.family.trim()||asc,ascii:asc,ps:asc.replace(/ /g,'')+'-Regular',ver:I.ver,by:I.by.trim(),copy:I.copy.trim()||(I.by.trim()?`© ${new Date(doc.made).getFullYear()} ${I.by.trim()}`:''),lic:I.lic.kind==='own'?I.lic.text.trim():L.text,url:L.url||''}};
+  return{made:doc.made,now:o.now??Date.now(),glyphs,kern,vert,cps,names:{family:I.family.trim()||asc,ascii:asc,ps:asc.replace(/ /g,'')+'-Regular',ver:I.ver,by:I.by.trim(),copy:I.copy.trim()||(I.by.trim()?`© ${new Date(doc.made).getFullYear()} ${I.by.trim()}`:''),lic:I.lic.kind==='own'?I.lic.text.trim():L.text,url:L.url||''}};
 }
 /* 中身が変わったかを見るための短い印 */
 function digest(s){let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return(b>>>0).toString(36)+(a>>>0).toString(36)}
@@ -2486,6 +2518,7 @@ function checkGlyph(cp,g){
     for(const o of s.ops){if(!o||!Array.isArray(o.p)||o.p.length%3||o.p.length>LIM.opPts||!o.p.every(v=>Number.isFinite(v)&&Math.abs(v)<=9000)){ok=false;break}ops.push({w:intIn(o.w,...PEN.w,50),sm:intIn(o.sm,...PEN.sm,30),...(o.pr?{pr:1}:{}),...(o.e?{e:1}:{}),p:o.p.slice()})}
     const base=s.base?checkContours(s.base):null;if(ok&&!(s.base&&!base)){const im=checkIm(s.im);out.src={kind:'pen',ops,...(base?{base}:{}),...(im?{im}:{})}}
   }else if(s&&['sheet','hand','image','svg'].includes(s.kind)){const im=checkIm(s.im);if(im)out.src={kind:s.kind,im};else if(s.kind==='hand'||s.kind==='svg')out.src={kind:s.kind}}
+  if(vertKind(cp)&&g.v&&typeof g.v==='object'){const v={x:intIn(g.v.x,-500,500,0),y:intIn(g.v.y,-500,500,0)};if(v.x||v.y)out.v=v}
   if(g.cut)out.cut=1;if(g.open)out.open=1;if(typeof g.made==='string'&&/^[0-9a-z]{1,16}$/.test(g.made))out.made=g.made;
   if(g.flag)out.flag=1;if(Array.isArray(g.ok)){const k=g.ok.filter(x=>Object.hasOwn(ISSUE,x));if(k.length)out.ok=k}
   return out;
@@ -2501,7 +2534,7 @@ function checkDoc(d){
   o.def={lsb:intIn(D.lsb,-500,2000,60),rsb:intIn(D.rsb,-500,2000,60),space:intIn(D.space,0,3000,300)};
   for(const[k,g]of Object.entries(d.glyphs||{})){const cp=/^[0-9A-F]{4,6}$/.test(k)?cpOf(k):0,x=okCp(cp)&&hex(cp)===k?checkGlyph(cp,g):null;if(x)o.glyphs[k]=x;else skip++}
   const seen=new Set();for(const p of Array.isArray(d.kern)?d.kern.slice(0,KMAX):[]){if(!Array.isArray(p)||!okCp(p[0])||!okCp(p[1])||!Number.isFinite(p[2])||seen.has(p[0]+','+p[1]))continue;seen.add(p[0]+','+p[1]);o.kern.push([p[0],p[1],intIn(p[2],-500,500,0)])}
-  o.test={text:strIn(T.text,LIM.text,TEST_TEXT),size:intIn(T.size,8,400,48),line:Math.round(numIn(T.line,1,3,1.5)*20)/20,kern:T.kern!==false};
+  o.test={text:strIn(T.text,LIM.text,TEST_TEXT),size:intIn(T.size,8,400,48),line:Math.round(numIn(T.line,1,3,1.5)*20)/20,kern:T.kern!==false,...(T.vert===true?{vert:true}:{})};
   const ids=new Set();for(const s of Array.isArray(d.sheets)?d.sheets.slice(-LIM.sheets):[]){if(!s||!Number.isInteger(s.id)||s.id<FREE_ID||s.id>65535||ids.has(s.id)||!SHEETS[s.kind]||!Array.isArray(s.chars)||!s.chars.length||!s.chars.every(okCp)||s.chars.length>SHEETS[s.kind].cap*PAGES_MAX)continue;ids.add(s.id);o.sheets.push({id:s.id,kind:s.kind,chars:s.chars.slice(),made:numIn(s.made,0,8e15,o.made)})}
   for(const s of Array.isArray(d.scans)?d.scans.slice(-LIM.scans):[])if(s&&okImg(s.img))o.scans.push({img:s.img,name:strIn(s.name,80),at:numIn(s.at,0,8e15,o.made)});
   return{doc:o,skip};
@@ -3591,16 +3624,19 @@ function wireMargin(L){
   $('#sC2')?.addEventListener('click',()=>put('中央に置く',(c,m)=>isProp(c)?null:{x:R((m.adv-m.b[0]-m.b[2])/2)}));
 }
 function wireOk(B,cp){$$('[data-ok]',B).forEach(b=>b.addEventListener('click',()=>{const g=G(cp);commit('このままでよい',{glyphs:{[hex(cp)]:{...g,ok:[...(g.ok||[]),b.dataset.ok]}}})}))}
+const VNOTE={mark:'枠の右上に置きます',small:'右に寄せて置きます',turn:'右に 90° 回します',flip:'右に 90° 回し、左右を裏返します'};
 function glyphPanel(T,B){
-  const cp=A.cur,g=G(cp),kn=originOf(cp),kb=kn&&hasShape(G(kn.base))?G(kn.base):null,m=metrics(cp,g,A.doc.def),P=penOps(),prop=isProp(cp),nb=mem.get('near',{});T.innerHTML='Glyph<small>編集中の字</small>';
+  const cp=A.cur,g=G(cp),kn=originOf(cp),kb=kn&&hasShape(G(kn.base))?G(kn.base):null,m=metrics(cp,g,A.doc.def),P=penOps(),prop=isProp(cp),nb=mem.get('near',{}),vk=hasShape(g)&&!PHONE.matches&&vertKind(cp);T.innerHTML='Glyph<small>編集中の字</small>';
   B.innerHTML='<div class="accs">'+accHTML('g','字','Character',`${bigHTML(cp,g)}${issHTML(g,cp)}<div class="chips"><button class="chip" type="button" id="gF" aria-pressed="${!!g?.flag}" ${hasShape(g)?'':'disabled'}>「直す」の印</button></div><div class="links"><button class="link del" type="button" id="gD" ${hasShape(g)?'':'disabled'}>この字を消す</button>${PHONE.matches?'':'<button class="link" type="button" id="gI">SVG・画像を入れる…</button>'}${kb?`<button class="link" type="button" id="gK">「${chr(kn.base)}」から作${hasShape(g)?'り直す':'る'}</button>`:''}</div>${kb&&g?.made?`<p class="hint">${g.made===printOf(kb)?`「${chr(kn.base)}」から作った字です。`:`「${chr(kn.base)}」が、この字を作ったあとに変わっています。`}</p>`:''}`)
     +(hasShape(g)&&!PHONE.matches?accHTML('shape','輪郭','Outline',shapeHTML(g),SHAPE(A.tool)):'')
     +(P.length?accHTML('ink','書いた線','Strokes',sliderHTML('gW','太さ',...PEN.w,P[0].w,50)+sliderHTML('gS','手ぶれ補正',...PEN.sm,P[0].sm,30)+`<p class="hint">書いた ${P.length} 本の線すべてに使います。</p>`):'')
     +(imOf(g)?accHTML('im','元の画像','Source',sliderHTML('gD2','濃さ',-50,50,imOf(g).d,0)+sliderHTML('gN','なめらかさ',0,100,imOf(g).sm,50)+`<div class="chips" style="margin-top:8px"><button class="chip" type="button" id="gO" aria-pressed="${over}" ${imOf(g).fit?'disabled title="大きさを合わせた形には、重ねられません"':''}>画像を重ねる</button></div>${!['sheet','image','svg'].includes(g.src.kind)?'<p class="hint">動かすと元の画像から作り直すため、手で直した所と書き足した線は元に戻ります。</p>':''}`):'')
     +accHTML('w','字幅と余白','Spacing',hasShape(g)?`<div class="g2">${numField('gA','字幅',m.adv)}<span></span>${numField('gL','左の余白',m.l)}${numField('gR','右の余白',m.r)}</div>${!prop&&m.adv!==1000?'<p class="hint">全角（1000）ではありません。</p>':''}<div class="links">${prop?'':'<button class="link" type="button" id="gC">中央に置く</button>'}${g.m?'<button class="link" type="button" id="gM">はじめの値に戻す</button>':''}</div>`:'<p class="hint">字を書くと、ここで幅と余白を変えられます。</p>')
+    +(vk?accHTML('v','縦書き','Vertical',`<div class="big"><span class="bx">${glyphSVG(cp,{c:vertC(cp,g,A.doc.def)})}</span><div><b>縦書きの形</b><small>${VNOTE[vk]}</small></div></div><div class="g2">${numField('gX','左右',g.v?.x||0)}${numField('gY','上下',g.v?.y||0)}</div><p class="hint">縦書きのときだけ、位置をずらします。右と上が正の値です。</p>${g.v?'<div class="links"><button class="link" type="button" id="gV">はじめの位置に戻す</button></div>':''}`,false):'')
     +(PHONE.matches?'':accHTML('kern','字間','Kerning',kernHTML(cp),false))
     +accHTML('near','前後の字','Context',`<div class="g2">${tf('nL','前の字',nb.l||'',{ph:near('l')!=null?chr(near('l')):'なし',max:4})}${tf('nR','次の字',nb.r||'',{ph:near('r')!=null?chr(near('r')):'なし',max:4})}</div><p class="hint">並べて釣り合いを見る字。形のある字だけを出します。</p>`,false)+'</div>';
   $('#gF').addEventListener('click',()=>setFlag(!g.flag));$('#gD').addEventListener('click',eraseGlyphs);$('#gI')?.addEventListener('click',chooseShape);$('#gK')?.addEventListener('click',()=>makeOne(cp));wireOk(B,cp);
+  if(vk){const put=(q,o={merge:'v'+cp})=>{const w=G(cp),v={x:0,y:0,...w.v,...q},{v:_,...r}=ownG(w);commit(`縦書きの位置：${chr(cp)}`,{glyphs:{[hex(cp)]:v.x||v.y?{...r,v}:r}},o)};wireNum($('#gX'),-500,500,x=>put({x}));wireNum($('#gY'),-500,500,y=>put({y}));$('#gV')?.addEventListener('click',()=>put({x:0,y:0},{}))}
   if($('[data-acc=shape]',B))wireShape();if($('[data-acc=kern]',B))wireKern(cp);
   if(P.length){wireSlider($('#gW'),v=>tryOps({w:v}),v=>setOps('線の太さ',{w:v}));wireSlider($('#gS'),v=>tryOps({sm:v}),v=>setOps('手ぶれ補正',{sm:v}))}
   if(imOf(g)){wireSlider($('#gD2'),v=>tryTrace({d:v}),v=>setTrace({d:v}));wireSlider($('#gN'),v=>tryTrace({sm:v}),v=>setTrace({sm:v}));$('#gO').addEventListener('click',e=>{over=!over;mem.set('over',over);e.currentTarget.setAttribute('aria-pressed',over);paint()})}
@@ -3652,8 +3688,8 @@ function caretPair(){
   const t=$('#tText'),p=t.selectionStart;if(t.selectionEnd!==p)return null;const a=[...t.value.slice(0,p)].pop(),b=[...t.value.slice(p)][0];if(!a||!b||/\s/.test(a+b))return null;return[mainCp(a.codePointAt(0)),mainCp(b.codePointAt(0))];
 }
 function caretKern(){
-  const box=$('#kC');if(!box||A.view!=='test')return;const q=caretPair(),k=q?q.join()+':'+kernOf(...q)+':'+A.doc.test.kern:'';if(box.dataset.k===k&&box.innerHTML)return;box.dataset.k=k;
-  box.innerHTML='<div class="sub">字間</div>'+(q?`${pairSVG(...q,kernWorks(...q)?kernOf(...q):0)}${numField('kT',`${esc(chr(q[0])+chr(q[1]))} の間`,kernOf(...q))}<p class="hint">${esc(kernNote(...q))||`${keyTxt('Alt+')}← → で 10 ずつ、Shift も押すと 1 ずつ変わります。`}${A.doc.test.kern?'':'<br>今は「カーニング」を切っています。'}</p>`:`<p class="hint">文章の、字と字の間にカーソルを置くと、ここで間隔を変えられます。</p>`);
+  const box=$('#kC');if(!box||A.view!=='test')return;const q=caretPair(),k=q?q.join()+':'+kernOf(...q)+':'+A.doc.test.kern+!!A.doc.test.vert:'';if(box.dataset.k===k&&box.innerHTML)return;box.dataset.k=k;
+  box.innerHTML='<div class="sub">字間</div>'+(q?`${pairSVG(...q,kernWorks(...q)?kernOf(...q):0)}${numField('kT',`${esc(chr(q[0])+chr(q[1]))} の間`,kernOf(...q))}<p class="hint">${esc(kernNote(...q))||`${keyTxt('Alt+')}← → で 10 ずつ、Shift も押すと 1 ずつ変わります。`}${A.doc.test.kern?'':'<br>今は「カーニング」を切っています。'}${A.doc.test.vert?'<br>縦書きでは、字間の調整は使われません。':''}</p>`:`<p class="hint">文章の、字と字の間にカーソルを置くと、ここで間隔を変えられます。</p>`);
   if(q)wireNum($('#kT'),-500,500,v=>{setKern(...q,v,true);refreshTest(true)});
 }
 function bumpKern(d){const q=caretPair();if(!q){toast('字と字の間にカーソルを置いてください');return}if(!q.every(c=>hasShape(G(c)))){toast('まだ書いていない字との間は、変えられません');return}const was=kernOf(...q);setKern(...q,was+d,true);refreshTest(true);const n=kernNote(...q);if(!was&&n)toast(n)}
@@ -3710,6 +3746,7 @@ const SAMPLES=[
   ['英字の全部入り','The quick brown fox jumps over the lazy dog.\nPACK MY BOX WITH FIVE DOZEN LIQUOR JUGS.\n0123456789 (!?) & @'],
   ['いろは歌','いろはにほへと ちりぬるを\nわかよたれそ つねならむ\nうゐのおくやま けふこえて\nあさきゆめみし ゑひもせす'],
   ['五十音',['あいうえお かきくけこ さしすせそ','たちつてと なにぬねの はひふへほ','まみむめも やゆよ らりるれろ わをん','アイウエオ カキクケコ サシスセソ','タチツテト ナニヌネノ ハヒフヘホ','マミムメモ ヤユヨ ラリルレロ ワヲン'].join('\n')],
+  ['縦書き','「ちょっと、まって！」\nきょうは、ゆっくり…\nコーヒーを のんだ。',true],
   ['手紙','こんにちは。「きょうは、とても いい てんき」ですね！\nコーヒーを のみながら、ゆっくり かいています。'],
 ];
 let fontDirty=true,fontN=0,FF=null,inFont=new Set(),buildT=0,building=null;
@@ -3727,6 +3764,7 @@ function markText(t){let out='',buf='',bad=false;const flush=()=>{if(buf)out+=ba
 function showText(){
   const t=A.doc.test,v=$('#vTest');v.style.setProperty('--ts',t.size+'px');v.style.setProperty('--tl',t.line);v.classList.toggle('kern',t.kern);v.classList.toggle('nokern',!t.kern);
   const html=markText(t.text)+(/\n$|^$/.test(t.text)?' ':''),multi=mem.get('multi',false);$('.tbox',v).hidden=multi;$('#tRows').hidden=!multi;$('#tKern').setAttribute('aria-pressed',t.kern);$('#tMulti').setAttribute('aria-pressed',multi);
+  $('#tVert').setAttribute('aria-pressed',!!t.vert);if(v.classList.contains('v')!==!!t.vert){v.classList.toggle('v',!!t.vert);requestAnimationFrame(()=>{v.scrollLeft=t.vert?v.scrollWidth:0})}
   if(multi)$('#tRows').innerHTML=[12,16,24,48,96].map(s=>`<div class="trow"><small>${s} px</small><p style="font-size:${s}px">${html}</p></div>`).join('');else $('#tMir').innerHTML=html;
   const n=missing().length;$('#tInfo').textContent=n?`足りない字 ${n}`:'';
 }
@@ -3742,9 +3780,9 @@ function openTest(){
   refreshTest(true);
 }
 $('#tText').addEventListener('input',e=>{setTest({text:e.target.value});if(!e.isComposing)panel()});$('#tText').addEventListener('compositionend',()=>panel());
-$('#tKern').addEventListener('click',()=>setTest({kern:!A.doc.test.kern}));$('#tMulti').addEventListener('click',()=>{mem.set('multi',!mem.get('multi',false));showText()});
-const putText=t=>{mem.set('multi',false);$('#tText').value=t;setTest({text:t});panel();$('#tText').focus()};
-$('#tSample').addEventListener('click',e=>{const b=e.currentTarget,r=b.getBoundingClientRect();if(OPEN&&OPEN.btn===b)return closeMenu();openMenu([...SAMPLES.map(([n,t])=>[n,'',()=>putText(t)]),'-',['できた字だけ','',()=>{const L=rangeOf(A.doc.set).map(g=>g.cps.filter(c=>hasShape(G(c))).map(chr).join('')).filter(Boolean);L.length?putText(L.join('\n')):toast('まだ、できた字がありません')}],['はじめの文章','',()=>putText(TEST_TEXT)]],r.left,r.bottom+2,b)});
+$('#tKern').addEventListener('click',()=>setTest({kern:!A.doc.test.kern}));$('#tVert').addEventListener('click',()=>{const{vert,...t}=A.doc.test;A.doc={...A.doc,test:t};setTest(vert?{}:{vert:true});caretKern()});$('#tMulti').addEventListener('click',()=>{mem.set('multi',!mem.get('multi',false));showText()});
+const putText=(t,vert)=>{mem.set('multi',false);$('#tText').value=t;setTest({text:t,...(vert?{vert:true}:{})});panel();$('#tText').focus()};
+$('#tSample').addEventListener('click',e=>{const b=e.currentTarget,r=b.getBoundingClientRect();if(OPEN&&OPEN.btn===b)return closeMenu();openMenu([...SAMPLES.map(([n,t,v])=>[n,'',()=>putText(t,v)]),'-',['できた字だけ','',()=>{const L=rangeOf(A.doc.set).map(g=>g.cps.filter(c=>hasShape(G(c))).map(chr).join('')).filter(Boolean);L.length?putText(L.join('\n')):toast('まだ、できた字がありません')}],['はじめの文章','',()=>putText(TEST_TEXT)]],r.left,r.bottom+2,b)});
 
 /* 書き出し */
 /** 作ったファイルをブラウザに読み込み、字幅とカーニングが作品と合うかを確かめる。合わなかったものを返す */

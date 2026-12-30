@@ -27,3 +27,13 @@ export function readFont(u){
   const os=at('OS/2'),hh=at('hhea');
   return{bad,tables:Object.keys(T),N,adv,lsb,map,forms,names,glyph,kern,ps:String.fromCharCode(...u.subarray(...ni[0])),ver:d.getUint32(at('head')+4)/65536,fsType:d.getUint16(os+8),cpr:d.getUint32(os+78),ur:[0,1,2,3].map(i=>d.getUint32(os+42+i*4)),asc:d.getInt16(hh+4),desc:d.getInt16(hh+6)};
 }
+/** 縦書きの表を読む → { alt: 横書きの番号 → 縦書きの番号, feats: 機能の名前, scripts, org: 原点の高さ, vadv, tsb, vhea } */
+export function readVert(u){
+  const d=new DataView(u.buffer,u.byteOffset,u.byteLength),T={},tag=p=>String.fromCharCode(...u.subarray(p,p+4));for(let i=0;i<d.getUint16(4);i++)T[tag(12+i*16)]=d.getUint32(12+i*16+8);if(!T.vhea)return null;
+  const n=d.getUint16(T.maxp+4),vadv=[],tsb=[];for(let i=0;i<n;i++){vadv.push(d.getUint16(T.vmtx+i*4));tsb.push(d.getInt16(T.vmtx+i*4+2))}
+  const alt=new Map(),feats=[],scripts=[],g=T.GSUB;
+  if(g){const sl=g+d.getUint16(g+4),fl=g+d.getUint16(g+6),ll=g+d.getUint16(g+8);for(let i=0;i<d.getUint16(sl);i++){const s=sl+d.getUint16(sl+2+i*6+4),l=s+d.getUint16(s),k=d.getUint16(l+4);scripts.push(tag(sl+2+i*6)+':'+Array.from({length:k},(_,j)=>tag(fl+2+d.getUint16(l+6+j*2)*6)).join('+'))}
+    for(let i=0;i<d.getUint16(fl);i++){const f=fl+d.getUint16(fl+2+i*6+4);feats.push(tag(fl+2+i*6)+'→'+d.getUint16(f+4))}
+    const l=ll+d.getUint16(ll+2);if(d.getUint16(l)!==1)throw new Error('差し替えの種類');const s=l+d.getUint16(l+6),cv=s+d.getUint16(s+2);if(d.getUint16(s)!==2||d.getUint16(cv)!==1||d.getUint16(cv+2)!==d.getUint16(s+4))throw new Error('差し替えの形');let was=-1;for(let i=0;i<d.getUint16(s+4);i++){const a=d.getUint16(cv+4+i*2);if(a<=was)throw new Error('字の順');was=a;alt.set(a,d.getUint16(s+6+i*2))}}
+  return{alt,feats,scripts,org:d.getInt16(T.VORG+4),vadv,tsb,vhea:{ver:d.getUint32(T.vhea),asc:d.getInt16(T.vhea+4),desc:d.getInt16(T.vhea+6),max:d.getUint16(T.vhea+10),n:d.getUint16(T.vhea+34)}};
+}

@@ -10,7 +10,7 @@ const font=(d,o)=>{const f=E.fontInput(d,{now:Date.UTC(2026,11,26),...o});return
 
 test('全部の字のフォント：表・検査値・字幅・名前・輪郭が、作品と合う',()=>{
   const d=full();d.info={...d.info,family:'手書きの試験',ascii:'Tegaki Test',by:'作者',ver:'1.234'};d.kern=[[cp('A'),cp('V'),-80],[cp('あ'),cp('い'),-30],[cp('あ'),cp('う'),25]];
-  const{f,r}=font(d);assert.deepEqual(r.bad,[]);assert.equal(r.N,298);assert.deepEqual(r.tables,['CFF ','GPOS','OS/2','cmap','head','hhea','hmtx','maxp','name','post']);
+  const{f,r}=font(d);assert.deepEqual(r.bad,[]);assert.equal(r.N,298+f.vert.length);assert.deepEqual(r.tables,['CFF ','GPOS','GSUB','OS/2','VORG','cmap','head','hhea','hmtx','maxp','name','post','vhea','vmtx']);
   assert.equal(r.names.en1,'Tegaki Test');assert.equal(r.names.ja1,'手書きの試験');assert.equal(r.names.en6,'TegakiTest-Regular');assert.equal(r.ps,'TegakiTest-Regular');assert.equal(r.names.ja9,'作者');assert.equal(r.names.en5,'Version 1.234');assert.ok(Math.abs(r.ver-1.234)<1e-4);
   assert.equal(r.fsType,0);assert.equal(r.cpr,(1<<17)|1);assert.equal(r.ur[0]&1,1);assert.equal(r.ur[1]>>>16&7,7);assert.deepEqual([r.asc,r.desc],[1000,-300]);
   assert.equal(r.map.get(0xff5e),r.map.get(0x301c));assert.equal(r.map.get(0xff0d),r.map.get(0x2212));assert.equal(r.adv[r.map.get(0x20)],300);assert.equal(r.map.get(0xa0),r.map.get(0x20));assert.equal(r.adv[r.map.get(0x3000)],1000);

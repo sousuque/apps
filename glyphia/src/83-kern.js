@@ -26,8 +26,8 @@ function caretPair(){
   const t=$('#tText'),p=t.selectionStart;if(t.selectionEnd!==p)return null;const a=[...t.value.slice(0,p)].pop(),b=[...t.value.slice(p)][0];if(!a||!b||/\s/.test(a+b))return null;return[mainCp(a.codePointAt(0)),mainCp(b.codePointAt(0))];
 }
 function caretKern(){
-  const box=$('#kC');if(!box||A.view!=='test')return;const q=caretPair(),k=q?q.join()+':'+kernOf(...q)+':'+A.doc.test.kern:'';if(box.dataset.k===k&&box.innerHTML)return;box.dataset.k=k;
-  box.innerHTML='<div class="sub">字間</div>'+(q?`${pairSVG(...q,kernWorks(...q)?kernOf(...q):0)}${numField('kT',`${esc(chr(q[0])+chr(q[1]))} の間`,kernOf(...q))}<p class="hint">${esc(kernNote(...q))||`${keyTxt('Alt+')}← → で 10 ずつ、Shift も押すと 1 ずつ変わります。`}${A.doc.test.kern?'':'<br>今は「カーニング」を切っています。'}</p>`:`<p class="hint">文章の、字と字の間にカーソルを置くと、ここで間隔を変えられます。</p>`);
+  const box=$('#kC');if(!box||A.view!=='test')return;const q=caretPair(),k=q?q.join()+':'+kernOf(...q)+':'+A.doc.test.kern+!!A.doc.test.vert:'';if(box.dataset.k===k&&box.innerHTML)return;box.dataset.k=k;
+  box.innerHTML='<div class="sub">字間</div>'+(q?`${pairSVG(...q,kernWorks(...q)?kernOf(...q):0)}${numField('kT',`${esc(chr(q[0])+chr(q[1]))} の間`,kernOf(...q))}<p class="hint">${esc(kernNote(...q))||`${keyTxt('Alt+')}← → で 10 ずつ、Shift も押すと 1 ずつ変わります。`}${A.doc.test.kern?'':'<br>今は「カーニング」を切っています。'}${A.doc.test.vert?'<br>縦書きでは、字間の調整は使われません。':''}</p>`:`<p class="hint">文章の、字と字の間にカーソルを置くと、ここで間隔を変えられます。</p>`);
   if(q)wireNum($('#kT'),-500,500,v=>{setKern(...q,v,true);refreshTest(true)});
 }
 function bumpKern(d){const q=caretPair();if(!q){toast('字と字の間にカーソルを置いてください');return}if(!q.every(c=>hasShape(G(c)))){toast('まだ書いていない字との間は、変えられません');return}const was=kernOf(...q);setKern(...q,was+d,true);refreshTest(true);const n=kernNote(...q);if(!was&&n)toast(n)}

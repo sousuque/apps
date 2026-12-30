@@ -3,6 +3,7 @@ const SAMPLES=[
   ['英字の全部入り','The quick brown fox jumps over the lazy dog.\nPACK MY BOX WITH FIVE DOZEN LIQUOR JUGS.\n0123456789 (!?) & @'],
   ['いろは歌','いろはにほへと ちりぬるを\nわかよたれそ つねならむ\nうゐのおくやま けふこえて\nあさきゆめみし ゑひもせす'],
   ['五十音',['あいうえお かきくけこ さしすせそ','たちつてと なにぬねの はひふへほ','まみむめも やゆよ らりるれろ わをん','アイウエオ カキクケコ サシスセソ','タチツテト ナニヌネノ ハヒフヘホ','マミムメモ ヤユヨ ラリルレロ ワヲン'].join('\n')],
+  ['縦書き','「ちょっと、まって！」\nきょうは、ゆっくり…\nコーヒーを のんだ。',true],
   ['手紙','こんにちは。「きょうは、とても いい てんき」ですね！\nコーヒーを のみながら、ゆっくり かいています。'],
 ];
 let fontDirty=true,fontN=0,FF=null,inFont=new Set(),buildT=0,building=null;
@@ -20,6 +21,7 @@ function markText(t){let out='',buf='',bad=false;const flush=()=>{if(buf)out+=ba
 function showText(){
   const t=A.doc.test,v=$('#vTest');v.style.setProperty('--ts',t.size+'px');v.style.setProperty('--tl',t.line);v.classList.toggle('kern',t.kern);v.classList.toggle('nokern',!t.kern);
   const html=markText(t.text)+(/\n$|^$/.test(t.text)?' ':''),multi=mem.get('multi',false);$('.tbox',v).hidden=multi;$('#tRows').hidden=!multi;$('#tKern').setAttribute('aria-pressed',t.kern);$('#tMulti').setAttribute('aria-pressed',multi);
+  $('#tVert').setAttribute('aria-pressed',!!t.vert);if(v.classList.contains('v')!==!!t.vert){v.classList.toggle('v',!!t.vert);requestAnimationFrame(()=>{v.scrollLeft=t.vert?v.scrollWidth:0})}
   if(multi)$('#tRows').innerHTML=[12,16,24,48,96].map(s=>`<div class="trow"><small>${s} px</small><p style="font-size:${s}px">${html}</p></div>`).join('');else $('#tMir').innerHTML=html;
   const n=missing().length;$('#tInfo').textContent=n?`足りない字 ${n}`:'';
 }
@@ -35,6 +37,6 @@ function openTest(){
   refreshTest(true);
 }
 $('#tText').addEventListener('input',e=>{setTest({text:e.target.value});if(!e.isComposing)panel()});$('#tText').addEventListener('compositionend',()=>panel());
-$('#tKern').addEventListener('click',()=>setTest({kern:!A.doc.test.kern}));$('#tMulti').addEventListener('click',()=>{mem.set('multi',!mem.get('multi',false));showText()});
-const putText=t=>{mem.set('multi',false);$('#tText').value=t;setTest({text:t});panel();$('#tText').focus()};
-$('#tSample').addEventListener('click',e=>{const b=e.currentTarget,r=b.getBoundingClientRect();if(OPEN&&OPEN.btn===b)return closeMenu();openMenu([...SAMPLES.map(([n,t])=>[n,'',()=>putText(t)]),'-',['できた字だけ','',()=>{const L=rangeOf(A.doc.set).map(g=>g.cps.filter(c=>hasShape(G(c))).map(chr).join('')).filter(Boolean);L.length?putText(L.join('\n')):toast('まだ、できた字がありません')}],['はじめの文章','',()=>putText(TEST_TEXT)]],r.left,r.bottom+2,b)});
+$('#tKern').addEventListener('click',()=>setTest({kern:!A.doc.test.kern}));$('#tVert').addEventListener('click',()=>{const{vert,...t}=A.doc.test;A.doc={...A.doc,test:t};setTest(vert?{}:{vert:true});caretKern()});$('#tMulti').addEventListener('click',()=>{mem.set('multi',!mem.get('multi',false));showText()});
+const putText=(t,vert)=>{mem.set('multi',false);$('#tText').value=t;setTest({text:t,...(vert?{vert:true}:{})});panel();$('#tText').focus()};
+$('#tSample').addEventListener('click',e=>{const b=e.currentTarget,r=b.getBoundingClientRect();if(OPEN&&OPEN.btn===b)return closeMenu();openMenu([...SAMPLES.map(([n,t,v])=>[n,'',()=>putText(t,v)]),'-',['できた字だけ','',()=>{const L=rangeOf(A.doc.set).map(g=>g.cps.filter(c=>hasShape(G(c))).map(chr).join('')).filter(Boolean);L.length?putText(L.join('\n')):toast('まだ、できた字がありません')}],['はじめの文章','',()=>putText(TEST_TEXT)]],r.left,r.bottom+2,b)});
