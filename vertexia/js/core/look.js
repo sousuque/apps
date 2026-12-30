@@ -6,7 +6,7 @@ export const lin = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4, s
 /* ---------- 質感。物そのものが 1 つ目の質感で、slots が 2 つ目から。面ごとの番号は、形（geo.js）の fm にある ---------- */
 /** 時間で変えられる値：[はじめの値, 下, 上] */
 export const MPROPS = { color: [[.62, .67, .7], 0, 1], metal: [0, 0, 1], rough: [.55, 0, 1], clear: [0, 0, 1], ior: [1.5, 1, 3], glow: [[1, 1, 1], 0, 1], glowp: [0, 0, 1000], bump: [1, 0, 5] };
-export const MREST = { tex: null, btex: null, tsize: .02, tasp: 1, proj: 'box' }, PROJ = { box: '箱', flat: '上から', tube: '円柱', ball: '球' }, MAXSLOT = 32;
+export const MREST = { tex: null, btex: null, tsize: .02, tasp: 1, proj: 'box' }, PROJ = { uv: '展開した形に', box: '箱', flat: '上から', tube: '円柱', ball: '球' }, MAXSLOT = 32;
 export const mv = (m, k, t = clock.t) => m[k] ? ev(m[k], t) : MPROPS[k][0], ms = (m, k) => m[k] ?? MREST[k], matsOf = o => o.slots?.length ? [o, ...o.slots] : [o];
 /** 質感の値だけを取り出す・写す */
 export const matCopy = m => { const r = {}; for (const k in MPROPS) if (m[k]) r[k] = m[k]; for (const k in MREST) if (m[k] != null) r[k] = m[k]; return r; };

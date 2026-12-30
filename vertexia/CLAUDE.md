@@ -8,9 +8,9 @@
 
 ## しくみ
 
-- `js/core/` は計算だけ。DOM に触れない（Node のテストと Worker でも動かすため）。`doc.js` 作品と変更、`shapes.js` 図形、`geo.js` 形、`tri.js` 三角形に分ける、`io.js` 読み書き、`text.js` 文字、`solid.js` 立体の組み合わせ（Manifold）、`bvh.js`・`topo.js` 三角形を探す木とつながりの調べ、`check.js` 印刷前の検査、`repair.js` 修復、`mods.js` 後から変えられる加工、`svg.js` SVG の読み込み、`offset.js` 面を平行に動かす計算、`motion.js` 印の編集・ひな形・つながり、`look.js` 質感・光・カメラ・背景の決まり、`scene.js` 高品質の描画に渡す場面、`print.js` 造形台・材料・組み合わせの結果を作品に入れる、`mesh.js` 頂点の編集用のデータ、`ops.js` 頂点・辺・面の編集。
+- `js/core/` は計算だけ。DOM に触れない（Node のテストと Worker でも動かすため）。`doc.js` 作品と変更、`shapes.js` 図形、`geo.js` 形、`tri.js` 三角形に分ける、`io.js` 読み書き、`text.js` 文字、`solid.js` 立体の組み合わせ（Manifold）、`bvh.js`・`topo.js` 三角形を探す木とつながりの調べ、`check.js` 印刷前の検査、`repair.js` 修復、`mods.js` 後から変えられる加工、`svg.js` SVG の読み込み、`offset.js` 面を平行に動かす計算、`motion.js` 印の編集・ひな形・つながり、`look.js` 質感・光・カメラ・背景の決まり、`scene.js` 高品質の描画に渡す場面、`print.js` 造形台・材料・組み合わせの結果を作品に入れる、`mesh.js` 頂点の編集用のデータ、`ops.js` 頂点・辺・面の編集、`unwrap.js` 自動展開、`sculpt.js` 彫刻の計算、`paint.js` 色塗りの計算。
 - `js/edit.js` は、1 つの物の頂点・辺・面を編集している間の状態（選択、変更の始まりと確定）。`js/guide.js` はマグカップの案内。
-- `js/view.js` 表示と、画面から物を探す処理。`js/tools.js` 画面の上の操作。`js/app.js` つなぎ。`js/printing.js` 印刷の画面。`js/looking.js` 質感の画面と絵を描く窓、`js/modding.js` 加工の欄と、重い加工の頼み方、`js/moving.js` 動きの画面と動画を作る窓、`js/timeline.js` 時間軸、`js/movie.js` 動画の区切りとまとめ、`js/looks.js` 木・布などの模様、`js/assets.js` 形と画像の置き場、`js/render.js`・`js/trace.js` 高品質の描画（Worker の中の WebGL2）。`js/worker.js` 読み込み・文字・組み合わせ・検査・修復の計算。
+- `js/view.js` 表示と、画面から物を探す処理。`js/tools.js` 画面の上の操作。`js/app.js` つなぎ。`js/printing.js` 印刷の画面。`js/looking.js` 質感の画面と絵を描く窓、`js/modding.js` 加工の欄と、重い加工の頼み方、`js/moving.js` 動きの画面と動画を作る窓、`js/timeline.js` 時間軸、`js/movie.js` 動画の区切りとまとめ、`js/looks.js` 木・布などの模様、`js/assets.js` 形と画像の置き場、`js/render.js`・`js/trace.js` 高品質の描画（Worker の中の WebGL2）。`js/worker.js` 読み込み・文字・組み合わせ・検査・修復・展開の計算。`js/sculpting.js` 彫刻の画面、`js/painting.js` 展開と色塗り、`js/uvview.js` 展開図の窓。
 - 中はメートル・倍精度・Z が上。単位と上向きの違いは `io.js` だけで直す。
 - 作品（`S.doc`）と形は書き換えず、写しを作って入れ替える（履歴と共有しているため）。変更はすべて `commit` か `act` を通す。操作の途中は `preview` で見せ、`S.committed` が確定した作品。
 - 時間で変えられる値は `{ v, k }`。読むときは必ず `ev`、変えるときは `setProp` か `write` を使う（じかに `{ v }` を入れると、付けた動きが消える）。今の時刻は `doc.js` の `clock.t` 1 か所にあり、時刻を渡さない計算は、すべてこの時刻の形を見る（印刷・書き出しも同じ）。
@@ -61,6 +61,15 @@
 - 画面では、重い計算を Worker に頼み、できるまで前の形を見せる。書き出し・検査・描画・動画の前には、必ず `settle` で待つ。
 - 組み合わせの相手は「下書き」（`ghost`）にする。`hidden` は出来上がりに入らない物、`unseen` は画面にも出ない物。
 - Manifold の `CrossSection` は、コンストラクターに塗りの決まりを渡しても無視する。`C.evenOdd`・`C.nonZero` を使う。
+
+## 彫刻・展開・色塗り
+
+- 彫刻は、面のつながりを変えず頂点だけを動かす。1 筆の終わりに新しい形を作り、`step` で履歴に積む。古い形は差（`recipe`）だけを覚え、`revive` で作り直す。`show` は必ず `sculpt.revive` を先に呼ぶ。
+- 彫っている物の表示は `view.carve` が受け持ち、`view.items` の形は古いまま。形を読むときは気を付ける。
+- 展開の座標 `uv` は角ごと（`idx` と同じ並び）、`sm` は辺の切れ目。形を作り直す処理は、`fm` と同じく必ず引き継ぐ（`inheritUv`・`Mesh` の TU・TV・SM）。
+- 塗っている絵は、`I` の中の `live: true` のもの。画素（`buf`）を直接書き換え、`ver` を上げて `view.patchTex` で送る。ファイル・保存・書き出しでは `bakeLive` で PNG にする（`stable` が行う）。同じ絵を 2 つの物が使うときは、塗る前に写しを作る。
+- 履歴の重い項目は `bytes` を持たせる。合わせて 400MB を超えると、古いものから忘れる。
+- 展開を直したら、`paint.test.mjs` の `audit`（別の計算で、重なり・裏返り・面積の比を調べる）を通す。
 
 ## 気を付けること
 

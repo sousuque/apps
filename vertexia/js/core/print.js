@@ -4,7 +4,7 @@ import { run } from './mods.js';
 import { Matrix4, Vector3, isEmpty } from './math.js';
 import { analyse } from './topo.js';
 import { solidOf } from './check.js';
-import { facesOf, geo, fmOf } from './geo.js';
+import { facesOf, geo, fmOf, cornerUv } from './geo.js';
 import { matsOf, matKey, matCopy, MAXSLOT } from './look.js';
 export const BEDS = [['一般的な大きさ', 220, 220, 250], ['大きめ', 300, 300, 400], ['小さめ', 180, 180, 180], ['Bambu Lab X1・P1・A1', 256, 256, 256], ['Prusa MK4', 250, 210, 220]].map(([name, x, y, z]) => ({ name, size: [x, y, z] }));
 /* 重さの目安（1cm³ あたりのグラム）。製品によって少し違う */
@@ -38,8 +38,8 @@ export function boolApply(d, { target, tools, slots }, name, keep) {
 /** つながっていない部品ごとの形。中の空洞は、まわりの形と一緒にする */
 export function shells(g) {
   const F = facesOf(g), S = solidOf({ g, m: new Matrix4().elements }), A = analyse(S.P, S.T), key = (x, y, z) => x + ',' + y + ',' + z, at = new Map(); for (let v = 0; v < A.nv; v++) at.set(key(S.P[v * 3], S.P[v * 3 + 1], S.P[v * 3 + 2]), v); const of = new Map(); for (let t = 0; t < A.T.length; t++) if (!of.has(A.T[t])) of.set(A.T[t], A.sheet[Math.floor(t / 3)]);
-  A.sheets.forEach((q, k) => { if (q.dir < 0 && q.in.length) A.shell.join(k, q.in.reduce((a, b) => A.sheets[b].vol < A.sheets[a].vol ? b : a)); }); const G = new Map(); for (const [i, f] of F.entries()) { const v = f[0], w = at.get(key(...[0, 1, 2].map(k => g.pos[v * 3 + k] * 1000))), k = of.has(w) ? A.shell.find(of.get(w)) : -1; (G.get(k) ?? G.set(k, []).get(k)).push([f, fmOf(g, i)]); }
-  return [...G.values()].map(l => { const map = new Map(), pos = []; const fs = l.map(([f]) => f.map(v => { let w = map.get(v); if (w === undefined) { map.set(v, w = map.size); pos.push(g.pos[v * 3], g.pos[v * 3 + 1], g.pos[v * 3 + 2]); } return w; })); return geo(pos, fs, l.map(x => x[1])); });
+  A.sheets.forEach((q, k) => { if (q.dir < 0 && q.in.length) A.shell.join(k, q.in.reduce((a, b) => A.sheets[b].vol < A.sheets[a].vol ? b : a)); }); const G = new Map(); for (const [i, f] of F.entries()) { const v = f[0], w = at.get(key(...[0, 1, 2].map(k => g.pos[v * 3 + k] * 1000))), k = of.has(w) ? A.shell.find(of.get(w)) : -1; (G.get(k) ?? G.set(k, []).get(k)).push([f, fmOf(g, i), i]); }
+  return [...G.values()].map(l => { const map = new Map(), pos = []; const fs = l.map(([f]) => f.map(v => { let w = map.get(v); if (w === undefined) { map.set(v, w = map.size); pos.push(g.pos[v * 3], g.pos[v * 3 + 1], g.pos[v * 3 + 2]); } return w; })); const q = geo(pos, fs, l.map(x => x[1])); if (g.uv) q.uv = Float32Array.from(l.flatMap(x => cornerUv(g, x[2]).flat())); return q; });
 }
 
 /** 「足す」に渡すもの。1 つの物の中で重なっている部品も 1 つになるように、ばらばらにしておく */

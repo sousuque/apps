@@ -16,6 +16,7 @@ const JOB = {
   async bool({ op, list, gap, inv }) { const s = await solid(), r = s.bool(op, op === 'add' ? explode(list) : list, { gap, inv }); return { name: await nameOf(r.g), geo: r.g }; },
   /* 加工 1 つ分。{ g, err } を返す */
   async mod({ type, g, a }) { const M = await import('./core/mods.js'); if (!M.host.solid) await M.load(); return M.step(type, g, a); },
+  async unwrap({ g }) { return (await import('./core/unwrap.js')).unwrap(g); },
   async svg({ text }) { return (await import('./core/svg.js')).outlineOf(text); },
   async gap({ a, b }) { const s = await solid(), far = 10; return s.minGap(a, b, far); },
   async check({ parts, opt }) { const r = inspect(parts, opt); if (r.closed && parts.length > 1 && r.issues.some(x => x.kind === 'overlap')) { const v = (await solid()).unionVolume(parts); if (v != null) r.volume = v * 1e9; } return r; },

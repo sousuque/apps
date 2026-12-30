@@ -4,7 +4,7 @@
 import { Matrix4, Vector3, Quaternion, quatOf, anglesOf, compose, decompose, emptyBox, grow, join, isEmpty, sizeOf, midOf } from './math.js';
 import { shapeGeo, artGeo, tidyShape, tidyOutline, defOf, defaults } from './shapes.js';
 import { run, cleanMods, MODS } from './mods.js';
-import { boxOf } from './geo.js';
+import { boxOf, flipFaces } from './geo.js';
 import { cleanAnim, depends, builds } from './motion.js';
 import { MPROPS, LPROPS, CPROPS, LIGHTS, MAXSLOT, cleanLook, cleanShot, cleanRest } from './look.js';
 export const VERSION = 2, UNITS = { mm: 1000, cm: 100, m: 1 };
@@ -139,8 +139,8 @@ export function toFloor(d, ids) { for (const id of movable(d, ids)) { const b = 
 /** 大きさを形に反映する。形の頂点を変え、大きさを 1 に戻す。図形は、ふつうの形になる。戻り値の geos は、名前を付けて G に入れるもの */
 export function bake(d, id, g = baseOf(d.objs[id])) {
   const o = d.objs[id], s = ev(o.scale); if (!g) throw new Refuse('形のある物を選んでください'); if (s.some(v => !v)) throw new Refuse('大きさが 0 の向きがあります'); if (s.some(v => v !== 1) && (o.scale.k || o.kids.some(k => ['pos', 'rot', 'scale'].some(q => d.objs[k][q].k)))) throw new Refuse('大きさか、中の物に動きが付いています。動きを消してから行ってください');
-  const pos = g.pos.slice(); for (let i = 0; i < pos.length; i++) pos[i] *= s[i % 3]; let idx = g.idx; if (s[0] * s[1] * s[2] < 0) { idx = idx.slice(); for (let f = 0; f < g.off.length - 1; f++) idx.subarray(g.off[f], g.off[f + 1]).reverse(); }
-  return { geo: { ...g, pos, idx }, apply: name => edit(d, (n, own) => { const q = own(id); delete q.shape; q.mesh = name; put(q, 'scale', [1, 1, 1]); for (const k of q.kids) { const c = own(k), S = new Matrix4().makeScale(...s).multiply(local(c)), x = decompose(S); if (x.skew > 1e-6) throw new Refuse('中の物が斜めにゆがむので、反映できません。中の物を外に出してから行ってください'); put(c, 'pos', x.pos); put(c, 'rot', anglesOf(x.quat, ev(c.rot))); put(c, 'scale', x.scale); } }) };
+  const pos = g.pos.slice(); for (let i = 0; i < pos.length; i++) pos[i] *= s[i % 3]; const flat = { ...g, pos };
+  return { geo: s[0] * s[1] * s[2] < 0 ? flipFaces(flat) : flat, apply: name => edit(d, (n, own) => { const q = own(id); delete q.shape; q.mesh = name; put(q, 'scale', [1, 1, 1]); for (const k of q.kids) { const c = own(k), S = new Matrix4().makeScale(...s).multiply(local(c)), x = decompose(S); if (x.skew > 1e-6) throw new Refuse('中の物が斜めにゆがむので、反映できません。中の物を外に出してから行ってください'); put(c, 'pos', x.pos); put(c, 'rot', anglesOf(x.quat, ev(c.rot))); put(c, 'scale', x.scale); } }) };
 }
 
 /* ---------- 読み込んだ作品を確かめる。知らない項目は捨て、つながりのおかしい所を直す ---------- */
@@ -165,9 +165,10 @@ export function addTree(d, nodes, names) {
 /* ---------- 履歴。段階2の頂点の編集も同じ所に積めるように、項目は undo と redo を持つ ---------- */
 export class History {
   constructor(max = 500) { this.max = max; this.clear(); }
-  clear() { this.list = []; this.at = clock.t; }
+  clear() { this.list = []; this.at = 0; this.bytes = 0; }
   /** key が同じ変更が続いたら、1 つにまとめる（欄の上でなぞっている間など） */
-  push(e) { const l = this.list[this.at - 1]; if (e.key && l?.key === e.key && e.time - l.time < 1200 && this.at === this.list.length) { l.redo = e.redo; l.time = e.time; return; } this.list.length = this.at; this.list.push(e); if (this.list.length > this.max) this.list.shift(); this.at = this.list.length; }
+  /* 彫刻や色塗りの項目は、覚えている量 bytes を持つ。合わせて 400MB を超えたら、古いものから忘れる */
+  push(e) { const l = this.list[this.at - 1]; if (e.key && l?.key === e.key && e.time - l.time < 1200 && this.at === this.list.length) { l.redo = e.redo; l.time = e.time; return; } this.list.length = this.at; this.list.push(e); while (this.list.length > this.max || this.list.length > 1 && this.list.reduce((s, x) => s + (x.bytes ?? 0), 0) > 4e8) this.list.shift(); this.at = this.list.length; }
   undo() { if (!this.at) return null; const e = this.list[--this.at]; e.undo(); return e; }
   redo() { const e = this.list[this.at]; if (!e) return null; this.at++; e.redo(); return e; }
 }

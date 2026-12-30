@@ -1,5 +1,5 @@
 /* 修復：重なった頂点をまとめる、面の向きをそろえる、小さな穴をふさぐ。頂点は動かさず、四角形以上の面もそのまま残す */
-import { geo, facesOf, inheritFm } from './geo.js';
+import { geo, facesOf, inheritFm, inheritUv } from './geo.js';
 import { triangulate } from './tri.js';
 import { analyse } from './topo.js';
 export const FIX = { merge: true, turn: true, fill: true, near: .01, hole: 10 };
@@ -38,5 +38,5 @@ export function repair(g, m, opt = {}, flip = false) {
     for (const { l, of } of loops) { const b = [0, 1, 2].map(k => { const c = l.map(v => P[v * 3 + k]); return Math.max(...c) - Math.min(...c); }); if (l.length < 3 || Math.hypot(...b) > o.hole || new Set(of).size === 1 && F[of[0]].length === l.length) { log.left += l.length; continue; } F.push(...patch(l, P)); log.filled++; }
     orient();
   } else { for (const x of uses().values()) if (x.length === 1) log.left++; }
-  if (flip) F = F.map(l => [...l].reverse()); const fm = inheritFm(g, F, to), map = new Map(), pos = []; F = F.map(l => l.map(v => { let w = map.get(v); if (w === undefined) { map.set(v, w = map.size); pos.push(g.pos[v * 3], g.pos[v * 3 + 1], g.pos[v * 3 + 2]); } return w; })); const same = !log.merged && !log.removed && !log.turned && !log.filled && !log.joined; return { g: same || !F.length ? g : geo(pos, F, fm), log, same: same || !F.length };
+  if (flip) F = F.map(l => [...l].reverse()); const fm = inheritFm(g, F, to), uv = inheritUv(g, F, to), map = new Map(), pos = []; F = F.map(l => l.map(v => { let w = map.get(v); if (w === undefined) { map.set(v, w = map.size); pos.push(g.pos[v * 3], g.pos[v * 3 + 1], g.pos[v * 3 + 2]); } return w; })); const same = !log.merged && !log.removed && !log.turned && !log.filled && !log.joined; return { g: same || !F.length ? g : { ...geo(pos, F, fm), ...(uv ? { uv } : {}) }, log, same: same || !F.length };
 }
