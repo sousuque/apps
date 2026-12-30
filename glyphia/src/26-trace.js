@@ -1,5 +1,5 @@
 /* 切り分けた文字の画像から、輪郭を作る（仕様書の 7.3・8 章）
-   切り抜き = { x, y, w, h, ink, mg }。1000 単位が TR 画素。ink は墨の濃さ（0〜255）、x・y は枠の外まで含めた範囲の中での位置、mg は枠の外の幅（画素） */
+   切り抜き = { x, y, w, h, ink, mg }。1000 単位が TR 画素（tr があれば、その画素数）。ink は墨の濃さ（0〜255）、x・y は枠の外まで含めた範囲の中での位置、mg は枠の外の幅（画素） */
 const TR=320,SPECK=250,PINHOLE=60;
 const errOf=sm=>sm<=50?4**(sm/50):4*3**((sm-50)/50); // なめらかさ 0・50・100 が、1・4・12 単位のずれ
 const mgOf=S=>Math.round(CROP/S.box*TR);
@@ -48,7 +48,7 @@ function blurInk(v,W,H,sg){
 }
 /** 切り抜き → { c: 輪郭, cut: 枠からはみ出して切れたか }。o = { th, blur, d: 濃さ −50〜50, sm: なめらかさ 0〜100 } */
 function traceCrop(crop,cp,o){
-  const{x:ox,y:oy,w,h,ink,mg}=crop,W=w+4,H=h+4,B=cellOf(cp),U=1000/TR,N=TR+mg*2,v=new Float32Array(W*H);for(let y=0;y<h;y++)for(let x=0;x<w;x++)v[(y+2)*W+x+2]=ink[y*w+x];
+  const{x:ox,y:oy,w,h,ink,mg}=crop,W=w+4,H=h+4,B=cellOf(cp),R=crop.tr||TR,U=1000/R,v=new Float32Array(W*H);for(let y=0;y<h;y++)for(let x=0;x<w;x++)v[(y+2)*W+x+2]=ink[y*w+x];
   /* 濃さを上げるほど、薄い所まで墨とみなす */
   const lv=clamp(o.th*(1-(o.d||0)/100),.06,.94)*255,F=blurInk(v,W,H,o.blur),out=[];let cut=false;
   for(let x=0;x<W;x++)F[x]=F[(H-1)*W+x]=0;for(let y=0;y<H;y++)F[y*W]=F[y*W+W-1]=0;
@@ -56,11 +56,20 @@ function traceCrop(crop,cp,o){
     const P=L.map(p=>({x:(p.x-2+ox+.5-mg)*U,y:B.y1-(p.y-2+oy+.5-mg)*U})),a=polyArea(P);if(a>0?a<SPECK:-a<PINHOLE)continue;
     let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const p of P){if(p.x<x0)x0=p.x;if(p.x>x1)x1=p.x;if(p.y<y0)y0=p.y;if(p.y>y1)y1=p.y}
     if(x1<=B.x0||x0>=B.x1||y1<=B.y0||y0>=B.y1)continue; // 枠の外にだけある墨は、隣の字や印
-    const e=(mg-1.5)*U;if(a>0&&(x0<B.x0-e||x1>B.x1+e||y0<B.y0-e||y1>B.y1+e))cut=true;
+    const e=(mg-1.5)*U;if(mg&&a>0&&(x0<B.x0-e||x1>B.x1+e||y0<B.y0-e||y1>B.y1+e))cut=true;
     const c=fitTrace(P,errOf(o.sm??50));if(c)out.push(c);
   }
   /* 捨てたかたまりの中の穴だけが残らないように、外側のない穴は除く */
   return{c:out.some(c=>polyArea(flatten(c,2))>0)?cleanOf(out).c:[],cut};
+}
+/** 明るさの画像 1 枚（1 辺 n の正方形。枠いっぱい）→ 切り抜き。まわりの紙の明るさで割って、影を消す */
+function inkSquare(g,n,flat){
+  const ink=new Uint8Array(n*n),f=Math.max(1,Math.round(n/80)),W=Math.ceil(n/f),r=Math.round(W*.13);let a=new Float32Array(W*W);
+  for(let y=0;y<W;y++)for(let x=0;x<W;x++){let s=0,k=0;for(let j=y*f;j<Math.min(n,y*f+f);j++)for(let i=x*f;i<Math.min(n,x*f+f);i++){s+=g[j*n+i];k++}a[y*W+x]=s/k}
+  const pass=(src,dx,max)=>{const o=new Float32Array(W*W);for(let y=0;y<W;y++)for(let x=0;x<W;x++){let m=0,k=0;for(let q=-r;q<=r;q++){const X=dx?x+q:x,Y=dx?y:y+q;if(X<0||Y<0||X>=W||Y>=W)continue;const v=src[Y*W+X];if(max){if(v>m)m=v}else m+=v;k++}o[y*W+x]=max?m:m/k}return o};
+  if(!flat)a=pass(pass(pass(pass(a,1,1),0,1),1,0),0,0); // flat は、影のない絵（SVG など）
+  for(let y=0;y<n;y++){const v=clamp((y+.5)/f-.5,0,W-1.001),j=v|0,b=v-j;for(let x=0;x<n;x++){const u=clamp((x+.5)/f-.5,0,W-1.001),i=u|0,c=u-i,k=j*W+i,w=flat?255:Math.max(20,(a[k]*(1-c)+a[k+1]*c)*(1-b)+(a[k+W]*(1-c)+a[k+W+1]*c)*b);ink[y*n+x]=clamp(255*(1-g[y*n+x]/w),0,255)}}
+  const H=new Float64Array(256);for(const v of ink)H[v]++;return{crop:{x:0,y:0,w:n,h:n,ink,mg:0,tr:n},th:otsu(H)};
 }
 /* 画素の境目のぎざぎざをならしながら、3 単位ごとに取り直し、角を見つけて曲線を当てはめる */
 function fitTrace(P,err){

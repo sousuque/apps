@@ -38,4 +38,6 @@ function howDialog(msg=''){
   dialog({title:'フォントの入れかた',cls:'wide',cancel:'',ok:'閉じる',body:`${msg?`<div class="sum"><p>${esc(msg)}</p></div>`:''}<dl class="how"><dt>Windows</dt><dd>ファイルを右クリックして「インストール」を選びます。前の版を入れてあれば、先に設定の「フォント」で消してから入れ、使うアプリを開き直します。</dd><dt>Mac</dt><dd>ファイルをダブルクリックし、Font Book で「インストール」を選びます。</dd><dt>atelia</dt><dd>「フォントを読み込む」で開きます。同じファイル名のフォントがすでにあるときは、先にそれを消します。</dd><dt>ウェブページ</dt><dd>フォントのファイルを置き、次の CSS を加えます。<pre id="hC">${esc(css)}</pre><button class="link" type="button" id="hB" style="margin-top:8px">CSS をコピー</button></dd></dl>`,
     setup:d=>$('#hB',d).addEventListener('click',async()=>{try{await navigator.clipboard.writeText(css);$('#dlgMsg').textContent='コピーしました。'}catch{const s=getSelection();s.selectAllChildren($('#hC',d));$('#dlgMsg').textContent='選んだ状態にしました。Ctrl+C でコピーしてください。'}})});
 }
-$('#eExport').addEventListener('click',exportDialog);
+/* スマホでは書き出せないので、右上のボタンを「ファイルに保存」にする */
+$('#eExport').addEventListener('click',()=>PHONE.matches?saveFile():exportDialog());
+const mainBtn=()=>{const b=$('#eExport');b.textContent=PHONE.matches?'ファイルに保存':'書き出す';b.title=PHONE.matches?'作品ファイル（.glyp）に保存':`書き出す（${keyTxt('Ctrl+E')}）`};mainBtn();PHONE.addEventListener('change',()=>{mainBtn();if(A.doc){if(SHAPE(A.tool)&&PHONE.matches)setTool('pen');panel()}});

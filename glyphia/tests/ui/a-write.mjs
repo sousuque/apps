@@ -39,6 +39,6 @@ export default {
     const p = await make(open, { page: { width: 390, height: 780, mobile: true } }); await fill(p, 'あいAB');
     for (const v of ['list', 'edit', 'test']) { await p.tap(`#vtabs [data-view=${v}]`); R.eq('画面 ' + v, await p.ev(() => A.view), v); R.is('はみ出さない ' + v, await p.ev(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#ed').scrollWidth <= innerWidth), await p.ev(() => document.querySelector('#ed').scrollWidth)); await p.shot('glyphia-phone-' + v); }
     await p.tap('#vtabs [data-view=list]'); await p.tap('[data-k="3044"]'); R.eq('一覧で押すと、書く画面になる', [await p.ev(() => A.view), await cur(p)], ['edit', 'い']);
-    await p.tap('#eExport'); R.is('スマホでは書き出せないと知らせる', await p.ev(() => __said.some(t => /パソコンかタブレット/.test(t)) && !dlg.open));
+    await p.tap('.mb.only-p'); await p.ev(() => [...document.querySelectorAll('.mi')].find(b => /書き出す/.test(b.textContent)).click()); R.is('スマホでは書き出せないと知らせる', await p.ev(() => __said.some(t => /パソコンかタブレット/.test(t)) && !dlg.open));
   },
 };

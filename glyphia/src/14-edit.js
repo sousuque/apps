@@ -94,14 +94,16 @@ function simplifyC(cs,err=3){
 /* ---------- 重なりと向き ---------- */
 /* 折れ線の輪 P が、点 (x, y) を何回囲むか */
 function windAt(P,x,y){let w=0;for(let i=0,n=P.length;i<n;i++){const a=P[i],b=P[(i+1)%n];if((a.y<=y)!==(b.y<=y)&&(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x>x)w+=b.y>a.y?1:-1}return w}
-/* 交わっている輪の番号 hit と、そのうち自分と交わるもの self */
-function crossed(F){
-  const E=[],hit=new Set(),self=new Set();F.forEach((P,c)=>{const n=P.length;for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n];E.push({a,b,c,i,n,x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y)})}});
+/* 交わっている輪の番号 hit と、そのうち自分と交わるもの self。辺がぴったり重なる図形も見つかるように、輪ごとにごくわずかずらして調べる */
+function crossed(F0){
+  const E=[],hit=new Set(),self=new Set(),F=F0.map((P,c)=>c?P.map(p=>({x:p.x+(c*.0131)%.06,y:p.y+(c*.0079)%.05})):P);F.forEach((P,c)=>{const n=P.length;for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n];E.push({a,b,c,i,n,x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y)})}});
   E.sort((p,q)=>p.x0-q.x0);const side=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x),N=E.length;
   for(let j=0;j<N;j++){const e=E[j];for(let k=j+1;k<N&&E[k].x0<=e.x1;k++){const f=E[k];if(f.y1<e.y0||f.y0>e.y1)continue;if(e.c===f.c){const g=Math.abs(e.i-f.i);if(g===1||g===e.n-1)continue}
     const s1=side(e.a,e.b,f.a),s2=side(e.a,e.b,f.b);if(!(s1>1e-7&&s2<-1e-7||s1<-1e-7&&s2>1e-7))continue;const s3=side(f.a,f.b,e.a),s4=side(f.a,f.b,e.b);if(s3>1e-7&&s4<-1e-7||s3<-1e-7&&s4>1e-7){hit.add(e.c);hit.add(f.c);if(e.c===f.c)self.add(e.c)}}}
   return{hit,self};
 }
+/* 面積の合計が、まとめたあとと同じなら、重なりはない（点や辺で接しているだけ） */
+function overlaps(L){const P=L.map(c=>flatten(c,.2)),o=boolLoops(boolPieces([{sets:[mkSet(P,'nonzero')]}]),v=>v[0]),sum=Q=>Q.reduce((s,l)=>s+polyArea(l),0);return Math.abs(sum(P)-sum(o))>2}
 const FIXES={over:'重なりをまとめる',dir:'輪郭の向きをそろえる',dup:'重なった点を除く',tiny:'小さすぎる輪郭を除く'};
 /** 見た目を変えずに、輪郭を整える → { c, fixes: したこと }。直す所がなければ、c は元のまま */
 function cleanUp(cs){
@@ -114,6 +116,7 @@ function cleanOnce(cs){
   let F=L.map(c=>flatten(c,.5)),{hit:X,self}=crossed(F);
   /* 小さすぎる輪郭を除く。8 の字のように自分と交わるものは、面積が打ち消し合うので、ここでは除かない */
   const ok=F.map((P,k)=>self.has(k)||Math.abs(polyArea(P))>=CRUMB);if(ok.includes(false)){did.add('tiny');L=L.filter((_,k)=>ok[k]);F=F.filter((_,k)=>ok[k]);if(X.size)X=crossed(F).hit}
+  if(X.size&&!overlaps(L))X.clear();
   if(X.size){
     did.add('over');const P=L.map(c=>flatten(c,.2)),out=boolLoops(boolPieces([{sets:[mkSet(P,'nonzero')]}]),v=>v[0]).filter(l=>Math.abs(polyArea(l))>=CRUMB),box=l=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const p of l){a=Math.min(a,p.x);b=Math.min(b,p.y);c=Math.max(c,p.x);d=Math.max(d,p.y)}return[a,b,c,d]},B=P.map(box);
     /* 交わっていない輪郭は、曲線を当て直さずに元のものを使う */

@@ -61,6 +61,10 @@ test('自動の直し：向き・重なり・重なった点・小さなごみ',
   const eight=[{x:0,y:0},{x:400,y:400},{x:400,y:0},{x:0,y:400}];r=E.cleanUp([eight]);assert.deepEqual(r.fixes,['over']);assert.equal(two(r.c),'1,1');assert.equal(differ(r.c,[eight]),0);
   r=E.cleanUp([[...sq(0,0,300,300),{x:0,y:300}],sq(500,500,505,505)]);assert.deepEqual(r.fixes.sort(),['dup','tiny']);assert.deepEqual(r.c,[sq(0,0,300,300)]);const t=[sq(500,500,505,505)];assert.equal(E.cleanUp(t).c,t,'小さな輪郭しかない字は消さない');
 });
+test('自動の直し：辺がぴったり重なった図形もまとめ、接しているだけの図形は変えない',()=>{
+  let r=E.cleanUp([sq(0,0,100,100),sq(50,0,150,100)]);assert.deepEqual(r.fixes,['over']);assert.deepEqual(E.boundsOf(r.c),[0,0,150,100]);assert.equal(area(r.c),15000);r=E.cleanUp([sq(0,0,100,100),sq(0,0,100,100)]);assert.equal(area(r.c),10000);assert.equal(r.c.length,1);
+  for(const c of[[sq(0,0,100,100),sq(100,0,200,100)],[sq(0,0,100,100),sq(100,100,200,200)],[sq(0,0,300,300),E.reverseC(sq(0,100,100,200))]])assert.deepEqual(E.cleanUp(c).fixes,[],JSON.stringify(c));
+});
 test('自動の直し：でたらめに重ねた 60 字で、塗られる所が変わらず、直したあとは直す所がない',()=>{
   let n=0;for(let i=0;i<60;i++){const a=hand(E,0x3042+i,{seed:i,w:40}).c,b=hand(E,0x30a2+i,{seed:i+9,w:70}).c,mix=[...a,...E.transformC(b,null,E.about(500,380,i%2?-1:1,0,0,.8)),...(i%3?[]:[E.reverseC(sq(300,300,420,900))])],r=E.cleanUp(mix);if(r.fixes.length)n++;
     const d=differ(r.c,mix,29);assert.equal(d,0,`${i} 番の塗りが違う ${d.toFixed(3)} ${r.fixes}`);assert.deepEqual(E.cleanUp(r.c).fixes,[],i+' 番に直し残し');for(const c of r.c)assert.ok(c.length>=2)}assert.ok(n>45,'直した字 '+n);

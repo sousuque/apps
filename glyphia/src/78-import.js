@@ -134,7 +134,7 @@ function itemPanel(){
 /* 濃さか、なめらかさを変えたら、裏で順に作り直す。選んでいる字を先にする */
 async function retrace(){
   const me=IM,gen=++me.gen,L=me.items.filter(t=>t.crop).sort((a,b)=>(b===me.sel)-(a===me.sel)),tip=t=>{const e=$('#vT');if(e)e.textContent=t};
-  for(let i=0;i<L.length;){const part=L.slice(i,i+(i?8:1));i+=part.length;let R;try{R=await job('trace',{list:part.map(t=>({crop:t.crop,cp:t.cp,th:t.f.th,blur:t.f.blur})),d:me.d,sm:me.sm})}catch{return}
+  for(let i=0;i<L.length;){const part=L.slice(i,i+(i?8:1));i+=part.length;let R;try{R=await job('trace',{list:part.map(t=>({crop:t.crop,cp:t.cp,th:t.f.th,blur:t.f.blur})),d:me.d,sm:me.sm})}catch(e){if(!stopped(e)){console.error(e);toast('形を作り直せませんでした',true);tip('')}return}
     if(IM!==me||me.gen!==gen)return;part.forEach((t,k)=>{const was=t.c.length;t.c=R[k].c;t.cut=R[k].cut;if(!t.c.length)t.on=false;else if(!was&&!same(t).some(o=>o.on))t.on=true;cardUp(t);if(t===me.sel)itemPanel()});tip(`形を作り直しています ${Math.round(i/L.length*100)}%`)}
   tip('');drawItems();
 }
@@ -158,7 +158,3 @@ async function scansDialog(){
   dlg.addEventListener('close',()=>urls.forEach(u=>URL.revokeObjectURL(u)),{once:true});
   $$('[data-r]',dlg).forEach(b=>b.addEventListener('click',async()=>{const s=L[+b.dataset.r],f=await getImg(s.img);if(!f)return;dlg.close();openImport([new File([f],s.name+'.jpg',{type:'image/jpeg'})])}));
 }
-/* 画面のどこに落としても受け取る */
-{let n=0;const has=e=>A.id&&!dlg.open&&[...(e.dataTransfer?.types||[])].includes('Files'),off=()=>{n=0;$('#dropov').hidden=true};
-  addEventListener('dragenter',e=>{if(!has(e))return;e.preventDefault();n++;$('#dropov').hidden=false});addEventListener('dragover',e=>{if(has(e))e.preventDefault()});addEventListener('dragleave',e=>{if(has(e)&&--n<=0)off()});
-  addEventListener('drop',e=>{if(!e.dataTransfer?.files.length)return;e.preventDefault();off();if(A.id&&!dlg.open)openImport([...e.dataTransfer.files])})}

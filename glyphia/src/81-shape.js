@@ -6,7 +6,7 @@ function pruneSel(){const c=contours();for(const k of ES.pts){const[i,j]=ptAt(k)
 const clearSel=()=>{ES.pts.clear();ES.cons.clear()};
 /** 手で直した形を入れる。書いた線の太さなどは、このあと変えられなくなる。元の画像は残す */
 function setC(label,c,o){
-  const g=G(A.cur);if(!g)return false;const{ok,cut,src,...rest}=g;live=null;c=c.filter(k=>k.length>1);
+  const g=G(A.cur);if(!g)return false;const{ok,cut,open,src,...rest}=g;live=null;c=c.filter(k=>k.length>1);
   return commit(`${label}：${chr(A.cur)}`,{glyphs:{[hex(A.cur)]:c.length?{...rest,c,src:{kind:'hand',...(imOf(g)?{im:imOf(g)}:{})}}:null}},o);
 }
 const toView=(x,y)=>[V.x+x*V.z,V.y-y*V.z],near2=(a,b,r)=>Math.hypot(a[0]-b[0],a[1]-b[1])<=r;

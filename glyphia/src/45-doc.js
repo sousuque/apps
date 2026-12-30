@@ -55,7 +55,7 @@ function checkContours(cs){
 }
 /* 元の画像：名前（中身のハッシュ）と、枠の中での位置、輪郭を作ったときの設定 */
 const okImg=k=>typeof k==='string'&&/^[0-9a-f]{32}$/.test(k);
-function checkIm(m){if(!m||!okImg(m.img)||![m.x,m.y,m.mg,m.th,m.blur].every(Number.isFinite))return null;return{img:m.img,x:intIn(m.x,0,2000,0),y:intIn(m.y,0,2000,0),mg:intIn(m.mg,0,200,0),th:numIn(m.th,.05,.95,.4),blur:numIn(m.blur,.3,20,1),d:intIn(m.d,-50,50,0),sm:intIn(m.sm,0,100,50)}}
+function checkIm(m){if(!m||!okImg(m.img)||![m.x,m.y,m.mg,m.th,m.blur].every(Number.isFinite))return null;return{img:m.img,x:intIn(m.x,0,2000,0),y:intIn(m.y,0,2000,0),mg:intIn(m.mg,0,200,0),th:numIn(m.th,.05,.95,.4),blur:numIn(m.blur,.3,20,1),d:intIn(m.d,-50,50,0),sm:intIn(m.sm,0,100,50),...(Number.isInteger(m.tr)&&m.tr>=64&&m.tr<=2048?{tr:m.tr}:{}),...(m.fit?{fit:1}:{})}}
 function checkGlyph(cp,g){
   if(!g||typeof g!=='object')return null;const c=checkContours(g.c);if(!c)return null;const out={c};
   if(g.m&&typeof g.m==='object'){const m={},K=isProp(cp)?{l:[-500,2000],r:[-500,2000]}:{w:[0,3000],x:[-2000,2000]};for(const k in K)if(Number.isFinite(g.m[k]))m[k]=intIn(g.m[k],...K[k],0);if(Object.keys(m).length)out.m=m}
@@ -64,8 +64,8 @@ function checkGlyph(cp,g){
     const ops=[];let ok=true;
     for(const o of s.ops){if(!o||!Array.isArray(o.p)||o.p.length%3||o.p.length>LIM.opPts||!o.p.every(v=>Number.isFinite(v)&&Math.abs(v)<=9000)){ok=false;break}ops.push({w:intIn(o.w,...PEN.w,50),sm:intIn(o.sm,...PEN.sm,30),...(o.pr?{pr:1}:{}),...(o.e?{e:1}:{}),p:o.p.slice()})}
     const base=s.base?checkContours(s.base):null;if(ok&&!(s.base&&!base)){const im=checkIm(s.im);out.src={kind:'pen',ops,...(base?{base}:{}),...(im?{im}:{})}}
-  }else if(s&&(s.kind==='sheet'||s.kind==='hand')){const im=checkIm(s.im);if(im)out.src={kind:s.kind,im};else if(s.kind==='hand')out.src={kind:'hand'}}
-  if(g.cut)out.cut=1;
+  }else if(s&&['sheet','hand','image','svg'].includes(s.kind)){const im=checkIm(s.im);if(im)out.src={kind:s.kind,im};else if(s.kind==='hand'||s.kind==='svg')out.src={kind:s.kind}}
+  if(g.cut)out.cut=1;if(g.open)out.open=1;
   if(g.flag)out.flag=1;if(Array.isArray(g.ok)){const k=g.ok.filter(x=>Object.hasOwn(ISSUE,x));if(k.length)out.ok=k}
   return out;
 }

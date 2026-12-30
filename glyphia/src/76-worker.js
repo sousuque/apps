@@ -3,12 +3,14 @@ let WK=null,wkN=0;const wkJobs=new Map();
 function worker(){
   if(WK!==null)return WK;
   try{
-    const u=URL.createObjectURL(new Blob([$('#engine').textContent,'\nonmessage=e=>{const{id,op,a}=e.data;try{const r=JOBS[op](a,t=>postMessage({id,t})),x=[];if(r.flat)x.push(r.flat.buffer);postMessage({id,r},x)}catch(e){postMessage({id,e:String(e&&e.stack||e)})}}'],{type:'text/javascript'}));
+    const u=URL.createObjectURL(new Blob([$('#engine').textContent,'\nonmessage=e=>{const{id,op,a}=e.data;try{const r=JOBS[op](a,t=>postMessage({id,t})),x=[];if(r.flat instanceof Uint8Array)x.push(r.flat.buffer);postMessage({id,r},x)}catch(e){postMessage({id,e:String(e&&e.stack||e)})}}'],{type:'text/javascript'}));
     WK=new Worker(u);WK.onmessage=({data:m})=>{const j=wkJobs.get(m.id);if(!j)return;if('t'in m)return j.tick&&j.tick(m.t);wkJobs.delete(m.id);m.e?j.rej(new Error(m.e)):j.res(m.r)};
     WK.onerror=e=>{console.warn(e.message);for(const j of wkJobs.values())j.rej(new Error('worker'));wkJobs.clear();WK=false};
   }catch(e){console.warn(e);WK=false}
   return WK;
 }
+/* 仕事をやめたとき（stop）のほかの失敗は、呼んだ側で必ず知らせる */
+const stopped=e=>e?.message==='stop';
 function job(op,a,{tick,move=[]}={}){
   const w=worker();if(!w)return new Promise(r=>setTimeout(r)).then(()=>JOBS[op](a,t=>tick&&tick(t)));
   return new Promise((res,rej)=>{const id=++wkN;wkJobs.set(id,{res,rej,tick});w.postMessage({id,op,a},move)});
@@ -21,7 +23,7 @@ const toBlob=(c,t,q)=>new Promise((r,j)=>c.toBlob(b=>b?r(b):j(new Error('画像�
 const cropBlob=q=>toBlob(grayCanvas(q.ink.map(v=>255-v),q.w,q.h),'image/png');
 const cropMem=new Map();
 /** 字の元の画像を読み込む（前に読んだものは覚えておく） */
-async function cropOf(im){let q=cropMem.get(im.img);if(!q){q=(async()=>{const b=await getImg(im.img);if(!b)return null;const m=await createImageBitmap(b),c=document.createElement('canvas');c.width=m.width;c.height=m.height;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(m,0,0);const d=x.getImageData(0,0,c.width,c.height).data,ink=new Uint8Array(c.width*c.height);for(let i=0;i<ink.length;i++)ink[i]=255-d[i*4];return{w:c.width,h:c.height,ink}})().catch(e=>{console.warn(e);return null});cropMem.set(im.img,q);if(cropMem.size>40)cropMem.delete(cropMem.keys().next().value)}const r=await q;return r&&{...r,x:im.x,y:im.y,mg:im.mg}}
+async function cropOf(im){let q=cropMem.get(im.img);if(!q){q=(async()=>{const b=await getImg(im.img);if(!b)return null;const m=await createImageBitmap(b),c=document.createElement('canvas');c.width=m.width;c.height=m.height;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(m,0,0);const d=x.getImageData(0,0,c.width,c.height).data,ink=new Uint8Array(c.width*c.height);for(let i=0;i<ink.length;i++)ink[i]=255-d[i*4];return{w:c.width,h:c.height,ink}})().catch(e=>{console.warn(e);return null});cropMem.set(im.img,q);if(cropMem.size>40)cropMem.delete(cropMem.keys().next().value)}const r=await q;return r&&{...r,x:im.x,y:im.y,mg:im.mg,tr:im.tr}}
 /** 写真を開き、明るさの画像（RGB の一番暗い成分）と、画面用の小さな絵にする */
 class Say extends Error{}
 async function openPhoto(file){

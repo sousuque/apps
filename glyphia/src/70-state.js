@@ -51,7 +51,7 @@ function save(){
     if(A.id!==id||Keep?.away)return false;const ver=A.ver;if(ver===savedVer)return true;
     A.doc={...A.doc,at:Date.now()};const args=[id,A.doc,{undo:A.undo,redo:A.redo}];
     try{try{await putWork(...args)}catch(e){if(e?.name!=='QuotaExceededError'||!await Keep?.shrink())throw e;await putWork(...args)}}
-    catch(e){console.warn(e);if(A.id===id){state('保存されません',true);toast('保存できませんでした。ブラウザの保存領域が足りない可能性があります。使わない作品を消してください',true)}return false}
+    catch(e){console.warn(e);if(A.id===id){state('保存されません',true);toast('保存できませんでした。ブラウザの保存領域が足りない可能性があります。「作品ファイルに保存」で残してから、使わない作品を消してください',true)}return false}
     if(A.id!==id)return true;savedVer=ver;if(A.ver===ver)state('保存済み');
     if(!persisted){persisted=true;navigator.storage?.persist?.().catch(()=>{})}
     Keep?.saved();return true;
@@ -74,16 +74,16 @@ async function openWork(id){
 async function createWork(title,groups){const id=rid(),d=newDoc(title,groups);show(id,d,null,true);Keep?.enter(id,{fresh:true});await save()}
 async function goHome(){
   if(A.id){endDraw();if(!Keep?.away&&A.ver!==savedVer&&!await save())return;Keep?.leave()}
-  closeImport();A.id=null;A.doc=null;$('#ed').hidden=true;$('#ed').classList.remove('pn-open');$('#home').hidden=false;document.title='Glyphia';history.replaceState(null,'',location.pathname+location.search);await recent();scrollTo(0,0);
+  endTour();closeImport();A.id=null;A.doc=null;$('#ed').hidden=true;$('#ed').classList.remove('pn-open');$('#home').hidden=false;document.title='Glyphia';history.replaceState(null,'',location.pathname+location.search);await recent();scrollTo(0,0);
 }
 async function recent(){
   const box=$('#hRecent');let L=[];try{L=await listWorks()}catch(e){console.warn(e);box.innerHTML='<p class="hint err-t">このブラウザでは作品を保存できません（プライベートモードなど）。</p>';return}
   if(!L.length){box.innerHTML='<p class="hint">作ったフォントは、この端末の中に自動で保存され、ここに並びます。</p>';return}
-  box.innerHTML='<div class="rcs">'+L.map(w=>`<div class="rc" data-id="${esc(w.id)}"><span class="th" aria-hidden="true">${thumbSVG(w.thumb)}</span><div><button class="nm" type="button" data-do="open">${esc(w.title)}</button><small>${w.n} / ${w.all} 字　${when(w.at)}</small></div><div class="acts"><button class="link" type="button" data-do="name">名前の変更</button><button class="link" type="button" data-do="copy">複製</button><button class="link del" type="button" data-do="del">削除</button></div></div>`).join('')+'</div>';
+  box.innerHTML='<div class="rcs">'+L.map(w=>`<div class="rc" data-id="${esc(w.id)}"><span class="th" aria-hidden="true">${thumbSVG(w.thumb)}</span><div><button class="nm" type="button" data-do="open">${esc(w.title)}</button><small>${w.n} / ${w.all} 字　${when(w.at)}</small></div><div class="acts"><button class="link" type="button" data-do="name">名前の変更</button><button class="link" type="button" data-do="copy">複製</button><button class="link" type="button" data-do="file">ファイルに保存</button><button class="link del" type="button" data-do="del">削除</button></div></div>`).join('')+'</div>';
 }
 $('#hRecent').addEventListener('click',async e=>{
   const b=e.target.closest('[data-do]');if(!b)return;const id=b.closest('.rc').dataset.id,name=$('.nm',b.closest('.rc')).textContent,k=b.dataset.do;
-  if(k==='open')return openWork(id);
+  if(k==='open')return openWork(id);if(k==='file')return saveFile(id);
   if(k!=='copy'&&await Keep?.busy(id)){toast('別のタブで編集しています。そのタブで操作してください',true);return}
   const load=async()=>{const r=await readWork(id),c=checkDoc(r.doc);if(!c)throw new Error('読めない作品');return{doc:c.doc,hist:r.hist}};
   if(k==='copy'){try{const{doc}=await load();await putWork(rid(),{...doc,title:(doc.title+' のコピー').slice(0,LIM.title),at:Date.now()},{undo:[],redo:[]});await recent()}catch(x){console.warn(x);toast('複製できませんでした',true)}}
@@ -92,7 +92,7 @@ $('#hRecent').addEventListener('click',async e=>{
 });
 $('#hNew').addEventListener('click',()=>dialog({title:'新しいフォント',body:`<label class="field"><span>名前（あとで変えられます）</span><input class="in" id="dN" maxlength="${LIM.title}" value="無題のフォント"></label><div class="field"><span>作る文字</span><div class="chips" id="nG" style="margin-top:8px">${GROUPS.map(g=>`<button class="chip" type="button" aria-pressed="true" data-v="${g.id}">${g.name} ${g.cps.length}</button>`).join('')}</div></div><p class="hint">あとから増やしたり、漢字などを足したりできます。全部の字がそろわなくても書き出せます。</p>`,ok:'作る',
   setup:d=>$('#nG',d).addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true')}),
-  onOk:async d=>{const gs=$$('#nG .chip[aria-pressed=true]',d).map(b=>b.dataset.v);await createWork($('#dN',d).value.trim()||'無題のフォント',gs)}}));
+  onOk:async d=>{const gs=$$('#nG .chip[aria-pressed=true]',d).map(b=>b.dataset.v);await createWork($('#dN',d).value.trim()||'無題のフォント',gs);if(!mem.get('tour',false))setTimeout(startTour,350)}}));
 $('#eHome').addEventListener('click',goHome);
 {const n=$('#eName');n.addEventListener('change',()=>{const v=n.value.trim();if(v)commit('名前の変更',{title:v.slice(0,LIM.title)});n.value=A.doc.title;document.title=A.doc.title+' — Glyphia'});n.addEventListener('keydown',e=>{if(e.isComposing)return;if(e.key==='Enter')n.blur();if(e.key==='Escape'){n.value=A.doc.title;n.blur()}})}
 
@@ -105,10 +105,12 @@ function setView(v){
 }
 for(const s of['#views','#vtabs'])$(s).addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b)setView(b.dataset.view)});
 
+/* 版にする内容。live が真なら画面にあるもの、偽なら保存してあるもの */
+async function snapOf(id,live){const d=live&&A.id===id?A.doc:checkDoc((await readWork(id)).doc)?.doc;if(!d)return null;const{at,...rest}=d,m=metaOf(id,d);return{at,title:d.title,info:`${m.n} / ${m.all} 字`,thumb:m.thumb,data:JSON.stringify(rest),refs:[...new Set(imgsOf(d))]}}
 /* 編集できるタブを 1 つにし、版の履歴を残す（../keep.js） */
 Keep?.init({
   app:'glyphia',toast,current:()=>A.id?{doc:A.id,name:A.doc.title}:null,save,
-  snap:async(id,live)=>{const d=live&&A.id===id?A.doc:checkDoc((await readWork(id)).doc)?.doc;if(!d)return null;const{at,...rest}=d,m=metaOf(id,d);return{at,title:d.title,info:`${m.n} / ${m.all} 字`,thumb:m.thumb,data:JSON.stringify(rest),refs:[...new Set(imgsOf(d))]}},
+  snap:snapOf,
   reload:id=>openWork(id),home:goHome,pic:t=>{const s=document.createElement('span');s.innerHTML=thumbSVG(t);return s.firstElementChild},stop:()=>endDraw(),
   restore:async({doc:id,title,data},copy)=>{const c=checkDoc({...JSON.parse(data),at:Date.now()});if(!c)return false;const nid=copy?rid():id,d=copy?{...c.doc,title:(title+' の版').slice(0,LIM.title)}:c.doc;await putWork(nid,d,{undo:[],redo:[]});if(copy)await goHome();return openWork(nid)},
 });
