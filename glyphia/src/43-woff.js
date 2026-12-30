@@ -9,13 +9,13 @@ function csStart(c){
   return at?idx(at)[0]:0;
 }
 /** OTF のバイト列 → WOFF2 のバイト列 */
-function woff2Of(otf){
+function woff2Of(otf,tick){
   const u=otf.slice(),d=new DataView(u.buffer),n=d.getUint16(4),T=[];for(let i=0;i<n;i++){const p=12+i*16;T.push({p,tag:String.fromCharCode(...u.subarray(p,p+4)),at:d.getUint32(p+8),len:d.getUint32(p+12)})}
   /* 詰め直したフォントの印（head の flags のビット 11）を付け、検査値を合わせる */
   const sum=(a,l)=>{let s=0;for(let i=a;i<a+l;i+=4)s=s+((u[i]<<24|(u[i+1]||0)<<16|(u[i+2]||0)<<8|(u[i+3]||0))>>>0)>>>0;return s},h=T.find(t=>t.tag==='head');d.setUint16(h.at+16,d.getUint16(h.at+16)|0x800);d.setUint32(h.at+8,0);d.setUint32(h.p+4,sum(h.at,h.len));d.setUint32(h.at+8,(0xb1b0afba-sum(0,u.length))>>>0);
   const dir=new Bytes(256),body=new Uint8Array(T.reduce((s,t)=>s+t.len,0)),cuts=[];let q=0;
   for(const t of T){const k=W2TAGS.indexOf(t.tag);dir.u8(k<0?63:k);if(k<0)dir.tag(t.tag);base128(dir,t.len);body.set(u.subarray(t.at,t.at+t.len),q);if(t.tag==='CFF '){const s=csStart(u.subarray(t.at,t.at+t.len));if(s)cuts.push(q+s);cuts.push(q+t.len)}q+=t.len}
-  const z=brotli(body,cuts),size=48+dir.n+z.length+3&~3,o=new Bytes(size);
+  const z=brotli(body,cuts,tick),size=48+dir.n+z.length+3&~3,o=new Bytes(size);
   o.u32(0x774f4632).u32(d.getUint32(0)).u32(size).u16(n).u16(0).u32(u.length).u32(z.length).u16(1).u16(0).u32(0).u32(0).u32(0).u32(0).u32(0).raw(dir.out).raw(z);while(o.n<size)o.u8(0);
   return o.out.slice();
 }

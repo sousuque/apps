@@ -11,7 +11,7 @@ let fontDirty=true,fontN=0,FF=null,inFont=new Set(),buildT=0,building=null;
 function buildFont(){
   return building=(building||Promise.resolve()).then(async()=>{
     if(!fontDirty||!A.doc)return;fontDirty=false;const id=A.id,fam='Glyphia-'+(++fontN);
-    try{const f=await fontOf(A.doc.test.wt);if(A.id!==id)return;const ff=new FontFace(fam,makeOTF(f).buffer);await ff.load();if(A.id!==id)return;document.fonts.add(ff);$('#vTest').style.setProperty('--tf',`"${fam}"`);if(FF)document.fonts.delete(FF);FF=ff;inFont=new Set([0x20,0xa0,0x3000,...f.glyphs.flatMap(g=>g.cps)])}
+    try{const f=await fontOf(A.doc.test.wt,{},A.doc,t=>{if(A.view==='test')$('#tInfo').textContent=`太さを変えています… ${Math.round(t*100)}%`});if(A.id!==id)return;const ff=new FontFace(fam,makeOTF(f).buffer);await ff.load();if(A.id!==id)return;document.fonts.add(ff);$('#vTest').style.setProperty('--tf',`"${fam}"`);if(FF)document.fonts.delete(FF);FF=ff;inFont=new Set([0x20,0xa0,0x3000,...f.glyphs.flatMap(g=>g.cps)])}
     catch(e){console.warn(e);toast('試し書きのフォントを作れませんでした',true)}
   });
 }

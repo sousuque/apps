@@ -6,21 +6,24 @@ const SHEETS=[
   {k:1,name:'大きめ',cols:7,rows:9,px:25.5,py:26.5,box:22,x:17.5,y:34.5},
 ];
 for(const S of SHEETS)S.cap=S.cols*S.rows;
-const FREE_ID=1024,PAGES_MAX=16; // これより小さい番号は、どの作品でも同じ用紙
+const FREE_ID=1024,PAGES_MAX=16; // FREE_ID より小さい番号は、どの作品でも同じ用紙。1 つの番号で PAGES_MAX 枚まで
 const boxAt=(S,i)=>({x:S.x+i%S.cols*S.px,y:S.y+Math.floor(i/S.cols)*S.py});
 /** 用紙 { id, kind, chars } を、1 枚ずつに分ける */
 function pagesOf(sh,name){const S=SHEETS[sh.kind],n=Math.max(1,Math.ceil(sh.chars.length/S.cap));return Array.from({length:n},(_,p)=>({id:sh.id,kind:sh.kind,page:p,pages:n,name,chars:sh.chars.slice(p*S.cap,(p+1)*S.cap)}))}
-const groupSheet=(i,kind)=>({id:i,kind,chars:GROUPS[i].cps});
+const groupSheet=(i,kind)=>({id:GROUPS[i].no,kind,chars:GROUPS[i].cps});
+/** 番号 → 組が GROUPS の何番目か。組の用紙でなければ -1 */
+const groupAt=id=>id<FREE_ID?GROUPS.findLastIndex(g=>g.no<=id):-1;
 /** 番号から、用紙 1 枚を求める。list は作品が持つ用紙。分からなければ null */
 function findPage(code,list){
-  const fixed=code.id<GROUPS.length,sh=fixed?groupSheet(code.id,code.kind):(list||[]).find(s=>s.id===code.id&&s.kind===code.kind);
-  return sh?pagesOf(sh,fixed?GROUPS[code.id].name:'選んだ字')[code.page]||null:null;
+  const i=groupAt(code.id),sh=i<0?(list||[]).find(s=>s.id===code.id&&s.kind===code.kind):groupSheet(i,code.kind);
+  return sh?pagesOf(sh,i<0?'選んだ字':GROUPS[i].name)[(code.id-sh.id)*PAGES_MAX+code.page]||null:null;
 }
 
-/* 識別コード：様式 3・種類 1・番号 16・枚目 4・CRC-8 の 32 ビット。両端に黒と白の目印 */
+/* 識別コード：様式 3・種類 1・番号 16・枚目 4・CRC-8 の 32 ビット。両端に黒と白の目印。
+   枚目は 0〜15 しか入らないので、17 枚目からは次の番号にする（常用漢字の 18 枚目は、番号 17 の 1）。readBits が返すのは、書いてあるままの番号と枚目 */
 function crc8(bits){let c=0xff;for(const b of bits){const t=(c>>7&1)^b;c=c<<1&0xff;if(t)c^=7}return c}
 const toBits=(v,n)=>Array.from({length:n},(_,i)=>v>>n-1-i&1),fromBits=b=>b.reduce((v,x)=>v*2+x,0);
-function codeBits(p){const b=[...toBits(CODE.ver,3),p.kind,...toBits(p.id,16),...toBits(p.page,4)];return[1,...b,...toBits(crc8(b),8),0]}
+function codeBits(p){const b=[...toBits(CODE.ver,3),p.kind,...toBits(p.id+Math.floor(p.page/PAGES_MAX),16),...toBits(p.page%PAGES_MAX,4)];return[1,...b,...toBits(crc8(b),8),0]}
 function readBits(b){if(b.length!==CODE.n||!b[0]||b[CODE.n-1])return null;const d=b.slice(1,25);if(crc8(d)!==fromBits(b.slice(25,33))||fromBits(d.slice(0,3))!==CODE.ver)return null;return{kind:d[3],id:fromBits(d.slice(4,20)),page:fromBits(d.slice(20,24))}}
 
 /* ゆがみ直しの点。s は辺、t は辺に沿った位置 */

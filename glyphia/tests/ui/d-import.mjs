@@ -4,7 +4,7 @@ import { hand } from '../hand.mjs';
 import { mask, alike } from '../photo.mjs';
 const cps = s => [...s].map(c => c.codePointAt(0)), shapes = {}, truth = cp => shapes[cp] ??= hand(E, cp, { w: 60, seed: 5 }).c;
 /** 書き出した用紙の PDF を本物の PDF.js で描き、手書きを足して、斜めに置いた写真にする。o.hide は隠す所（mm） */
-async function photo(open, pdf, n, page, chars, o = {}) {
+export async function photo(open, pdf, n, page, chars, o = {}) {
   const S = E.SHEETS[page.kind], put = chars.map((c, i) => { const cp = c.codePointAt(0), at = o.at ? o.at(i) : page.chars.indexOf(cp), b = E.boxAt(S, at); return { d: E.pathD(truth(cp)), x: b.x, y: b.y + E.cellOf(cp).y1 / 1000 * S.box, k: S.box / 1000 }; });
   const q = await open('/blank'), out = await q.ev(async (pdf, n, put, o) => {
     const P = await import('/easyeditpdf/vendor/pdfjs/pdf.min.mjs'); P.GlobalWorkerOptions.workerSrc = '/easyeditpdf/vendor/pdfjs/pdf.worker.min.mjs'; const doc = await P.getDocument({ data: Uint8Array.from(atob(pdf), c => c.charCodeAt(0)), verbosity: 0 }).promise, pg = await doc.getPage(n), v0 = pg.getViewport({ scale: 1 }), K = 9 * 210 / v0.width, v = pg.getViewport({ scale: K }), c = document.createElement('canvas'); c.width = 1890; c.height = Math.round(v.height); const x = c.getContext('2d');
@@ -14,16 +14,16 @@ async function photo(open, pdf, n, page, chars, o = {}) {
     return { size: [v0.width, v0.height], pages: doc.numPages, text: f.toDataURL('image/jpeg', .86).split(',')[1] };
   }, pdf, n, put, o); await q.close(); return out;
 }
-const give = (p, list) => p.ev(L => openImport(L.map(([n, b]) => new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], n, { type: 'image/jpeg' }))), list);
-const pdfOf = (p, i = 0) => p.ev(async i => { const u = new Uint8Array(await __made[i].arrayBuffer()); let s = ''; for (let k = 0; k < u.length; k += 30000) s += String.fromCharCode(...u.subarray(k, k + 30000)); return btoa(s); }, i);
-const read = p => soon2(p, () => IM.files.length && !IM.files.some(f => f.st === 'wait' || f.st === 'read'));
+export const give = (p, list) => p.ev(L => openImport(L.map(([n, b]) => new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], n, { type: 'image/jpeg' }))), list);
+export const pdfOf = (p, i = 0) => p.ev(async i => { const u = new Uint8Array(await __made[i].arrayBuffer()); let s = ''; for (let k = 0; k < u.length; k += 30000) s += String.fromCharCode(...u.subarray(k, k + 30000)); return btoa(s); }, i);
+export const read = p => soon2(p, () => IM.files.length && !IM.files.some(f => f.st === 'wait' || f.st === 'read'));
 async function soon2(p, fn) { for (const t = Date.now(); Date.now() - t < 60000;) { if (await p.ev(fn)) return; await new Promise(r => setTimeout(r, 100)); } throw new Error('読み取りが終わりません ' + JSON.stringify(await p.ev(() => IM.files.map(f => [f.st, f.why, f.err, f.p])))); }
 /** 入った形が、書いた形と合うか */
-const match = async (p, c) => { const cp = c.codePointAt(0), g = await p.ev(k => A.doc.glyphs[k]?.c || null, E.hex(cp)); return g ? alike(mask(E, truth(cp), cp), mask(E, g, cp)) : 0; };
+export const match = async (p, c) => { const cp = c.codePointAt(0), g = await p.ev(k => A.doc.glyphs[k]?.c || null, E.hex(cp)); return g ? alike(mask(E, truth(cp), cp), mask(E, g, cp)) : 0; };
 export default {
   async '用紙の PDF を作り、書いて撮った写真から取り込む'(R, open) {
     const p = await make(open, { title: '用紙/試験' }), W = 'AHgjaQ0179%&@|_.,x', K = '漢字永、';
-    await p.ev(() => addChars([...'漢字永'].map(c => c.codePointAt(0)))); await p.click('#lSheet'); await soon(p, () => dlg.open); await p.ev(() => [...document.querySelectorAll('#sG .chip')].filter(b => b.dataset.v !== 'latin').forEach(b => b.click()));
+    await p.ev(() => addChars([...'漢字永'].map(c => c.codePointAt(0)))); await p.click('#lSheet'); await soon(p, () => dlg.open); await p.ev(() => [...document.querySelectorAll('#sG .chip')].filter(b => b.dataset.v !== 'latin' && b.getAttribute('aria-pressed') === 'true').forEach(b => b.click()));
     R.is('枚数を示す', /^1 枚、94 字/.test(await p.ev(() => document.querySelector('#sN').textContent)), await p.ev(() => document.querySelector('#sN').textContent)); await p.shot('glyphia-sheet'); await p.click('#dlg button[type=submit]'); await soon(p, () => __made.length === 1 && !dlg.open); R.eq('ファイル名', await p.ev(() => __made[0].name), '用紙_試験-用紙.pdf');
     await p.click('#lSheet'); await p.click('#sM [data-v=add]'); await p.click('#sK [data-v="1"]'); await p.click('#dlg button[type=submit]'); await soon(p, () => __made.length === 2 && !dlg.open); const sh = await p.ev(() => A.doc.sheets); R.is('選んだ字の用紙を作品に残す', sh.length === 1 && sh[0].id >= 1024 && sh[0].kind === 1 && sh[0].chars.length === 3, sh);
     const a = await photo(open, await pdfOf(p), 1, E.pagesOf(E.groupSheet(0, 0))[0], [...W], { roll: 184 }), b = await photo(open, await pdfOf(p, 1), 1, E.pagesOf(sh[0])[0], [...'漢字永'], { ink: '#2348a8' }); R.is('PDF は A4', Math.abs(a.size[0] - 595.276) < .1 && Math.abs(a.size[1] - 841.89) < .1 && a.pages === 1, a.size);

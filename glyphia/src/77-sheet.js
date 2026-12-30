@@ -10,7 +10,7 @@ const sheetFont=async pages=>{try{await document.fonts.load('500 20px "Zen Kaku 
 /** 選んだ範囲から、用紙の一覧を作る。mode = group・none・fix・sel・add。save が真なら、選んだ字の用紙を作品に残す */
 function planSheets({mode,groups,kind},save){
   if(mode==='group')return GROUPS.flatMap((g,i)=>groups.includes(g.id)?pagesOf(groupSheet(i,kind),g.name):[]);
-  const L=charsOf(A.doc.set),chars=mode==='sel'?picked():mode==='add'?L.filter(c=>A.doc.set.add.includes(c)):L.filter(c=>stateOf(G(c),c)===mode),cap=SHEETS[kind].cap*PAGES_MAX,out=[],list=[...A.doc.sheets];
+  const L=charsOf(A.doc.set),chars=mode==='sel'?picked():mode==='add'?addedOf(A.doc.set):L.filter(c=>stateOf(G(c),c)===mode),cap=SHEETS[kind].cap*PAGES_MAX,out=[],list=[...A.doc.sheets];
   for(let i=0;i<chars.length;i+=cap){const part=chars.slice(i,i+cap);let s=list.find(s=>s.kind===kind&&s.chars.length===part.length&&s.chars.every((c,k)=>c===part[k]));if(!s){let id;do id=FREE_ID+Math.floor(Math.random()*(65536-FREE_ID));while(list.some(s=>s.id===id));s={id,kind,chars:part,made:Date.now()};list.push(s)}out.push(...pagesOf(s,'選んだ字'))}
   /* 印刷した紙は取り消せないので、用紙の記録は取り消しの対象にしない */
   if(save&&list.length!==A.doc.sheets.length){A.doc={...A.doc,sheets:list.slice(-LIM.sheets)};A.ver++;touch()}
@@ -18,7 +18,7 @@ function planSheets({mode,groups,kind},save){
 }
 const phoneOnly=what=>{if(PHONE.matches&&matchMedia('(pointer:coarse)').matches){toast(`${what}は、パソコンかタブレットで使えます`);return true}return false};
 function sheetDialog(){
-  if(!A.doc||phoneOnly('用紙の作成'))return;const L=charsOf(A.doc.set),n=k=>L.filter(c=>stateOf(G(c),c)===k).length,sel=A.view==='list'?picked().length:0,cnt={group:GROUPS.length,none:n('none'),fix:n('fix'),sel,add:A.doc.set.add.length};
+  if(!A.doc||phoneOnly('用紙の作成'))return;const L=charsOf(A.doc.set),n=k=>L.filter(c=>stateOf(G(c),c)===k).length,sel=A.view==='list'?picked().length:0,cnt={group:GROUPS.length,none:n('none'),fix:n('fix'),sel,add:addedOf(A.doc.set).length};
   const O={mode:sel>1?'sel':'group',groups:A.doc.set.groups.length?[...A.doc.set.groups]:GROUPS.map(g=>g.id),kind:mem.get('sheet',0)?1:0};
   const M=[['group','文字の組'],['none',`まだの字 ${cnt.none}`],['fix',`直す字 ${cnt.fix}`],['sel',`選んだ字 ${cnt.sel}`],['add',`足した字 ${cnt.add}`]];
   dialog({title:'記入用紙を作る',sub:'A4・PDF',cls:'wide',ok:'PDF を作る',body:`<div class="shd"><div><div class="sub">用紙にする字</div><div class="chips" id="sM">${M.map(([k,t])=>`<button class="chip" type="button" data-v="${k}" ${cnt[k]?'':'disabled'}>${t}</button>`).join('')}</div><div class="chips" id="sG">${GROUPS.map(g=>`<button class="chip" type="button" data-v="${g.id}">${g.name}</button>`).join('')}</div><div class="sub">枠の大きさ</div><div class="chips" id="sK">${SHEETS.map(s=>`<button class="chip" type="button" data-v="${s.k}">${s.name}（${s.box} mm）</button>`).join('')}</div><p class="hint" id="sN" aria-live="polite"></p><p class="hint">印刷の倍率は、100% でなくても読み取れます。</p><p class="hint">「が」や「っ」は、空けておいても、あとで元の字から作れます。</p></div><canvas id="sC" role="img" aria-label="用紙の見本"></canvas></div>`,

@@ -2,12 +2,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { E } from './load.mjs';
-import { hand, handDoc } from './hand.mjs';
-const{hex}=E,cp=c=>c.codePointAt(0),all=E.charsOf(E.newDoc('x').set);
+import { hand, handDoc, base } from './hand.mjs';
+const{hex}=E,cp=c=>c.codePointAt(0),all=base(E);
 const line=(P,w=50,o={})=>({w,sm:30,p:P.flatMap(([x,y,p=.5])=>[x,y,p]),...o});
 
-test('文字の組は 94・83・86・32 の 295 字で、重ならない',()=>{
-  assert.deepEqual(E.GROUPS.map(g=>g.cps.length),[94,83,86,32]);assert.equal(new Set(all).size,295);
+test('文字の組は、かな・英数字・記号の 295 字と、常用漢字 2,136 字・人名用漢字 864 字で、重ならない',()=>{
+  assert.deepEqual(E.GROUPS.map(g=>g.cps.length),[94,83,86,32,2136,864]);assert.equal(new Set(E.GROUPS.flatMap(g=>g.cps)).size,3295);assert.deepEqual(E.charsOf(E.newDoc('x').set),E.GROUPS.flatMap(g=>g.cps),'新しい作品には、はじめから全部入る');assert.ok(E.MAX_CHARS>3295);
+});
+test('漢字の一覧：並びの要と、見分けにくい字',()=>{
+  const J=E.GROUPS[4].cps,N=E.GROUPS[5].cps,at=(L,i,s)=>assert.equal(L.slice(i,i+[...s].length).map(E.chr).join(''),s);at(J,0,'亜哀挨愛曖');at(J,-0+J.length-5,'脇惑枠湾腕');at(N,0,'丑丞乃之乎');at(N,650,'黛鼎亞惡爲');
+  for(const c of '𠮟塡剝頰')assert.ok(J.includes(cp(c)),c);for(const c of '叱填剥頬')assert.equal(E.GROUP_OF.has(cp(c)),false,c);assert.ok(N.includes(cp('勒'))&&N.includes(cp('渾')));
+  for(const c of[...J,...N])assert.ok(E.canAdd(c)&&/\p{Script=Han}/u.test(E.chr(c)),hex(c));
+  /* ふつうの漢字と見かけの同じ互換漢字は、番号で持つ。別の字に変わっていないこと */
+  const F=N.filter(c=>c>=0xf900&&c<=0xfaff);assert.equal(F.length,57);for(const c of F){const n=E.chr(c).normalize('NFC').codePointAt(0);assert.ok(J.includes(n)||N.includes(n),hex(c));assert.equal(E.HINT.get(c),E.chr(n)+'の異体')}assert.equal(E.HINT.get(cp('亞')),'亜の異体');
+});
+test('漢字は 1 字ずつ足せる。組を入れると組に出て、外すと足した字に戻る',()=>{
+  const s={groups:['hira'],add:[],off:[]},a=E.rangeWith(s,[cp('漢'),cp('丑'),cp('犇'),cp('漢')]);assert.deepEqual(a,{groups:['hira'],add:[cp('漢'),cp('丑'),cp('犇')],off:[]});assert.deepEqual(E.rangeOf(a).map(g=>[g.id,g.cps.length]),[['hira',83],['add',3]]);
+  const b={...a,groups:['hira','joyo']};assert.deepEqual(E.rangeOf(b).map(g=>[g.id,g.cps.length]),[['hira',83],['joyo',2136],['add',2]]);assert.equal(new Set(E.charsOf(b)).size,E.charsOf(b).length);assert.equal(E.rangeWith(b,[cp('漢')]),b);
+  /* 組から外した字は、足すと戻る */
+  const o={groups:['joyo'],add:[],off:[cp('漢')]};assert.ok(!E.inRange(o,cp('漢')));assert.deepEqual(E.rangeWith(o,[cp('漢')]),{groups:['joyo'],add:[],off:[]});
+  /* 上限 */
+  const many=Array.from({length:706},(_,i)=>0x3400+i),all=E.newDoc('x').set;assert.equal(E.rangeWith(all,many),null);assert.equal(E.charsOf(E.rangeWith(all,many.slice(1))).length,4000);
+});
+test('漢字の組ができる前の作品：足した漢字が範囲に残り、組は増えない',()=>{
+  const d=handDoc(E,[cp('漢'),cp('あ')]);d.set={groups:['latin','hira','kata','sym'],add:[cp('漢'),cp('丑'),cp('𠮷')],off:[cp('ゐ')]};const r=E.checkDoc(JSON.parse(JSON.stringify(d))).doc;assert.deepEqual(r.set,d.set);assert.ok(E.inRange(r.set,cp('漢')));assert.equal(E.charsOf(r.set).length,295-1+3);
 });
 test('範囲に足せる字だけを拾う',()=>{
   for(const c of '漢é𠮷Ω①')assert.ok(E.canAdd(cp(c)),c);

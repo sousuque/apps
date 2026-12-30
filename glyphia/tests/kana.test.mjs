@@ -58,7 +58,7 @@ test('状態：まだ → 作った → 元の字を直した → 自分で書�
   set('が', { ...E.makeKana('dk', ka, E.plainMark('dk', 50)), made: E.printOf(ka) }); assert.equal(st('が'), 'made'); set('か', { ...ka, flag: 1 }); assert.equal(st('が'), 'made', '印を付けただけでは変わらない'); const r = E.checkDoc(JSON.parse(JSON.stringify(d))); assert.equal(r.skip, 0); assert.equal(E.kanaList(r.doc).find(q => q.cp === cp('が')).st, 'made', '保存しても同じ');
   { const g = { ...ka, m: { x: 20, w: 900 }, c: ka.c.map(c => c.map(({ x, y, i, o, s }) => ({ s, o, i, y, x }))) }, q = E.checkGlyph(cp('か'), JSON.parse(JSON.stringify(g))); assert.notEqual(JSON.stringify(q.m), JSON.stringify(g.m)); assert.equal(E.printOf(q), E.printOf(g), '値の並び順では変わらない'); assert.notEqual(E.printOf({ ...g, m: { x: 21, w: 900 } }), E.printOf(g)); }
   set('か', hand(E, cp('か'), { seed: 9 })); assert.equal(st('が'), 'old'); set('が', E.ownG(d.glyphs[E.hex(cp('が'))])); assert.equal(st('が'), 'own'); assert.equal(E.checkGlyph(cp('が'), { c: ka.c, made: '<b>' }).made, undefined);
-  d.set.off = [cp('が')]; assert.equal(E.kanaList(d).some(q => q.cp === cp('が')), false);
+  d.set = { ...d.set, off: [cp('が')] }; assert.equal(E.kanaList(d).some(q => q.cp === cp('が')), false);
 });
 
 test('消した線のある字と、範囲いっぱいの字でも壊れない・73 字を 3 秒以内', () => {

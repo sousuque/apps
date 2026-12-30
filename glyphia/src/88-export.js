@@ -29,7 +29,7 @@ function exportDialog(){
       const W=$$('#xW [aria-pressed=true]',d).map(b=>b.dataset.v);if(!W.length)return say('太さを 1 つ以上選んでください。');
       const o={skip:$('#xS',d)?.checked},f=fontInput(A.doc,o);if(!f.cps.length)return say('入れる字がありません。「直す」の字を除かずに書き出してください。');
       /* WOFF2 は、OTF を裏のスレッドで縮める。どちらも、できたファイルそのものを読み込んで確かめる */
-      const ext=$('#xK [aria-pressed=true]',d).dataset.v,I2=A.doc.info,out=[];let bad=[];try{for(const w of W){if(W.length>1||w||ext==='woff2')$('#dlgMsg').textContent=`作っています…${W.length>1?` ${out.length+1} / ${W.length}`:''}`;const q=w?await fontOf(w,o):f;let b=makeOTF(q);if(ext==='woff2')b=await job('woff2',{otf:b});bad=await verifyFont(b,q);if(bad.length)break;out.push([fileOf(I2,ext,w),b,ext==='otf'])}}catch(e){console.warn(e);bad=['フォントを作れません']}
+      const ext=$('#xK [aria-pressed=true]',d).dataset.v,I2=A.doc.info,out=[];let bad=[];try{for(const w of W){const note=(s='',t=0)=>$('#dlgMsg').textContent=`作っています…${W.length>1?` ${out.length+1} / ${W.length}`:''}${s?`　${s} ${Math.round(t*100)}%`:''}`;note();await new Promise(r=>setTimeout(r));const q=w?await fontOf(w,o,A.doc,t=>note('太さを変えています',t)):f;let b=makeOTF(q);if(ext==='woff2')b=await job('woff2',{otf:b},{tick:t=>note('縮めています',t)});note();bad=await verifyFont(b,q);if(bad.length)break;out.push([fileOf(I2,ext,w),b,ext==='otf'])}}catch(e){console.warn(e);bad=['フォントを作れません']}
       if(bad.length)return say(`書き出しに失敗しました（${bad.slice(0,12).join('、')}${bad.length>12?` ほか ${bad.length-12} 件`:''}）。`);
       /* 2 つ以上なら、ZIP 1 つにまとめる（続けて保存すると、ブラウザが止めることがあるため） */
       const many=out.length>1,name=many?`${I2.ascii.replace(/ /g,'')}-${ext}.zip`:out[0][0],bytes=many?await zip(out):out[0][1];saveAs(new Blob([bytes],{type:many?'application/zip':'font/'+ext}),name);

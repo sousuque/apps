@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { E } from './load.mjs';
-import { hand, handDoc } from './hand.mjs';
+import { hand, handDoc, base } from './hand.mjs';
 import { readFont } from './readfont.mjs';
-const{hex}=E,cp=c=>c.codePointAt(0),all=E.charsOf(E.newDoc('x').set);
+const{hex}=E,cp=c=>c.codePointAt(0),all=base(E);
 const FULL=handDoc(E,all),full=()=>({...FULL,glyphs:{...FULL.glyphs},kern:[]});
 const font=(d,o)=>{const f=E.fontInput(d,{now:Date.UTC(2026,11,26),...o});return{f,r:readFont(E.makeOTF(f))}};
 

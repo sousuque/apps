@@ -3,7 +3,7 @@ export default {
   async '作って・書いて・取り消して・読み込み直す'(R, open) {
     const p = await open(U);
     await p.click('#hNew'); await p.fill('#dN', 'わたしの字'); await p.click('#nG [data-v=sym]'); await p.click('#dlg button[type=submit]'); await soon(p, () => A.id && !dlg.open);
-    R.eq('選んだ組だけになる', await p.ev(() => [A.doc.title, A.doc.set.groups, charsOf(A.doc.set).length]), ['わたしの字', ['latin', 'hira', 'kata'], 263]);
+    R.eq('選んだ組だけになる', await p.ev(() => [A.doc.title, A.doc.set.groups, charsOf(A.doc.set).length]), ['わたしの字', ['latin', 'hira', 'kata', 'joyo', 'jinmei'], 3263]);
     await p.dbl('[data-k="3042"]'); R.eq('ダブルクリックで編集に移る', [await cur(p), await p.ev(() => A.view)], ['あ', 'edit']);
     await line(p, [[200, 400], [800, 400]]); let a = await info(p, 'あ');
     R.is('書いた所に線ができる', a.st === 'done' && Math.abs(a.b[0] - 175) < 4 && Math.abs(a.b[2] - 825) < 4 && Math.abs(a.b[1] - 375) < 4, a);

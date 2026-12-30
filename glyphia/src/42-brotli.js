@@ -115,11 +115,12 @@ function modelBr(src,a,cmds){
 function firstBr(src,a,b){const h=new Uint32Array(256);for(let i=a;i<b;i++)h[src[i]]++;return{mode:0,map:new Uint8Array(64),lit:[costOf(h)],cmd:Float64Array.from({length:704},(_,s)=>s<128?5:7.5),dmap:new Uint8Array(4),dist:[Float64Array.from({length:64},(_,s)=>s<4?4:s<16?6:5)]}}
 function putMap(W,map,n){const v=n-1;if(!v){W.put(0,1);return}const k=31-Math.clz32(v);W.put(1,1);W.put(k,3);W.put(v-(1<<k),k);W.put(0,1);const H=new Uint32Array(n);for(const m of map)H[m]++;const c=putHuff(W,H);for(const m of map)W.put(c.C[m],c.L[m]);W.put(0,1)}
 /** src を縮める。cuts は、中身の種類が変わる場所（そこで符号を作り直す） */
-function brotli(src,cuts=[]){
+/* tick には、進んだ割合（0〜1）が届く */
+function brotli(src,cuts=[],tick=()=>{}){
   const n=src.length,W=new Bits(n);W.put(11,4);if(!n){W.put(3,2);return W.out} // 11 は、さかのぼれる範囲が 2^22 の印
-  const P=[0,...[...new Set(cuts)].filter(c=>c>0&&c<n).sort((a,b)=>a-b),n],M=matches(src,n>6e5?48:160);let ring=[4,11,15,16];
+  const P=[0,...[...new Set(cuts)].filter(c=>c>0&&c<n).sort((a,b)=>a-b),n],M=matches(src,n>6e5?48:160),rounds=n>6e5?2:3;let ring=[4,11,15,16],did=0;tick(.2);
   for(let z=0;z+1<P.length;z++){
-    const a=P[z],b=P[z+1];let mo=firstBr(src,a,b),r;for(let t=0;t<(n>6e5?2:3);t++){r=parseBr(src,M,a,b,ring,mo);mo=modelBr(src,a,r.cmds)}ring=r.ring;
+    const a=P[z],b=P[z+1];let mo=firstBr(src,a,b),r;for(let t=0;t<rounds;t++){r=parseBr(src,M,a,b,ring,mo);mo=modelBr(src,a,r.cmds);did+=(b-a)/rounds;tick(.2+.8*did/n)}ring=r.ring;
     const last=b===n,len=b-a-1,nb=len<65536?4:len<1048576?5:6;W.put(last?1:0,1);if(last)W.put(0,1);W.put(nb-4,2);W.put(len,nb*4);if(!last)W.put(0,1);
     W.put(0,3);W.put(0,6);W.put(mo.mode,2);putMap(W,mo.map,mo.litH.length);putMap(W,mo.dmap,mo.distH.length);const lc=mo.litH.map(h=>putHuff(W,h)),cc=putHuff(W,mo.cmdH),dc=mo.distH.map(h=>putHuff(W,h));let p=a;
     for(const c of r.cmds){

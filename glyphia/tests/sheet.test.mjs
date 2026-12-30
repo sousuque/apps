@@ -8,9 +8,36 @@ import { hand } from './hand.mjs';
 import { paper, shoot } from './photo.mjs';
 const all=E.GROUPS.flatMap((_,i)=>[0,1].flatMap(k=>E.pagesOf(E.groupSheet(i,k),E.GROUPS[i].name)));
 
-test('組の用紙は、標準で 4 枚、大きめで 7 枚',()=>{
-  assert.deepEqual([0,1].map(k=>all.filter(p=>p.kind===k).length),[4,7]);assert.deepEqual(E.SHEETS.map(s=>s.cap),[120,63]);
+/* 漢字の組ができる前に印刷された用紙。組・種類・枚目・識別コードと、字の並び・図形・文字の印 */
+const PRINTED=[
+  '0 0 0 1001000000000000000000000011010000 zm9b611itdu3k',
+  '0 1 0 1001100000000000000000000110010100 16qkd1k1ws8znv',
+  '0 1 1 1001100000000000000000001110011010 1vajo25icfgz5',
+  '1 0 0 1001000000000000000010000000110000 4evop115h22gg',
+  '1 1 0 1001100000000000000010000101110100 zvtdnt1l4pjzl',
+  '1 1 1 1001100000000000000010001101111010 qy56boirmo9f',
+  '2 0 0 1001000000000000000100000100010000 1lp3k7s1jr10pm',
+  '2 1 0 1001100000000000000100000001010100 6xf3dc10mkudr',
+  '2 1 1 1001100000000000000100001001011010 9sknls1ducx2u',
+  '3 0 0 1001000000000000000110000111110000 27c6lsjyfudw',
+  '3 1 0 1001100000000000000110000010110100 1j1rxrvm2090m'];
+test('組の用紙は、標準で 30 枚、大きめで 55 枚',()=>{
+  assert.deepEqual(E.GROUPS.map((_,i)=>[0,1].map(k=>E.pagesOf(E.groupSheet(i,k)).length)),[[1,2],[1,2],[1,2],[1,1],[18,34],[8,14]]);assert.deepEqual(E.SHEETS.map(s=>s.cap),[120,63]);
   for(const k of[0,1])assert.deepEqual(all.filter(p=>p.kind===k).flatMap(p=>p.chars),E.GROUPS.flatMap(g=>g.cps));
+});
+test('漢字の組ができる前の用紙 11 枚は、番号も中身も変わっていない',()=>{
+  assert.deepEqual(all.filter(p=>p.id<4).map(p=>`${p.id} ${p.kind} ${p.page} ${E.codeBits(p).join('')} ${E.digest(JSON.stringify([p.chars,E.sheetShapes(p),E.sheetTexts(p)]))}`),PRINTED);
+});
+test('番号は用紙ごとに違い、どの用紙も番号から分かる。17 枚目からは、次の番号になる',()=>{
+  assert.deepEqual(E.GROUPS.map(g=>[g.id,g.no]),[['latin',0],['hira',1],['kata',2],['sym',3],['joyo',16],['jinmei',32]]);const seen=new Set();
+  for(const p of all){const b=E.codeBits(p),r=E.readBits(b);seen.add(b.join(''));assert.deepEqual(E.findPage(r),p,`${p.name} ${p.page+1}`)}assert.equal(seen.size,all.length);
+  const code=(i,k,n)=>{const{id,page}=E.readBits(E.codeBits(E.pagesOf(E.groupSheet(i,k))[n]));return[id,page]};assert.deepEqual([code(4,0,0),code(4,0,15),code(4,0,16),code(4,0,17),code(4,1,33),code(5,0,7),code(5,1,13)],[[16,0],[16,15],[17,0],[17,1],[18,1],[32,7],[32,13]]);
+  /* 組の用紙の番号は、選んだ字の用紙（1024 から）と、ほかの組の番号に届かない */
+  E.GROUPS.forEach((g,i)=>{const n=Math.max(...[0,1].map(k=>E.pagesOf(E.groupSheet(i,k)).length)),to=g.no+Math.ceil(n/E.PAGES_MAX);assert.ok(to<=(E.GROUPS[i+1]?.no??E.FREE_ID),g.id)});
+});
+test('常用漢字の 18 枚目（標準）と 34 枚目（大きめ）を、写真から読める',()=>{
+  for(const[k,n]of[[0,17],[1,33]]){const page=E.pagesOf(E.groupSheet(4,k),'常用漢字')[n],G={};for(const c of page.chars.slice(0,12))G[c]=hand(E,c,{w:55,seed:4}).c;
+    const s=E.scanSheet(shoot(E,paper(E,page,G,{ppm:7}),{ppm:7,W:1800,H:2400,tilt:[.1,.15],roll:184,shade:.4,noise:4,bend:2,seed:n}));assert.ok(s.ok,s.why);assert.deepEqual([s.page.id,s.page.kind,s.page.page,s.page.name],[16,k,n,'常用漢字']);assert.deepEqual(s.page.chars,page.chars)}
 });
 test('印刷ずみの用紙が読めるように、寸法と番号を変えない',()=>{
   const p=all[0],b=E.boxAt(E.SHEETS[0],37),q=E.boxAt(E.SHEETS[1],20);assert.deepEqual([b.x,b.y,q.x,q.y],[142,94,170.5,87.5]);assert.deepEqual(E.MARKS,[[15,15],[195,15],[195,282],[15,282]]);
@@ -21,7 +48,7 @@ test('識別コード：書いて読むと戻り、1 マスの間違いは必ず
 });
 test('番号から用紙が分かる。選んだ字の用紙は、その作品だけ',()=>{
   const L=[{id:5000,kind:0,chars:Array.from({length:130},(_,i)=>0x4e00+i)}];assert.equal(E.findPage({id:1,kind:0,page:0}).chars[1],0x3042);assert.equal(E.findPage({id:5000,kind:0,page:1},L).chars.length,10);
-  for(const c of[{id:5000,kind:1,page:0},{id:5000,kind:0,page:2},{id:9,kind:0,page:0},{id:0,kind:0,page:1}])assert.equal(E.findPage(c,L),null);
+  for(const c of[{id:5000,kind:1,page:0},{id:5000,kind:0,page:2},{id:9,kind:0,page:0},{id:0,kind:0,page:1},{id:17,kind:0,page:2},{id:33,kind:0,page:0},{id:1023,kind:0,page:15}])assert.equal(E.findPage(c,L),null);
 });
 test('書く枠と、そのまわりの切り出す所には、何も印刷しない',()=>{
   for(const p of all){const S=E.SHEETS[p.kind],{rects,dots}=E.sheetShapes(p),T=E.sheetTexts(p),m=E.CROP-1e-6;

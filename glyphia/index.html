@@ -309,6 +309,8 @@ dialog .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margi
 /* 一覧 */
 #vList{overflow-y:auto;overscroll-behavior:contain;padding:0 14px 40px;scrollbar-width:thin}
 .gsec{padding-top:18px;content-visibility:auto;contain-intrinsic-size:auto 600px}
+/* 字の多い作品では、組ではなく、数行ずつのかたまりごとに省く（74-list.js の renderList） */
+.gsec-l{content-visibility:visible}.part{content-visibility:auto}.part+.part{border-top:0}
 .gsec h3{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;font-size:13px;font-weight:500;letter-spacing:.12em}.gsec h3 small{font-weight:300;letter-spacing:.06em;font-variant-numeric:tabular-nums}
 .cells{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--cs,72px),1fr));border:solid var(--line);border-width:1px 0 0 1px}
 .cell{position:relative;display:grid;place-items:center;aspect-ratio:1;border:solid var(--line);border-width:0 1px 1px 0;overflow:hidden;transition:background-color .3s}
@@ -1284,20 +1286,78 @@ window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, take, in
 </script>
 <script id="engine">
 "use strict";
+/* 常用漢字と人名用漢字の一覧（仕様書の 3.1）。公的な資料から取り出し、並びもそのまま。
+   JOYO   常用漢字表（平成 22 年内閣告示第 2 号）の本表。2,136 字。文化庁の「常用漢字表の音訓索引」と告示の PDF で確かめた
+   JINMEI 戸籍法施行規則の別表第三。864 字（2026-06-26 に「勒」が足されたあとのもの）。e-Gov 法令検索の図で確かめた。1 は「一」の 652 字、2 は「二」の 212 字
+          2 は、異体字と、そのもとの常用漢字（別表のかっこの中）を交互に並べたもの
+   **字の並びは、記入用紙の枠の並びになる。印刷した用紙が読めなくなるので、入れ替えたり、途中に足したりしない**（字が増えたら、組の最後に足す）。
+   形の似た互換漢字（U+F900〜FAFF）は、エディターなどで別の字に変わってしまうことがあるので、番号で書く */
+const JOYO=
+  '亜哀挨愛曖悪握圧扱宛嵐安案暗以衣位囲医依委威為畏胃尉異移萎偉椅彙意違維慰遺緯域育一壱逸茨芋引印因咽姻員院淫陰飲隠韻右宇羽雨唄鬱畝浦運雲永泳英映栄営詠影鋭衛易疫益'+
+  '液駅悦越謁閲円延沿炎怨宴媛援園煙猿遠鉛塩演縁艶汚王凹央応往押旺欧殴桜翁奥横岡屋億憶臆虞乙俺卸音恩温穏下化火加可仮何花佳価果河苛科架夏家荷華菓貨渦過嫁暇禍靴寡歌箇'+
+  '稼課蚊牙瓦我画芽賀雅餓介回灰会快戒改怪拐悔海界皆械絵開階塊楷解潰壊懐諧貝外劾害崖涯街慨蓋該概骸垣柿各角拡革格核殻郭覚較隔閣確獲嚇穫学岳楽額顎掛潟括活喝渇割葛滑褐'+
+  '轄且株釜鎌刈干刊甘汗缶完肝官冠巻看陥乾勘患貫寒喚堪換敢棺款間閑勧寛幹感漢慣管関歓監緩憾還館環簡観韓艦鑑丸含岸岩玩眼頑顔願企伎危机気岐希忌汽奇祈季紀軌既記起飢鬼帰'+
+  '基寄規亀喜幾揮期棋貴棄毀旗器畿輝機騎技宜偽欺義疑儀戯擬犠議菊吉喫詰却客脚逆虐九久及弓丘旧休吸朽臼求究泣急級糾宮救球給嗅窮牛去巨居拒拠挙虚許距魚御漁凶共叫狂京享供'+
+  '協況峡挟狭恐恭胸脅強教郷境橋矯鏡競響驚仰暁業凝曲局極玉巾斤均近金菌勤琴筋僅禁緊錦謹襟吟銀区句苦駆具惧愚空偶遇隅串屈掘窟熊繰君訓勲薫軍郡群兄刑形系径茎係型契計恵啓'+
+  '掲渓経蛍敬景軽傾携継詣慶憬稽憩警鶏芸迎鯨隙劇撃激桁欠穴血決結傑潔月犬件見券肩建研県倹兼剣拳軒健険圏堅検嫌献絹遣権憲賢謙鍵繭顕験懸元幻玄言弦限原現舷減源厳己戸古呼'+
+  '固股虎孤弧故枯個庫湖雇誇鼓錮顧五互午呉後娯悟碁語誤護口工公勾孔功巧広甲交光向后好江考行坑孝抗攻更効幸拘肯侯厚恒洪皇紅荒郊香候校耕航貢降高康控梗黄喉慌港硬絞項溝鉱'+
+  '構綱酵稿興衡鋼講購乞号合拷剛傲豪克告谷刻国黒穀酷獄骨駒込頃今困昆恨根婚混痕紺魂墾懇左佐沙査砂唆差詐鎖座挫才再災妻采砕宰栽彩採済祭斎細菜最裁債催塞歳載際埼在材剤財'+
+  '罪崎作削昨柵索策酢搾錯咲冊札刷刹拶殺察撮擦雑皿三山参桟蚕惨産傘散算酸賛残斬暫士子支止氏仕史司四市矢旨死糸至伺志私使刺始姉枝祉肢姿思指施師恣紙脂視紫詞歯嗣試詩資飼'+
+  '誌雌摯賜諮示字寺次耳自似児事侍治持時滋慈辞磁餌璽鹿式識軸七𠮟失室疾執湿嫉漆質実芝写社車舎者射捨赦斜煮遮謝邪蛇尺借酌釈爵若弱寂手主守朱取狩首殊珠酒腫種趣寿受呪授需'+
+  '儒樹収囚州舟秀周宗拾秋臭修袖終羞習週就衆集愁酬醜蹴襲十汁充住柔重従渋銃獣縦叔祝宿淑粛縮塾熟出述術俊春瞬旬巡盾准殉純循順準潤遵処初所書庶暑署緒諸女如助序叙徐除小升'+
+  '少召匠床抄肖尚招承昇松沼昭宵将消症祥称笑唱商渉章紹訟勝掌晶焼焦硝粧詔証象傷奨照詳彰障憧衝賞償礁鐘上丈冗条状乗城浄剰常情場畳蒸縄壌嬢錠譲醸色拭食植殖飾触嘱織職辱尻'+
+  '心申伸臣芯身辛侵信津神唇娠振浸真針深紳進森診寝慎新審震薪親人刃仁尽迅甚陣尋腎須図水吹垂炊帥粋衰推酔遂睡穂随髄枢崇数据杉裾寸瀬是井世正生成西声制姓征性青斉政星牲省'+
+  '凄逝清盛婿晴勢聖誠精製誓静請整醒税夕斥石赤昔析席脊隻惜戚責跡積績籍切折拙窃接設雪摂節説舌絶千川仙占先宣専泉浅洗染扇栓旋船戦煎羨腺詮践箋銭潜線遷選薦繊鮮全前善然禅'+
+  '漸膳繕狙阻祖租素措粗組疎訴塑遡礎双壮早争走奏相荘草送倉捜挿桑巣掃曹曽爽窓創喪痩葬装僧想層総遭槽踪操燥霜騒藻造像増憎蔵贈臓即束足促則息捉速側測俗族属賊続卒率存村孫'+
+  '尊損遜他多汰打妥唾堕惰駄太対体耐待怠胎退帯泰堆袋逮替貸隊滞態戴大代台第題滝宅択沢卓拓託濯諾濁但達脱奪棚誰丹旦担単炭胆探淡短嘆端綻誕鍛団男段断弾暖談壇地池知値恥致'+
+  '遅痴稚置緻竹畜逐蓄築秩窒茶着嫡中仲虫沖宙忠抽注昼柱衷酎鋳駐著貯丁弔庁兆町長挑帳張彫眺釣頂鳥朝貼超腸跳徴嘲潮澄調聴懲直勅捗沈珍朕陳賃鎮追椎墜通痛塚漬坪爪鶴低呈廷弟'+
+  '定底抵邸亭貞帝訂庭逓停偵堤提程艇締諦泥的笛摘滴適敵溺迭哲鉄徹撤天典店点展添転塡田伝殿電斗吐妬徒途都渡塗賭土奴努度怒刀冬灯当投豆東到逃倒凍唐島桃討透党悼盗陶塔搭棟'+
+  '湯痘登答等筒統稲踏糖頭謄藤闘騰同洞胴動堂童道働銅導瞳峠匿特得督徳篤毒独読栃凸突届屯豚頓貪鈍曇丼那奈内梨謎鍋南軟難二尼弐匂肉虹日入乳尿任妊忍認寧熱年念捻粘燃悩納能'+
+  '脳農濃把波派破覇馬婆罵拝杯背肺俳配排敗廃輩売倍梅培陪媒買賠白伯拍泊迫剝舶博薄麦漠縛爆箱箸畑肌八鉢発髪伐抜罰閥反半氾犯帆汎伴判坂阪板版班畔般販斑飯搬煩頒範繁藩晩番'+
+  '蛮盤比皮妃否批彼披肥非卑飛疲秘被悲扉費碑罷避尾眉美備微鼻膝肘匹必泌筆姫百氷表俵票評漂標苗秒病描猫品浜貧賓頻敏瓶不夫父付布扶府怖阜附訃負赴浮婦符富普腐敷膚賦譜侮武'+
+  '部舞封風伏服副幅復福腹複覆払沸仏物粉紛雰噴墳憤奮分文聞丙平兵併並柄陛閉塀幣弊蔽餅米壁璧癖別蔑片辺返変偏遍編弁便勉歩保哺捕補舗母募墓慕暮簿方包芳邦奉宝抱放法泡胞俸'+
+  '倣峰砲崩訪報蜂豊飽褒縫亡乏忙坊妨忘防房肪某冒剖紡望傍帽棒貿貌暴膨謀頰北木朴牧睦僕墨撲没勃堀本奔翻凡盆麻摩磨魔毎妹枚昧埋幕膜枕又末抹万満慢漫未味魅岬密蜜脈妙民眠矛'+
+  '務無夢霧娘名命明迷冥盟銘鳴滅免面綿麺茂模毛妄盲耗猛網目黙門紋問冶夜野弥厄役約訳薬躍闇由油喩愉諭輸癒唯友有勇幽悠郵湧猶裕遊雄誘憂融優与予余誉預幼用羊妖洋要容庸揚揺'+
+  '葉陽溶腰様瘍踊窯養擁謡曜抑沃浴欲翌翼拉裸羅来雷頼絡落酪辣乱卵覧濫藍欄吏利里理痢裏履璃離陸立律慄略柳流留竜粒隆硫侶旅虜慮了両良料涼猟陵量僚領寮療瞭糧力緑林厘倫輪隣'+
+  '臨瑠涙累塁類令礼冷励戻例鈴零霊隷齢麗暦歴列劣烈裂恋連廉練錬呂炉賂路露老労弄郎朗浪廊楼漏籠六録麓論和話賄脇惑枠湾腕';
+const JINMEI1=
+  '丑丞乃之乎也云亘亙些亦亥亨亮仔伊伍伽佃佑伶侃侑俄俠俣俐倭俱倦倖偲傭儲允兎兜其冴凌凜凛凧凪凰凱函劉劫勁勒勺勿匁匡廿卜卯卿厨厩叉叡叢叶只吾吞吻哉哨啄哩喬喧喰喋嘩嘉嘗'+
+  '噌噂圃圭坐尭堯坦埴堰堺堵塙壕壬夷奄奎套娃姪姥娩嬉孟宏宋宕宥寅寓寵尖尤屑峨峻崚嵯嵩嶺巌巖巫已巳巴巷巽帖幌幡庄庇庚庵廟廻弘弛彗彦彪彬徠忽怜恢恰恕悌惟惚悉惇惹惺惣慧憐'+
+  '戊或戟托按挺挽掬捲捷捺捧掠揃摑摺撒撰撞播撫擢孜敦斐斡斧斯於旭昂昊昏昌昴晏晃晄晒晋晟晦晨智暉暢曙曝曳朋朔杏杖杜李杭杵杷枇柑柴柘柊柏柾柚桧檜栞桔桂栖桐栗梧梓梢梛梯桶'+
+  '梶椛梁棲椋椀楯楚楕椿楠楓椰楢楊榎樺榊榛槙槇槍槌樫槻樟樋橘樽橙檎檀櫂櫛櫓欣欽歎此殆毅毘毬汀汝汐汲沌沓沫洸洲洵洛浩浬淵淳渚\uFA46淀淋渥渾湘湊湛溢滉溜漱漕漣澪濡瀕灘灸灼烏'+
+  '焰焚煌煤煉熙燕燎燦燭燿爾牒牟牡牽犀狼猪\uFA16獅玖珂珈珊珀玲琢\uFA4A琉瑛琥琶琵琳瑚瑞瑶瑳瓜瓢甥甫畠畢疋疏皐皓眸瞥矩砦砥砧硯碓碗碩碧磐磯祇祢禰祐\uFA4F祷禱禄祿禎\uFA53禽禾秦秤稀稔稟'+
+  '稜穣穰穹穿窄窪窺竣竪竺竿笈笹笙笠筈筑箕箔篇篠簞簾籾粥粟糊紘紗紐絃紬絆絢綺綜綴緋綾綸縞徽繫繡纂纏羚翔翠耀而耶耽聡肇肋肴胤胡脩腔脹膏臥舜舵芥芹芭芙芦苑茄苔苺茅茉茸茜'+
+  '莞荻莫莉菅菫菖萄菩萌萠萊菱葦葵萱葺萩董葡蓑蒔蒐蒼蒲蒙蓉蓮蔭蔣蔦蓬蔓蕎蕨蕉蕃蕪薙蕾蕗藁薩蘇蘭蝦蝶螺蟬蟹蠟衿袈袴裡裟裳襖訊訣註詢詫誼諏諄諒謂諺讃豹貰賑赳跨蹄蹟輔輯輿'+
+  '轟辰辻迂迄辿迪迦這逞逗逢遥遙遁遼邑祁郁鄭酉醇醐醍醬釉釘釧銑鋒鋸錘錐錆錫鍬鎧閃閏閤阿陀隈隼雀雁雛雫霞靖鞄鞍鞘鞠鞭頁頌頗顚颯饗馨馴馳駕駿驍魁魯鮎鯉鯛鰯鱒鱗鳩鳶鳳鴨鴻'+
+  '鵜鵬鷗鷲鷺鷹麒麟麿黎黛鼎';
+const JINMEI2=
+  '亞亜惡悪爲為\uFA67逸榮栄衞衛\uFA62謁圓円緣縁薗園應応櫻桜奧奥橫横溫温價価\uFA52禍\uFA3D悔\uFA45海壞壊懷懐樂楽渴渇卷巻陷陥寬寛\uFA47漢氣気\uFA4E祈\uFA38器僞偽戲戯虛虚峽峡狹狭\uFA69響曉暁\uFA34勤\uFA63謹駈駆'+
+  '勳勲薰薫惠恵揭掲鷄鶏藝芸擊撃縣県儉倹劍剣險険圈圏檢検顯顕驗験嚴厳廣広恆恒黃黄國国黑黒\uFA54穀碎砕雜雑\uFA4D祉\uFA61視兒児濕湿實実\uFA4C社\uFA5B者\uFA48煮壽寿收収\uFA5C臭從従澁渋獸獣縱縦\uFA51祝'+
+  '\uFA43暑\uFA5A署緖緒\uFA22諸敍叙將将\uFA1A祥涉渉燒焼奬奨條条狀状乘乗淨浄剩剰疊畳孃嬢讓譲釀醸\uFA19神眞真寢寝愼慎盡尽粹粋醉酔穗穂瀨瀬齊斉靜静攝摂\uFA56節專専戰戦纖繊禪禅\uFA50祖壯壮爭争莊荘'+
+  '搜捜巢巣曾曽裝装\uFA31僧\uFA3B層瘦痩騷騒增増\uFA3F憎藏蔵\uFA65贈臟臓卽即帶帯滯滞瀧滝單単\uFA37嘆團団彈弾晝昼鑄鋳\uFA5F著廳庁徵徴聽聴\uFA40懲鎭鎮轉転傳伝\uFA26都嶋島燈灯盜盗稻稲德徳\uFA55突\uFA68難拜拝'+
+  '盃杯賣売\uFA44梅髮髪拔抜\uFA59繁晚晩\uFA35卑祕秘\uFA4B碑\uFA64賓\uFA41敏冨富\uFA30侮\uFA1B福拂払佛仏\uFA33勉步歩峯峰\uFA3A墨飜翻每毎萬万默黙埜野彌弥藥薬與与搖揺樣様謠謡來来賴頼覽覧\uF91D欄龍竜\uF936虜凉涼綠緑'+
+  '淚涙壘塁\uF9D0類禮礼曆暦歷歴\uFA57練鍊錬郞郎\uF929朗\uF928廊錄録';
+
 /* 文字の組と、文字ごとの決まり（仕様書の 3・4 章）。60 より前のファイルは DOM を使わない */
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const span=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i),cpsOf=s=>[...s].map(c=>c.codePointAt(0)),chr=cp=>String.fromCodePoint(cp);
 const SYM='、。・ー〜…「」『』（）【】？！：；／＆％＋−×÷＝￥々※○→←';
+const JINMEI_OLD=cpsOf(JINMEI2).filter((_,i)=>i%2===0),JINMEI_NOW=cpsOf(JINMEI2).filter((_,i)=>i%2); // 異体字と、そのもとの常用漢字
+/* no は、記入用紙の番号のはじめ（20-sheet.js）。印刷した用紙が読めなくなるので、組の順番・no・字の並びは変えない。
+   組は後ろに足し、no は前の組から 16 以上あける。kanji が真の組の字は、組を入れなくても 1 字ずつ足せる */
 const GROUPS=[
-  {id:'latin',name:'英数字',en:'Latin',cps:span(0x21,0x7e)},
-  {id:'hira',name:'ひらがな',en:'Hiragana',cps:span(0x3041,0x3093)},
-  {id:'kata',name:'カタカナ',en:'Katakana',cps:span(0x30a1,0x30f6)},
-  {id:'sym',name:'日本語の記号',en:'Symbols',cps:cpsOf(SYM)},
+  {id:'latin',no:0,name:'英数字',en:'Latin',cps:span(0x21,0x7e)},
+  {id:'hira',no:1,name:'ひらがな',en:'Hiragana',cps:span(0x3041,0x3093)},
+  {id:'kata',no:2,name:'カタカナ',en:'Katakana',cps:span(0x30a1,0x30f6)},
+  {id:'sym',no:3,name:'日本語の記号',en:'Symbols',cps:cpsOf(SYM)},
+  {id:'joyo',no:16,name:'常用漢字',en:'Joyo Kanji',cps:cpsOf(JOYO),kanji:true},
+  {id:'jinmei',no:32,name:'人名用漢字',en:'Jinmeiyo Kanji',cps:[...cpsOf(JINMEI1),...JINMEI_OLD],kanji:true},
 ];
+const KANJI=new Set(GROUPS.filter(g=>g.kanji).map(g=>g.id));
 const GROUP_OF=new Map(GROUPS.flatMap(g=>g.cps.map(c=>[c,g.id])));
 /* Windows と Mac で入力される文字コードが違うもの。1 つの形を両方に入れる */
 const ALIAS=new Map([[0x301c,0xff5e],[0x2212,0xff0d]]);
-const MAX_CHARS=2000;
+const MAX_CHARS=4000;
 const hex=cp=>cp.toString(16).toUpperCase().padStart(4,'0'),cpOf=k=>parseInt(k,16);
 /* 字幅を形に合わせる字（英数字など）。ほかは全角 */
 const isProp=cp=>cp<0x590&&cp!==0xd7&&cp!==0xf7;
@@ -1308,15 +1368,22 @@ const EM={asc:880,desc:-120,cap:700,xh:480,low:-220,top:1000,bottom:-300};
 /* 見分けにくい字に添える名前 */
 const HINT=new Map(Object.entries({'0':'数字','O':'大文字','o':'小文字','1':'数字','l':'小文字エル','I':'大文字アイ','|':'縦棒','\\':'逆斜線','-':'ハイフン','_':'下線','ー':'長音','−':'マイナス',"'":'引用符','"':'二重引用符','`':'逆引用符',',':'コンマ','.':'ピリオド','、':'読点','。':'句点','・':'中黒','へ':'ひらがな','べ':'ひらがな','ぺ':'ひらがな','ヘ':'カタカナ','ベ':'カタカナ','ペ':'カタカナ','〜':'波線','○':'まる','〇':'漢数字のゼロ','゛':'濁点','゜':'半濁点'}).map(([c,n])=>[c.codePointAt(0),n]));
 for(const c of cpsOf('ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ'))HINT.set(c,'小さい');
+/* 人名用漢字には、常用漢字とほとんど同じ形の異体字がある。どの字の異体かを添える */
+JINMEI_OLD.forEach((c,i)=>HINT.set(c,chr(JINMEI_NOW[i])+'の異体'));for(const[c,b]of[[0xfa46,'渚'],[0xfa16,'猪'],[0xfa4a,'琢'],[0xfa4f,'祐'],[0xfa53,'禎']])HINT.set(c,b+'の異体');
 
 /* 文章から、範囲に足せる字だけを拾う。空白・制御文字・結合文字・異体字セレクタ・絵文字は拾わない */
 const canAdd=cp=>!/[\p{C}\p{Z}\p{M}\p{Emoji_Presentation}]/u.test(chr(cp))&&![...ALIAS.values()].includes(cp);
-/* 範囲の字を、組ごとに返す */
-function rangeOf(set){const off=new Set(set.off);
-  const L=GROUPS.filter(g=>set.groups.includes(g.id)).map(g=>({...g,cps:g.cps.filter(c=>!off.has(c))}));
-  if(set.add.length)L.push({id:'add',name:'足した字',en:'Added',cps:[...set.add].sort((a,b)=>a-b)});
-  return L.filter(g=>g.cps.length)}
-const charsOf=set=>rangeOf(set).flatMap(g=>g.cps);
+/* 1 字ずつ足せる字か。かな・英数字・記号は、組から外したものを戻す形で足す */
+const isLoose=cp=>!GROUP_OF.has(cp)||KANJI.has(GROUP_OF.get(cp));
+/* 足した字。入れてある組の字は、組のほうに出す */
+const addedOf=set=>set.add.filter(c=>!set.groups.includes(GROUP_OF.get(c))).sort((a,b)=>a-b);
+/* 範囲の字を、組ごとに返す。範囲 set は中身を書き換えないので、答えを覚えておける */
+const RANGE=new WeakMap();
+function rangeInfo(set){
+  let r=RANGE.get(set);if(r)return r;const off=new Set(set.off),add=addedOf(set),L=GROUPS.filter(g=>set.groups.includes(g.id)).map(g=>({...g,cps:off.size?g.cps.filter(c=>!off.has(c)):g.cps}));
+  if(add.length)L.push({id:'add',name:'足した字',en:'Added',cps:add});const list=L.filter(g=>g.cps.length),all=list.flatMap(g=>g.cps);RANGE.set(set,r={list,all,has:new Set(all)});return r;
+}
+const rangeOf=set=>rangeInfo(set).list,charsOf=set=>rangeInfo(set).all,inRange=(set,cp)=>rangeInfo(set).has.has(cp);
 
 /* カーニングがブラウザで効く組か。文章は文字種ごとに区切られるので、種類の違う字の間では効かない */
 const KINDS=[/\p{scx=Hira}|\p{scx=Kana}/u,/\p{scx=Hani}/u,/\p{scx=Latn}/u,/\p{scx=Grek}/u,/\p{scx=Cyrl}/u],FREE=/\p{scx=Zyyy}|\p{scx=Zinh}/u;
@@ -1712,7 +1779,8 @@ function crossed(F0){
   return{hit,self};
 }
 /* 面積の合計が、まとめたあとと同じなら、重なりはない（点や辺で接しているだけ） */
-function overlaps(L){const P=L.map(c=>flatten(c,.2)),o=boolLoops(boolPieces([{sets:[mkSet(P,'nonzero')]}]),v=>v[0]),sum=Q=>Q.reduce((s,l)=>s+polyArea(l),0);return Math.abs(sum(P)-sum(o))>2}
+const unionOf=L=>{const P=L.map(c=>flatten(c,.2));return{P,out:boolLoops(boolPieces([{sets:[mkSet(P,'nonzero')]}]),v=>v[0])}};
+function overlapped({P,out}){const sum=Q=>Q.reduce((s,l)=>s+polyArea(l),0);return Math.abs(sum(P)-sum(out))>2}
 const FIXES={over:'重なりをまとめる',dir:'輪郭の向きをそろえる',dup:'重なった点を除く',tiny:'小さすぎる輪郭を除く'};
 /** 見た目を変えずに、輪郭を整える → { c, fixes: したこと }。直す所がなければ、c は元のまま */
 function cleanUp(cs){
@@ -1725,9 +1793,9 @@ function cleanOnce(cs){
   let F=L.map(c=>flatten(c,.5)),{hit:X,self}=crossed(F);
   /* 小さすぎる輪郭を除く。8 の字のように自分と交わるものは、面積が打ち消し合うので、ここでは除かない */
   const ok=F.map((P,k)=>self.has(k)||Math.abs(polyArea(P))>=CRUMB);if(ok.includes(false)){did.add('tiny');L=L.filter((_,k)=>ok[k]);F=F.filter((_,k)=>ok[k]);if(X.size)X=crossed(F).hit}
-  if(X.size&&!overlaps(L))X.clear();
+  const U=X.size?unionOf(L):null;if(U&&!overlapped(U))X.clear();
   if(X.size){
-    did.add('over');const P=L.map(c=>flatten(c,.2)),out=boolLoops(boolPieces([{sets:[mkSet(P,'nonzero')]}]),v=>v[0]).filter(l=>Math.abs(polyArea(l))>=CRUMB),box=l=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const p of l){a=Math.min(a,p.x);b=Math.min(b,p.y);c=Math.max(c,p.x);d=Math.max(d,p.y)}return[a,b,c,d]},B=P.map(box);
+    did.add('over');const{P}=U,out=U.out.filter(l=>Math.abs(polyArea(l))>=CRUMB),box=l=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const p of l){a=Math.min(a,p.x);b=Math.min(b,p.y);c=Math.max(c,p.x);d=Math.max(d,p.y)}return[a,b,c,d]},B=P.map(box);
     /* 交わっていない輪郭は、曲線を当て直さずに元のものを使う */
     L=out.map(l=>{const b=box(l),i=B.findIndex((q,k)=>!X.has(k)&&q.every((v,j)=>Math.abs(v-b[j])<.02)&&Math.abs(Math.abs(polyArea(P[k]))-Math.abs(polyArea(l)))<2);if(i<0)return fitLoop(l,1);return Math.sign(polyArea(l))===Math.sign(polyArea(P[i]))?L[i]:reverseC(L[i])}).filter(Boolean);
   }else L=L.map((c,k)=>{
@@ -1736,7 +1804,7 @@ function cleanOnce(cs){
   return did.size&&L.length?{c:L,fixes:[...did]}:{c:cs,fixes:[]}; // 全部が小さすぎるときは、消さずに残す
 }
 /* 形は書き換えないので、答えを覚えておける */
-const CLEAN=new WeakMap(),cleanOf=cs=>{let r=CLEAN.get(cs);if(!r){CLEAN.set(cs,r=cleanUp(cs));if(r.c!==cs)CLEAN.set(r.c,{c:r.c,fixes:[]})}return r};
+const CLEAN=new WeakMap(),keepClean=(cs,r)=>{CLEAN.set(cs,r);if(r.c!==cs)CLEAN.set(r.c,{c:r.c,fixes:[]});return r},cleanOf=cs=>CLEAN.get(cs)||keepClean(cs,cleanUp(cs));
 
 /* SVG の図形を輪郭にする（仕様書の 16.1）。要素を選り分けるのは画面側（79-load.js）。座標は SVG のまま（下が Y の正）で返す */
 const mul=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]];
@@ -1941,21 +2009,24 @@ const SHEETS=[
   {k:1,name:'大きめ',cols:7,rows:9,px:25.5,py:26.5,box:22,x:17.5,y:34.5},
 ];
 for(const S of SHEETS)S.cap=S.cols*S.rows;
-const FREE_ID=1024,PAGES_MAX=16; // これより小さい番号は、どの作品でも同じ用紙
+const FREE_ID=1024,PAGES_MAX=16; // FREE_ID より小さい番号は、どの作品でも同じ用紙。1 つの番号で PAGES_MAX 枚まで
 const boxAt=(S,i)=>({x:S.x+i%S.cols*S.px,y:S.y+Math.floor(i/S.cols)*S.py});
 /** 用紙 { id, kind, chars } を、1 枚ずつに分ける */
 function pagesOf(sh,name){const S=SHEETS[sh.kind],n=Math.max(1,Math.ceil(sh.chars.length/S.cap));return Array.from({length:n},(_,p)=>({id:sh.id,kind:sh.kind,page:p,pages:n,name,chars:sh.chars.slice(p*S.cap,(p+1)*S.cap)}))}
-const groupSheet=(i,kind)=>({id:i,kind,chars:GROUPS[i].cps});
+const groupSheet=(i,kind)=>({id:GROUPS[i].no,kind,chars:GROUPS[i].cps});
+/** 番号 → 組が GROUPS の何番目か。組の用紙でなければ -1 */
+const groupAt=id=>id<FREE_ID?GROUPS.findLastIndex(g=>g.no<=id):-1;
 /** 番号から、用紙 1 枚を求める。list は作品が持つ用紙。分からなければ null */
 function findPage(code,list){
-  const fixed=code.id<GROUPS.length,sh=fixed?groupSheet(code.id,code.kind):(list||[]).find(s=>s.id===code.id&&s.kind===code.kind);
-  return sh?pagesOf(sh,fixed?GROUPS[code.id].name:'選んだ字')[code.page]||null:null;
+  const i=groupAt(code.id),sh=i<0?(list||[]).find(s=>s.id===code.id&&s.kind===code.kind):groupSheet(i,code.kind);
+  return sh?pagesOf(sh,i<0?'選んだ字':GROUPS[i].name)[(code.id-sh.id)*PAGES_MAX+code.page]||null:null;
 }
 
-/* 識別コード：様式 3・種類 1・番号 16・枚目 4・CRC-8 の 32 ビット。両端に黒と白の目印 */
+/* 識別コード：様式 3・種類 1・番号 16・枚目 4・CRC-8 の 32 ビット。両端に黒と白の目印。
+   枚目は 0〜15 しか入らないので、17 枚目からは次の番号にする（常用漢字の 18 枚目は、番号 17 の 1）。readBits が返すのは、書いてあるままの番号と枚目 */
 function crc8(bits){let c=0xff;for(const b of bits){const t=(c>>7&1)^b;c=c<<1&0xff;if(t)c^=7}return c}
 const toBits=(v,n)=>Array.from({length:n},(_,i)=>v>>n-1-i&1),fromBits=b=>b.reduce((v,x)=>v*2+x,0);
-function codeBits(p){const b=[...toBits(CODE.ver,3),p.kind,...toBits(p.id,16),...toBits(p.page,4)];return[1,...b,...toBits(crc8(b),8),0]}
+function codeBits(p){const b=[...toBits(CODE.ver,3),p.kind,...toBits(p.id+Math.floor(p.page/PAGES_MAX),16),...toBits(p.page%PAGES_MAX,4)];return[1,...b,...toBits(crc8(b),8),0]}
 function readBits(b){if(b.length!==CODE.n||!b[0]||b[CODE.n-1])return null;const d=b.slice(1,25);if(crc8(d)!==fromBits(b.slice(25,33))||fromBits(d.slice(0,3))!==CODE.ver)return null;return{kind:d[3],id:fromBits(d.slice(4,20)),page:fromBits(d.slice(20,24))}}
 
 /* ゆがみ直しの点。s は辺、t は辺に沿った位置 */
@@ -2592,11 +2663,12 @@ function modelBr(src,a,cmds){
 function firstBr(src,a,b){const h=new Uint32Array(256);for(let i=a;i<b;i++)h[src[i]]++;return{mode:0,map:new Uint8Array(64),lit:[costOf(h)],cmd:Float64Array.from({length:704},(_,s)=>s<128?5:7.5),dmap:new Uint8Array(4),dist:[Float64Array.from({length:64},(_,s)=>s<4?4:s<16?6:5)]}}
 function putMap(W,map,n){const v=n-1;if(!v){W.put(0,1);return}const k=31-Math.clz32(v);W.put(1,1);W.put(k,3);W.put(v-(1<<k),k);W.put(0,1);const H=new Uint32Array(n);for(const m of map)H[m]++;const c=putHuff(W,H);for(const m of map)W.put(c.C[m],c.L[m]);W.put(0,1)}
 /** src を縮める。cuts は、中身の種類が変わる場所（そこで符号を作り直す） */
-function brotli(src,cuts=[]){
+/* tick には、進んだ割合（0〜1）が届く */
+function brotli(src,cuts=[],tick=()=>{}){
   const n=src.length,W=new Bits(n);W.put(11,4);if(!n){W.put(3,2);return W.out} // 11 は、さかのぼれる範囲が 2^22 の印
-  const P=[0,...[...new Set(cuts)].filter(c=>c>0&&c<n).sort((a,b)=>a-b),n],M=matches(src,n>6e5?48:160);let ring=[4,11,15,16];
+  const P=[0,...[...new Set(cuts)].filter(c=>c>0&&c<n).sort((a,b)=>a-b),n],M=matches(src,n>6e5?48:160),rounds=n>6e5?2:3;let ring=[4,11,15,16],did=0;tick(.2);
   for(let z=0;z+1<P.length;z++){
-    const a=P[z],b=P[z+1];let mo=firstBr(src,a,b),r;for(let t=0;t<(n>6e5?2:3);t++){r=parseBr(src,M,a,b,ring,mo);mo=modelBr(src,a,r.cmds)}ring=r.ring;
+    const a=P[z],b=P[z+1];let mo=firstBr(src,a,b),r;for(let t=0;t<rounds;t++){r=parseBr(src,M,a,b,ring,mo);mo=modelBr(src,a,r.cmds);did+=(b-a)/rounds;tick(.2+.8*did/n)}ring=r.ring;
     const last=b===n,len=b-a-1,nb=len<65536?4:len<1048576?5:6;W.put(last?1:0,1);if(last)W.put(0,1);W.put(nb-4,2);W.put(len,nb*4);if(!last)W.put(0,1);
     W.put(0,3);W.put(0,6);W.put(mo.mode,2);putMap(W,mo.map,mo.litH.length);putMap(W,mo.dmap,mo.distH.length);const lc=mo.litH.map(h=>putHuff(W,h)),cc=putHuff(W,mo.cmdH),dc=mo.distH.map(h=>putHuff(W,h));let p=a;
     for(const c of r.cmds){
@@ -2619,13 +2691,13 @@ function csStart(c){
   return at?idx(at)[0]:0;
 }
 /** OTF のバイト列 → WOFF2 のバイト列 */
-function woff2Of(otf){
+function woff2Of(otf,tick){
   const u=otf.slice(),d=new DataView(u.buffer),n=d.getUint16(4),T=[];for(let i=0;i<n;i++){const p=12+i*16;T.push({p,tag:String.fromCharCode(...u.subarray(p,p+4)),at:d.getUint32(p+8),len:d.getUint32(p+12)})}
   /* 詰め直したフォントの印（head の flags のビット 11）を付け、検査値を合わせる */
   const sum=(a,l)=>{let s=0;for(let i=a;i<a+l;i+=4)s=s+((u[i]<<24|(u[i+1]||0)<<16|(u[i+2]||0)<<8|(u[i+3]||0))>>>0)>>>0;return s},h=T.find(t=>t.tag==='head');d.setUint16(h.at+16,d.getUint16(h.at+16)|0x800);d.setUint32(h.at+8,0);d.setUint32(h.p+4,sum(h.at,h.len));d.setUint32(h.at+8,(0xb1b0afba-sum(0,u.length))>>>0);
   const dir=new Bytes(256),body=new Uint8Array(T.reduce((s,t)=>s+t.len,0)),cuts=[];let q=0;
   for(const t of T){const k=W2TAGS.indexOf(t.tag);dir.u8(k<0?63:k);if(k<0)dir.tag(t.tag);base128(dir,t.len);body.set(u.subarray(t.at,t.at+t.len),q);if(t.tag==='CFF '){const s=csStart(u.subarray(t.at,t.at+t.len));if(s)cuts.push(q+s);cuts.push(q+t.len)}q+=t.len}
-  const z=brotli(body,cuts),size=48+dir.n+z.length+3&~3,o=new Bytes(size);
+  const z=brotli(body,cuts,tick),size=48+dir.n+z.length+3&~3,o=new Bytes(size);
   o.u32(0x774f4632).u32(d.getUint32(0)).u32(size).u16(n).u16(0).u32(u.length).u32(z.length).u16(1).u16(0).u32(0).u32(0).u32(0).u32(0).u32(0).raw(dir.out).raw(z);while(o.n<size)o.u8(0);
   return o.out.slice();
 }
@@ -2712,7 +2784,7 @@ function checkDoc(d){
   o.at=numIn(d.at,0,8e15,o.made);
   o.info={family:strIn(I.family,LIM.family,o.info.family),ascii:isAscii(strIn(I.ascii,99))?I.ascii:'',by:strIn(I.by,LIM.by),ver:/^\d{1,3}\.\d{3}$/.test(I.ver)&&parseFloat(I.ver)>0?I.ver:'1.000',copy:strIn(I.copy,LIM.copy),lic:{kind:I.lic&&Object.hasOwn(LICENSES,I.lic.kind)?I.lic.kind:'all',text:strIn(I.lic&&I.lic.text,LIM.lic)},last:strIn(I.last,40)};
   const list=(a,ok)=>[...new Set((Array.isArray(a)?a:[]).filter(ok))];
-  o.set={groups:Array.isArray(S.groups)?GROUPS.map(g=>g.id).filter(id=>S.groups.includes(id)):o.set.groups,add:list(S.add,c=>okCp(c)&&!GROUP_OF.has(c)&&canAdd(c)).slice(0,MAX_CHARS),off:list(S.off,c=>GROUP_OF.has(c))};
+  o.set={groups:Array.isArray(S.groups)?GROUPS.map(g=>g.id).filter(id=>S.groups.includes(id)):o.set.groups,add:list(S.add,c=>okCp(c)&&isLoose(c)&&canAdd(c)).slice(0,MAX_CHARS),off:list(S.off,c=>GROUP_OF.has(c))};
   o.def={lsb:intIn(D.lsb,-500,2000,60),rsb:intIn(D.rsb,-500,2000,60),space:intIn(D.space,0,3000,300)};
   for(const[k,g]of Object.entries(d.glyphs||{})){const cp=/^[0-9A-F]{4,6}$/.test(k)?cpOf(k):0,x=okCp(cp)&&hex(cp)===k?checkGlyph(cp,g):null;if(x)o.glyphs[k]=x;else skip++}
   const seen=new Set();for(const p of Array.isArray(d.kern)?d.kern.slice(0,KMAX):[]){if(!Array.isArray(p)||!okCp(p[0])||!okCp(p[1])||!Number.isFinite(p[2])||seen.has(p[0]+','+p[1]))continue;seen.add(p[0]+','+p[1]);o.kern.push([p[0],p[1],intIn(p[2],-500,500,0)])}
@@ -2724,10 +2796,10 @@ function checkDoc(d){
 }
 
 /* 2 つの作品の字を 1 つにまとめる（仕様書の 15.4）。doc が今の作品、src が取り込む相手。どちらも書き換えない */
-/** 範囲 s に字を足す。多すぎれば null */
+/** 範囲 s に字を足す。多すぎれば null。漢字は、組が入っていなければ「足した字」にする（1 字のために、組ごと入れない） */
 function rangeWith(s,cps){
   const have=new Set(charsOf(s)),N=[...new Set(cps)].filter(c=>!have.has(c)&&canAdd(c)),off=new Set(s.off),groups=new Set(s.groups),add=[...s.add];
-  for(const c of N){const g=GROUP_OF.get(c);if(!g){add.push(c);continue}if(!groups.has(g)){groups.add(g);for(const x of GROUPS.find(q=>q.id===g).cps)off.add(x)}off.delete(c)}
+  for(const c of N){const g=GROUP_OF.get(c);if(isLoose(c)&&!groups.has(g)){add.push(c);off.delete(c);continue}if(!groups.has(g)){groups.add(g);for(const x of GROUPS.find(q=>q.id===g).cps)off.add(x)}off.delete(c)}
   if(have.size+N.length>MAX_CHARS)return null;return N.length?{groups:GROUPS.map(g=>g.id).filter(x=>groups.has(x)),add,off:[...off]}:s;
 }
 /** 相手の字の一覧 [{ cp, st, use }]。st = add（足す）・diff（形が違う）・same（同じ）。use は、はじめに相手の字を使うか */
@@ -2745,7 +2817,7 @@ function mergeOf(doc,src,take,o={}){
   const T=new Set(take),glyphs=Object.fromEntries([...T].map(c=>[hex(c),src.glyphs[hex(c)]]));
   /* 今の作品にない組は、相手の範囲のまま足す */
   let set=doc.set;const more=GROUPS.filter(g=>!set.groups.includes(g.id)&&src.set.groups.includes(g.id)&&g.cps.some(c=>T.has(c)));
-  if(more.length){const off=new Set(src.set.off),cps=new Set(more.flatMap(g=>g.cps));set={...set,groups:GROUPS.map(g=>g.id).filter(id=>set.groups.includes(id)||more.some(g=>g.id===id)),off:[...set.off.filter(c=>!cps.has(c)),...[...cps].filter(c=>off.has(c)&&!T.has(c))]}}
+  if(more.length){const off=new Set(src.set.off),cps=new Set(more.flatMap(g=>g.cps)),added=new Set(doc.set.add);set={...set,groups:GROUPS.map(g=>g.id).filter(id=>set.groups.includes(id)||more.some(g=>g.id===id)),off:[...set.off.filter(c=>!cps.has(c)),...[...cps].filter(c=>off.has(c)&&!T.has(c)&&!added.has(c))]}}
   set=rangeWith(set,[...T]);if(!set||charsOf(set).length>MAX_CHARS)return null;
   const mine=new Set(T);for(const q of mergeList(doc,src))if(q.st==='same')mine.add(q.cp);
   const K=new Map(doc.kern.map(k=>[k[0]+','+k[1],k]));let n=0;
@@ -2799,9 +2871,9 @@ const JOBS={
   /** 濁点・小書きの字を作る。a = { list: [{ kind, g }], marks: { dk, hk }, ms, ss } */
   kana(a,tick){return a.list.map((q,i)=>{if(i%8===7)tick((i+1)/a.list.length);return makeKana(q.kind,q.g,a.marks[q.kind],a)})},
   /** OTF を、ウェブページ用の WOFF2 にする。a = { otf } */
-  woff2(a){return woff2Of(a.otf)},
-  /** 線の太さを変える。a = { list: [輪郭], k } */
-  weight(a){return a.list.map(c=>weighC(c,a.k))},
+  woff2(a,tick){return woff2Of(a.otf,tick)},
+  /** 線の太さを変え、できた輪郭を整えるところまで行う（整えるほうが重いので、画面の側に残さない）。a = { list: [輪郭], k } → [{ c, r: cleanOf(c) }] */
+  weight(a,tick){return a.list.map((q,i)=>{if(i%20===19)tick((i+1)/a.list.length);const c=weighC(q,a.k);return{c,r:cleanOf(c)}})},
   trace(a){return a.list.map(q=>traceCrop(q.crop,q.cp,{th:q.th,blur:q.blur,d:a.d,sm:a.sm}))},
 };
 
@@ -2885,22 +2957,61 @@ function thumbOf(doc){const cps=charsOf(doc.set).filter(c=>hasShape(doc.glyphs[h
 function thumbSVG(t){if(!Array.isArray(t)||!t.length)return'';let x=0;const s=t.map(q=>{const r=/^[MCLZ\d .-]*$/.test(q.d)?`<path transform="translate(${+x||0} 0)" d="${q.d}"/>`:'';x+=+q.w||0;return r}).join('');return`<svg viewBox="-20 -920 ${x+40} 1080" aria-hidden="true">${s}</svg>`}
 
 /* 端末への保存（IndexedDB の glyphia）
-   works 見出し { id, title, at, made, n, all, thumb } ／ docs 作品 { id, doc } ／ hist 取り消しの履歴 { id, undo, redo } ／ imgs 画像（取り込みで使う） */
+   works 見出し { id, title, at, made, n, all, thumb } ／ docs 作品（字のほか）{ id, doc, rev: 保存のたびに変わる印 } ／ glyphs 字。名前は [id, 文字コード]
+   hist 取り消しの履歴の並び { id, undo: [番号], redo: [番号] } ／ steps 履歴の 1 手ずつ。名前は [id, 番号] ／ imgs 画像（取り込みで使う）
+   字と履歴を 1 つずつ分けて置き、保存では変わったものだけを書く。3,000 字を書いた作品を丸ごと書くと、1 字直すたびに画面が 2 秒ほど止まるため。
+   版 1 では、丸ごと docs の doc と、hist の undo・redo に置いていた（rev がない）。そのまま読めて、次に保存したときに分かれる */
 let DBP=null;
-function db(){return DBP||(DBP=new Promise((res,rej)=>{const r=indexedDB.open('glyphia',1);r.onupgradeneeded=()=>{const d=r.result;for(const n of['works','docs','hist'])d.createObjectStore(n,{keyPath:'id'});d.createObjectStore('imgs')};r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();DBP=null};res(r.result)};r.onerror=()=>rej(r.error)}).catch(e=>{DBP=null;throw e}))}
-async function tx(stores,mode,fn){const d=await db();return new Promise((res,rej)=>{const t=d.transaction(stores,mode);let out;Promise.resolve(fn(...stores.map(s=>t.objectStore(s)))).then(v=>out=v,rej);t.oncomplete=()=>res(out);t.onerror=t.onabort=()=>rej(t.error||new Error('保存できませんでした'))})}
+function db(){return DBP||(DBP=new Promise((res,rej)=>{const r=indexedDB.open('glyphia',2);r.onupgradeneeded=e=>{const d=r.result;if(e.oldVersion<1){for(const n of['works','docs','hist'])d.createObjectStore(n,{keyPath:'id'});d.createObjectStore('imgs')}d.createObjectStore('glyphs');d.createObjectStore('steps')};r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();DBP=null};res(r.result)};r.onerror=()=>rej(r.error)}).catch(e=>{DBP=null;throw e}))}
+async function tx(stores,mode,fn){const d=await db();return new Promise((res,rej)=>{const t=d.transaction(stores,mode);let out,err;t.oncomplete=()=>res(out);t.onabort=()=>rej(t.error||err||new Error('保存できませんでした'));
+  /* 途中でだめなら、書きかけを残さず全部やめる。わけ（容量が足りないなど）は、やめたあとの t.error で分かる */
+  const no=e=>{err=e;try{t.abort()}catch{setTimeout(()=>rej(e),500)}};(async()=>fn(...stores.map(s=>t.objectStore(s))))().then(v=>out=v,no)})}
 const rq=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
 const listWorks=async()=>(await tx(['works'],'readonly',s=>rq(s.getAll()))).sort((a,b)=>b.at-a.at);
 const metaOf=(id,doc)=>{const L=charsOf(doc.set);return{id,title:doc.title,at:doc.at,made:doc.made,n:L.filter(c=>hasShape(doc.glyphs[hex(c)])).length,all:L.length,thumb:thumbOf(doc)}};
-async function putWork(id,doc,hist){return tx(['works','docs','hist'],'readwrite',(w,d,h)=>{w.put(metaOf(id,doc));d.put({id,doc});if(hist)h.put({id,...hist})})}
-const readWork=id=>tx(['docs','hist'],'readonly',async(d,h)=>{const a=rq(d.get(id)),b=rq(h.get(id));return{doc:(await a)?.doc,hist:await b}});
-const dropWork=id=>tx(['works','docs','hist'],'readwrite',(...S)=>{for(const s of S)s.delete(id)});
+const WORK=['works','docs','hist','glyphs','steps'],SLICE=200,rangeAll=id=>IDBKeyRange.bound([id],[id,[]]);
+/** 作品を書く。base は、前に書いたときか読んだときの覚え { id, rev, glyphs, steps: Map(手 → [番号, 時刻]), next }。
+    渡せば、変わった字と手だけを書く。なければ（ほかのタブが書いて rev が変わっていたときも）全部を書き直す。次に使う覚えを返す */
+async function putWork(id,doc,hist,base){
+  const{glyphs,...rest}=doc,rev=rid(),undo=[...hist.undo],redo=[...hist.redo];let steps,next;
+  await tx(WORK,'readwrite',async(w,d,h,g,s)=>{
+    const write=async was=>{
+      steps=new Map();next=was?was.next:1;if(!was){g.delete(rangeAll(id));s.delete(rangeAll(id))}
+      /* 字は書き換えずに新しいものへ置きかえる決まりなので、同じものかどうかを見れば、変わったかが分かる。多いときは、画面が止まらないように区切って書く */
+      const old=was?was.glyphs:{},had=was?was.steps:new Map();let n=0;for(const k in old)if(!glyphs[k])g.delete([id,k]);
+      for(const k in glyphs)if(glyphs[k]!==old[k]){const r=g.put(glyphs[k],[id,k]);if(++n%SLICE===0)await rq(r)}
+      for(const l of[...undo,...redo]){const p=had.get(l),no=p?p[0]:next++;if(!p||p[1]!==l.t)s.put(l,[id,no]);steps.set(l,[no,l.t])}
+      for(const[l,[no]]of had)if(!steps.has(l))s.delete([id,no]);
+      h.put({id,undo:undo.map(l=>steps.get(l)[0]),redo:redo.map(l=>steps.get(l)[0])});
+    };
+    /* 印の確かめを待たずに書き始める（画面を閉じるときの保存が間に合うように）。違っていたら、続けて全部を書き直す */
+    const mine=base?.id===id?base:null,seen=mine&&rq(d.get(id));seen?.catch(()=>{});w.put(metaOf(id,doc));d.put({id,doc:rest,rev});await write(mine);
+    if(mine&&(await seen)?.rev!==mine.rev)await write(null);
+  });
+  return{id,rev,glyphs,steps,next};
+}
+/* 名前の範囲にあるものを、区切って読む → [[名前, 中身]]。each を渡せば、ためずに 1 つずつ渡す */
+async function readAll(s,lo,hi,each){const out=[];for(let at=lo,open=false;;open=true){const R=hi?IDBKeyRange.bound(at,hi,open):open?IDBKeyRange.lowerBound(at,true):null,K=rq(s.getAllKeys(R,SLICE)),V=rq(s.getAll(R,SLICE)),k=await K,v=await V;k.forEach((q,i)=>each?each(v[i]):out.push([q,v[i]]));if(k.length<SLICE)return out;at=k[k.length-1]}}
+/** 作品を読む → { doc, hist, rev, nos: Map(手 → 番号) } */
+const readWork=id=>tx(WORK.slice(1),'readonly',async(d,h,g,s)=>{
+  const a=await rq(d.get(id)),b=await rq(h.get(id));if(!a?.rev)return{doc:a?.doc,hist:b};
+  const G=await readAll(g,[id],[id,[]]),T=new Map((await readAll(s,[id],[id,[]])).map(([k,l])=>[k[1],l])),nos=new Map([...T].map(([n,l])=>[l,n])),pickAll=L=>(L||[]).map(n=>T.get(n)).filter(Boolean);
+  return{doc:{...a.doc,glyphs:Object.fromEntries(G.map(([k,v])=>[k[1],v]))},hist:{undo:pickAll(b?.undo),redo:pickAll(b?.redo)},rev:a.rev,nos};
+});
+/** 読んで確かめた作品 doc から、putWork に渡す覚えを作る。読めない字があったときは、次の保存で書き直すように、作らない */
+function baseOf(id,r,doc,skip){if(!r.rev||skip)return null;const steps=new Map([...r.nos].map(([l,n])=>[l,[n,l.t]]));return{id,rev:r.rev,glyphs:doc.glyphs,steps,next:Math.max(0,...r.nos.values())+1}}
+const dropWork=id=>tx(WORK,'readwrite',(w,d,h,g,s)=>{for(const x of[w,d,h])x.delete(id);for(const x of[g,s])x.delete(rangeAll(id))});
 /* 画像。名前は中身のハッシュなので、同じ画像は 1 つだけになり、複製した作品どうしでも共有できる */
-async function putImg(blob){const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].slice(0,16).map(b=>b.toString(16).padStart(2,'0')).join('');await tx(['imgs'],'readwrite',s=>{s.put({b:blob,at:Date.now()},h)});return h}
-const getImg=async k=>(await tx(['imgs'],'readonly',s=>rq(s.get(k))))?.b||null;
+/* 小さい画像（1 字の切り抜き）は、Blob ではなく中身 u と種類 t で置く。Blob は 1 つずつ別のファイルになり、3,000 枚を読むのに 10 秒ほどかかるため。前に Blob（b）で置いたものも読む */
+const IMG_SMALL=65536,imgBlob=v=>!v?null:v.b||(v.u?new Blob([v.u],{type:v.t}):null);
+async function putImg(blob){const u=new Uint8Array(await blob.arrayBuffer()),h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',u))].slice(0,16).map(b=>b.toString(16).padStart(2,'0')).join('');await tx(['imgs'],'readwrite',s=>{s.put({...(u.length<=IMG_SMALL?{u,t:blob.type}:{b:blob}),at:Date.now()},h)});return h}
+const getImg=async k=>imgBlob(await tx(['imgs'],'readonly',s=>rq(s.get(k))));
+/** 画像をまとめて読む → Map(名前 → Uint8Array)。ないものは入らない */
+async function getImgs(keys){const K=[...new Set(keys)],out=new Map();for(let i=0;i<K.length;i+=SLICE){const P=K.slice(i,i+SLICE),R=await tx(['imgs'],'readonly',s=>Promise.all(P.map(k=>rq(s.get(k)))));R.forEach((v,j)=>{if(v?.u)out.set(P[j],v.u)});const L=R.map((v,j)=>[P[j],v?.b]).filter(q=>q[1]),u=new Uint8Array(await new Blob(L.map(q=>q[1])).arrayBuffer());let at=0;for(const[k,b]of L)out.set(k,u.slice(at,at+=b.size))}return out}
 /* どの作品からも、取り消しの履歴からも、版からも使われていない画像を消す。入れたばかりのもの（1 日以内）は、保存の途中かもしれないので残す */
 async function sweepImgs(){try{
-  const used=await Keep?.refs()||new Set();await tx(['docs','hist'],'readonly',async(d,h)=>{for(const x of await rq(d.getAll()))for(const k of imgsOf(x.doc||{}))used.add(k);for(const x of await rq(h.getAll()))for(const e of[...(x.undo||[]),...(x.redo||[])])for(const p of[e.a,e.b])for(const k of imgsOf(p||{}))used.add(k)});
+  const used=await Keep?.refs()||new Set();const mark=d=>{for(const k of imgsOf(d||{}))used.add(k)},step=e=>{mark(e.a);mark(e.b)};
+  await tx(['docs','hist','glyphs','steps'],'readonly',async(d,h,g,s)=>{for(const x of await rq(d.getAll()))mark(x.doc);for(const x of await rq(h.getAll()))if(typeof(x.undo?.[0]??x.redo?.[0])==='object')[...(x.undo||[]),...(x.redo||[])].forEach(step);await readAll(g,null,null,x=>mark({glyphs:[x]}));await readAll(s,null,null,step)});
   await tx(['imgs'],'readwrite',async s=>{for(const k of await rq(s.getAllKeys())){if(used.has(k))continue;const v=await rq(s.get(k));if(!v||Date.now()-v.at>864e5)s.delete(k)}});
 }catch(e){console.warn(e)}}
 const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -2939,9 +3050,9 @@ function travel(from,to,key){
 const undo=()=>{if(!drawing()&&!act)travel(A.undo,A.redo,'b')},redo=()=>{if(!drawing()&&!act)travel(A.redo,A.undo,'a')};
 /* 変わった所だけを描き直す */
 function changed(p,o={}){
-  const all=charsOf(A.doc.set);if(A.cur!=null&&!all.includes(A.cur))A.cur=all[0]??null;for(const c of A.sel)if(!all.includes(c))A.sel.delete(c);
+  const set=A.doc.set;if(A.cur!=null&&!inRange(set,A.cur))A.cur=charsOf(set)[0]??null;for(const c of A.sel)if(!inRange(set,c))A.sel.delete(c);
   fontDirty=true;if('title' in p)titleBar();
-  if('set' in p)renderList();else if(p.glyphs)for(const k in p.glyphs)updateCell(cpOf(k));
+  const ks=Object.keys(p.glyphs||{});if('set' in p||ks.length>MANY)renderList();else for(const k of ks)updateCell(cpOf(k));
   counts();undoBtns();
   if(A.view==='edit'){pruneSel();shapeBar();strip();paint()}else if(A.view==='test')refreshTest();
   if(!o.noPanel)panel();
@@ -2950,17 +3061,17 @@ function undoBtns(){$('#bUndo').disabled=!A.undo.length;$('#bRedo').disabled=!A.
 function titleBar(){if(document.activeElement!==$('#eName'))$('#eName').value=A.doc.title;document.title=A.doc.title+' — Glyphia'}
 
 /* 自動保存。変えてから 0.8 秒後と、画面を隠したとき */
-let saveT=0,saving=Promise.resolve(true),savedVer=0,persisted=false;
+let saveT=0,saving=Promise.resolve(true),savedVer=0,persisted=false,BASE=null; // BASE は、端末に置いてある内容の覚え（putWork）
 const state=(t,err)=>{const e=$('#eState');e.textContent=t;e.classList.toggle('err',!!err)};
 function touch(){if(!A.id)return;state('保存中…');clearTimeout(saveT);saveT=setTimeout(save,800)}
 function save(){
   clearTimeout(saveT);if(!A.id||Keep?.away)return Promise.resolve(false);
   const id=A.id,run=async()=>{
     if(A.id!==id||Keep?.away)return false;const ver=A.ver;if(ver===savedVer)return true;
-    A.doc={...A.doc,at:Date.now()};const args=[id,A.doc,{undo:A.undo,redo:A.redo}];
-    try{try{await putWork(...args)}catch(e){if(e?.name!=='QuotaExceededError'||!await Keep?.shrink())throw e;await putWork(...args)}}
+    A.doc={...A.doc,at:Date.now()};const args=[id,A.doc,{undo:A.undo,redo:A.redo},BASE];let base;
+    try{try{base=await putWork(...args)}catch(e){if(e?.name!=='QuotaExceededError'||!await Keep?.shrink())throw e;base=await putWork(...args)}}
     catch(e){console.warn(e);if(A.id===id){state('保存されません',true);toast('保存できませんでした。ブラウザの保存領域が足りない可能性があります。「作品ファイルに保存」で残してから、使わない作品を消してください',true)}return false}
-    if(A.id!==id)return true;savedVer=ver;if(A.ver===ver)state('保存済み');
+    if(A.id!==id)return true;BASE=base;savedVer=ver;if(A.ver===ver)state('保存済み');
     if(!persisted){persisted=true;navigator.storage?.persist?.().catch(()=>{})}
     Keep?.saved();return true;
   };
@@ -2969,20 +3080,22 @@ function save(){
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});addEventListener('pagehide',()=>save());
 
 /* 開く・閉じる */
-function show(id,doc,hist,fresh){
-  A.id=id;A.doc=doc;A.undo=Array.isArray(hist?.undo)?hist.undo:[];A.redo=Array.isArray(hist?.redo)?hist.redo:[];A.sel=new Set();A.anchor=null;A.ver=1;savedVer=fresh?0:1;fontDirty=true;
+function show(id,doc,hist,fresh,base=null){
+  A.id=id;A.doc=doc;BASE=base;A.undo=Array.isArray(hist?.undo)?hist.undo:[];A.redo=Array.isArray(hist?.redo)?hist.redo:[];A.sel=new Set();A.anchor=null;A.ver=1;savedVer=fresh?0:1;fontDirty=true;
   const L=charsOf(doc.set);A.cur=L.find(c=>!hasShape(doc.glyphs[hex(c)]))??L[0]??null;V.fit=true;
-  $('#home').hidden=true;$('#ed').hidden=false;state('保存済み');titleBar();undoBtns();renderList();counts();setView('list');history.replaceState(null,'','#'+id);
+  $('#home').hidden=true;$('#ed').hidden=false;state('保存済み');titleBar();undoBtns();renderList();counts();setView('list');history.replaceState(null,'','#'+id);warm();
 }
+/* 輪郭の整え直し（cleanOf）は、字ごとに、はじめの 1 回だけ時間がかかる。開いたあと、手の空いたときに少しずつ済ませ、試し書きや書き出しで待たせないようにする */
+function warm(){const id=A.id,L=Object.values(A.doc.glyphs);let i=0;const idle=window.requestIdleCallback?f=>requestIdleCallback(f):f=>setTimeout(()=>{const t=performance.now()+8;f({timeRemaining:()=>t-performance.now()})},50),go=d=>{if(A.id!==id)return;while(i<L.length&&d.timeRemaining()>3){const g=L[i++];if(hasShape(g))cleanOf(g.c)}if(i<L.length)idle(go)};if(L.length)idle(go)}
 async function openWork(id){
-  let r;try{r=await readWork(id)}catch(e){console.warn(e)}const c=r&&checkDoc(r.doc);
+  let r;const wait=setTimeout(()=>toast('開いています…'),500);try{r=await readWork(id)}catch(e){console.warn(e)}finally{clearTimeout(wait)}const c=r&&checkDoc(r.doc); // 字が多いと、読むのに 2 秒ほどかかる
   if(!c){toast('作品を開けませんでした',true);return false}
-  show(id,c.doc,r.hist);Keep?.enter(id);if(c.skip)toast(`読めない字が ${c.skip} 個あったため、除いて開きました`,true);return true;
+  show(id,c.doc,r.hist,false,baseOf(id,r,c.doc,c.skip));Keep?.enter(id);if(c.skip)toast(`読めない字が ${c.skip} 個あったため、除いて開きました`,true);return true;
 }
 async function createWork(title,groups){const id=rid(),d=newDoc(title,groups);show(id,d,null,true);Keep?.enter(id,{fresh:true});await save()}
 async function goHome(){
   if(A.id){endDraw();if(!Keep?.away&&A.ver!==savedVer&&!await save())return;Keep?.leave()}
-  endTour();closeImport();A.id=null;A.doc=null;$('#ed').hidden=true;$('#ed').classList.remove('pn-open');$('#home').hidden=false;document.title='Glyphia';history.replaceState(null,'',location.pathname+location.search);await recent();scrollTo(0,0);
+  endTour();closeImport();A.id=null;A.doc=null;BASE=null;$('#ed').hidden=true;$('#ed').classList.remove('pn-open');$('#home').hidden=false;document.title='Glyphia';history.replaceState(null,'',location.pathname+location.search);await recent();scrollTo(0,0);
 }
 async function recent(){
   const box=$('#hRecent');let L=[];try{L=await listWorks()}catch(e){console.warn(e);box.innerHTML='<p class="hint err-t">このブラウザでは作品を保存できません（プライベートモードなど）。</p>';return}
@@ -2993,13 +3106,13 @@ $('#hRecent').addEventListener('click',async e=>{
   const b=e.target.closest('[data-do]');if(!b)return;const id=b.closest('.rc').dataset.id,name=$('.nm',b.closest('.rc')).textContent,k=b.dataset.do;
   if(k==='open')return openWork(id);if(k==='file')return saveFile(id);
   if(k!=='copy'&&await Keep?.busy(id)){toast('別のタブで編集しています。そのタブで操作してください',true);return}
-  const load=async()=>{const r=await readWork(id),c=checkDoc(r.doc);if(!c)throw new Error('読めない作品');return{doc:c.doc,hist:r.hist}};
+  const load=async()=>{const r=await readWork(id),c=checkDoc(r.doc);if(!c)throw new Error('読めない作品');return{doc:c.doc,hist:r.hist,base:baseOf(id,r,c.doc,c.skip)}};
   if(k==='copy'){try{const{doc}=await load();await putWork(rid(),{...doc,title:(doc.title+' のコピー').slice(0,LIM.title),at:Date.now()},{undo:[],redo:[]});await recent()}catch(x){console.warn(x);toast('複製できませんでした',true)}}
-  if(k==='name')dialog({title:'名前の変更',body:`<label class="field"><span>作品名</span><input class="in" id="dN" maxlength="${LIM.title}" value="${esc(name)}"></label>`,ok:'変更する',onOk:async()=>{const v=$('#dN').value.trim();if(!v)return false;const{doc,hist}=await load();await putWork(id,{...doc,title:v},{undo:hist?.undo||[],redo:hist?.redo||[]});await recent()}});
+  if(k==='name')dialog({title:'名前の変更',body:`<label class="field"><span>作品名</span><input class="in" id="dN" maxlength="${LIM.title}" value="${esc(name)}"></label>`,ok:'変更する',onOk:async()=>{const v=$('#dN').value.trim();if(!v)return false;const{doc,hist,base}=await load();await putWork(id,{...doc,title:v},{undo:hist?.undo||[],redo:hist?.redo||[]},base);await recent()}});
   if(k==='del')dialog({title:'作品を削除',confirm:true,body:`<p>「${esc(name)}」を削除します。書いた文字と版の履歴も消え、元に戻せません。書き出したフォントのファイルは消えません。</p>`,ok:'削除する',warn:true,onOk:async()=>{await dropWork(id);await Keep?.drop(id);await recent();sweepImgs()}});
 });
-$('#hNew').addEventListener('click',()=>dialog({title:'新しいフォント',body:`<label class="field"><span>名前（あとで変えられます）</span><input class="in" id="dN" maxlength="${LIM.title}" value="無題のフォント"></label><div class="field"><span>作る文字</span><div class="chips" id="nG" style="margin-top:8px">${GROUPS.map(g=>`<button class="chip" type="button" aria-pressed="true" data-v="${g.id}">${g.name} ${g.cps.length}</button>`).join('')}</div></div><p class="hint">あとから増やしたり、漢字などを足したりできます。全部の字がそろわなくても書き出せます。</p>`,ok:'作る',
-  setup:d=>$('#nG',d).addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true')}),
+$('#hNew').addEventListener('click',()=>dialog({title:'新しいフォント',body:`<label class="field"><span>名前（あとで変えられます）</span><input class="in" id="dN" maxlength="${LIM.title}" value="無題のフォント"></label><div class="field"><span>作る文字</span><div class="chips" id="nG" style="margin-top:8px">${GROUPS.map(g=>`<button class="chip" type="button" aria-pressed="true" data-v="${g.id}">${g.name} ${g.cps.length.toLocaleString()}</button>`).join('')}</div></div><p class="hint" id="nN" aria-live="polite"></p><p class="hint">あとから増やしたり、減らしたりできます。漢字は、組を外して、使う字だけ足すこともできます。全部の字がそろわなくても書き出せます。</p>`,ok:'作る',
+  setup:d=>{const up=()=>$('#nN',d).textContent=`全部で ${GROUPS.filter(g=>$(`#nG [data-v=${g.id}]`,d).getAttribute('aria-pressed')==='true').reduce((n,g)=>n+g.cps.length,0).toLocaleString()} 字。`;up();$('#nG',d).addEventListener('click',e=>{const b=e.target.closest('.chip');if(b){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');up()}})},
   onOk:async d=>{const gs=$$('#nG .chip[aria-pressed=true]',d).map(b=>b.dataset.v);await createWork($('#dN',d).value.trim()||'無題のフォント',gs);if(!mem.get('tour',false))setTimeout(startTour,350)}}));
 $('#eHome').addEventListener('click',goHome);
 {const n=$('#eName');n.addEventListener('change',()=>{const v=n.value.trim();if(v)commit('名前の変更',{title:v.slice(0,LIM.title)});n.value=A.doc.title;document.title=A.doc.title+' — Glyphia'});n.addEventListener('keydown',e=>{if(e.isComposing)return;if(e.key==='Enter')n.blur();if(e.key==='Escape'){n.value=A.doc.title;n.blur()}})}
@@ -3025,18 +3138,18 @@ Keep?.init({
 
 /* 作品ファイル（.glyp）の保存と読み込み */
 const safeName=s=>s.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').trim()||'作品',coarse=()=>matchMedia('(pointer:coarse)').matches;
-async function workBytes(id,doc){const imgs=new Map();for(const k of new Set(imgsOf(doc))){const b=await getImg(k);if(b)imgs.set(k,new Uint8Array(await b.arrayBuffer()))}return packWork(id,doc,imgs)}
+async function workBytes(id,doc){return packWork(id,doc,await getImgs(imgsOf(doc)))}
 let filing=false;
 /** 作品をファイルにする。id を渡せば、開いていない作品も保存できる */
 async function saveFile(id=A.id){
-  if(!id||filing)return;filing=true;
+  if(!id||filing)return;filing=true;const wait=setTimeout(()=>toast('作品ファイルを作っています…'),700); // 3,000 字を書いた作品では、5 秒ほどかかる
   try{
     let doc;if(id===A.id){endDraw();save();doc=A.doc}else doc=checkDoc((await readWork(id)).doc)?.doc;if(!doc)throw new Error('読めない作品');
     const f=new File([await workBytes(id,doc)],safeName(doc.title)+'.glyp',{type:'application/octet-stream'});
     /* スマホとタブレットでは、使えれば「共有」を開く。そのままほかの端末やアプリに渡せる */
     if(coarse()&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f],title:doc.title});return}catch(e){if(e?.name==='AbortError')return}}
     saveAs(f,f.name);toast(`「${f.name}」に保存しました`);
-  }catch(e){console.warn(e);toast('作品をファイルに保存できませんでした',true)}finally{filing=false}
+  }catch(e){console.warn(e);toast('作品をファイルに保存できませんでした',true)}finally{filing=false;clearTimeout(wait)}
 }
 /** ファイルを開く。同じ作品があれば、置きかえるか、別の作品にするかを尋ねる */
 async function openFile(file){
@@ -3108,16 +3221,24 @@ if(coarse())$('#fMerge').removeAttribute('accept');
 $('#fMerge').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)mergeFile(f)});
 
 /* 一覧 */
-const grid=$('#grid'),cellAt=cp=>grid.querySelector(`[data-k="${hex(cp)}"]`);
+const grid=$('#grid'),CELLS=new Map(),cellAt=cp=>CELLS.get(cp)||null,MANY=400;
+/* 字が MANY より多いときは、枠を数行ずつのかたまり（.part）に分ける。見えていないかたまりは、ブラウザが配置も描画も省き（app.css の content-visibility）、
+   形も、近くまで送られてきたときに入れる。どのかたまりも行の終わりで切るので、横に並ぶ数が変わったら作り直す */
+const LAZY=new IntersectionObserver(L=>{for(const q of L){if(!q.isIntersecting)continue;LAZY.unobserve(q.target);if(A.doc)for(const p of $$('.cell>svg.g>path:not([d])',q.target)){const g=G(cpOf(p.closest('.cell').dataset.k));if(hasShape(g))p.setAttribute('d',pathD(g.c))}}},{root:$('#vList'),rootMargin:'600px 0px'});
+let gridCols=0;const colsNow=()=>{const W=(grid.getBoundingClientRect().width||1000)-1;return[Math.max(1,Math.floor(W/A.cell+1e-3)),W]};
+new ResizeObserver(()=>{if(A.doc&&grid.clientWidth&&$('.part',grid)&&colsNow()[0]!==gridCols){renderList();counts()}}).observe(grid);
 const shown=()=>charsOf(A.doc.set).filter(c=>A.filter==='all'||stateOf(G(c),c)===A.filter);
-function cellHTML(cp){const g=G(cp),s=stateOf(g,cp),why=s==='fix'?(g.flag?['「直す」の印']:[]).concat(issuesOf(g,cp).map(k=>ISSUE[k])).join('／'):'';
-  return`<button class="cell ${s}" type="button" role="option" tabindex="-1" data-k="${hex(cp)}" aria-selected="${A.sel.has(cp)}" aria-label="${esc(nameOf(cp))} ${SNAME[s]}" title="${esc(nameOf(cp))}　${SNAME[s]}${why?'：'+esc(why):''}"><span class="cl">${cp===0x5c?'<span class="bs">\\</span>':esc(chr(cp))}${HINT.has(cp)?` ${HINT.get(cp)}`:''}</span>${faceOf(cp,g)}${s==='done'?'<i class="mk">✓</i>':s==='fix'?'<i class="mk">!</i>':''}</button>`}
+function cellHTML(cp,lazy){const g=G(cp),s=stateOf(g,cp),why=s==='fix'?(g.flag?['「直す」の印']:[]).concat(issuesOf(g,cp).map(k=>ISSUE[k])).join('／'):'';
+  return`<button class="cell ${s}" type="button" role="option" tabindex="-1" data-k="${hex(cp)}" aria-selected="${A.sel.has(cp)}" aria-label="${esc(nameOf(cp))} ${SNAME[s]}" title="${esc(nameOf(cp))}　${SNAME[s]}${why?'：'+esc(why):''}"><span class="cl">${cp===0x5c?'<span class="bs">\\</span>':esc(chr(cp))}${HINT.has(cp)?` ${HINT.get(cp)}`:''}</span>${lazy&&hasShape(g)?`<svg class="g" viewBox="${vbOf(cp)}" aria-hidden="true"><path/></svg>`:faceOf(cp,g)}${s==='done'?'<i class="mk">✓</i>':s==='fix'?'<i class="mk">!</i>':''}</button>`}
 function renderList(){
+  const had=grid.contains(document.activeElement),R=rangeOf(A.doc.set),many=charsOf(A.doc.set).length>MANY,[cols,W]=colsNow(),per=many?cols*Math.ceil(60/cols):1/0,order=[];gridCols=cols;LAZY.disconnect();CELLS.clear();
   grid.style.setProperty('--cs',A.cell+'px');const S=A.filter==='all'?null:new Set(shown());
-  grid.innerHTML=rangeOf(A.doc.set).map(g=>{const L=S?g.cps.filter(c=>S.has(c)):g.cps;return L.length?`<section class="gsec" data-g="${g.id}"><h3>${g.name}<small></small></h3><div class="cells">${L.map(cellHTML).join('')}</div></section>`:''}).join('')||`<p class="empty">${charsOf(A.doc.set).length?'当てはまる字はありません。':'作る文字がありません。<br>右の設定で、文字の組を選ぶか、使う字を足してください。'}</p>`;
-  $$('#lFilter .chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===A.filter));$$('#lSize .chip').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===A.cell));roving();
+  const cells=L=>{let h='';for(let i=0;i<L.length;i+=per){const P=L.slice(i,i+per);h+=`<div class="cells${many?` part" style="contain-intrinsic-block-size:auto ${(Math.ceil(P.length/cols)*W/cols+(i?0:1)).toFixed(1)}px`:''}">${P.map(c=>{order.push(c);return cellHTML(c,many)}).join('')}</div>`}return h};
+  grid.innerHTML=R.map(g=>{const L=S?g.cps.filter(c=>S.has(c)):g.cps;return L.length?`<section class="gsec${many?" gsec-l":""}" data-g="${g.id}"><h3>${g.name}<small></small></h3>${cells(L)}</section>`:''}).join('')||`<p class="empty">${charsOf(A.doc.set).length?'当てはまる字はありません。':'作る文字がありません。<br>右の設定で、文字の組を選ぶか、使う字を足してください。'}</p>`;
+  $$('#lFilter .chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===A.filter));$$('#lSize .chip').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===A.cell));
+  $$('.cell',grid).forEach((e,i)=>CELLS.set(order[i],e));if(many)for(const e of $$('.part',grid))LAZY.observe(e);roving();if(had&&A.cur!=null)cellAt(A.cur)?.focus({preventScroll:true});
 }
-function updateCell(cp){const e=cellAt(cp);if(e){const had=e===document.activeElement,t=e.tabIndex;e.outerHTML=cellHTML(cp);const n=cellAt(cp);n.tabIndex=t;if(had)n.focus({preventScroll:true})}}
+function updateCell(cp){const e=cellAt(cp);if(e){const had=e===document.activeElement,t=e.tabIndex,b=document.createElement('template');b.innerHTML=cellHTML(cp);const n=b.content.firstChild;e.replaceWith(n);CELLS.set(cp,n);n.tabIndex=t;if(had)n.focus({preventScroll:true})}}
 /* Tab で入れるのは 1 つだけにし、中は矢印で動く */
 function roving(){const c=(A.cur!=null&&cellAt(A.cur))||$('.cell',grid);$$('.cell[tabindex="0"]',grid).forEach(b=>b.tabIndex=-1);if(c)c.tabIndex=0}
 function counts(){
@@ -3131,7 +3252,7 @@ function select(cp,how){
   else{A.sel=new Set(cp==null?[]:[cp]);A.anchor=cp}
   if(cp!=null)A.cur=cp;$$('.cell',grid).forEach(e=>e.setAttribute('aria-selected',A.sel.has(cpOf(e.dataset.k))));roving();panel();
 }
-function edit(cp){if(!charsOf(A.doc.set).includes(cp))return;if(A.cur!==cp){V.fit=true;clearSel()}A.cur=cp;setView('edit')}
+function edit(cp){if(!inRange(A.doc.set,cp))return;if(A.cur!==cp){V.fit=true;clearSel()}A.cur=cp;setView('edit')}
 grid.addEventListener('click',e=>{const c=e.target.closest('.cell');if(!c)return;const cp=cpOf(c.dataset.k);if(e.pointerType==='touch'&&A.sel.size<2)return edit(cp);select(cp,e.shiftKey?'range':e.ctrlKey||e.metaKey?'add':'')});
 grid.addEventListener('dblclick',e=>{const c=e.target.closest('.cell');if(c&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey)edit(cpOf(c.dataset.k))});
 $('#vList').addEventListener('click',e=>{if(!e.target.closest('.cell'))select(null)});
@@ -3150,11 +3271,12 @@ pick($('#lFilter'),v=>{A.filter=v;renderList();counts()});pick($('#lSize'),v=>{A
 const picked=()=>A.view==='edit'?(A.cur==null?[]:[A.cur]):charsOf(A.doc.set).filter(c=>A.sel.has(c));
 function eraseGlyphs(){const L=picked().filter(c=>hasShape(G(c)));if(!L.length)return;commit(L.length>1?`${L.length} 字を消す`:`「${chr(L[0])}」を消す`,{glyphs:Object.fromEntries(L.map(c=>[hex(c),null]))})}
 function setFlag(on){const L=picked().filter(c=>hasShape(G(c)));if(!L.length){toast('形のある字を選んでください');return}commit(on?'「直す」の印を付ける':'「直す」の印を外す',{glyphs:Object.fromEntries(L.map(c=>{const{flag,...g}=G(c);return[hex(c),on?{...g,flag:1}:g]}))})}
-function dropChars(){const L=new Set(picked()),s=A.doc.set;if(!L.size)return;commit(`${L.size} 字を範囲から外す`,{set:{...s,add:s.add.filter(c=>!L.has(c)),off:[...s.off,...[...L].filter(c=>GROUP_OF.has(c))]}})}
-function toggleGroup(id){const s=A.doc.set,on=s.groups.includes(id),g=GROUPS.find(x=>x.id===id);commit(`${g.name}を${on?'外す':'加える'}`,{set:{...s,groups:GROUPS.map(x=>x.id).filter(x=>x===id?!on:s.groups.includes(x))}})}
+function dropChars(){const L=new Set(picked()),s=A.doc.set;if(!L.size)return;commit(`${L.size} 字を範囲から外す`,{set:{...s,add:s.add.filter(c=>!L.has(c)),off:[...s.off,...[...L].filter(c=>s.groups.includes(GROUP_OF.get(c)))]}})}
+const tooMany=()=>toast(`文字は ${MAX_CHARS.toLocaleString()} 字までです`,true);
+function toggleGroup(id){const s=A.doc.set,on=s.groups.includes(id),g=GROUPS.find(x=>x.id===id),set={...s,groups:GROUPS.map(x=>x.id).filter(x=>x===id?!on:s.groups.includes(x))};if(!on&&charsOf(set).length>MAX_CHARS)return tooMany();commit(`${g.name}を${on?'外す':'加える'}`,{set})}
 /** 字を足した範囲を返す（変えるだけで、まだ入れない）。多すぎれば null */
 const withChars=cps=>rangeWith(A.doc.set,cps);
-function addChars(cps){const n=charsOf(A.doc.set).length,set=withChars(cps);if(!set){toast(`文字は ${MAX_CHARS.toLocaleString()} 字までです`,true);return 0}const k=charsOf(set).length-n;if(k)commit(`${k} 字を足す`,{set});return k}
+function addChars(cps){const n=charsOf(A.doc.set).length,set=withChars(cps);if(!set){tooMany();return 0}const k=charsOf(set).length-n;if(k)commit(`${k} 字を足す`,{set});return k}
 function addDialog(){dialog({title:'使う字を足す',sub:'漢字など',body:`<label class="fl"><span>文章か文字</span><textarea class="tf" id="dT" placeholder="例：手書きの文字で本を作る"></textarea></label><p class="hint" id="dC">まだ範囲にない字だけを拾います。</p>`,ok:'足す',setup:d=>{const t=$('#dT',d);t.addEventListener('input',()=>{const have=new Set(charsOf(A.doc.set)),N=[...new Set(cpsOf(t.value))].filter(c=>!have.has(c)&&canAdd(c));$('#dC',d).textContent=N.length?`${N.length} 字を足します：${N.slice(0,40).map(chr).join('')}${N.length>40?'…':''}`:'まだ範囲にない字だけを拾います。'})},onOk:d=>{const n=addChars(cpsOf($('#dT',d).value));if(!n){$('#dlgMsg').textContent='足せる字がありません。';return false}toast(`${n} 字を足しました`)}})}
 
 /* 重い計算を裏のスレッドで動かす。使えなければ、画面の側で動かす */
@@ -3207,7 +3329,7 @@ const sheetFont=async pages=>{try{await document.fonts.load('500 20px "Zen Kaku 
 /** 選んだ範囲から、用紙の一覧を作る。mode = group・none・fix・sel・add。save が真なら、選んだ字の用紙を作品に残す */
 function planSheets({mode,groups,kind},save){
   if(mode==='group')return GROUPS.flatMap((g,i)=>groups.includes(g.id)?pagesOf(groupSheet(i,kind),g.name):[]);
-  const L=charsOf(A.doc.set),chars=mode==='sel'?picked():mode==='add'?L.filter(c=>A.doc.set.add.includes(c)):L.filter(c=>stateOf(G(c),c)===mode),cap=SHEETS[kind].cap*PAGES_MAX,out=[],list=[...A.doc.sheets];
+  const L=charsOf(A.doc.set),chars=mode==='sel'?picked():mode==='add'?addedOf(A.doc.set):L.filter(c=>stateOf(G(c),c)===mode),cap=SHEETS[kind].cap*PAGES_MAX,out=[],list=[...A.doc.sheets];
   for(let i=0;i<chars.length;i+=cap){const part=chars.slice(i,i+cap);let s=list.find(s=>s.kind===kind&&s.chars.length===part.length&&s.chars.every((c,k)=>c===part[k]));if(!s){let id;do id=FREE_ID+Math.floor(Math.random()*(65536-FREE_ID));while(list.some(s=>s.id===id));s={id,kind,chars:part,made:Date.now()};list.push(s)}out.push(...pagesOf(s,'選んだ字'))}
   /* 印刷した紙は取り消せないので、用紙の記録は取り消しの対象にしない */
   if(save&&list.length!==A.doc.sheets.length){A.doc={...A.doc,sheets:list.slice(-LIM.sheets)};A.ver++;touch()}
@@ -3215,7 +3337,7 @@ function planSheets({mode,groups,kind},save){
 }
 const phoneOnly=what=>{if(PHONE.matches&&matchMedia('(pointer:coarse)').matches){toast(`${what}は、パソコンかタブレットで使えます`);return true}return false};
 function sheetDialog(){
-  if(!A.doc||phoneOnly('用紙の作成'))return;const L=charsOf(A.doc.set),n=k=>L.filter(c=>stateOf(G(c),c)===k).length,sel=A.view==='list'?picked().length:0,cnt={group:GROUPS.length,none:n('none'),fix:n('fix'),sel,add:A.doc.set.add.length};
+  if(!A.doc||phoneOnly('用紙の作成'))return;const L=charsOf(A.doc.set),n=k=>L.filter(c=>stateOf(G(c),c)===k).length,sel=A.view==='list'?picked().length:0,cnt={group:GROUPS.length,none:n('none'),fix:n('fix'),sel,add:addedOf(A.doc.set).length};
   const O={mode:sel>1?'sel':'group',groups:A.doc.set.groups.length?[...A.doc.set.groups]:GROUPS.map(g=>g.id),kind:mem.get('sheet',0)?1:0};
   const M=[['group','文字の組'],['none',`まだの字 ${cnt.none}`],['fix',`直す字 ${cnt.fix}`],['sel',`選んだ字 ${cnt.sel}`],['add',`足した字 ${cnt.add}`]];
   dialog({title:'記入用紙を作る',sub:'A4・PDF',cls:'wide',ok:'PDF を作る',body:`<div class="shd"><div><div class="sub">用紙にする字</div><div class="chips" id="sM">${M.map(([k,t])=>`<button class="chip" type="button" data-v="${k}" ${cnt[k]?'':'disabled'}>${t}</button>`).join('')}</div><div class="chips" id="sG">${GROUPS.map(g=>`<button class="chip" type="button" data-v="${g.id}">${g.name}</button>`).join('')}</div><div class="sub">枠の大きさ</div><div class="chips" id="sK">${SHEETS.map(s=>`<button class="chip" type="button" data-v="${s.k}">${s.name}（${s.box} mm）</button>`).join('')}</div><p class="hint" id="sN" aria-live="polite"></p><p class="hint">印刷の倍率は、100% でなくても読み取れます。</p><p class="hint">「が」や「っ」は、空けておいても、あとで元の字から作れます。</p></div><canvas id="sC" role="img" aria-label="用紙の見本"></canvas></div>`,
@@ -3294,7 +3416,7 @@ function drawPhotos(light){
   P.innerHTML=`<div class="inner"><b class="fn">${esc(f.name)}</b>${note.map(t=>`<p class="hint${f.st==='err'?' err-t':''}">${esc(t)}</p>`).join('')}${f.view&&f.st!=='err'?`<div class="sub">枠の大きさ</div><div class="chips" id="uK">${SHEETS.map(s=>`<button class="chip" type="button" data-v="${s.k}" aria-pressed="${s.k===kind}">${s.name}</button>`).join('')}</div><label class="fl" style="margin-top:12px"><span>用紙</span><select class="sel" id="uS"><option value="">選んでください</option>${opts.map((p,i)=>`<option value="${i}" ${i===cur?'selected':''}>${esc(p.name)}${p.pages>1?` ${p.page+1}/${p.pages}`:''}</option>`).join('')}</select></label><div class="row"><button class="btn sm" type="button" id="uT">90° 回す</button><button class="btn sm" type="button" id="uA">自動で読み直す</button></div>`:''}${f.dots&&f.st==='ok'?`<dl class="kv" style="margin-top:18px"><dt>細かさ</dt><dd>1 mm = ${f.res.toFixed(1)} 画素</dd><dt>ゆがみの点</dt><dd>${f.dots[0]} / ${f.dots[1]}</dd><dt>書いた字</dt><dd>${f.cells.filter(c=>c.c.length).length} / ${f.cells.length}</dd></dl>`:''}<div class="links"><button class="link del" type="button" id="uD">この写真を外す</button></div></div>`;
   const busy=f.st==='wait'||f.st==='read';for(const s of['#uK','#uS','#uT','#uA'])$$(s==='#uK'?'#uK .chip':s,P).forEach(b=>b.disabled=busy);
   $('#uD').addEventListener('click',()=>{IM.files.splice(IM.files.indexOf(f),1);if(f.st==='read')stopJobs();if(!IM.files.length)return imStep(1);drawPhotos()});
-  $('#uK')?.addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b||+b.dataset.v===kind)return;const k=+b.dataset.v,s=sel&&sel.id<GROUPS.length?pagesOf(groupSheet(sel.id,k),GROUPS[sel.id].name)[0]:null;if(s)reread(f,{pageSet:s,turnSet:f.turn,corners:f.quad});else{f.kindSet=k;f.page=null;drawPhotos()}});
+  $('#uK')?.addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b||+b.dataset.v===kind)return;const k=+b.dataset.v,gi=sel?groupAt(sel.id):-1,s=gi<0?null:pagesOf(groupSheet(gi,k),GROUPS[gi].name)[0];if(s)reread(f,{pageSet:s,turnSet:f.turn,corners:f.quad});else{f.kindSet=k;f.page=null;drawPhotos()}});
   $('#uS')?.addEventListener('change',e=>{const p=opts[+e.target.value];if(e.target.value!==''&&p)reread(f,{pageSet:p,turnSet:f.turn,corners:f.quad})});
   $('#uT')?.addEventListener('click',()=>reread(f,{turnSet:((f.turn||0)+3)%4,corners:f.quad,pageSet:f.pageSet||f.page||undefined}));
   $('#uA')?.addEventListener('click',()=>reread(f,{corners:undefined,turnSet:undefined,pageSet:undefined,quad:null}));
@@ -3788,8 +3910,8 @@ function panel(){
   B.scrollTop=top;if(had){const h=document.getElementById(had[0]);(had[1]<0?h:h&&$$('input,button,select,textarea',h)[had[1]])?.focus({preventScroll:true})}
 }
 function docPanel(T,B){
-  const s=A.doc.set,d=A.doc.def,off=new Set(s.off);T.innerHTML='Font<small>作品の設定</small>';
-  B.innerHTML='<div class="accs">'+accHTML('range','文字の範囲','Characters',`<div class="chips" id="dG">${GROUPS.map(g=>`<button class="chip" type="button" data-v="${g.id}" aria-pressed="${s.groups.includes(g.id)}">${g.name} ${g.cps.length}</button>`).join('')}</div><p class="hint">全部で ${charsOf(s).length} 字。組から外しても、書いた字は残ります。</p><div class="links"><button class="link" type="button" id="dAdd">使う字を足す…</button>${kanaTodo().length?`<button class="link" type="button" id="dK">濁点・小書きを作る…（${kanaTodo().length} 字）</button>`:''}${s.off.length?`<button class="link" type="button" id="dBack">外した ${s.off.length} 字を戻す</button>`:''}</div>${s.add.length?`<p class="hint">足した字：${esc(s.add.slice(0,60).map(chr).join(''))}${s.add.length>60?'…':''}（${s.add.length} 字）</p>`:''}`)
+  const s=A.doc.set,d=A.doc.def,add=addedOf(s);T.innerHTML='Font<small>作品の設定</small>';
+  B.innerHTML='<div class="accs">'+accHTML('range','文字の範囲','Characters',`<div class="chips" id="dG">${GROUPS.map(g=>`<button class="chip" type="button" data-v="${g.id}" aria-pressed="${s.groups.includes(g.id)}">${g.name} ${g.cps.length.toLocaleString()}</button>`).join('')}</div><p class="hint">全部で ${charsOf(s).length.toLocaleString()} 字。組から外しても、書いた字は残ります。</p><div class="links"><button class="link" type="button" id="dAdd">使う字を足す…</button>${kanaTodo().length?`<button class="link" type="button" id="dK">濁点・小書きを作る…（${kanaTodo().length} 字）</button>`:''}${s.off.length?`<button class="link" type="button" id="dBack">外した ${s.off.length} 字を戻す</button>`:''}</div>${add.length?`<p class="hint">足した字：${esc(add.slice(0,60).map(chr).join(''))}${add.length>60?'…':''}（${add.length} 字）</p>`:''}`)
     +accHTML('info','フォントの情報','Information',infoHTML(A.doc.info,'i')+(A.doc.info.ascii?'':'<p class="hint">英字の名前は、日本語に対応しないアプリで表示されます。</p>'))
     +accHTML('space','字幅','Spacing',`<div class="g2">${numField('dL','左の余白',d.lsb)}${numField('dR','右の余白',d.rsb)}</div><p class="hint">英数字の、はじめの余白。</p>${numField('dS','半角の空白の幅',d.space)}<p class="hint">1 文字の高さを 1000 とした値です。かなと漢字の幅は 1000 です。</p>`,false)+'</div>';
   $('#dG').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)toggleGroup(b.dataset.v)});$('#dAdd').addEventListener('click',addDialog);$('#dK')?.addEventListener('click',kanaDialog);$('#dBack')?.addEventListener('click',()=>commit('外した字を戻す',{set:{...A.doc.set,off:[]}}));
@@ -3837,10 +3959,10 @@ function glyphPanel(T,B){
   for(const[id,k]of[['nL','l'],['nR','r']])$('#'+id).addEventListener('change',e=>{const c=[...e.target.value.trim()][0]||'',o={...mem.get('near',{}),[k]:c};if(c&&!hasShape(G(c.codePointAt(0))))toast(`「${c}」はまだ書いていません`);mem.set('near',o);e.target.value=c;paint()});
 }
 function testPanel(T,B){
-  const M=missing();T.innerHTML='Text<small>字間と足りない字</small>';const inR=M.filter(c=>charsOf(A.doc.set).includes(c)),out=M.filter(c=>!inR.includes(c)),add=out.filter(canAdd);
+  const M=missing();T.innerHTML='Text<small>字間と足りない字</small>';const inR=M.filter(c=>inRange(A.doc.set,c)),out=M.filter(c=>!inR.includes(c)),add=out.filter(canAdd);
   B.innerHTML=`<div class="inner">${A.doc.test.wt?weightHTML(A.doc.test.wt):''}<div id="kC"></div><div class="sub">足りない字</div>${M.length?'':'<p class="hint">文章の字は、すべてそろっています。</p>'}${inR.length?`<div class="sub">まだ書いていない字（押すと書けます）</div><div class="miss">${inR.map(c=>`<button type="button" data-k="${hex(c)}" title="${esc(nameOf(c))}">${esc(chr(c))}</button>`).join('')}</div>`:''}${add.length?`<div class="sub">範囲にない字</div><div class="miss">${add.map(c=>`<button type="button" data-k="${hex(c)}" title="範囲に足す">${esc(chr(c))}</button>`).join('')}</div><div class="links"><button class="link" type="button" id="mA">${add.length} 字を範囲に足す</button></div>`:''}${M.length?'<p class="hint" style="margin-top:14px">足りない字は、薄い色の別の書体で出しています。</p>':''}</div>`;
   if($('#tW'))wireSlider($('#tW'),null,v=>setWeight(A.doc.test.wt,v));
-  B.onclick=e=>{const b=e.target.closest('.miss [data-k]');if(!b||A.view!=='test')return;const c=cpOf(b.dataset.k);if(!charsOf(A.doc.set).includes(c)&&!addChars([c]))return;edit(c)};$('#mA')?.addEventListener('click',()=>{const n=addChars(add);if(n)toast(`${n} 字を足しました`)});caretKern();
+  B.onclick=e=>{const b=e.target.closest('.miss [data-k]');if(!b||A.view!=='test')return;const c=cpOf(b.dataset.k);if(!inRange(A.doc.set,c)&&!addChars([c]))return;edit(c)};$('#mA')?.addEventListener('click',()=>{const n=addChars(add);if(n)toast(`${n} 字を足しました`)});caretKern();
 }
 $('#ePanel').addEventListener('click',()=>$('#ed').classList.toggle('pn-open'));
 { /* パネルの幅 */
@@ -3931,13 +4053,13 @@ function kanaDialog(){
 
 /* 太さ違い：作品の字から、細い版・太い版の中身を作る（仕様書の 14.8）。作品の字は変えない */
 const WTC=new WeakMap(); // 字 → { l: { k, g }, b: { k, g } }。変わった字だけを作り直す
-async function weightDoc(w,doc=A.doc){
+async function weightDoc(w,doc=A.doc,tick){
   const k=wtOf(doc)[w]/100,L=[],out={};for(const h in doc.glyphs){const g=doc.glyphs[h];if(!hasShape(g))continue;const m=WTC.get(g)?.[w];if(m&&m.k===k)out[h]=m.g;else L.push([h,g])}
-  if(L.length){const R=await job('weight',{list:L.map(([,g])=>cleanOf(g.c).c),k});L.forEach(([h,g],i)=>{const{src,...q}=g;out[h]={...q,c:R[i]};WTC.set(g,{...WTC.get(g),[w]:{k,g:out[h]}})})}
+  if(L.length){const R=await job('weight',{list:L.map(([,g])=>cleanOf(g.c).c),k},{tick});L.forEach(([h,g],i)=>{const{src,...q}=g;keepClean(R[i].c,R[i].r);out[h]={...q,c:R[i].c};WTC.set(g,{...WTC.get(g),[w]:{k,g:out[h]}})})}
   return{...doc,glyphs:out};
 }
-/** 太さ w（なければ、ふつう）のフォントの中身。入れる字は、どの太さでも同じにする */
-async function fontOf(w,o={},doc=A.doc){const f=fontInput(doc,o);return w?fontInput(await weightDoc(w,doc),{...o,w,cps:f.cps}):f}
+/** 太さ w（なければ、ふつう）のフォントの中身。入れる字は、どの太さでも同じにする。tick には、太さを変えた割合（0〜1）が届く */
+async function fontOf(w,o={},doc=A.doc,tick){const f=fontInput(doc,o);return w?fontInput(await weightDoc(w,doc,tick),{...o,w,cps:f.cps}):f}
 /* 試し書きの、太さの切り替えと設定 */
 $('#tWt').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b||b.dataset.v===(A.doc.test.wt||''))return;const{wt,...t}=A.doc.test;A.doc={...A.doc,test:t};setTest(b.dataset.v?{wt:b.dataset.v}:{});fontDirty=true;refreshTest(true);panel()});
 const weightHTML=w=>{const W=WEIGHTS[w];return`<div class="sub">${W.name}版の太さ</div>${sliderHTML('tW','太さ',W.min,W.max,wtOf(A.doc)[w],W.def,'%')}<p class="hint" style="margin-bottom:22px">ふつうを 100 とした太さです。書き出しと送信にも使います。</p>`};
@@ -3957,7 +4079,7 @@ let fontDirty=true,fontN=0,FF=null,inFont=new Set(),buildT=0,building=null;
 function buildFont(){
   return building=(building||Promise.resolve()).then(async()=>{
     if(!fontDirty||!A.doc)return;fontDirty=false;const id=A.id,fam='Glyphia-'+(++fontN);
-    try{const f=await fontOf(A.doc.test.wt);if(A.id!==id)return;const ff=new FontFace(fam,makeOTF(f).buffer);await ff.load();if(A.id!==id)return;document.fonts.add(ff);$('#vTest').style.setProperty('--tf',`"${fam}"`);if(FF)document.fonts.delete(FF);FF=ff;inFont=new Set([0x20,0xa0,0x3000,...f.glyphs.flatMap(g=>g.cps)])}
+    try{const f=await fontOf(A.doc.test.wt,{},A.doc,t=>{if(A.view==='test')$('#tInfo').textContent=`太さを変えています… ${Math.round(t*100)}%`});if(A.id!==id)return;const ff=new FontFace(fam,makeOTF(f).buffer);await ff.load();if(A.id!==id)return;document.fonts.add(ff);$('#vTest').style.setProperty('--tf',`"${fam}"`);if(FF)document.fonts.delete(FF);FF=ff;inFont=new Set([0x20,0xa0,0x3000,...f.glyphs.flatMap(g=>g.cps)])}
     catch(e){console.warn(e);toast('試し書きのフォントを作れませんでした',true)}
   });
 }
@@ -4018,7 +4140,7 @@ function exportDialog(){
       const W=$$('#xW [aria-pressed=true]',d).map(b=>b.dataset.v);if(!W.length)return say('太さを 1 つ以上選んでください。');
       const o={skip:$('#xS',d)?.checked},f=fontInput(A.doc,o);if(!f.cps.length)return say('入れる字がありません。「直す」の字を除かずに書き出してください。');
       /* WOFF2 は、OTF を裏のスレッドで縮める。どちらも、できたファイルそのものを読み込んで確かめる */
-      const ext=$('#xK [aria-pressed=true]',d).dataset.v,I2=A.doc.info,out=[];let bad=[];try{for(const w of W){if(W.length>1||w||ext==='woff2')$('#dlgMsg').textContent=`作っています…${W.length>1?` ${out.length+1} / ${W.length}`:''}`;const q=w?await fontOf(w,o):f;let b=makeOTF(q);if(ext==='woff2')b=await job('woff2',{otf:b});bad=await verifyFont(b,q);if(bad.length)break;out.push([fileOf(I2,ext,w),b,ext==='otf'])}}catch(e){console.warn(e);bad=['フォントを作れません']}
+      const ext=$('#xK [aria-pressed=true]',d).dataset.v,I2=A.doc.info,out=[];let bad=[];try{for(const w of W){const note=(s='',t=0)=>$('#dlgMsg').textContent=`作っています…${W.length>1?` ${out.length+1} / ${W.length}`:''}${s?`　${s} ${Math.round(t*100)}%`:''}`;note();await new Promise(r=>setTimeout(r));const q=w?await fontOf(w,o,A.doc,t=>note('太さを変えています',t)):f;let b=makeOTF(q);if(ext==='woff2')b=await job('woff2',{otf:b},{tick:t=>note('縮めています',t)});note();bad=await verifyFont(b,q);if(bad.length)break;out.push([fileOf(I2,ext,w),b,ext==='otf'])}}catch(e){console.warn(e);bad=['フォントを作れません']}
       if(bad.length)return say(`書き出しに失敗しました（${bad.slice(0,12).join('、')}${bad.length>12?` ほか ${bad.length-12} 件`:''}）。`);
       /* 2 つ以上なら、ZIP 1 つにまとめる（続けて保存すると、ブラウザが止めることがあるため） */
       const many=out.length>1,name=many?`${I2.ascii.replace(/ /g,'')}-${ext}.zip`:out[0][0],bytes=many?await zip(out):out[0][1];saveAs(new Blob([bytes],{type:many?'application/zip':'font/'+ext}),name);
@@ -4039,8 +4161,8 @@ const mainBtn=()=>{const b=$('#eExport');b.textContent=PHONE.matches?'ファイ�
 const Link=window.AppLink?.ok&&window.AppLink.font?window.AppLink:null;
 /** 送るフォントを作る。英字の名前がまだなければ、作品ごとに違う仮の名前を入れる（印刷用の PDF などで、ほかの作品のフォントと混ざらないように）。
     作成時刻は作品を作った時刻にする。中身が同じなら同じファイルになり、受けた側で「変わったところがない」と分かる */
-async function linkFont(skip,w){
-  const I=A.doc.info,f=await fontOf(w,{skip,now:A.doc.made},{...A.doc,info:{...I,ascii:I.ascii||'Glyphia '+A.id.replace(/[^a-z0-9]/gi,'').slice(-8)}});if(!f.cps.length)throw Link.fail('入れる字がありません');
+async function linkFont(skip,w,tick){
+  const I=A.doc.info,f=await fontOf(w,{skip,now:A.doc.made},{...A.doc,info:{...I,ascii:I.ascii||'Glyphia '+A.id.replace(/[^a-z0-9]/gi,'').slice(-8)}},tick);if(!f.cps.length)throw Link.fail('入れる字がありません');
   const bytes=makeOTF(f),bad=await verifyFont(bytes,f);if(bad.length){console.warn(bad);throw Link.fail('フォントを作れませんでした')}
   return{name:f.names.family+(w?' '+WEIGHTS[w].name:''),file:new File([bytes],f.names.ps+'.otf',{type:'font/otf'})};
 }
@@ -4050,7 +4172,7 @@ Link?.init({
   check:to=>{if(PHONE.matches&&coarse())return`${Link.NAMES[to]} に送る機能は、パソコンかタブレットで使えます`;endDraw();return charsOf(A.doc.set).some(c=>hasShape(G(c)))?'':'まだ、形のある字がありません。先に字を書いてください'},
   options:()=>{const n=charsOf(A.doc.set).filter(c=>stateOf(G(c),c)==='fix').length;return[{k:'wt',label:'太さ',v:'',list:[['','ふつう'],['l','細い'],['b','太い']]},...(n?[{k:'skip',label:`「直す」の字（${n} 字）`,v:false,list:[[false,'入れる'],[true,'除く']]}]:[])]},
   note:()=>{const L=charsOf(A.doc.set),n=L.filter(c=>!hasShape(G(c))).length;return n?[`まだの字 ${n} 字は入りません。送った先が、ほかの書体で補うか、□ で出します。`]:[]},
-  async render(q,job){job.tick(.2);await new Promise(r=>setTimeout(r));const w=Object.hasOwn(WEIGHTS,q.opts.wt)?q.opts.wt:'',font=await linkFont(q.opts.skip===true,w);job.tick(1);return{font,sub:w||null}} // 太さごとに、別のフォントとして届く,
+  async render(q,job){job.tick(.2);await new Promise(r=>setTimeout(r));const w=Object.hasOwn(WEIGHTS,q.opts.wt)?q.opts.wt:'',font=await linkFont(q.opts.skip===true,w,t=>job.tick(.2+t*.6));job.tick(1);return{font,sub:w||null}} // 太さごとに、別のフォントとして届く,
 });
 
 /* はじめての案内。はじめて作品を作ったときに 1 度だけ出し、ヘルプからもう一度見られる */

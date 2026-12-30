@@ -103,7 +103,8 @@ function crossed(F0){
   return{hit,self};
 }
 /* 面積の合計が、まとめたあとと同じなら、重なりはない（点や辺で接しているだけ） */
-function overlaps(L){const P=L.map(c=>flatten(c,.2)),o=boolLoops(boolPieces([{sets:[mkSet(P,'nonzero')]}]),v=>v[0]),sum=Q=>Q.reduce((s,l)=>s+polyArea(l),0);return Math.abs(sum(P)-sum(o))>2}
+const unionOf=L=>{const P=L.map(c=>flatten(c,.2));return{P,out:boolLoops(boolPieces([{sets:[mkSet(P,'nonzero')]}]),v=>v[0])}};
+function overlapped({P,out}){const sum=Q=>Q.reduce((s,l)=>s+polyArea(l),0);return Math.abs(sum(P)-sum(out))>2}
 const FIXES={over:'重なりをまとめる',dir:'輪郭の向きをそろえる',dup:'重なった点を除く',tiny:'小さすぎる輪郭を除く'};
 /** 見た目を変えずに、輪郭を整える → { c, fixes: したこと }。直す所がなければ、c は元のまま */
 function cleanUp(cs){
@@ -116,9 +117,9 @@ function cleanOnce(cs){
   let F=L.map(c=>flatten(c,.5)),{hit:X,self}=crossed(F);
   /* 小さすぎる輪郭を除く。8 の字のように自分と交わるものは、面積が打ち消し合うので、ここでは除かない */
   const ok=F.map((P,k)=>self.has(k)||Math.abs(polyArea(P))>=CRUMB);if(ok.includes(false)){did.add('tiny');L=L.filter((_,k)=>ok[k]);F=F.filter((_,k)=>ok[k]);if(X.size)X=crossed(F).hit}
-  if(X.size&&!overlaps(L))X.clear();
+  const U=X.size?unionOf(L):null;if(U&&!overlapped(U))X.clear();
   if(X.size){
-    did.add('over');const P=L.map(c=>flatten(c,.2)),out=boolLoops(boolPieces([{sets:[mkSet(P,'nonzero')]}]),v=>v[0]).filter(l=>Math.abs(polyArea(l))>=CRUMB),box=l=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const p of l){a=Math.min(a,p.x);b=Math.min(b,p.y);c=Math.max(c,p.x);d=Math.max(d,p.y)}return[a,b,c,d]},B=P.map(box);
+    did.add('over');const{P}=U,out=U.out.filter(l=>Math.abs(polyArea(l))>=CRUMB),box=l=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const p of l){a=Math.min(a,p.x);b=Math.min(b,p.y);c=Math.max(c,p.x);d=Math.max(d,p.y)}return[a,b,c,d]},B=P.map(box);
     /* 交わっていない輪郭は、曲線を当て直さずに元のものを使う */
     L=out.map(l=>{const b=box(l),i=B.findIndex((q,k)=>!X.has(k)&&q.every((v,j)=>Math.abs(v-b[j])<.02)&&Math.abs(Math.abs(polyArea(P[k]))-Math.abs(polyArea(l)))<2);if(i<0)return fitLoop(l,1);return Math.sign(polyArea(l))===Math.sign(polyArea(P[i]))?L[i]:reverseC(L[i])}).filter(Boolean);
   }else L=L.map((c,k)=>{
@@ -127,4 +128,4 @@ function cleanOnce(cs){
   return did.size&&L.length?{c:L,fixes:[...did]}:{c:cs,fixes:[]}; // 全部が小さすぎるときは、消さずに残す
 }
 /* 形は書き換えないので、答えを覚えておける */
-const CLEAN=new WeakMap(),cleanOf=cs=>{let r=CLEAN.get(cs);if(!r){CLEAN.set(cs,r=cleanUp(cs));if(r.c!==cs)CLEAN.set(r.c,{c:r.c,fixes:[]})}return r};
+const CLEAN=new WeakMap(),keepClean=(cs,r)=>{CLEAN.set(cs,r);if(r.c!==cs)CLEAN.set(r.c,{c:r.c,fixes:[]});return r},cleanOf=cs=>CLEAN.get(cs)||keepClean(cs,cleanUp(cs));

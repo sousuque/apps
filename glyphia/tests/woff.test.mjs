@@ -3,12 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { E } from './load.mjs';
-import { handDoc } from './hand.mjs';
+import { handDoc, base } from './hand.mjs';
 import { readFont, readVert } from './readfont.mjs';
 const back = (b, cuts) => { const z = E.brotli(b, cuts), d = zlib.brotliDecompressSync(z); assert.equal(Buffer.compare(d, Buffer.from(b)), 0, '中身が違う'); return z.length; };
 /* mulberry32。種を決めて、毎回同じ並びにする */
 let s = 20261230; const rnd = n => { s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) % n; }, bytes = (n, k = 256) => Uint8Array.from({ length: n }, () => rnd(k));
-const T = t => new TextEncoder().encode(t), all = E.GROUPS.flatMap(g => g.cps);
+const T = t => new TextEncoder().encode(t), all = base(E);
 /* WOFF2 をほどいて、表を取り出す */
 function readWoff2(u) {
   const d = new DataView(u.buffer, u.byteOffset, u.byteLength), n = d.getUint16(12), T = {}; assert.equal(d.getUint32(0), 0x774f4632); assert.equal(d.getUint32(8), u.length); assert.equal(u.length % 4, 0); let p = 48; const L = [];

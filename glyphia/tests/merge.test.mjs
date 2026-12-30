@@ -27,7 +27,7 @@ test('範囲：ない組は相手の範囲のまま足し、足した字と外�
   const a = doc('あ'), b = doc('アイ漢', { groups: ['hira', 'kata'], seed: 2 }); b.set.add = [cp('漢'), cp('字')]; b.set.off = [cp('ヴ'), cp('ア')]; a.set.off = [cp('ゑ'), cp('ヰ')]; b.glyphs[K('ゑ')] = hand(E, cp('ゑ'));
   const m = E.mergeOf(a, b, cps('イ漢ゑ')), L = new Set(E.charsOf(m.set)); assert.deepEqual(m.set.groups, ['hira', 'kata']); assert.deepEqual(['イ', 'ウ', '漢', 'ゑ', 'ヰ', '字', 'ヴ', 'ア'].map(c => L.has(cp(c))), [true, true, true, true, true, false, false, false]);
   const n = E.mergeOf(a, b, cps('漢')); assert.deepEqual(n.set.groups, ['hira'], '字を取り込まない組は増やさない'); assert.deepEqual(E.mergeOf(doc('あ', { groups: [] }), doc('い'), cps('い')).set.groups, ['hira']);
-  const big = doc('あ'); big.set.add = Array.from({ length: 1917 }, (_, i) => 0x4e00 + i); assert.equal(E.charsOf(big.set).length, 2000); assert.equal(E.mergeOf(big, b, cps('漢')), null, '2,000 字を超える'); assert.equal(E.mergeOf(big, b, cps('イ')), null);
+  const big = doc('あ'); big.set.add = Array.from({ length: 3917 }, (_, i) => 0x4e00 + i); assert.equal(E.charsOf(big.set).length, 4000); assert.equal(E.mergeOf(big, b, cps('漢')), null, '4,000 字を超える'); assert.equal(E.mergeOf(big, b, cps('イ')), null);
 });
 
 test('字間：両方の字が相手の字になる組だけ', () => {
@@ -45,4 +45,8 @@ test('元の字から作った字：元の字が違えば、作り直しの候�
 test('用紙の記録：番号の重なるものは残し、上限を守る', () => {
   const s = (id, c) => ({ id, kind: 0, chars: [cp(c)], made: 1 }), a = { sheets: [s(300, 'あ'), s(301, 'い')] }, b = { sheets: [s(301, 'う'), s(302, 'え')] }; assert.deepEqual(E.sheetsWith(a, b).map(q => [q.id, E.chr(q.chars[0])]), [[302, 'え'], [300, 'あ'], [301, 'い']]); assert.equal(E.sheetsWith(a, { sheets: [s(300, 'お')] }), a.sheets);
   const many = { sheets: Array.from({ length: E.LIM.sheets }, (_, i) => s(1000 + i, 'あ')) }; assert.deepEqual(E.sheetsWith(many, b), many.sheets);
+});
+test('漢字：足した字どうしは 1 字ずつ、相手に組があれば組ごと入る。今の作品で足した漢字は消えない', () => {
+  const a = doc('あ漢'), b = doc('字漢'); a.set.add = [cp('漢'), cp('犇')]; b.set.add = cps('字漢'); assert.deepEqual(E.mergeOf(a, b, cps('字')).set, { groups: ['hira'], add: cps('漢犇字'), off: [] });
+  const c = doc('字', { groups: ['hira', 'joyo'] }); c.set.off = cps('漢亜'); const m = E.mergeOf(a, c, cps('字')), L = new Set(E.charsOf(m.set)); assert.deepEqual(m.set.groups, ['hira', 'joyo']); assert.deepEqual([...'漢犇字哀亜'].map(x => L.has(cp(x))), [true, true, true, true, false]); assert.equal(L.size, E.charsOf(m.set).length);
 });

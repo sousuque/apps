@@ -1,17 +1,17 @@
 /* 作品ファイル（.glyp）の保存と読み込み */
 const safeName=s=>s.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').trim()||'作品',coarse=()=>matchMedia('(pointer:coarse)').matches;
-async function workBytes(id,doc){const imgs=new Map();for(const k of new Set(imgsOf(doc))){const b=await getImg(k);if(b)imgs.set(k,new Uint8Array(await b.arrayBuffer()))}return packWork(id,doc,imgs)}
+async function workBytes(id,doc){return packWork(id,doc,await getImgs(imgsOf(doc)))}
 let filing=false;
 /** 作品をファイルにする。id を渡せば、開いていない作品も保存できる */
 async function saveFile(id=A.id){
-  if(!id||filing)return;filing=true;
+  if(!id||filing)return;filing=true;const wait=setTimeout(()=>toast('作品ファイルを作っています…'),700); // 3,000 字を書いた作品では、5 秒ほどかかる
   try{
     let doc;if(id===A.id){endDraw();save();doc=A.doc}else doc=checkDoc((await readWork(id)).doc)?.doc;if(!doc)throw new Error('読めない作品');
     const f=new File([await workBytes(id,doc)],safeName(doc.title)+'.glyp',{type:'application/octet-stream'});
     /* スマホとタブレットでは、使えれば「共有」を開く。そのままほかの端末やアプリに渡せる */
     if(coarse()&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f],title:doc.title});return}catch(e){if(e?.name==='AbortError')return}}
     saveAs(f,f.name);toast(`「${f.name}」に保存しました`);
-  }catch(e){console.warn(e);toast('作品をファイルに保存できませんでした',true)}finally{filing=false}
+  }catch(e){console.warn(e);toast('作品をファイルに保存できませんでした',true)}finally{filing=false;clearTimeout(wait)}
 }
 /** ファイルを開く。同じ作品があれば、置きかえるか、別の作品にするかを尋ねる */
 async function openFile(file){

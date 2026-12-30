@@ -80,7 +80,7 @@ function checkDoc(d){
   o.at=numIn(d.at,0,8e15,o.made);
   o.info={family:strIn(I.family,LIM.family,o.info.family),ascii:isAscii(strIn(I.ascii,99))?I.ascii:'',by:strIn(I.by,LIM.by),ver:/^\d{1,3}\.\d{3}$/.test(I.ver)&&parseFloat(I.ver)>0?I.ver:'1.000',copy:strIn(I.copy,LIM.copy),lic:{kind:I.lic&&Object.hasOwn(LICENSES,I.lic.kind)?I.lic.kind:'all',text:strIn(I.lic&&I.lic.text,LIM.lic)},last:strIn(I.last,40)};
   const list=(a,ok)=>[...new Set((Array.isArray(a)?a:[]).filter(ok))];
-  o.set={groups:Array.isArray(S.groups)?GROUPS.map(g=>g.id).filter(id=>S.groups.includes(id)):o.set.groups,add:list(S.add,c=>okCp(c)&&!GROUP_OF.has(c)&&canAdd(c)).slice(0,MAX_CHARS),off:list(S.off,c=>GROUP_OF.has(c))};
+  o.set={groups:Array.isArray(S.groups)?GROUPS.map(g=>g.id).filter(id=>S.groups.includes(id)):o.set.groups,add:list(S.add,c=>okCp(c)&&isLoose(c)&&canAdd(c)).slice(0,MAX_CHARS),off:list(S.off,c=>GROUP_OF.has(c))};
   o.def={lsb:intIn(D.lsb,-500,2000,60),rsb:intIn(D.rsb,-500,2000,60),space:intIn(D.space,0,3000,300)};
   for(const[k,g]of Object.entries(d.glyphs||{})){const cp=/^[0-9A-F]{4,6}$/.test(k)?cpOf(k):0,x=okCp(cp)&&hex(cp)===k?checkGlyph(cp,g):null;if(x)o.glyphs[k]=x;else skip++}
   const seen=new Set();for(const p of Array.isArray(d.kern)?d.kern.slice(0,KMAX):[]){if(!Array.isArray(p)||!okCp(p[0])||!okCp(p[1])||!Number.isFinite(p[2])||seen.has(p[0]+','+p[1]))continue;seen.add(p[0]+','+p[1]);o.kern.push([p[0],p[1],intIn(p[2],-500,500,0)])}

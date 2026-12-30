@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { E } from './load.mjs';
-import { hand, handDoc } from './hand.mjs';
+import { hand, handDoc, base } from './hand.mjs';
 import { readFont } from './readfont.mjs';
-const cp = c => c.codePointAt(0), all = E.GROUPS.flatMap(g => g.cps), area = cs => cs.reduce((s, c) => s + E.polyArea(E.flatten(c)), 0), outs = cs => cs.filter(c => E.polyArea(E.flatten(c)) > 0).length, line = (w, ...p) => ({ w, sm: 0, p: p.flatMap((v, i) => i % 2 ? [v, .5] : [v]) });
+const cp = c => c.codePointAt(0), all = base(E), area = cs => cs.reduce((s, c) => s + E.polyArea(E.flatten(c)), 0), outs = cs => cs.filter(c => E.polyArea(E.flatten(c)) > 0).length, line = (w, ...p) => ({ w, sm: 0, p: p.flatMap((v, i) => i % 2 ? [v, .5] : [v]) });
 
 /* x = 500 での縦の太さ */
 const thick = cs => { const Y = []; for (const c of cs) { const P = E.flatten(c, .1); P.forEach((a, i) => { const b = P[(i + 1) % P.length]; if ((a.x <= 500) !== (b.x <= 500)) Y.push(a.y + (b.y - a.y) * (500 - a.x) / (b.x - a.x)); }); } return Math.max(...Y) - Math.min(...Y); };

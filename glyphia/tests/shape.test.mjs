@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { E } from './load.mjs';
-import { hand } from './hand.mjs';
-const all=E.charsOf(E.newDoc('x').set);
+import { hand, base } from './hand.mjs';
+const all=base(E);
 const line=(P,w=50,o={})=>({w,sm:30,p:P.flatMap(([x,y,p=.5])=>[x,y,p]),...o});
 const area=c=>c.reduce((s,k)=>s+E.polyArea(E.flatten(k)),0);
 

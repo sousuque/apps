@@ -9,5 +9,7 @@ export function hand(E,cp,{w=50,seed=1}={}){
   }
   return{c:E.inkShape(ops),src:{kind:'pen',ops}};
 }
+/** かな・英数字・記号の 295 字。字を 1 つずつ作る確かめは、漢字を入れると長くかかるので、これで行う */
+export const base=E=>E.GROUPS.slice(0,4).flatMap(g=>g.cps),BASE=['latin','hira','kata','sym'];
 /** 字を書き込んだ作品 */
-export function handDoc(E,cps,o={}){const d=E.newDoc(o.title||'Tegaki Test',o.groups,Date.UTC(2026,11,26));for(const cp of cps)d.glyphs[E.hex(cp)]=hand(E,cp,o);return d}
+export function handDoc(E,cps,o={}){const d=E.newDoc(o.title||'Tegaki Test',o.groups||BASE,Date.UTC(2026,11,26));for(const cp of cps)d.glyphs[E.hex(cp)]=hand(E,cp,o);return d}

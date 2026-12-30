@@ -12,8 +12,8 @@ const JOBS={
   /** 濁点・小書きの字を作る。a = { list: [{ kind, g }], marks: { dk, hk }, ms, ss } */
   kana(a,tick){return a.list.map((q,i)=>{if(i%8===7)tick((i+1)/a.list.length);return makeKana(q.kind,q.g,a.marks[q.kind],a)})},
   /** OTF を、ウェブページ用の WOFF2 にする。a = { otf } */
-  woff2(a){return woff2Of(a.otf)},
-  /** 線の太さを変える。a = { list: [輪郭], k } */
-  weight(a){return a.list.map(c=>weighC(c,a.k))},
+  woff2(a,tick){return woff2Of(a.otf,tick)},
+  /** 線の太さを変え、できた輪郭を整えるところまで行う（整えるほうが重いので、画面の側に残さない）。a = { list: [輪郭], k } → [{ c, r: cleanOf(c) }] */
+  weight(a,tick){return a.list.map((q,i)=>{if(i%20===19)tick((i+1)/a.list.length);const c=weighC(q,a.k);return{c,r:cleanOf(c)}})},
   trace(a){return a.list.map(q=>traceCrop(q.crop,q.cp,{th:q.th,blur:q.blur,d:a.d,sm:a.sm}))},
 };

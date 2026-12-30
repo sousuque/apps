@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { E } from './load.mjs';
-import { hand, handDoc } from './hand.mjs';
+import { hand, handDoc, base } from './hand.mjs';
 import { readFont, readVert } from './readfont.mjs';
 const cp = c => c.codePointAt(0), hex = E.hex, B = c => E.boundsOf(c), near = (a, b, t = 1.5) => a.every((v, i) => Math.abs(v - b[i]) <= t);
 const at = (x0, y0, x1, y1) => ({ c: [[{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]], src: { kind: 'hand' } }), D = E.newDoc('x');
@@ -26,7 +26,7 @@ test('向き：かっこは回し、長音は回して裏返す。塗りの向�
 });
 
 test('フォント：差し替えの表と縦の寸法が、形と合う', () => {
-  const all = E.GROUPS.flatMap(g => g.cps), d = handDoc(E, all), f = E.fontInput(d, { now: 0 }), u = E.makeOTF(f), r = readFont(u), v = readVert(u), kinds = all.filter(E.vertKind); assert.deepEqual(r.bad, []); assert.equal(v.alt.size, kinds.length); assert.equal(r.N, 298 + kinds.length); assert.deepEqual(v.feats, ['vert→0', 'vrt2→0']); assert.deepEqual(v.scripts, ['DFLT:vert+vrt2', 'hani:vert+vrt2', 'kana:vert+vrt2', 'latn:vert+vrt2']); assert.deepEqual(v.vhea, { ver: 0x11000, asc: 500, desc: -500, max: 1000, n: r.N }); assert.equal(v.org, 880); assert.ok(v.vadv.every(a => a === 1000));
+  const all = base(E), d = handDoc(E, all), f = E.fontInput(d, { now: 0 }), u = E.makeOTF(f), r = readFont(u), v = readVert(u), kinds = all.filter(E.vertKind); assert.deepEqual(r.bad, []); assert.equal(v.alt.size, kinds.length); assert.equal(r.N, 298 + kinds.length); assert.deepEqual(v.feats, ['vert→0', 'vrt2→0']); assert.deepEqual(v.scripts, ['DFLT:vert+vrt2', 'hani:vert+vrt2', 'kana:vert+vrt2', 'latn:vert+vrt2']); assert.deepEqual(v.vhea, { ver: 0x11000, asc: 500, desc: -500, max: 1000, n: r.N }); assert.equal(v.org, 880); assert.ok(v.vadv.every(a => a === 1000));
   for (const c of all) { const i = r.map.get(c), a = v.alt.get(i); assert.equal(a !== undefined, !!E.vertKind(c), hex(c)); if (a === undefined) continue; assert.equal(r.adv[a], 1000); const want = B(E.vertC(c, d.glyphs[hex(c)], d.def)), got = r.glyph(a).c; assert.deepEqual(got.map(k => k[0]), E.vertC(c, d.glyphs[hex(c)], d.def).map(k => [k[0].x, k[0].y])); assert.ok(Math.abs(v.tsb[a] - (880 - want[3])) <= 1, hex(c)); assert.ok(![...r.map.values()].includes(a), '縦書きの字形に、文字の番号は付けない'); }
   assert.deepEqual(E.fontInput(d).cps.length, all.length);
 });
