@@ -71,7 +71,7 @@ async function openPage(B, pathname, { width = 1440, height = 900, mobile = fals
   const sub = m => {
     if (m.sessionId !== sessionId) return;
     if (m.method === 'Runtime.exceptionThrown') { const d = m.params.exceptionDetails; errors.push(d.exception?.description || d.text); }
-    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map(a => a.description || a.value).join(' '));
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map(a => a.description || a.value).join(' ') + (m.params.stackTrace?.callFrames ?? []).filter(f => /\/js\//.test(f.url)).slice(0, 7).map(f => `\n    ${f.functionName || '（名なし）'} ${f.url.split('/').pop()}:${f.lineNumber + 1}:${f.columnNumber + 1}`).join(''));
     if (m.method === 'Input.dragIntercepted') drag = m.params.data;
     if (m.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true }).catch(() => { });
   };

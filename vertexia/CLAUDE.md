@@ -8,7 +8,7 @@
 
 ## しくみ
 
-- `js/core/` は計算だけ。DOM に触れない（Node のテストと Worker でも動かすため）。`doc.js` 作品と変更、`shapes.js` 図形、`geo.js` 形、`tri.js` 三角形に分ける、`io.js` 読み書き、`text.js` 文字、`solid.js` 立体の組み合わせ（Manifold）、`bvh.js`・`topo.js` 三角形を探す木とつながりの調べ、`check.js` 印刷前の検査、`repair.js` 修復、`mods.js` 後から変えられる加工、`svg.js` SVG の読み込み、`offset.js` 面を平行に動かす計算、`motion.js` 印の編集・ひな形・つながり、`look.js` 質感・光・カメラ・背景の決まり、`scene.js` 高品質の描画に渡す場面、`print.js` 造形台・材料・組み合わせの結果を作品に入れる、`mesh.js` 頂点の編集用のデータ、`ops.js` 頂点・辺・面の編集、`unwrap.js` 自動展開、`sculpt.js` 彫刻の計算、`paint.js` 色塗りの計算。
+- `js/core/` は計算だけ。DOM に触れない（Node のテストと Worker でも動かすため）。`doc.js` 作品と変更、`shapes.js` 図形、`geo.js` 形、`tri.js` 三角形に分ける、`io.js` 読み書き、`text.js` 文字、`solid.js` 立体の組み合わせ（Manifold）、`bvh.js`・`topo.js` 三角形を探す木とつながりの調べ、`check.js` 印刷前の検査、`repair.js` 修復、`mods.js` 後から変えられる加工、`svg.js` SVG の読み込み、`offset.js` 面を平行に動かす計算、`motion.js` 印の編集・ひな形・つながり、`look.js` 質感・光・カメラ・背景の決まり、`scene.js` 高品質の描画に渡す場面、`print.js` 造形台・材料・組み合わせの結果を作品に入れる、`mesh.js` 頂点の編集用のデータ、`ops.js` 頂点・辺・面の編集、`unwrap.js` 自動展開、`chol.js` 展開で使う方程式を直接解く計算、`sculpt.js` 彫刻の計算、`paint.js` 色塗りの計算。
 - `js/edit.js` は、1 つの物の頂点・辺・面を編集している間の状態（選択、変更の始まりと確定）。`js/guide.js` はマグカップの案内。
 - `js/view.js` 表示と、画面から物を探す処理。`js/tools.js` 画面の上の操作。`js/app.js` つなぎ。`js/printing.js` 印刷の画面。`js/looking.js` 質感の画面と絵を描く窓、`js/modding.js` 加工の欄と、重い加工の頼み方、`js/moving.js` 動きの画面と動画を作る窓、`js/timeline.js` 時間軸、`js/movie.js` 動画の区切りとまとめ、`js/looks.js` 木・布などの模様、`js/assets.js` 形と画像の置き場、`js/render.js`・`js/trace.js` 高品質の描画（Worker の中の WebGL2）。`js/worker.js` 読み込み・文字・組み合わせ・検査・修復・展開の計算。`js/sculpting.js` 彫刻の画面、`js/painting.js` 展開と色塗り、`js/uvview.js` 展開図の窓。
 - 中はメートル・倍精度・Z が上。単位と上向きの違いは `io.js` だけで直す。
@@ -70,6 +70,12 @@
 - 塗っている絵は、`I` の中の `live: true` のもの。画素（`buf`）を直接書き換え、`ver` を上げて `view.patchTex` で送る。ファイル・保存・書き出しでは `bakeLive` で PNG にする（`stable` が行う）。同じ絵を 2 つの物が使うときは、塗る前に写しを作る。
 - 履歴の重い項目は `bytes` を持たせる。合わせて 400MB を超えると、古いものから忘れる。
 - 展開を直したら、`paint.test.mjs` の `audit`（別の計算で、重なり・裏返り・面積の比を調べる）を通す。
+
+## 画面の決まり
+
+- 長い計算は `busy` で包む。その間は、画面の操作もキーも受け付けない（途中で作品が変わると、結果を捨てることになる）。結果を捨てるときは、必ず `toast` で理由を出す。
+- メニューに足す操作（`it`）は、`keys.js` の `KEYS` にも必ず載せる（キーがなければ `[]`）。載っていないと、そのメニュー全体が開かなくなる。
+- タブの絵（favicon）は、ほかのアプリと同じ、背景のない線の絵（明るいとき `#1f4d5c`、暗いとき `#8ec5d3`）を `index.html` に直接書く。`icon.svg` と PNG は、ホーム画面に置くときの背景付きの絵。
 
 ## 気を付けること
 
