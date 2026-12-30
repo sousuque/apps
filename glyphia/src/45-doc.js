@@ -5,6 +5,7 @@ const LICENSES={
   ofl:{name:'SIL OFL 1.1',text:'This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org',url:'https://openfontlicense.org'},
   own:{name:'自分で書く',text:''},
 };
+const KMAX=5000; // 字間の組の上限
 const LIM={title:60,family:31,ascii:27,by:60,copy:200,lic:2000,text:5000,ops:2000,pts:2000,opPts:30000,sheets:200,scans:60};
 const isAscii=s=>/^[A-Za-z][A-Za-z0-9 ]*$/.test(s)&&s===s.trim()&&s.length<=LIM.ascii;
 const TEST_TEXT='あいうえお かきくけこ\nThe quick brown fox jumps over the lazy dog.\n「手書きの文字」を、フォントに。';
@@ -79,7 +80,7 @@ function checkDoc(d){
   o.set={groups:Array.isArray(S.groups)?GROUPS.map(g=>g.id).filter(id=>S.groups.includes(id)):o.set.groups,add:list(S.add,c=>okCp(c)&&!GROUP_OF.has(c)&&canAdd(c)).slice(0,MAX_CHARS),off:list(S.off,c=>GROUP_OF.has(c))};
   o.def={lsb:intIn(D.lsb,-500,2000,60),rsb:intIn(D.rsb,-500,2000,60),space:intIn(D.space,0,3000,300)};
   for(const[k,g]of Object.entries(d.glyphs||{})){const cp=/^[0-9A-F]{4,6}$/.test(k)?cpOf(k):0,x=okCp(cp)&&hex(cp)===k?checkGlyph(cp,g):null;if(x)o.glyphs[k]=x;else skip++}
-  const seen=new Set();for(const p of Array.isArray(d.kern)?d.kern.slice(0,5000):[]){if(!Array.isArray(p)||!okCp(p[0])||!okCp(p[1])||!Number.isFinite(p[2])||seen.has(p[0]+','+p[1]))continue;seen.add(p[0]+','+p[1]);o.kern.push([p[0],p[1],intIn(p[2],-500,500,0)])}
+  const seen=new Set();for(const p of Array.isArray(d.kern)?d.kern.slice(0,KMAX):[]){if(!Array.isArray(p)||!okCp(p[0])||!okCp(p[1])||!Number.isFinite(p[2])||seen.has(p[0]+','+p[1]))continue;seen.add(p[0]+','+p[1]);o.kern.push([p[0],p[1],intIn(p[2],-500,500,0)])}
   o.test={text:strIn(T.text,LIM.text,TEST_TEXT),size:intIn(T.size,8,400,48),line:Math.round(numIn(T.line,1,3,1.5)*20)/20,kern:T.kern!==false};
   const ids=new Set();for(const s of Array.isArray(d.sheets)?d.sheets.slice(-LIM.sheets):[]){if(!s||!Number.isInteger(s.id)||s.id<FREE_ID||s.id>65535||ids.has(s.id)||!SHEETS[s.kind]||!Array.isArray(s.chars)||!s.chars.length||!s.chars.every(okCp)||s.chars.length>SHEETS[s.kind].cap*PAGES_MAX)continue;ids.add(s.id);o.sheets.push({id:s.id,kind:s.kind,chars:s.chars.slice(),made:numIn(s.made,0,8e15,o.made)})}
   for(const s of Array.isArray(d.scans)?d.scans.slice(-LIM.scans):[])if(s&&okImg(s.img))o.scans.push({img:s.img,name:strIn(s.name,80),at:numIn(s.at,0,8e15,o.made)});

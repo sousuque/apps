@@ -24,10 +24,11 @@ async function openFile(file){
   };
   const go=async(id,doc)=>{try{return await put(id,doc)}catch(e){console.warn(e);toast('開けませんでした（ブラウザの保存領域が足りない可能性があります）',true);return false}};
   if(!old)return go(w.id||rid(),w.doc);
-  dialog({title:'同じ作品があります',body:`<p>「${esc(old.title)}」は、この端末にもあります。</p><div class="chips" id="fM" style="margin-top:14px"><button class="chip" type="button" data-v="new" aria-pressed="true">別の作品として開く</button><button class="chip" type="button" data-v="over" aria-pressed="false">置きかえる</button></div><dl class="kv" style="margin-top:16px"><dt>この端末</dt><dd>${old.n} 字　${when(old.at)}</dd><dt>ファイル</dt><dd>${charsOf(w.doc.set).filter(c=>hasShape(w.doc.glyphs[hex(c)])).length} 字　${when(w.doc.at)}</dd></dl><p class="hint">置きかえても、今の内容は「版の履歴」に残ります。</p>`,ok:'開く',setup:d=>pick($('#fM',d)),
+  dialog({title:'同じ作品があります',body:`<p>「${esc(old.title)}」は、この端末にもあります。</p><div class="chips" id="fM" style="margin-top:14px"><button class="chip" type="button" data-v="new" aria-pressed="true">別の作品として開く</button><button class="chip" type="button" data-v="merge" aria-pressed="false">字をまとめる</button><button class="chip" type="button" data-v="over" aria-pressed="false">置きかえる</button></div><dl class="kv" style="margin-top:16px"><dt>この端末</dt><dd>${old.n} 字　${when(old.at)}</dd><dt>ファイル</dt><dd>${charsOf(w.doc.set).filter(c=>hasShape(w.doc.glyphs[hex(c)])).length} 字　${when(w.doc.at)}</dd></dl><p class="hint">まとめるときは、両方にある字のどちらを使うか、1 字ずつ選べます。まとめても置きかえても、今の内容は「版の履歴」に残ります。</p>`,ok:'開く',setup:d=>pick($('#fM',d),v=>{$('button[type=submit]',d).textContent=v==='merge'?'字を選ぶ':'開く'}),
     onOk:async d=>{
-      if($('#fM [aria-pressed=true]',d).dataset.v==='new'){const t=new Set((await listWorks()).map(x=>x.title));let name=w.doc.title;for(let i=2;t.has(name);i++)name=`${w.doc.title.slice(0,LIM.title-5)}（${i}）`;setTimeout(()=>go(rid(),{...w.doc,title:name}));return}
+      const how=$('#fM [aria-pressed=true]',d).dataset.v;if(how==='new'){const t=new Set((await listWorks()).map(x=>x.title));let name=w.doc.title;for(let i=2;t.has(name);i++)name=`${w.doc.title.slice(0,LIM.title-5)}（${i}）`;setTimeout(()=>go(rid(),{...w.doc,title:name}));return}
       if(A.id!==w.id&&await Keep?.busy(w.id)){$('#dlgMsg').textContent='別のタブで編集しています。そのタブを閉じてから、もう一度開いてください。';return false}
+      if(how==='merge'){setTimeout(async()=>{if(A.id!==w.id){if(A.id){await goHome();if(A.id)return}if(!await openWork(w.id))return}mergeDialog(w.doc,w.imgs)});return}
       if(A.id===w.id)await save();if(Keep)await Keep.put(w.id,await snapOf(w.id,false),{why:'ファイルに替える前の内容'}).catch(e=>console.warn(e));setTimeout(()=>go(w.id,w.doc));
     }});
 }

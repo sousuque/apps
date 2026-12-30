@@ -44,8 +44,6 @@ function setFlag(on){const L=picked().filter(c=>hasShape(G(c)));if(!L.length){to
 function dropChars(){const L=new Set(picked()),s=A.doc.set;if(!L.size)return;commit(`${L.size} 字を範囲から外す`,{set:{...s,add:s.add.filter(c=>!L.has(c)),off:[...s.off,...[...L].filter(c=>GROUP_OF.has(c))]}})}
 function toggleGroup(id){const s=A.doc.set,on=s.groups.includes(id),g=GROUPS.find(x=>x.id===id);commit(`${g.name}を${on?'外す':'加える'}`,{set:{...s,groups:GROUPS.map(x=>x.id).filter(x=>x===id?!on:s.groups.includes(x))}})}
 /** 字を足した範囲を返す（変えるだけで、まだ入れない）。多すぎれば null */
-function withChars(cps){const s=A.doc.set,have=new Set(charsOf(s)),N=[...new Set(cps)].filter(c=>!have.has(c)&&canAdd(c)),off=new Set(s.off),groups=new Set(s.groups),add=[...s.add];
-  for(const c of N){const g=GROUP_OF.get(c);if(!g){add.push(c);continue}if(!groups.has(g)){groups.add(g);for(const x of GROUPS.find(q=>q.id===g).cps)off.add(x)}off.delete(c)}
-  if(have.size+N.length>MAX_CHARS)return null;return N.length?{groups:GROUPS.map(g=>g.id).filter(x=>groups.has(x)),add,off:[...off]}:s}
+const withChars=cps=>rangeWith(A.doc.set,cps);
 function addChars(cps){const n=charsOf(A.doc.set).length,set=withChars(cps);if(!set){toast(`文字は ${MAX_CHARS.toLocaleString()} 字までです`,true);return 0}const k=charsOf(set).length-n;if(k)commit(`${k} 字を足す`,{set});return k}
 function addDialog(){dialog({title:'使う字を足す',sub:'漢字など',body:`<label class="fl"><span>文章か文字</span><textarea class="tf" id="dT" placeholder="例：手書きの文字で本を作る"></textarea></label><p class="hint" id="dC">まだ範囲にない字だけを拾います。</p>`,ok:'足す',setup:d=>{const t=$('#dT',d);t.addEventListener('input',()=>{const have=new Set(charsOf(A.doc.set)),N=[...new Set(cpsOf(t.value))].filter(c=>!have.has(c)&&canAdd(c));$('#dC',d).textContent=N.length?`${N.length} 字を足します：${N.slice(0,40).map(chr).join('')}${N.length>40?'…':''}`:'まだ範囲にない字だけを拾います。'})},onOk:d=>{const n=addChars(cpsOf($('#dT',d).value));if(!n){$('#dlgMsg').textContent='足せる字がありません。';return false}toast(`${n} 字を足しました`)}})}

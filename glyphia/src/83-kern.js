@@ -1,5 +1,5 @@
 /* 字間（カーニング）。組は doc.kern の [左, 右, 値]。値が 0 の組は残さない */
-const KMAX=5000,MAIN=new Map([...ALIAS].map(([a,b])=>[b,a])),mainCp=c=>MAIN.get(c)??c;
+const MAIN=new Map([...ALIAS].map(([a,b])=>[b,a])),mainCp=c=>MAIN.get(c)??c;
 const kernOf=(l,r)=>{const k=A.doc.kern.find(k=>k[0]===l&&k[1]===r);return k?k[2]:0};
 function setKern(l,r,v,merge){
   v=clamp(Math.round(v),-500,500);const K=A.doc.kern,i=K.findIndex(k=>k[0]===l&&k[1]===r);if(i<0?!v:K[i][2]===v)return false;if(i<0&&K.length>=KMAX){toast(`字間は ${KMAX.toLocaleString()} 組までです`,true);return false}
