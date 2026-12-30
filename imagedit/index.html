@@ -2279,13 +2279,61 @@ function negPixels(type) {
 }
 const negIn = (a, w, h) => { const [x0, y0, x1, y1] = a ? [a.x * w, a.y * h, (a.x + a.w) * w, (a.y + a.h) * h] : [0, 0, w, h]; return (x, y) => x + .5 >= x0 && y + .5 >= y0 && x + .5 <= x1 && y + .5 <= y1; };
 const quant = (a, f) => a[clamp(Math.round((a.length - 1) * f), 0, a.length - 1)];
+/* ポジに写ったフィルムの穴を探す（0/1 の表。なければ null）。穴の光はフィルムの白より明るく、残すと白の基準がずれる。
+   明るいだけで除くと、白くとんだ空や窓まで除いてしまう。同じ大きさの四角が、同じ間隔で、写真の端のほうに 1 列に 4 つ以上並び、間が暗いものだけを穴とみなす */
+function negHoles(px) {
+  if (px.holes !== undefined) return px.holes;
+  const { w, h, d } = px, n = w * h, Y = new Float32Array(n), id = new Int32Array(n), C = [null];
+  for (let i = 0; i < n; i++) Y[i] = 0.25 * d[i * 4] + 0.5 * d[i * 4 + 1] + 0.25 * d[i * 4 + 2];
+  const top = quant(Y.slice().sort(), 0.999), cut = top * 0.5; if (top < 0.02) return px.holes = null;
+  // つながった明るい所ごとに分ける
+  for (let s = 0; s < n; s++) {
+    if (id[s] || Y[s] <= cut) continue;
+    const c = { x0: w, y0: h, x1: 0, y1: 0, n: 0, sum: 0 }, q = [s], k = C.push(c) - 1; id[s] = k;
+    while (q.length) {
+      const i = q.pop(), x = i % w, y = (i - x) / w; c.n++; c.sum += Y[i]; c.x0 = Math.min(c.x0, x); c.x1 = Math.max(c.x1, x + 1); c.y0 = Math.min(c.y0, y); c.y1 = Math.max(c.y1, y + 1);
+      const go = j => { if (!id[j] && Y[j] > cut) { id[j] = k; q.push(j); } }; if (x) go(i - 1); if (x < w - 1) go(i + 1); if (y) go(i - w); if (y < h - 1) go(i + w);
+    }
+  }
+  const bad = new Set();
+  // a：穴の並ぶ向き、c：それと直角の向き
+  for (const [a0, a1, c0, c1, A, K, at] of [["x0", "x1", "y0", "y1", w, h, (a, c) => c * w + a], ["y0", "y1", "x0", "x1", h, w, (a, c) => a * w + c]]) {
+    const all = C.map((c, k) => c && { k, a: (c[a0] + c[a1]) / 2, c: (c[c0] + c[c1]) / 2, la: c[a1] - c[a0], lc: c[c1] - c[c0], end: c[a0] < 1 || c[a1] > A - 1, rim: c[c0] < 1 || c[c1] > K - 1, n: c.n, avg: c.sum / c.n })
+      .filter(b => b && b.la >= 3 && (b.lc >= 2 || b.rim) && b.la < A * 0.2 && b.lc < K * 0.2 && b.n > b.la * b.lc * 0.68 && b.avg > top * 0.7).sort((p, q) => p.a - q.a), B = all.filter(b => Math.min(b.c, K - b.c) < K * 0.3);
+    const like = (p, q) => Math.abs(p.la - q.la) <= Math.max(1.5, q.la * 0.2) && Math.abs(p.lc - q.lc) <= Math.max(1.5, q.lc * 0.25);
+    const dark = (p, q) => Y[at(clamp(Math.floor((p.a + q.a) / 2), 0, A - 1), clamp(Math.floor((p.c + q.c) / 2), 0, K - 1))] < top * 0.25;
+    for (const s of B) for (const t of B) {
+      const step = t.a - s.a, r = step / s.la; if (s.end || t.end || r < 1.3 || r > 2.7 || !like(s, t) || Math.abs(t.c - s.c) > step * 0.15 || !dark(s, t)) continue;
+      const row = [s, t]; let va = step, vc = t.c - s.c;
+      for (;;) {
+        const l = row[row.length - 1], near = B.find(b => b.a > l.a && Math.abs(b.a - l.a - va) < va * (b.end ? 0.35 : 0.15) && Math.abs(b.c - l.c - vc) < va * 0.15 && (b.end || like(b, s)) && dark(l, b));
+        if (!near) break; row.push(near); if (near.end) break;
+        va = (near.a - s.a) / (row.length - 1); vc = (near.c - s.c) / (row.length - 1);
+      }
+      const l = row[row.length - 1]; if (row.length < 4 || l.a - s.a < A * 0.45) continue;
+      // すぐ隣にも同じ列があるなら、ビルの窓など。フィルムの穴は、離れた 2 列しかない
+      const next = all.filter(b => { const g = Math.abs(b.c - s.c - vc * (b.a - s.a) / va); return g > va * 0.5 && g < va * 4 && like(b, s); });
+      if (next.some(b => next.filter(q => Math.abs(q.c - b.c) < va * 0.15).length > 3)) continue;
+      // 手前の端で切れている穴
+      const cutOff = B.find(b => b.end && b.a < s.a && Math.abs(s.a - b.a - va) < va * 0.35 && Math.abs(s.c - b.c - vc) < va * 0.15 && dark(b, s));
+      for (const b of cutOff ? [cutOff, ...row] : row) bad.add(b.k);
+      // 穴の列より外側にある、フィルムの外の光
+      const mid = (s.c + l.c) / 2, half = s.lc / 2; C.forEach((c, k) => { if (c && (mid < K / 2 ? c[c0] < 1 && c[c1] <= mid - half + 1 : c[c1] > K - 1 && c[c0] >= mid + half - 1)) bad.add(k); });
+    }
+  }
+  if (!bad.size) return px.holes = null;
+  // にじんだまわりも、2 画素ぶん除く
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (bad.has(id[i])) { const x = i % w, y = (i - x) / w; for (let v = Math.max(0, y - 2); v <= Math.min(h - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(w - 1, x + 2); u++) out[v * w + u] = 1; }
+  return px.holes = out;
+}
 /* 地の色の推定。むらのない所のうち、いちばん明るい色。光がそのまま見えている所（穴や、フィルムの外）は、白とびしているか、地の色より青いので見分ける。
-   ポジでは、いちばん明るい所を白とする */
+   ポジでは、いちばん明るい所を白とする。範囲を決めていないときは、穴を除く */
 function negBase(type, area) {
-  const { w, h, d, rb } = negPixels(type), ok = negIn(area, w, h), L = [], pos = type === "pos";
+  const px = negPixels(type), { w, h, d, rb } = px, ok = negIn(area, w, h), L = [], pos = type === "pos", holes = pos && !area && negHoles(px);
   const Y = i => 0.25 * d[i] + 0.5 * d[i + 1] + 0.25 * d[i + 2];
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-    if (!ok(x, y)) continue; const i = (y * w + x) * 4, v = Y(i); if (v < 0.002) continue;
+    if (!ok(x, y) || holes && holes[y * w + x]) continue; const i = (y * w + x) * 4, v = Y(i); if (v < 0.002) continue;
     if (!pos && Math.min(d[i], d[i + 1], d[i + 2]) > 0.97) continue;
     let far = 0; for (const j of [i - 4, i + 4, i - w * 4, i + w * 4]) far = Math.max(far, Math.abs(Math.log2(Math.max(Y(j), 1e-5) / v)));
     if (far < 0.12) L.push([v, d[i], d[i + 1], d[i + 2]]);
@@ -2301,9 +2349,10 @@ function negBase(type, area) {
 /* 計算に使う画素の濃度（色ごと。ポジは符号を反対にして、いつも大きいほど明るいようにする）。
    範囲を決めていないときは、光がそのまま見えている所と、写真のふちにつながった黒い所（ホルダーなど）を除く */
 function negDensity(type, base, area) {
-  const { w, h, d } = negPixels(type), ok = negIn(area, w, h), n = w * h, X = [[], [], []], sign = type === "pos" ? -1 : 1, D = new Float32Array(n * 3), out = new Uint8Array(n);
+  const px = negPixels(type), { w, h, d } = px, ok = negIn(area, w, h), n = w * h, X = [[], [], []], sign = type === "pos" ? -1 : 1, D = new Float32Array(n * 3), out = new Uint8Array(n);
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) D[i * 3 + k] = -Math.log10(clamp(d[i * 4 + k] / base[k], 1e-3, 1e3));
   if (type !== "pos") for (let i = 0; i < n; i++) if (D[i * 3] < -0.08 && D[i * 3 + 1] < -0.08 && D[i * 3 + 2] < -0.08) out[i] = 1;
+  const holes = type === "pos" && !area && negHoles(px); if (holes) for (let i = 0; i < n; i++) if (holes[i]) out[i] = 1;
   if (!area) {
     // 黒いふちは、ふちからたどる。となりの混ざった画素も 1 つ分よける
     const dark = i => D[i * 3] + D[i * 3 + 1] + D[i * 3 + 2] > (type === "pos" ? 7.5 : 6.3), q = [];

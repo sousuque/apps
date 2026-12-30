@@ -1,4 +1,4 @@
-// ネガ変換を画面で確かめる。`node imagedit/tests/negative.browser.mjs [same raw chart ui batch old speed]`（部分ごとに分けて同時に動かせる）
+// ネガ変換を画面で確かめる。`node imagedit/tests/negative.browser.mjs [same raw chart holes ui batch old speed]`（部分ごとに分けて同時に動かせる）
 process.env.BASE ||= 'ba35ba8';   // ネガ変換を足す前の版（2026-12-28）
 const { start, wait, PHOTOS } = await import('./lib.mjs');
 const { CHART, FILM, TOOLS } = await import('./negfile.mjs');
@@ -44,6 +44,23 @@ const compare = async raws => {
 try {
   if (want('same')) await compare(null);
   if (want('raw')) { const L = PHOTOS.map((f, i) => [i, f.split(/[\\/]/).pop()]).filter(x => /\.(pef|cr2)$/i.test(x[1])); if (L.length) await compare(L); else console.log('  実物の RAW なし（PHOTOS で渡す）'); }
+  if (want('holes')) { // ポジに写った穴だけを除く。35mm フィルムの実寸の穴（2.8×1.98mm、間隔 4.75mm）に、空の白い絵をはめ込む
+    const p = await setup(); await p.ev(() => {
+      window.pic = async (W, H, draw) => { const c = new OffscreenCanvas(W, H); draw(c.getContext('2d'), W, H); await openFile(new File([await c.convertToBlob()], Math.random() + '.png', { type: 'image/png', lastModified: 1 })); return negPixels('pos'); };
+      window.slide = async (v, holes) => { await pic(v.port ? 600 : 900, v.port ? 900 : 600, (x, W, H) => {
+        x.filter = v.blur ? `blur(${v.blur}px)` : 'none'; x.fillStyle = v.light && holes ? '#fff' : '#020202'; x.fillRect(0, 0, W, H); x.translate(W / 2, H / 2); if (v.port) x.rotate(Math.PI / 2); x.rotate((v.deg || 0) * Math.PI / 180); x.scale(900 / v.w, 900 / v.w); x.translate(-18, -(v.y ?? 17.5));
+        x.fillStyle = '#0a0a0a'; x.fillRect(-300, 0, 600, 35); for (const [k, y, h] of [['#ebe6d2', 5.5, 15], ['#46603a', 20.5, 9], ['#161a12', 26, 3.5]]) { x.fillStyle = k; for (let f = -2; f < 3; f++) x.fillRect(f * 38, y, 36, h); }
+        x.fillStyle = holes ? '#fff' : '#0a0a0a'; for (let n = -30; n < 30; n++) for (const y of [2, 31]) { x.beginPath(); x.roundRect(n * 4.75, y, 2.8, 1.98, .5); x.fill(); } }); return negAuto('pos', null); };
+    });
+    for (const [name, v] of Object.entries({ '穴が少し': { w: 43 }, '全体': { w: 52 }, '外の光': { w: 60, light: 1 }, '2 コマ': { w: 78 }, '片側だけ': { w: 44, y: 14.5 }, '縦': { w: 52, port: 1 }, '傾き': { w: 56, deg: -4, light: 1 }, 'ぼけ': { w: 52, blur: 4 } })) {
+      const [a, b, found] = await p.ev(async v => { const a = await slide(v, true), f = !!negHoles(negPixels('pos')); return [a, await slide(v, false), f]; }, v); is('穴を除く：' + name, found && a.base.every((c, k) => Math.abs(c / b.base[k] - 1) < .03), [a, b, found]); }
+    is('範囲を決めたら、自動では除かない', await p.ev(async () => { await slide({ w: 52 }, true); return negAuto('pos', { x: 0, y: 0, w: 1, h: 1 }).base.every(v => v > .97) && negAuto('pos', { x: .2, y: .2, w: .6, h: .6 }).base.every(v => v < .9); }));
+    // 穴に似たもの。1200×800 の暗い絵に描き、横と縦で見る
+    const bad = await p.ev(async () => { const box = (x, a, y, w, h) => { x.fillStyle = '#fff'; x.fillRect(a, y, w, h); }, row = (x, y) => { for (let i = 0; i < 12; i++) box(x, 30 + i * 98, y, 56, 38); }, out = [];
+      const L = { '白い空': x => box(x, 0, 0, 1200, 450), 'ビルの窓': x => { for (let r = 0; r < 10; r++) row(x, 30 + r * 76); }, '横断歩道': x => { for (let i = 0; i < 10; i++) box(x, i * 120, 520, 60, 280); }, '間隔の違う窓': x => [30, 130, 290, 380, 560, 640, 900, 1080].forEach(a => box(x, a, 60, 56, 38)), '大きさの違う窓': x => [40, 70, 30, 60, 90, 45, 75, 35, 65, 50].forEach((l, i) => box(x, 40 + i * 115, 60, l, 38)), '真ん中の 1 列': x => row(x, 380), '明るい壁の窓': x => { x.fillStyle = '#b0a890'; x.fillRect(0, 0, 1200, 800); row(x, 60); } };
+      for (const n in L) for (const port of [0, 1]) if (negHoles(await pic(port ? 800 : 1200, port ? 1200 : 800, x => { if (port) { x.translate(800, 0); x.rotate(Math.PI / 2); } x.fillStyle = '#101010'; x.fillRect(0, 0, 1200, 800); L[n](x); }))) out.push(n + port); return out; });
+    eq('穴に似たものは除かない', bad, []); eq('ポジの穴でエラーが出ない', p.errors, []); await p.close();
+  }
   if (want('chart')) { // 既知の色見本から作った疑似ネガを、元の色に近い状態へ戻す
     const p = await setup(), click = v => `#negType [data-v="${v}"]`;
     const go = (type, o = {}, kind = type.replace('2', '')) => p.ev(async (type, o, kind) => {
@@ -52,7 +69,7 @@ try {
       const before = score(await patches(), want); $(`#negType [data-v="${kind}"]`).click(); await frames();
       return { before, ...score(await patches(), want), base: P.neg.base, warn: $('#negBaseNow').textContent };
     }, type, o, kind);
-    for (const [name, type, o, all, gray] of [['カラーネガ', 'color', {}, 5, 5], ['カラーネガ（穴つき）', 'color', { holes: true }, 5, 5], ['カラーネガ（別のフィルム）', 'color2', { holes: true }, 5, 5], ['カラーネガ（ふちなし・縦）', 'color', { holder: false, W: 600, H: 900 }, 5, 5], ['カラーネガ（RAW）', 'color', { raw: 1, holes: true }, 5, 5], ['白黒ネガ', 'bw', { holes: true }, 5, 1], ['白黒ネガ（RAW）', 'bw', { raw: 1 }, 5, 1], ['ポジ', 'pos', {}, 6, 3]]) {
+    for (const [name, type, o, all, gray] of [['カラーネガ', 'color', {}, 5, 5], ['カラーネガ（穴つき）', 'color', { holes: true }, 5, 5], ['カラーネガ（別のフィルム）', 'color2', { holes: true }, 5, 5], ['カラーネガ（ふちなし・縦）', 'color', { holder: false, W: 600, H: 900 }, 5, 5], ['カラーネガ（RAW）', 'color', { raw: 1, holes: true }, 5, 5], ['白黒ネガ', 'bw', { holes: true }, 5, 1], ['白黒ネガ（RAW）', 'bw', { raw: 1 }, 5, 1], ['ポジ', 'pos', {}, 6, 3], ['ポジ（穴つき）', 'pos', { holes: true }, 6, 3]]) {
       const r = await go(type, o); console.log('  ' + name.padEnd(18), `ΔE 変換前 ${r.before.all} → 平均 ${r.all}・最大 ${r.worst}・色だけ ${r.ab}・灰色の色み ${r.gray}`);
       is(name + ' が元の色に近い', r.all < all && r.gray < gray, r);
       if (type !== 'pos' && !o.raw) is(name + ' の地の色', r.base.every((v, k) => Math.abs(v / FILM[type].base[k] - 1) < .04), [r.base, FILM[type].base]);
