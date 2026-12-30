@@ -26,6 +26,10 @@
 - 書き出しか分析を変えたら `ずれ` と `一致`、保存を変えたら `save`、受け渡しを変えたら `link` を必ず動かす。`link` は Melodix・Audios・moviedit も開く。
 - 5 分の書き出しは `LONG=30 node wavision/tests/run.mjs long`（60 こまは `LONG=60`）。遅い PC では 10 分以上かかる。
 
+## ガイド（`guide.html`）
+
+- 機能・メニュー・画面の文を変えたら、`guide.html` の説明も合わせ、`node wavision/tools/guide-shots.mjs` で画像を撮り直す。決まりは `SPEC.md` の §2.3。
+
 ## 公開先
 
 - https://apps.sousuque.com/wavision/ （リポジトリ `sousuque/apps` の `wavision/`）
