@@ -1,7 +1,7 @@
 /* 通信のない所でも開けるように、アプリのファイルを端末に置く。
    VERSION と FILES は tools/stamp.mjs が書き込む。手で直さない。
    保存領域（Cache Storage）はほかのアプリと共通なので、vertexia- で始まる名前だけを消す */
-const VERSION = '1b093e628418';
+const VERSION = '7b351a44060b';
 const FILES = ["index.html","manifest.webmanifest","icon.svg","icon-192.png","icon-512.png","css/app.css","css/vertexia.css","js/app.js","js/assets.js","js/core/bvh.js","js/core/check.js","js/core/chol.js","js/core/doc.js","js/core/geo.js","js/core/io.js","js/core/look.js","js/core/math.js","js/core/mesh.js","js/core/mods.js","js/core/motion.js","js/core/offset.js","js/core/ops.js","js/core/paint.js","js/core/print.js","js/core/repair.js","js/core/scene.js","js/core/sculpt.js","js/core/shapes.js","js/core/solid.js","js/core/svg.js","js/core/text.js","js/core/topo.js","js/core/tri.js","js/core/unwrap.js","js/edit.js","js/file.js","js/guide.js","js/keys.js","js/looking.js","js/looks.js","js/modding.js","js/movie.js","js/moving.js","js/painting.js","js/printing.js","js/render.js","js/sculpting.js","js/store.js","js/timeline.js","js/tools.js","js/trace.js","js/ui.js","js/util.js","js/uvview.js","js/view.js","js/worker.js","js/zip.js","vendor/bvh/three-mesh-bvh.js","vendor/fontkit/fontkit.mjs","vendor/manifold/manifold.js","vendor/manifold/manifold.wasm","vendor/mediabunny/mediabunny.min.mjs","vendor/three/three.core.js","vendor/three/three.module.js"];
 const NAME = 'vertexia-' + VERSION, FONT = 'vertexia-font';
 
