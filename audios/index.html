@@ -502,7 +502,7 @@ dialog .chip:disabled{text-decoration:line-through}
 <p class="hint">はじめての方は、<a href="guide.html" target="_blank" rel="noopener">はじめての音声編集ガイド（別のタブ）</a>をどうぞ。練習用の音も用意しています。</p>
 <p class="hint" id="homeWarn" hidden></p>
 </div></section>
-<section class="sec"><h2>Recent</h2><div><div class="rcs" id="recent"></div><p class="hint" id="usage"></p><div class="row" style="margin-top:16px"><button class="link" type="button" id="homeOpen">作品ファイル（.audios）を開く</button></div></div></section>
+<section class="sec"><h2>Recent</h2><div><div class="rcs" id="recent"></div><p class="hint" id="usage"></p><div class="row" style="margin-top:16px"><button class="link" type="button" id="homeOpen">作品ファイル（.auds）を開く</button></div></div></section>
 <section class="sec"><h2>Keys</h2><div id="homeKeys"></div></section>
 <section class="sec"><h2>Formats</h2><div><table class="kt"><tbody>
 <tr><td>読み込み（音声）</td><td>WAV・FLAC・MP3・AAC・M4A・OGG・WebM</td></tr>
@@ -577,7 +577,7 @@ dialog .chip:disabled{text-decoration:line-through}
 </div>
 
 <input type="file" id="fAudio" multiple hidden accept="audio/*,video/*,.wav,.flac,.mp3,.aac,.m4a,.ogg,.opus,.webm,.mp4,.mov,.mkv">
-<input type="file" id="fProj" hidden accept=".audios">
+<input type="file" id="fProj" hidden accept=".auds">
 <div class="dropov" id="dropov" hidden>ドロップして読み込む</div>
 <dialog id="dlg"></dialog>
 <div class="toasts" id="toasts" role="status"></div>
@@ -1147,9 +1147,9 @@ async function loadProject(id){busy("読み込み中…");try{const d=await Stor
 async function closeProject(){if(REC)await recStop();PL.stop();await Store.save();if(Store.release){Store.release();Store.release=null}P=null;Store.dir=Store.src=null;SRC.clear();H=[];S={files:[],tracks:[],master:{gain:0,fx:[]},markers:[]};$("#ed").hidden=true;showHome()}
 const title=()=>document.title=P?`${P.name} — Audios`:"Audios";
 
-/* 作品ファイル（.audios） */
+/* 作品ファイル（.auds） */
 const MAGIC="AUDIOS1\n";
-function saveFile(){const j=Store.pack(),ids=Object.keys(j.srcs),t=new TextEncoder().encode(JSON.stringify(j));download(new Blob([MAGIC,new Uint32Array([t.length]),t,...ids.flatMap(i=>SRC.get(i).ch)]),safeName(P.name)+".audios");toast("作品ファイルを保存しました")}
+function saveFile(){const j=Store.pack(),ids=Object.keys(j.srcs),t=new TextEncoder().encode(JSON.stringify(j));download(new Blob([MAGIC,new Uint32Array([t.length]),t,...ids.flatMap(i=>SRC.get(i).ch)]),safeName(P.name)+".auds");toast("作品ファイルを保存しました")}
 async function openFile(file){busy("読み込み中…");try{
     if(await file.slice(0,8).text()!==MAGIC)throw 0;const n=new Uint32Array(await file.slice(8,12).arrayBuffer())[0],j=JSON.parse(await file.slice(12,12+n).text());let o=12+n;
     if(P)await closeProject();j.id=uid()+uid();await Store.open(j.id);SRC.clear();
@@ -1186,7 +1186,7 @@ function downmix(c){if(c.length<3)return c;const n=c[0].length,L=new Float32Arra
 async function toRate(chs,from,to){if(from===to)return chs;const j=new Job;try{return(await j.call({t:"resample",from,to,chs},chs.map(c=>c.buffer))).chs}finally{j.end()}}
 const RATES=[44100,48000,88200,96000];
 /* 読み込む。at を渡すと、その場所にクリップも置く */
-async function importFiles(list,at){const fs=[...list];if(!fs.length)return;const pj=fs.find(f=>/\.audios$/i.test(f.name));if(pj)return openFile(pj);if(!P&&!await newProject())return;
+async function importFiles(list,at){const fs=[...list];if(!fs.length)return;const pj=fs.find(f=>/\.auds$/i.test(f.name));if(pj)return openFile(pj);if(!P&&!await newProject())return;
   const done=[];let bad=0,why="";
   for(let i=0;i<fs.length;i++){const f=fs[i],head=fs.length>1?`（${i+1} / ${fs.length}）`:"";busy("読み込み中…"+head);
     try{let{chs,sr}=await decode(f,p=>busy(`読み込み中… ${Math.round(p*100)}%${head}`));if(!P.sr||!S.files.length&&!clipsAll().length)P.sr=RATES.includes(sr)?sr:48000;if(sr!==P.sr)busy("サンプルレートを変換しています…"+head);chs=await toRate(chs,sr,P.sr);

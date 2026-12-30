@@ -52,7 +52,7 @@ export default {
       const a = eval(photo); await imagesReady(); K.add('rect', { x: 50, y: 50, w: 200, h: 150, fills: [mkImagePaint(a, { fit: 'tile', scale: .5 })], strokes: [{ ...mkStroke('#000000', 10), paint: mkImagePaint(eval(photo)) }] }); artboards()[0].fills = [mkImagePaint(eval(photo))]; await imagesReady(); commit('x'); window.__n = Object.keys(S.doc.assets).length;
     }, photo);
     R.eq('使っている画像 3 つを数える', await p.ev(() => docAssetIds(S.doc).size), 3);
-    R.is('.atelia に入り、読み直して同じ見た目', await p.ev(async () => { const a = K.art(), d = await readAtelia(await buildAtelia()); d.id = uid(); loadDoc(d); await K.ready(); return Object.keys(d.assets).length === 3 && K.diff(a, K.art()).max === 0; }));
+    R.is('.atel に入り、読み直して同じ見た目', await p.ev(async () => { const a = K.art(), d = await readAtelia(await buildAtelia()); d.id = uid(); loadDoc(d); await K.ready(); return Object.keys(d.assets).length === 3 && K.diff(a, K.art()).max === 0; }));
     R.is('自動保存して開き直しても同じ', await p.ev(async () => { const a = K.art(), id = S.doc.id; S.dirty = true; await flushSave(); await openFromDb(id); await K.ready(); return K.diff(a, K.art()).max === 0; }));
     R.is('版の履歴にも画像が入る', await p.ev(() => Object.keys(snapOf(serializeDoc()).parts).length === 3));
     R.is('別の作品へのコピーと貼り付け', await p.ev(async () => { select([artboards()[0].children[0].id]); copySel(); const t = S.clip; await K.fresh(); pasteText(t, true); await imagesReady(); const c = K.art(); return K.px(c, 60, 60)[3] === 255 && docAssetIds(S.doc).size === 2; }));

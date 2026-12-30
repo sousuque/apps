@@ -450,8 +450,8 @@ dialog h2{font-size:15px;font-weight:500;letter-spacing:.12em;margin-bottom:20px
 <p class="hint" id="storageInfo"></p>
 </div></section>
 <section class="sec" id="open"><h2>Open</h2><div>
-<div class="drop" id="dropZone">.atelia ファイルや画像をここにドロップ<button class="btn" type="button" data-act="open">ファイルを選ぶ</button></div>
-<p class="note">作品はこのブラウザの中に自動保存されます。ブラウザのデータを消すと作品も消えるため、大切な作品は「保存」で .atelia ファイルにも残してください。</p>
+<div class="drop" id="dropZone">.atel ファイルや画像をここにドロップ<button class="btn" type="button" data-act="open">ファイルを選ぶ</button></div>
+<p class="note">作品はこのブラウザの中に自動保存されます。ブラウザのデータを消すと作品も消えるため、大切な作品は「保存」で .atel ファイルにも残してください。</p>
 </div></section>
 </main>
 <footer class="w foot-site">© 2026 Sousuqué</footer>
@@ -547,9 +547,9 @@ const I18N=EN?{
 "作成する":"Create",
 "用途に合わせたひな形から始める。文字や写真を差し替えて使う。":"Start from a layout made for the job. Swap in your own text and photos.",
 "このブラウザに自動保存された作品。":"Work saved automatically in this browser.",
-".atelia ファイルや画像をここにドロップ":"Drop .atelia files or images here",
+".atel ファイルや画像をここにドロップ":"Drop .atel files or images here",
 "ファイルを選ぶ":"Choose file",
-"作品はこのブラウザの中に自動保存されます。ブラウザのデータを消すと作品も消えるため、大切な作品は「保存」で .atelia ファイルにも残してください。":"Your work is saved automatically in this browser. Clearing browser data also deletes it, so keep important work as .atelia files with Save.",
+"作品はこのブラウザの中に自動保存されます。ブラウザのデータを消すと作品も消えるため、大切な作品は「保存」で .atel ファイルにも残してください。":"Your work is saved automatically in this browser. Clearing browser data also deletes it, so keep important work as .atel files with Save.",
 "カテゴリ":"Category",
 "テンプレートの種類":"Template type",
 "ホームに戻る":"Back to Home",
@@ -6892,7 +6892,7 @@ function updateSaveState(){
 }
 function updateDocName(){if(!S.doc)return;const i=$('#docName');if(document.activeElement!==i)i.value=S.doc.name;document.title=`${S.doc.name} — atelia`}
 
-/* ---------- ZIP（.atelia） ---------- */
+/* ---------- ZIP（.atel） ---------- */
 const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
 function crc32(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC_T[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
 function zipStore(files){
@@ -6973,10 +6973,10 @@ async function saveFile(as){
   if(!S.doc)return;
   finishTextEdit();endCrop();
   try{
-    const blob=await buildAtelia();const fname=safeName(S.doc.name)+'.atelia';
+    const blob=await buildAtelia();const fname=safeName(S.doc.name)+'.atel';
     if(window.showSaveFilePicker){
       let h=S.fileHandle;
-      if(as||!h)h=await window.showSaveFilePicker({suggestedName:fname,types:[{description:'atelia の作品',accept:{'application/x-atelia':['.atelia']}}]});
+      if(as||!h)h=await window.showSaveFilePicker({suggestedName:fname,types:[{description:'atelia の作品',accept:{'application/x-atelia':['.atel']}}]});
       const w=await h.createWritable();await w.write(blob);await w.close();S.fileHandle=h;
       toast(T`「${h.name}」に保存しました`);
     }else{download(blob,fname);toast('ダウンロードしました')}
@@ -6987,16 +6987,16 @@ const isImageFile=f=>/^image\//.test(f.type)||/\.(png|jpe?g|webp|gif|svg|avif|bm
 async function openFileDialog(){
   if(window.showOpenFilePicker){
     try{
-      const[h]=await window.showOpenFilePicker({types:[{description:'atelia の作品・画像',accept:{'application/x-atelia':['.atelia'],'image/*':['.png','.jpg','.jpeg','.webp','.gif','.svg','.avif'],'image/vnd.adobe.photoshop':['.psd','.psb'],'application/pdf':['.pdf']}}]});
-      await openFile(await h.getFile(),/\.atelia$/i.test(h.name)?h:null);
+      const[h]=await window.showOpenFilePicker({types:[{description:'atelia の作品・画像',accept:{'application/x-atelia':['.atel'],'image/*':['.png','.jpg','.jpeg','.webp','.gif','.svg','.avif'],'image/vnd.adobe.photoshop':['.psd','.psb'],'application/pdf':['.pdf']}}]});
+      await openFile(await h.getFile(),/\.atel$/i.test(h.name)?h:null);
     }catch(err){if(err&&err.name!=='AbortError'){console.error(err);toast('開けませんでした',true)}}
     return;
   }
-  const i=$('#fileIn');i.accept='.atelia,image/*,.psd,.psb,.pdf';i.onchange=()=>{const f=i.files[0];i.value='';if(f)openFile(f)};i.click();
+  const i=$('#fileIn');i.accept='.atel,image/*,.psd,.psb,.pdf';i.onchange=()=>{const f=i.files[0];i.value='';if(f)openFile(f)};i.click();
 }
 async function openFile(f,handle){
   try{
-    if(/\.atelia$/i.test(f.name)){const r=await readAtelia(f);if(S.doc)await flushSave();const o=await chooseDoc(r);if(!o)return;loadDoc(o.doc,{handle,fresh:o.save});toast(T`「${o.doc.name}」を開きました`)}
+    if(/\.atel$/i.test(f.name)){const r=await readAtelia(f);if(S.doc)await flushSave();const o=await chooseDoc(r);if(!o)return;loadDoc(o.doc,{handle,fresh:o.save});toast(T`「${o.doc.name}」を開きました`)}
     else if(isPsdFile(f))await openPsd(f);
     else if(isPdfFile(f))await openPdf(f);
     else if(isSvgFile(f)){const text=await f.text();if(S.doc){exitSymbol(true);await flushSave()}await newDocFromSvg(text,(f.name||'SVG').replace(/\.[^.]+$/,''))}
@@ -11506,7 +11506,7 @@ function bindDrop(target,onFiles,over){
 bindDrop($('#home'),files=>openFile(files[0]),$('#dropZone'));
 bindDrop(stage,async(files,e)=>{
   const sp=screenPt(e),dp=s2d(sp.x,sp.y);
-  for(const f of files){if(/\.atelia$/i.test(f.name)){await openFile(f);return}if(isImageFile(f)||isPsdFile(f)||isPdfFile(f))await placeImageFile(f,dp);else toast(T`${f.name} は配置できません`,true)}
+  for(const f of files){if(/\.atel$/i.test(f.name)){await openFile(f);return}if(isImageFile(f)||isPsdFile(f)||isPdfFile(f))await placeImageFile(f,dp);else toast(T`${f.name} は配置できません`,true)}
 });
 
 /* ---------- 操作ガイド ---------- */

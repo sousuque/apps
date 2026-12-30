@@ -40,7 +40,7 @@ export default {
     await press(p, '単色'); await press(p, '円形'); R.eq('単色に戻しても設定が残る', await p.ev(() => [selected()[0].shape.fk, selected()[0].shape.gc.k.length]), ['rad', 2]);
     await p.ev(() => { run('dup'); S.f = 15; run('split'); }); const before = await p.ev(async () => JSON.stringify(comp().layers.map(l => l.shape.gc)));
     await reopen(p); R.eq('保存して開き直しても残る', await p.ev(() => JSON.stringify(comp().layers.map(l => l.shape.gc))), before);
-    await p.ev(async () => { const f = new File([await packProject()], 'a.moxion'); await openFile(f); }); R.eq('作品ファイルでも残る', await p.ev(() => JSON.stringify(comp().layers.map(l => l.shape.gc))), before);
+    await p.ev(async () => { const f = new File([await packProject()], 'a.moxn'); await openFile(f); }); R.eq('作品ファイルでも残る', await p.ev(() => JSON.stringify(comp().layers.map(l => l.shape.gc))), before);
     R.eq('壊れた値は直して開く', await p.ev(() => { const q = clone(S.p), s = q.comps[0].layers[0].shape; s.gc = { v: ['x', 1], k: [{ t: 'a' }] }; s.gs = null; checkProject(q); return [s.gc.v.length, s.gs.v, s.gc.k]; }), [10, [50, 50], null]);
   },
   async 'ドロップシャドウ'(R, open) {

@@ -100,10 +100,10 @@ const cmd = {
     catch (e) { console.error(e); toast("作品を開けませんでした（ファイルが壊れているか、IdeaCanvas の作品ファイルではありません）", true); goHome(); }
   },
   async save(as) {
-    input.endEdit(); const name = safeName(doc.name) + ".ideacanvas"; if (handleFor !== doc.id) fileHandle = null;
+    input.endEdit(); const name = safeName(doc.name) + ".idcv"; if (handleFor !== doc.id) fileHandle = null;
     try {
       /* 保存先の窓は、押した直後でないと開けない。先に場所を決めてからファイルを作る */
-      if (window.showSaveFilePicker) { if (!fileHandle || as) { fileHandle = await showSaveFilePicker({ suggestedName: name, types: [{ description: "IdeaCanvas の作品", accept: { "application/octet-stream": [".ideacanvas"] } }] }); handleFor = doc.id; } const b = await exporter.boardFile(), w = await fileHandle.createWritable(); await w.write(b); await w.close(); }
+      if (window.showSaveFilePicker) { if (!fileHandle || as) { fileHandle = await showSaveFilePicker({ suggestedName: name, types: [{ description: "IdeaCanvas の作品", accept: { "application/octet-stream": [".idcv"] } }] }); handleFor = doc.id; } const b = await exporter.boardFile(), w = await fileHandle.createWritable(); await w.write(b); await w.close(); }
       else download(await exporter.boardFile(), name); toast("作品ファイルに保存しました");
     } catch (e) { if (e.name === "AbortError") return; fileHandle = null; console.error(e); toast("保存できませんでした（別の場所を選んでください）", true); }
   },
@@ -191,7 +191,7 @@ on("#hNew", () => cmd.create()); on("#hOpen", () => pickFile($("#fAny"))); on("#
 $("#editor").addEventListener("pointermove", () => { if (app.focus) cmd.reveal(); });
 $("#fImg").addEventListener("change", e => { const f = [...e.target.files]; if (f.length) { const { W, H } = render.size(); input.addImages(f, render.toCanvas(W / 2, H / 2)); } });
 $("#fBoard").addEventListener("change", e => { if (e.target.files[0]) cmd.openFile(e.target.files[0]); });
-$("#fAny").addEventListener("change", async e => { const f = [...e.target.files], b = f.find(x => /\.ideacanvas$/i.test(x.name)); if (b) return cmd.openFile(b); if (!f.length) return; await cmd.create(); const { W, H } = render.size(); input.addImages(f, render.toCanvas(W / 2, H / 2)); });
+$("#fAny").addEventListener("change", async e => { const f = [...e.target.files], b = f.find(x => /\.idcv$/i.test(x.name)); if (b) return cmd.openFile(b); if (!f.length) return; await cmd.create(); const { W, H } = render.size(); input.addImages(f, render.toCanvas(W / 2, H / 2)); });
 { const n = $("#dname"), set = () => { const v = n.value.trim() || "無題"; n.value = v; if (doc && v !== doc.name) { doc.name = v; title(); emit("name"); } }; n.addEventListener("change", set); n.addEventListener("keydown", e => { if (e.isComposing) return; if (e.key === "Enter") n.blur(); if (e.key === "Escape") { n.value = doc.name; n.blur(); e.stopPropagation(); } }); }
 
 applyTheme(); buildMenus();

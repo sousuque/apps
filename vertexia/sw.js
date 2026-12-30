@@ -1,7 +1,7 @@
 /* 通信のない所でも開けるように、アプリのファイルを端末に置く。
    VERSION と FILES は tools/stamp.mjs が書き込む。手で直さない。
    保存領域（Cache Storage）はほかのアプリと共通なので、vertexia- で始まる名前だけを消す */
-const VERSION = '7bf74b181508';
+const VERSION = '8d0a117deb71';
 const FILES = ["index.html","manifest.webmanifest","icon.svg","icon-192.png","icon-512.png","css/app.css","css/vertexia.css","js/app.js","js/core/doc.js","js/core/geo.js","js/core/io.js","js/core/math.js","js/core/mesh.js","js/core/shapes.js","js/core/solid.js","js/core/text.js","js/core/tri.js","js/file.js","js/keys.js","js/store.js","js/tools.js","js/ui.js","js/util.js","js/view.js","js/worker.js","js/zip.js","vendor/bvh/three-mesh-bvh.js","vendor/fontkit/fontkit.mjs","vendor/manifold/manifold.js","vendor/manifold/manifold.wasm","vendor/three/three.core.js","vendor/three/three.module.js"];
 const NAME = 'vertexia-' + VERSION, FONT = 'vertexia-font';
 

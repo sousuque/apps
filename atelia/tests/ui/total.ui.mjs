@@ -34,7 +34,7 @@ export default {
     // ファイル
     const file = await p.ev(async () => K.b64(await buildAtelia()));
     await p.goto('/atelia/'); await kit(p); await p.ev(id => openFromDb(id), id); await p.until(() => !!S.doc && S.ready); await p.ev(() => K.ready()); let r = await cmp(); R.is('自動保存を、読み込み直して開く', good(r), r);
-    await p.ev(b => { window.__done = false; openFile(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'x.atelia')).then(() => { window.__done = true; }); }, file); await p.until(() => window.__done || dlg.open); R.eq('同じ中身なので、選ぶ画面は出ない', await p.ev(() => dlg.open), false); await p.ev(() => K.ready()); r = await cmp(); R.is('.atelia を開く', good(r), r);
+    await p.ev(b => { window.__done = false; openFile(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'x.atel')).then(() => { window.__done = true; }); }, file); await p.until(() => window.__done || dlg.open); R.eq('同じ中身なので、選ぶ画面は出ない', await p.ev(() => dlg.open), false); await p.ev(() => K.ready()); r = await cmp(); R.is('.atel を開く', good(r), r);
     // 版の履歴
     r = await p.ev(async () => { const s = snapOf(serializeDoc()), d = JSON.parse(s.data); for (const k in s.parts) d.assets[k].data = s.parts[k]; loadDoc(d); await K.ready(); return Object.keys(s.parts).length; }); R.is('版に入る画像の数', r === json[2].split(',').length, r); r = await cmp(); R.is('版から戻す', good(r), r);
     // マイテンプレート

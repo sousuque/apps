@@ -82,7 +82,7 @@ export default {
     const p = await ready(open); for (const mark of [true, false]) {
       const r = await p.ev(async mark => {
         await K.fresh(400, 300, { name: 'もと' + mark }); if (!mark) delete S.doc.groupFade; K.add('rect', { x: 10, y: 10, w: 50, h: 50 }); await flushSave(); const id = S.doc.id, out = {}, has = d => d.groupFade === true;
-        out.自動保存 = has((await dbGet(id)).doc); const f = new File([await (await buildAtelia()).arrayBuffer()], 'a.atelia'); out.ファイル = has(await readAtelia(f)); const v = snapOf(serializeDoc()); out.版 = has(JSON.parse(v.data));
+        out.自動保存 = has((await dbGet(id)).doc); const f = new File([await (await buildAtelia()).arrayBuffer()], 'a.atel'); out.ファイル = has(await readAtelia(f)); const v = snapOf(serializeDoc()); out.版 = has(JSON.parse(v.data));
         K.add('rect', { x: 100, y: 10, w: 50, h: 50 }); undo(); out.取り消し = has(S.doc); redo(); out.やり直し = has(S.doc); restore(0); out.履歴 = has(S.doc);
         await flushSave(); await dupFromDb(await dbMeta(id)); const all = await dbAllMeta(), c = all.find(m => m.name.startsWith('もと' + mark) && m.id !== id); out.複製 = has((await dbGet(c.id)).doc);
         const t = clone(serializeDoc()); t.id = uid(); t.template = true; await dbPut({ id: t.id, name: 'T', template: true, modified: Date.now() }, { id: t.id, doc: t }); await createFromMyTemplate({ id: t.id, name: 'T' }); await K.ready(); out.マイテンプレート = has(S.doc); await openFromDb(id); await K.ready(); out.開き直し = has(S.doc); return out;

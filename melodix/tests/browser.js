@@ -40,12 +40,12 @@
   });
   await step("作品ファイル", async () => {
     made.length = 0; const src = JSON.stringify(M.P); key("s", { ctrlKey: true }); for (let i = 0; i < 40 && !names.length; i++) await wait(100);
-    ok("ファイルに保存", names[0] === "確認用 MIDI.melodix", names); const f = file(made[0], "r.melodix");
+    ok("ファイルに保存", names[0] === "確認用 MIDI.mldx", names); const f = file(made[0], "r.mldx");
     await M.importFiles([f]); const a = JSON.parse(src), b = JSON.parse(JSON.stringify(M.P)); a.id = b.id = 0;
     const diff = (x, y, p = "") => x && y && typeof x === "object" && typeof y === "object" ? [...new Set([...Object.keys(x), ...Object.keys(y)])].flatMap(k => diff(x[k], y[k], p + "." + k)) : x === y ? [] : [[p, x, y]];
     ok("開き直すと同じ内容", !diff(a, b).length, diff(a, b).slice(0, 5));
     ok("素材も戻る", Object.keys(M.P.assets).length === 1 && Object.keys(M.P.assets).every(k => M.player.bank.sf.has(k)));
-    await M.importFiles([file("壊れた", "x.melodix")]); ok("壊れたファイルは知らせる", /開けませんでした/.test(document.querySelector("#toasts").textContent));
+    await M.importFiles([file("壊れた", "x.mldx")]); ok("壊れたファイルは知らせる", /開けませんでした/.test(document.querySelector("#toasts").textContent));
   });
   await step("くり返し再生", async () => {
     const p = M.newProject({ name: "確認用 再生", bpm: 240 }); p.loop = { on: true, start: 0, end: 960 };

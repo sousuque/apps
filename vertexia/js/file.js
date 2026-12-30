@@ -1,4 +1,4 @@
-// 作品ファイル（.vertexia）。中身は ZIP で、work.json と、形ごとの geo/(名前).bin
+// 作品ファイル（.vtxa）。中身は ZIP で、work.json と、形ごとの geo/(名前).bin
 import { zipStart, zipRead } from './zip.js';
 import { pack, unpack, nameOf } from './core/geo.js';
 import { cleanDoc, meshesOf, G, Refuse } from './core/doc.js';

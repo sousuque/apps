@@ -34,8 +34,8 @@ export default {
   async 保存と作業用ファイル(R, open) {
     const p = await open(); await T(p, 'asanoha'); await p.ev(() => commit(withKey('layout.scale', 80), '大きさ')); await p.until(() => !dirty); const a = await p.ev(() => cur);
     await p.goto('/patterna/'); await p.until(() => document.querySelector('.rc .nm')); await p.click('.rc .nm'); await idle(p); R.eq('自動で保存したものを開く', await p.ev(() => cur), a);
-    await p.key('Ctrl+S'); const f = await p.ev(async () => [__made[0].name, await __made[0].text()]); R.eq('ファイル名', f[0], '麻の葉.patterna'); await p.ev(() => goHome()); await p.ev(t => openWork(new File([t], 'a.patterna')), f[1]); await idle(p);
-    const b = await p.ev(() => cur); R.eq('読み込むと同じ中身（作った日時も）', { ...b, id: 0, updatedAt: 0 }, { ...a, id: 0, updatedAt: 0 }); R.is('別の作品になる', a.id !== b.id); R.eq('違うファイルは断る', await p.ev(() => openWork(new File(['{"app":"x"}'], 'x.patterna'))), false);
+    await p.key('Ctrl+S'); const f = await p.ev(async () => [__made[0].name, await __made[0].text()]); R.eq('ファイル名', f[0], '麻の葉.ptrn'); await p.ev(() => goHome()); await p.ev(t => openWork(new File([t], 'a.ptrn')), f[1]); await idle(p);
+    const b = await p.ev(() => cur); R.eq('読み込むと同じ中身（作った日時も）', { ...b, id: 0, updatedAt: 0 }, { ...a, id: 0, updatedAt: 0 }); R.is('別の作品になる', a.id !== b.id); R.eq('違うファイルは断る', await p.ev(() => openWork(new File(['{"app":"x"}'], 'x.ptrn'))), false);
     await p.ev(() => goHome()); R.eq('一覧', await p.ev(() => $$('.rc').length), 2); await p.click('.rc .link.del'); await p.click('#dlg [type=submit]'); await p.until(() => $$('.rc').length === 1);
     /* 同じ作品を 2 つのタブで */
     await p.click('.rc .nm'); await idle(p); const q = await open(); await q.until(() => document.querySelector('.rc .nm')); await q.click('.rc .nm'); await q.until(() => document.querySelector('dialog.akp')); R.is('別のタブで編集中と知らせる', await q.ev(() => AppKeep.away));
@@ -50,7 +50,7 @@ export default {
     const bomb = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><g id="a0"><rect width="1" height="1"/></g>' + [...Array(9)].map((_, i) => `<g id="a${i + 1}">${`<use href="#a${i}"/>`.repeat(10)}</g>`).join('') + '</svg>';
     await drop(p, [['爆発.svg', 'image/svg+xml', bomb], ['輪.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"><g id="a"><use href="#a"/></g></svg>'], ['文.svg', 'image/svg+xml', 'なし'], ['空.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>']]); R.eq('悪いファイルは足さない', await p.ev(() => cur.shapes.length), 2);
     /* 作業用ファイルに仕込んだもの */
-    await p.ev(async () => { const d = JSON.parse(JSON.stringify(cur)), k = Object.keys(d.assets)[0]; d.assets[k].body = '<image href="x" onerror="__bad=9"/><rect width="9" height="9" onclick="__bad=9"/></g><script>__bad=9<\/script>'; await openWork(new File([JSON.stringify({ app: 'patterna', kind: 'work', version: 1, doc: d })], 'x.patterna')); }); await wait(300); R.is('作業用ファイルも無害化する', await p.ev(() => __bad === 0 && !/script|onerror/.test(Pat.svg(cur)))); R.eq('外と通信しない', net.filter(u => /example/.test(u)), []);
+    await p.ev(async () => { const d = JSON.parse(JSON.stringify(cur)), k = Object.keys(d.assets)[0]; d.assets[k].body = '<image href="x" onerror="__bad=9"/><rect width="9" height="9" onclick="__bad=9"/></g><script>__bad=9<\/script>'; await openWork(new File([JSON.stringify({ app: 'patterna', kind: 'work', version: 1, doc: d })], 'x.ptrn')); }); await wait(300); R.is('作業用ファイルも無害化する', await p.ev(() => __bad === 0 && !/script|onerror/.test(Pat.svg(cur)))); R.eq('外と通信しない', net.filter(u => /example/.test(u)), []);
   },
   async Lineaの形のSVGと画像(R, open) {
     const p = await open(); await p.click('#hNew'); await idle(p);

@@ -352,7 +352,7 @@ body:has(#ed:not([hidden])) .toasts{bottom:48px}
 <section class="sec"><h2>Open</h2><div>
 <p class="intro">スキャンした楽譜の PDF や画像を読み取り、楽譜データにする。読み取りはすべてこの端末の中で行い、楽譜はどこにも送りません。</p>
 <div class="drop" id="hDrop">楽譜の PDF・画像をここにドロップ<button class="btn pri" type="button" id="hOpen">ファイルを選ぶ</button></div>
-<p class="hint">PDF、PNG、JPEG、WebP、GIF、BMP、AVIF を開けます。複数の画像は、名前の順に 1 つの楽譜にまとめます。保存した作品（.scanscore）も開けます。</p>
+<p class="hint">PDF、PNG、JPEG、WebP、GIF、BMP、AVIF を開けます。複数の画像は、名前の順に 1 つの楽譜にまとめます。保存した作品（.scsc）も開けます。</p>
 <div class="row" style="margin-top:20px"><button class="btn" type="button" id="hDemo">見本で試す</button></div>
 </div></section>
 <section class="sec"><h2>Recent</h2><div><div id="hRecent"></div><p class="hint" id="hUsage"></p></div></section>
@@ -389,7 +389,7 @@ body:has(#ed:not([hidden])) .toasts{bottom:48px}
 
 <div class="dropov" id="dropov" hidden>ドロップして楽譜を読み込む</div>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
-<input type="file" id="fOpen" multiple hidden accept=".pdf,application/pdf,image/*,.scanscore">
+<input type="file" id="fOpen" multiple hidden accept=".pdf,application/pdf,image/*,.scsc">
 <dialog id="dlg" aria-labelledby="dlgT"></dialog>
 <script id="engine">
 "use strict";
@@ -1907,7 +1907,7 @@ const askRange=n=>new Promise(r=>{let v=null;dialog({title:'読み取るペー�
 function parseRange(s,n){const o=new Set();for(const t of s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/[－ー〜~]/g,'-').split(/[,、\s]+/)){const m=/^(\d+)(?:-(\d+))?$/.exec(t);if(!m)continue;const a=+m[1],b=+(m[2]||a);for(let i=Math.max(1,a);i<=Math.min(n,b);i++)o.add(i)}return[...o].sort((a,b)=>a-b)}
 /** ファイルから、ページを読む準備をする。返すのは、明るさの画像を作る関数の並び */
 async function sources(files){const L=[];const F=[...files].sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));for(const f of F){if(await isPDF(f)){const pdf=await openPDF(new Uint8Array(await f.arrayBuffer()),askPW);let P=Array.from({length:pdf.numPages},(_,i)=>i+1);if(P.length>8){P=await askRange(pdf.numPages);if(!P)throw new Say('')}P.forEach(n=>L.push(()=>pdfPage(pdf,n)))}else L.push(()=>imagePage(f))}return L}
-async function openFiles(files,add){files=[...files];if(!files.length||busyOn)return;const pj=files.find(f=>/\.scanscore$/i.test(f.name));if(pj){await openProject(pj);return}
+async function openFiles(files,add){files=[...files];if(!files.length||busyOn)return;const pj=files.find(f=>/\.scsc$/i.test(f.name));if(pj){await openProject(pj);return}
   await save();try{const src=await sources(files);await readAll(src,files[0].name.replace(/\.[^.]+$/,''),add)}catch(e){if(!(e instanceof Say)){console.warn(e);toast('読み込めませんでした（別のファイルで試してください）',true)}else if(e.message)toast(e.message,true);busy('');if(!A.doc)home()}}
 async function readAll(src,name,add,turn=0,at=null){const keep=A.doc&&(add||at!=null);if(!keep){stopPlay();A.doc=null;A.pages=[];A.id=rid();A.name=name;A.sel=null;A.undo=[];A.redo=[];A.pg=0;A.dirty=false}
   editor();A.stop=false;busy('読み取っています');const R=[],n=src.length,t0=performance.now();let k=0;const prog=f=>{const p=(k+f)/n;$('#bzB').style.width=(p*100).toFixed(1)+'%';const el=(performance.now()-t0)/1000,left=p>.08?el/p-el:0;$('#bzN').textContent=(n>1?`${Math.min(n,k+1)} / ${n} ページ`:`${Math.round(p*100)}%`)+(left>3?`　残り（目安）${Math.ceil(left)} 秒`:'')};prog(0);
@@ -1933,8 +1933,8 @@ const chooseFiles=add=>{const f=$('#fOpen');f.value='';f.onchange=()=>openFiles(
 /* ---------- 作品のファイル ---------- */
 const dl=(blob,name)=>{const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)},safe=s=>(s||'無題').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,100);
 const b64=async b=>{const a=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s)};
-async function saveProject(){if(!A.doc)return;const o={app:'scanscore',v:DOC_V,name:A.name,doc:A.doc,pages:[]};for(const p of A.pages)o.pages.push({W:p.W,H:p.H,type:p.blob.type,data:await b64(p.blob)});dl(new Blob([JSON.stringify(o)],{type:'application/json'}),safe(A.name)+'.scanscore');toast('作品をファイルに保存しました')}
-async function openProject(f){try{const o=JSON.parse(await f.text());if(o.app!=='scanscore'||!o.doc||!Array.isArray(o.doc.ms)||!Array.isArray(o.doc.sys)||!Array.isArray(o.pages))throw 0;await save();const pages=o.pages.map(p=>({W:+p.W,H:+p.H,blob:new Blob([b64bytes(p.data)],{type:/^image\/(webp|jpeg|png)$/.test(p.type)?p.type:'image/png'}),bmp:null}));resolve(JSON.parse(JSON.stringify(o.doc)));await show(rid(),String(o.name||f.name.replace(/\.scanscore$/i,'')),o.doc,pages);touch()}catch(e){toast('作品を開けませんでした（ScanScore のファイルではないか、壊れています）',true)}}
+async function saveProject(){if(!A.doc)return;const o={app:'scanscore',v:DOC_V,name:A.name,doc:A.doc,pages:[]};for(const p of A.pages)o.pages.push({W:p.W,H:p.H,type:p.blob.type,data:await b64(p.blob)});dl(new Blob([JSON.stringify(o)],{type:'application/json'}),safe(A.name)+'.scsc');toast('作品をファイルに保存しました')}
+async function openProject(f){try{const o=JSON.parse(await f.text());if(o.app!=='scanscore'||!o.doc||!Array.isArray(o.doc.ms)||!Array.isArray(o.doc.sys)||!Array.isArray(o.pages))throw 0;await save();const pages=o.pages.map(p=>({W:+p.W,H:+p.H,blob:new Blob([b64bytes(p.data)],{type:/^image\/(webp|jpeg|png)$/.test(p.type)?p.type:'image/png'}),bmp:null}));resolve(JSON.parse(JSON.stringify(o.doc)));await show(rid(),String(o.name||f.name.replace(/\.scsc$/i,'')),o.doc,pages);touch()}catch(e){toast('作品を開けませんでした（ScanScore のファイルではないか、壊れています）',true)}}
 async function show(id,name,doc,pages){stopPlay(true);SND.from=0;A.id=id;A.name=name;A.doc=doc;A.pages=pages;A.sel=null;A.undo=[];A.redo=[];A.pg=0;A.dirty=false;resolve(doc);editor();panel();await goPage(0);fit();$('#eState').textContent='保存済み';$('#eState').classList.remove('err')}
 async function openWork(id,quiet){try{const w=await loadWork(id);if(!w)throw 0;await show(id,w.meta.name,w.doc,w.pages.map((p,i)=>({...p,bmp:null,key:w.keys[i]})));return true}catch(e){if(!quiet){console.warn(e);toast('作品を開けませんでした（保存したデータが見つかりません）',true)}return false}}
 

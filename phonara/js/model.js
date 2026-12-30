@@ -66,7 +66,7 @@ export function wav(pcm, fs) {
 /* WAV の標本化周波数。読めなければ 0 */
 export function wavRate(buf) { const v = new DataView(buf); if (v.byteLength < 44 || v.getUint32(0) !== 0x52494646 || v.getUint32(8) !== 0x57415645) return 0; for (let p = 12; p + 16 < v.byteLength;) { if (v.getUint32(p) === 0x666d7420) return v.getUint32(p + 12, true); p += 8 + v.getUint32(p + 4, true) + (v.getUint32(p + 4, true) & 1); } return 0; }
 
-/* ---------- 作業用ファイル（.phonara） ----------
+/* ---------- 作業用ファイル（.phna） ----------
    「PHONARA1」＋ 中身（JSON）の長さ 4 バイト ＋ JSON ＋ 録音（recs の順に 16 ビットの列） */
 const MAGIC = 'PHONARA1';
 export function pack(doc, pcms) {

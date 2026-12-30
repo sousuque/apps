@@ -73,7 +73,7 @@ export async function exportDlg(link) {
   const res = await dialog({ title: "書き出し", cls: "wide", small: " ", body: [kind, h("div", { class: "two" }, h("div", {}, ...Object.values(rows), field("ページ", rg, bad)), h("div", {}, sum, h("div", { style: "margin-top:16px" }, list)))], acts: [{ label: "キャンセル", value: null }, { label: "書き出す", cls: "pri", run: () => { return range(o) === undefined ? false : "go"; } }], ready: c => { ctl = c; if (pf) c.acts.prepend(pf, h("span", { style: "flex:1" })); upd(); } });
   if (res === "jump") to[1] ? blanks(to[0].fix) : jump(to[0]); else if (res === "link") link(); else if (res === "go") { if (await doExport(jobOf(o)) === false) exportDlg(link); }
 }
-export const saveFolia = () => doExport({ job: "folia", name: safeName(S.book.name) + ".folia", type: ["Folia の本", "application/octet-stream", ".folia"], opts: {} }, "本のファイルを作っています");
+export const saveFolia = () => doExport({ job: "folia", name: safeName(S.book.name) + ".foli", type: ["Folia の本", "application/octet-stream", ".foli"], opts: {} }, "本のファイルを作っています");
 /** PrintFit PDF に渡す PDF を作る */
 export async function linkPdf(o, { signal, tick }) { const r = await runJob({ job: "pdf", opts: { unit: o.unit === "spread" ? "spread" : "single", bleed: o.bleed === 3 ? 3 : 0, marks: false, dpi: 350, quality: .95, pages: null, view: null } }, { signal, tick: m => tick(m.i / m.n) }); if (!r) throw new Error("stop"); return { blob: r.blob, name: safeName(S.book.name) + ".pdf" }; }
 

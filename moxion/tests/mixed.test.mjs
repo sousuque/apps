@@ -43,7 +43,7 @@ export default {
     await p.ev(() => { for (let i = 0; i < 3; i++) undo(-1); }); R.eq('取り消すと同じ中身', await p.ev(() => JSON.stringify(S.p.comps)), j); await p.ev(() => { for (let i = 0; i < 3; i++) undo(1); }); R.eq('やり直しても同じ絵', await shot(), a);
     await p.ev(() => { for (let i = 0; i < 3; i++) undo(-1); }); await p.ev(() => { S.sel = new Set(comp().layers.map(l => l.id)); copy(true); paste(); }); R.eq('切り取って貼っても同じ絵', await shot(), a);
     await reopen(p); R.eq('開き直しても同じ絵', await shot(), a);
-    await p.ev(async () => { await T.idle(); await openFile(new File([await packProject()], 'a.moxion')); }); R.eq('作品ファイルから開いても同じ絵', await shot(), a);
+    await p.ev(async () => { await T.idle(); await openFile(new File([await packProject()], 'a.moxn')); }); R.eq('作品ファイルから開いても同じ絵', await shot(), a);
     R.eq('開くときの確かめで、中身が変わらない', await p.ev(() => { const a = JSON.stringify(S.p), q = checkProject(JSON.parse(a)); return JSON.stringify(q) === a; }), true);
     // 版の履歴
     await p.ev(async () => { Save.dirty = true; await Save.now(); await Keep.snap?.(); }); R.is('版にする中身に、新しい項目が入る', await p.ev(() => { const s = JSON.stringify(S.p); return ['"rm":', '"pt":', '"gc":', '"vert":', '"wrapOn":', '"x":{"s"'].every(k => s.includes(k)); }));

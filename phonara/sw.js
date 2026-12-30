@@ -1,7 +1,7 @@
 /* 通信がなくても開けるように、アプリのファイルを端末に置く。扱うのは /phonara/ の下と、画面の書体だけ。
    新しい版は裏で用意して、ページで「切り替える」を押したときに入れ替える。
    VERSION と FILES は tools/stamp.mjs が書き込む。手で直さない */
-const VERSION = '5a82f1231d09';
+const VERSION = '5a44b01182da';
 const FILES = ["index.html","manifest.webmanifest","icon.svg","icon-192.png","icon-512.png","css/app.css","css/phonara.css","js/app.js","js/boot.js","js/dsp.js","js/figure.js","js/input.js","js/io.js","js/ipa.js","js/lab.js","js/model.js","js/rec-worklet.js","js/rec.js","js/state.js","js/store.js","js/text.js","js/ui.js","js/util.js","js/worker.js","vendor/fonts/NotoSerif-OFL.txt","vendor/fonts/NotoSerif-Regular.ttf"];
 const NAME = 'phonara-' + VERSION, FONT = 'phonara-font';
 

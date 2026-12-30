@@ -42,7 +42,7 @@ async function start(book, { fresh = true } = {}) {
   Panels.reset(); state("ok"); await Promise.all([D.refreshHave(), D.loadFonts(), D.loadPals()]); if (fresh) { S.dirty = true; await save(); } L.Keep?.enter(book.id, { fresh }); $("#dname").value = book.name; document.title = book.name + " — Folia"; redraw(); L.drain();
 }
 async function openById(id) { wait(true); try { const r = await idb.get("books", id); if (!r) { toast("本が見つかりませんでした", true); return; } await start(r.book, { fresh: false }); } catch (e) { console.error(e); toast("本を開けませんでした", true); } finally { wait(false); } }
-async function openFile() { const [f] = await pickFiles(".folia,.zip", false); if (f) await openFolia(f); }
+async function openFile() { const [f] = await pickFiles(".foli,.zip", false); if (f) await openFolia(f); }
 async function openFolia(f) {
   if (S.book && !await leave()) return; const pr = Photos.progress("本を開いています"); let r;
   try { pr.tick(0, f.name); r = await Photos.unpack(f, (i, n) => pr.tick(i / n, `写真 ${i + 1} / ${n}`)); r.book = tidy(r.book); } catch (e) { pr.done(); await dialog({ title: "本を開けませんでした", cls: "confirm", body: h("p", {}, e.message), acts: [{ label: "閉じる", cls: "pri" }] }); renderHome(); return; }
@@ -133,7 +133,7 @@ function initDrop() {
   let n = 0; const ov = $("#dropov"), files = e => [...e.dataTransfer?.types || []].includes("Files"); addEventListener("dragenter", e => { if (!files(e) || modal()) return; e.preventDefault(); n++; ov.textContent = S.book ? "ドロップして写真を読み込む" : "ドロップして本を作る"; ov.hidden = false; }); addEventListener("dragover", e => { if (files(e)) e.preventDefault(); }); addEventListener("dragleave", e => { if (files(e) && --n <= 0) { n = 0; ov.hidden = true; } });
   addEventListener("drop", async e => { if (!files(e)) return; e.preventDefault(); n = 0; ov.hidden = true; if (modal()) return; const f = await Photos.dropped(e.dataTransfer); await given(f); }); addEventListener("paste", e => { if (typing(e) || modal()) return; const f = [...e.clipboardData?.files || []]; if (f.length) { e.preventDefault(); given(f); } else if (S.book && clip && !phone.matches) { e.preventDefault(); paste(); } });
 }
-async function given(f) { const b = f.find(x => /\.folia$/i.test(x.name)); if (b) return openFolia(b); if (!f.length) return; if (S.book) { await Photos.importPhotos(f); await D.refreshHave(); useKey = null; redraw(); } else await fromPhotos(f); }
+async function given(f) { const b = f.find(x => /\.foli$/i.test(x.name)); if (b) return openFolia(b); if (!f.length) return; if (S.book) { await Photos.importPhotos(f); await D.refreshHave(); useKey = null; redraw(); } else await fromPhotos(f); }
 function init() {
   initTheme(); initHome(); for (const k of ["l", "r"]) E.classList.toggle("no-" + k, ls.get("hide-" + k, false)); onChange(render); onSave(state); setThumb(makeThumb); setUsedColors(() => { const s = new Set([S.book.bg]); for (const p of S.book.pages) { if (p.bg) s.add(p.bg); for (const i of p.items) if (i.color) s.add(i.color); } return [...s]; }); setPalettes(D.palettes, D.addPalette);
   L.init({ home: async () => { L.Keep?.away && (S.dirty = false); await goHome(); }, reopen: async () => { Panels.reset(); await D.refreshHave(); }, afterRestore: async id => { await leave(); await openById(id); }, busy: () => modal() || isLive() || D.exporting() });

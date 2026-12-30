@@ -294,7 +294,7 @@ function saveNow(){
     catch(e){wrote(false);console.error(e);if(!saveNow.told){saveNow.told=true;toast("自動保存に失敗しました（ファイル > 保存 で、ファイルに残してください）",true)}setState("保存されません",true)}});
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&dirty)saveNow()});addEventListener("pagehide",()=>{if(dirty)saveNow()});
-function saveFile(){closeInline(true);download(new Blob([JSON.stringify({app:"scorenoter",...E.S})],{type:"application/json"}),fileName(E.S.title)+".scorenoter");toast("ファイルに保存しました")}
+function saveFile(){closeInline(true);download(new Blob([JSON.stringify({app:"scorenoter",...E.S})],{type:"application/json"}),fileName(E.S.title)+".scnt");toast("ファイルに保存しました")}
 
 /* ---------- 編集するタブを 1 つにする・版の履歴（../keep.js） ---------- */
 const heldElsewhere=async id=>{const b=!!await Keep?.busy(id);if(b)toast("別のタブで編集しています。先にそのタブで閉じてください",true);return b};
@@ -316,9 +316,9 @@ async function goHome(){closeInline(true);stopPlay(true);if(dirty)await saveNow(
 const openFile=()=>{$("#fileIn").value="";$("#fileIn").click()};$("#fileIn").addEventListener("change",e=>{const f=e.target.files[0];if(f)loadFile(f)});
 async function loadFile(f){
   const ext=(/\.(\w+)$/.exec(f.name)||["",""])[1].toLowerCase(),base=f.name.replace(/\.\w+$/,"");let S,skipped=0,what="";
-  try{const buf=await f.arrayBuffer();if(ext==="scorenoter"||ext==="json"){const o=JSON.parse(new TextDecoder().decode(buf));delete o.app;S=checkScore(o)}else if(ext==="mid"||ext==="midi"){({S,skipped}=midiToScore(buf,base));what="打楽器"}else if(ext==="mxl"||ext==="musicxml"||ext==="xml"){({S,skipped}=readMusicXML(ext==="mxl"?await readMXL(buf):decodeXML(buf)));what="記号"}else return toast("開けない形式です（.scorenoter・.musicxml・.mxl・.mid を選んでください）",true)}
+  try{const buf=await f.arrayBuffer();if(ext==="scnt"||ext==="json"){const o=JSON.parse(new TextDecoder().decode(buf));delete o.app;S=checkScore(o)}else if(ext==="mid"||ext==="midi"){({S,skipped}=midiToScore(buf,base));what="打楽器"}else if(ext==="mxl"||ext==="musicxml"||ext==="xml"){({S,skipped}=readMusicXML(ext==="mxl"?await readMXL(buf):decodeXML(buf)));what="記号"}else return toast("開けない形式です（.scnt・.musicxml・.mxl・.mid を選んでください）",true)}
   catch(e){console.error(e);return toast(`「${f.name}」を開けませんでした（${e.message==="timewise"?"timewise 形式には対応していません":e.message==="empty"?"音が入っていません":"ファイルが壊れているか、対応していない形式です"}）`,true)}
-  if(!S.title&&ext!=="scorenoter")S.title=base;if(E.S)await goHome();openScore(S);toast(skipped?`読み込みました（対応していない${what} ${skipped} 個を除きました）`:`${S.measures.length} 小節を読み込みました`)}
+  if(!S.title&&ext!=="scnt")S.title=base;if(E.S)await goHome();openScore(S);toast(skipped?`読み込みました（対応していない${what} ${skipped} 個を除きました）`:`${S.measures.length} 小節を読み込みました`)}
 let dragN=0;const hasFile=e=>e.dataTransfer&&[...e.dataTransfer.types].includes("Files");
 addEventListener("dragenter",e=>{if(!hasFile(e))return;dragN++;if(E.S)$("#dropov").hidden=false;else $("#hDrop").classList.add("over")});addEventListener("dragleave",e=>{if(hasFile(e)&&--dragN<=0){dragN=0;$("#dropov").hidden=true;$("#hDrop").classList.remove("over")}});addEventListener("dragover",e=>{if(hasFile(e))e.preventDefault()});
 addEventListener("drop",e=>{if(!hasFile(e))return;e.preventDefault();dragN=0;$("#dropov").hidden=true;$("#hDrop").classList.remove("over");if(e.dataTransfer.files[0])loadFile(e.dataTransfer.files[0])});

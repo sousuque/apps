@@ -27,7 +27,7 @@
 - 位置の手直し（`Alt` を押しながら引く）、休みの段を隠す
 - 再生（追従するカーソル、くり返し、メトロノーム、ミュート・ソロ・音量・左右、速さ、移調して再生）
 - MIDI キーボードの演奏を、そのまま譜面にするリアルタイム入力
-- 読み込み: `.scorenoter`・MusicXML（`.mxl` も）・MIDI
+- 読み込み: `.scnt`・MusicXML（`.mxl` も）・MIDI
 - [Melodix](https://apps.sousuque.com/melodix/) との行き来: 楽譜を Melodix の音色で鳴らして音声に書き出す。Melodix で打ち込んだ曲を、途中のテンポと拍子も含めて楽譜にする
 - [ScanScore](https://apps.sousuque.com/scanscore/) で読み取った紙の楽譜を受け取る。読み取りの間違いは、元の画像を見ながら直して戻せる
 - 楽譜動画と歌詞動画: 今の音の位置に線が動く譜面と、歌う時刻に出る歌詞を、[Moxion](https://apps.sousuque.com/moxion/)（レイヤーのまま）か [moviedit](https://apps.sousuque.com/moviedit/)（動画）に送る

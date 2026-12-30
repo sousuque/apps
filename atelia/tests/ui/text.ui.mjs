@@ -93,7 +93,7 @@ export default {
     await p.ev(() => { undo(); select([artboards()[0].children[0].id]); }); await p.key('Ctrl+F'); await p.fill('.find input[aria-label="探す文字"]', 'X'); await p.fill('.find input[aria-label="置き換える文字"]', '長い'); await p.ev(() => $$('.find .btn').find(b => b.textContent === 'すべて置き換える').click()); await wait(50);
     R.eq('すべて置き換えても、色は 1 つずつ残る', await p.ev(() => { const t = artboards()[0].children[0].text; return [t.content, t.runs.map(r => [r.n, r.color || ''])]; }), ['a長いb長いc', [[1, ''], [2, '#e60012'], [1, ''], [2, '#1f6fd1'], [1, '']]]); await p.ev(() => closeFind());
     await p.ev(() => { select([artboards()[0].children[0].id]); setDirection(selNodes(), true); }); R.eq('縦書きにしても残る', (await runs(p)).length, 5); await p.shot('rich-v');
-    R.is('.atelia に残る', await p.ev(async () => { const d = await readAtelia(await buildAtelia()); return d.children[0].children[0].text.runs.length === 5; }));
+    R.is('.atel に残る', await p.ev(async () => { const d = await readAtelia(await buildAtelia()); return d.children[0].children[0].text.runs.length === 5; }));
     R.is('色の置き換えが、文字の色に届く', await p.ev(() => allColors().some(c => c[0] === '#1f6fd1')));
     R.is('グラフィックスタイルを当てると、文字ごとの色は消えて大きさは残る', await p.ev(() => { applyStyle(BUILTIN_STYLES[0]); const r = K.sel().text.runs; return r.some(x => x.k) && !r.some(x => x.color); }));
   },

@@ -85,7 +85,7 @@ export default {
     await p.ev(() => { K.add('rect', { x: 40, y: 40, w: 160, h: 100, skewX: -20, rotation: 10, fills: [solid('#c33366')], strokes: [mkStroke('#223344', 8, { align: 'inside' })] }); K.add('text', { x: 280, y: 60, skewX: -25 }, { content: '斜め AB', size: 80, weight: 700 }); K.add('ellipse', { x: 380, y: 260, w: 180, h: 100, skewX: 30, flipX: true, effects: [mkEffect('shadow')] }); });
     const f = await save(p, 'skew.pdf', async () => K.b64((await buildVectorPDF({ ab: artboards()[0].id, scope: 'ab', scale: 2, q: 95 })).blob)), png = pdfPng(f, 1);
     if (png) { const d = await p.ev(async u => K.diff(K.art(), await K.draw(u, 800, 600), 60), 'data:image/png;base64,' + readB64(png)); R.is('PDF が画面と同じ', d.n < 1.5, d); }
-    R.is('.atelia に残る', await p.ev(async () => { const d = await readAtelia(await buildAtelia()); return JSON.stringify(d.children) === JSON.stringify(K.json().children); }));
+    R.is('.atel に残る', await p.ev(async () => { const d = await readAtelia(await buildAtelia()); return JSON.stringify(d.children) === JSON.stringify(K.json().children); }));
     R.is('Moxion へは、傾いたものを画像で渡す', await p.ev(() => moxionPlan(artboards()[0], false).layers.every(l => l.kind === 'image')));
   },
 };

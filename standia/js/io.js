@@ -1,4 +1,4 @@
-// 読み込みと書き出し：PDF・画像・控え（.standia）
+// 読み込みと書き出し：PDF・画像・控え（.stda）
 import { h, ask, confirm, progress, Stopped, toast, why, when, download, field, chip } from "./ui.js";
 import { idb, getFile, inkOf, putAll, sweep, persist, ls } from "./store.js";
 import { newSong, analyse, cleanPack, makePack, findSame, mergeInk, sameFiles, uid } from "./model.js";
@@ -54,7 +54,7 @@ export async function buildPack(scope, prog) {
 }
 const day = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 export async function exportPack(scope) {
-  const prog = progress("書き出しています"); try { const at = Date.now(), b = await buildPack(scope, prog); download(b, (scope.kind === "all" ? `Standia の控え ${day()}` : scope.kind === "set" ? scope.set.name : scope.song.title) + ".standia"); if (scope.kind === "all") { ls.set("backup", at); ls.del("later"); } toast(scope.kind === "all" ? "全体の控えを書き出しました。別の場所にも写しておくと安心です" : "書き出しました"); return true; } catch (e) { if (!(e instanceof Stopped)) toast(why(e), true); return false; } finally { prog.close(); }
+  const prog = progress("書き出しています"); try { const at = Date.now(), b = await buildPack(scope, prog); download(b, (scope.kind === "all" ? `Standia の控え ${day()}` : scope.kind === "set" ? scope.set.name : scope.song.title) + ".stda"); if (scope.kind === "all") { ls.set("backup", at); ls.del("later"); } toast(scope.kind === "all" ? "全体の控えを書き出しました。別の場所にも写しておくと安心です" : "書き出しました"); return true; } catch (e) { if (!(e instanceof Stopped)) toast(why(e), true); return false; } finally { prog.close(); }
 }
 export async function exportPdf(title, songs) {
   const v = await ask({ title: "PDF に書き出す", cls: "confirm", body: h("p", null, `「${title}」に入れる書き込みを選んでください。元の楽譜は変わりません。`), actions: [{ label: "書き込みなし", value: "none" }, { label: "すべての層", value: "all" }, { label: "表示中の層", value: "on", kind: "pri" }] }); if (!v) return; const prog = progress("PDF を作っています");

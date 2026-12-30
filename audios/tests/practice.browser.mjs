@@ -1,6 +1,6 @@
 // 「練習」を本物の Chrome で確かめる。追加のパッケージは使わない（土台は wavision/tests/lib.mjs）。
 // 使い方: node audios/tests/practice.browser.mjs [play|data|ui|long|shots …]　何も付けなければ全部
-// play と long は実際の時間で鳴らすので、ほかの重い処理と同時に動かさない。OLD_AUDIOS に前の版で作った .audios（2 秒の素材・マーカー・クリップが 1 つずつ、名前は「前の版の作品」）を渡すと、それも開く
+// play と long は実際の時間で鳴らすので、ほかの重い処理と同時に動かさない。OLD_AUDIOS に前の版で作った .auds（2 秒の素材・マーカー・クリップが 1 つずつ、名前は「前の版の作品」）を渡すと、それも開く
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,13 +58,13 @@ const T = {
     const snap = () => p.ev(() => JSON.stringify([segsOf(curFile()).map(s => [s.name, s.a, s.b]), pset()])); const want = await snap(); await p.ev(() => undo()); R.eq('区間は取り消せて、設定は動かない', await p.ev(() => [segsOf(curFile()).length, pset().speed]), [1, 60]); await p.ev(() => redo());
     /* 保存して開き直す（自動保存と作品ファイル） */
     const id = await p.ev(async () => { const id = P.id; await closeProject(); return id; }); await p.ev(id => loadProject(id), id); await p.until(() => P && !busyEl); await p.ev(() => setMode('prac')); R.eq('閉じて開き直しても、区間と設定が残る', await snap(), want); R.eq('区間が選ばれている', await p.ev(() => vw().sel), [48000, 144000]);
-    await p.ev(async () => { saveFile(); window.__file = new File([__made.pop().blob], 'x.audios'); await openFile(__file); }); await p.until(() => P && !busyEl); await p.ev(() => setMode('prac')); R.eq('.audios にも残る', await snap(), want);
+    await p.ev(async () => { saveFile(); window.__file = new File([__made.pop().blob], 'x.auds'); await openFile(__file); }); await p.until(() => P && !busyEl); await p.ev(() => setMode('prac')); R.eq('.auds にも残る', await snap(), want);
     /* 編集で長さが変わったら、区間もずれる */
     await p.ev(() => { setMode('wave'); const v = vw(); v.sel = [0, 24000]; del(); }); R.eq('前を 0.5 秒消すと、区間も 0.5 秒前へ', await p.ev(() => segsOf(curFile()).map(s => [s.a, s.b])), [[24000, 120000], [24000, 72000], [72000, 264000]]); R.eq('くり返す区間も', await p.ev(() => { setMode('prac'); return vw().sel; }), [24000, 120000]);
     /* おかしな値 */
     R.eq('壊れた設定は既定値にする', await p.ev(() => { const r = cleanPrac({ a: { speed: 9999, semi: 'x', side: '<b>', key: 'M99', sel: [5, 2] }, b: null }); return [Object.keys(r), r.a.speed, r.a.semi, r.a.side, r.a.key, r.a.sel]; }), [['a'], 150, 0, '', '', null]);
     /* 前の版で作った作品ファイル */
-    const old = process.env.OLD_AUDIOS; if (old) { const b64 = fs.readFileSync(old).toString('base64'); await p.ev(async b => { await openFile(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'old.audios')); }, b64); await p.until(() => P && !busyEl); R.eq('以前の .audios がそのまま開く', await p.ev(() => [P.name, S.files.length, S.tracks.length, clipsAll().length, S.files[0].markers.length, flen(S.files[0])]), ['前の版の作品', 1, 1, 1, 1, 96000]); await p.ev(() => { setMode('prac'); }); R.eq('以前の作品でも練習できる', await p.ev(() => [prac(), pset().speed, segsOf(curFile()).length]), [true, 100, 0]); }
+    const old = process.env.OLD_AUDIOS; if (old) { const b64 = fs.readFileSync(old).toString('base64'); await p.ev(async b => { await openFile(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'old.auds')); }, b64); await p.until(() => P && !busyEl); R.eq('以前の .auds がそのまま開く', await p.ev(() => [P.name, S.files.length, S.tracks.length, clipsAll().length, S.files[0].markers.length, flen(S.files[0])]), ['前の版の作品', 1, 1, 1, 1, 96000]); await p.ev(() => { setMode('prac'); }); R.eq('以前の作品でも練習できる', await p.ev(() => [prac(), pset().speed, segsOf(curFile()).length]), [true, 100, 0]); }
     R.eq('エラーなし', p.errors, []); await p.close();
   },
   async ui(B) {

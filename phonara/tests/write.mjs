@@ -47,11 +47,11 @@ const T = {
   },
   /* 作業用ファイル：書き出し、すべて消し、読み込んで元に戻る */
   async project(B) {
-    const p = await open(B); await p.click('#text'); await p.type('ɕimbɯɴ'); await drop(p, '新聞.wav', b64(vowel(MALE.a, 120, .5, FS))); await analyzed(p); await p.saved(); const was = await state(p); const n = await count(p); await p.key('Ctrl+S'); const f = await after(p, n); ok(/^Phonara \d{4}-\d\d-\d\d\.phonara$/.test(f.name));
+    const p = await open(B); await p.click('#text'); await p.type('ɕimbɯɴ'); await drop(p, '新聞.wav', b64(vowel(MALE.a, 120, .5, FS))); await analyzed(p); await p.saved(); const was = await state(p); const n = await count(p); await p.key('Ctrl+S'); const f = await after(p, n); ok(/^Phonara \d{4}-\d\d-\d\d\.phna$/.test(f.name));
     await p.menu('mfile', 'すべて消して始めからにする…'); await p.push('dialog .btn.warn'); await wait(80); eq((await state(p)).recs, []); eq(await p.val('#text'), ''); ok(await p.ev(() => !!document.querySelector('.none'))); await p.key('Ctrl+Z'); eq((await state(p)).recs.length, 1); await analyzed(p); await p.key('Ctrl+Shift+Z'); await p.saved(); await p.reload();
     eq(await p.ev(async () => (await import('/phonara/js/store.js')).audioIds()), [], '消した録音の音は、次に開いたとき片付く'); await drop(p, f.name, f.b64); await analyzed(p); let D = await state(p); eq([D.text, D.recs[0].name, D.recs[0].dur], [was.text, '新聞', was.recs[0].dur]);
     await drop(p, f.name, f.b64); await p.until(() => document.querySelector('dialog')); await p.ev(() => [...document.querySelectorAll('dialog .btn')].find(b => b.textContent === '今の内容に足す').click()); await p.until(() => document.querySelectorAll('.rl').length === 2); D = await state(p); eq(new Set(D.recs.map(r => r.id)).size, 2);
-    await drop(p, '壊れ.phonara', Buffer.from('PHONARA1xxxxxx').toString('base64')); await drop(p, 'ちがう.mp3', Buffer.from('not audio').toString('base64')); await wait(400); const said = await p.ev(() => window.__said); ok(said.some(s => s.includes('作業用ファイルとして読めません')) && said.some(s => s.includes('音声として読めません')), said.join()); eq((await state(p)).recs.length, 2);
+    await drop(p, '壊れ.phna', Buffer.from('PHONARA1xxxxxx').toString('base64')); await drop(p, 'ちがう.mp3', Buffer.from('not audio').toString('base64')); await wait(400); const said = await p.ev(() => window.__said); ok(said.some(s => s.includes('作業用ファイルとして読めません')) && said.some(s => s.includes('音声として読めません')), said.join()); eq((await state(p)).recs.length, 2);
     ok(await p.ev(async () => (await indexedDB.databases()).every(d => d.name.startsWith('phonara')) && Object.keys(localStorage).every(k => k.startsWith('phonara.')))); eq(p.errors, []);
   },
 };

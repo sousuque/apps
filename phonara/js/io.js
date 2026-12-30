@@ -30,15 +30,15 @@ async function openProject(f) {
   await S.addRecs(doc.recs.map(r => ({ id: id.get(r.id), fs: r.fs, pcm: pcm.get(r.id) })), d => how === 'swap' ? { text: doc.text, custom: doc.custom, recs, vowels } : { text: [d.text, doc.text].filter(Boolean).join('\n'), custom: [...d.custom, ...doc.custom.filter(c => !d.custom.some(x => x.s === c.s)).map(c => ({ ...c, id: uid() }))], recs: [...d.recs, ...recs], vowels: [...d.vowels, ...vowels] });
   if (recs[0]) await lab.put(lab.active(), recs[0].id); toast('作業用ファイルを開きました');
 }
-export async function openAll(files) { for (const f of files) { try { if (/\.phonara$/i.test(f.name)) await openProject(f); else { toast(`「${f.name}」を読み込んでいます…`); await openAudio(f); } } catch (e) { console.warn(e); toast(/^「/.test(e.message) ? e.message : '読み込めませんでした。空き容量を確かめてください', { err: true }); } } }
-export const openFiles = async () => openAll(await pickFiles('.phonara,' + AUDIO));
+export async function openAll(files) { for (const f of files) { try { if (/\.phna$/i.test(f.name)) await openProject(f); else { toast(`「${f.name}」を読み込んでいます…`); await openAudio(f); } } catch (e) { console.warn(e); toast(/^「/.test(e.message) ? e.message : '読み込めませんでした。空き容量を確かめてください', { err: true }); } } }
+export const openFiles = async () => openAll(await pickFiles('.phna,' + AUDIO));
 export function initDrop() {
   let n = 0; const ov = $('#dropov'), file = e => [...e.dataTransfer?.types || []].includes('Files'), off = () => { n = 0; ov.hidden = true; };
   addEventListener('dragenter', e => { if (file(e)) { e.preventDefault(); n++; ov.hidden = false; } }); addEventListener('dragleave', e => { if (file(e) && --n <= 0) off(); }); addEventListener('dragover', e => { if (file(e)) e.preventDefault(); }); addEventListener('drop', e => { if (file(e)) { e.preventDefault(); off(); if ($('#gone').hidden && !$('dialog[open]')) openAll([...e.dataTransfer.files]); } });
 }
 export async function saveProject() {
   if (!S.D.text && !S.D.recs.length && !S.D.custom.length && !S.D.vowels.length) return toast('書き出すものがありません'); const doc = S.D, pcms = []; for (const r of doc.recs) { const a = await getAudio(r.id); if (!a) return toast(`「${r.name}」の音が見つからないので、書き出せません`, { err: true }); pcms.push(a.pcm); }
-  const d = new Date(); download(new Blob(pack(doc, pcms), { type: 'application/octet-stream' }), `Phonara ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.phonara`); toast('作業用ファイルを書き出しました');
+  const d = new Date(); download(new Blob(pack(doc, pcms), { type: 'application/octet-stream' }), `Phonara ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.phna`); toast('作業用ファイルを書き出しました');
 }
 export async function resetAll() { if (await dialog({ title: 'すべて消す', cls: 'confirm', body: h('p', {}, '入力した文章、録音、書き起こし、母音の図、組み合わせをすべて消します。ページを閉じるまでは「取り消し」で戻せます。'), acts: [{ ...cancel, focus: true }, { label: 'すべて消す', cls: 'warn', value: true }] })) S.commit({ ...S.EMPTY }); }
 

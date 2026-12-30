@@ -285,7 +285,7 @@ const input = (() => {
   addEventListener("dragover", e => { if (has(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }); const leave = () => { depth = 0; drop.hidden = true; $("#hdrop").classList.remove("over"); }; addEventListener("dragleave", e => { if (has(e) && --depth <= 0) leave(); });
   addEventListener("drop", async e => {
     if (!has(e)) return; e.preventDefault(); leave(); if ($("dialog[open]")) return; const f = [...e.dataTransfer.files], html = e.dataTransfer.getData("text/html"), uri = e.dataTransfer.getData("text/uri-list"); const p = pos(e);
-    const b = f.find(x => /\.ideacanvas$/i.test(x.name)); if (b) return cmd.openFile(b); if (app.home) { if (!f.length) return; await cmd.create(); return addImages(f, world({ x: render.size().W / 2, y: render.size().H / 2 })); } if (f.length) return addImages(f, world(p));
+    const b = f.find(x => /\.idcv$/i.test(x.name)); if (b) return cmd.openFile(b); if (app.home) { if (!f.length) return; await cmd.create(); return addImages(f, world({ x: render.size().W / 2, y: render.size().H / 2 })); } if (f.length) return addImages(f, world(p));
     const m = /<img[^>]+src="([^"]+)"/i.exec(html || ""), t = document.createElement("textarea"); t.innerHTML = m ? m[1] : uri || ""; const url = t.value.split("\n")[0]; if (!/^(https?|data):/.test(url)) return;
     try { const r = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer" }); const bl = await r.blob(); if (!r.ok || !bl.type.startsWith("image/")) throw 0; await addImages([new File([bl], decodeURIComponent(url.startsWith("data:") ? "画像" : url.split(/[?#]/)[0].split("/").pop() || "画像"), { type: bl.type })], world(p)); } catch (x) { toast("ページの画像を読み込めませんでした（画像をコピーして貼り付けてください）", true); }
   });

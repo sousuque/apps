@@ -46,7 +46,7 @@ export default {
     // 見本も比べる
     const sm = await b.ev(async () => { await openProject(sample(), '見本を開く'); Save.dirty = true; await Save.now(); return S.p.id; });
     // 作品ファイル
-    await b.ev(async id => { await openProject(JSON.parse((await DB.get('projects', id)).data)); await T.keep('file', new File([await packProject()], '互換.moxion')); }, id);
+    await b.ev(async id => { await openProject(JSON.parse((await DB.get('projects', id)).data)); await T.keep('file', new File([await packProject()], '互換.moxn')); }, id);
     // 同じ版どうしで 2 回描いて、揺れがないことを先に確かめる
     await b.ev(shoot, 'base2'); R.eq('以前の版は、2 回描いても同じ', (await b.ev(compare, 'base', 'base2')).bad, []);
     await b.ev(() => goHome()); await b.close(); b.errors.length = 0; // 前の版のページで出たエラーは数えない

@@ -47,7 +47,7 @@ export default {
     // 分割・複製・開き直し・作品ファイル・フレームレートの変更
     await p.ev(() => { S.f = 30; S.sel = new Set([comp().layers[0].id]); split(); run('dup'); }); const f2 = [3, 20, 29, 30, 40], a = await nums(p, f2), h0 = await p.ev(async () => T.hits(await T.mix(), 48000, .08));
     await reopen(p); R.eq('開き直しても同じコマ', await nums(p, f2), a); R.eq('音も同じ', await p.ev(async () => T.hits(await T.mix(), 48000, .08)), h0);
-    await p.ev(async () => { await T.idle(); await openFile(new File([await packProject()], 'a.moxion')); }); R.eq('作品ファイルでも同じ', await nums(p, f2), a);
+    await p.ev(async () => { await T.idle(); await openFile(new File([await packProject()], 'a.moxn')); }); R.eq('作品ファイルでも同じ', await nums(p, f2), a);
     R.eq('壊れた値は外して開く', await p.ev(() => { const q = clone(S.p), L = q.comps[1].layers; L[0].time = { rm: { v: 'x' } }; L[1].time = 5; checkProject(q); return L.slice(0, 2).map(l => l.time ?? null); }), [null, null]);
     // モーションブラー・エフェクト・マットと
     R.is('マットの相手にしても、リマップしたコマで抜ける', await p.ev(async () => { const c = comp(), l = newLayer('shape', { shape: { kind: 'rect', size: P(320, 180), fill: P(255, 255, 255) } }, c), m = c.layers[0]; m.on = false; const id = m.id; c.layers = [l, ...c.layers.filter(x => x.id === id)]; m.in = 0; m.out = 60; l.matte = { src: id, mode: 'luma' }; m.fx = []; touch(); const a = T.read(await T.pix(12)).n; return a === 60; }));

@@ -46,8 +46,8 @@ export async function run() {
 
   /* 保存と開き直し */
   await saver.write(true); assets.clear(); await goHome(); await openId(boardId); ok("端末から開き直しても同じ", JSON.stringify(els()) === S); p = await px(by(ids[1]), .75, .75); ok("画像も戻る", p[0] === 0x22 && p[1] === 0x88, p.join());
-  const file = await exporter.boardFile(); const rb = await exporter.readBoard(new File([file], "x.ideacanvas")); ok("作品ファイルの往復", rb.lost === 0 && rb.board.els.length === els().length && rb.board.name === "自動の確認", (file.size / 1e3 | 0) + " KB");
-  let threw = false; try { await exporter.readBoard(new File(["壊れた"], "x.ideacanvas")); } catch (e) { threw = true; } ok("壊れたファイルを断る", threw);
+  const file = await exporter.boardFile(); const rb = await exporter.readBoard(new File([file], "x.idcv")); ok("作品ファイルの往復", rb.lost === 0 && rb.board.els.length === els().length && rb.board.name === "自動の確認", (file.size / 1e3 | 0) + " KB");
+  let threw = false; try { await exporter.readBoard(new File(["壊れた"], "x.idcv")); } catch (e) { threw = true; } ok("壊れたファイルを断る", threw);
   const cl = cleanEls([{ type: "shape", x: "1", w: NaN, fill: 'red" onload="x', id: "q" }, { type: "evil" }, null, { type: "arrow", a: { id: "nai" }, b: {} }, { type: "shape", id: "q" }]); ok("おかしな値を直す", cl.length === 3 && cl[0].fill === "none" && cl[0].x === 0 && !cl[1].a.id && new Set(cl.map(e => e.id)).size === 3);
 
   /* 書き出し */
