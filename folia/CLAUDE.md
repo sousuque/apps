@@ -12,6 +12,7 @@
 - 写真の元のファイルは変えない。`books` には設定だけを入れ、写真は `blobs`（キーは SHA-256）に置いて、本どうしで共有する。
 - 書き出しは写真を 1 枚ずつ復号する。`export.worker.js` で 2 枚以上を同時に開かない（テストが確かめる）。
 - 書体は、埋め込みの許可（`fsType`）を確かめたものだけを使う。`vendor/fontkit/fontkit.mjs` は `easyeditpdf` のものに `export` の 1 行を足した写し。
+- `fonts` の `next` が付いた書体は、送り直された前のもの。一覧には出さないが、使っている本があるので消さない。
 - 保存名は `folia.`（localStorage）と `folia`（IndexedDB）。
 
 ## 確かめ方

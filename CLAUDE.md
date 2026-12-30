@@ -20,9 +20,9 @@
 
 ## アプリどうしの受け渡し（`applink.js`）
 
-Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。ScanScore で読み取った楽譜は、ScoreNoter と Melodix に送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Folia の写真も Imagedit で直して戻せ、Folia で作った印刷用の PDF は PrintFit PDF に送れる。EasyEdit PDF の作品も PrintFit PDF に送れ、PrintFit PDF の PDF は EasyEdit PDF で直して戻せる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。Palettia で写真から取り出した配色は、atelia のブランドカラーに送れる。Melodix の曲と Audios の音声は Wavision の音源にでき、Wavision の映像は moviedit に送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
+Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit の素材ビンに送り、あとから元のアプリで直して戻せる。Melodix の曲は Moxion にも送れる。atelia のアートボードと、ScoreNoter の譜面・歌詞は、レイヤーに分けて Moxion に送れる。ScoreNoter の楽譜と Melodix の曲は、パートごとの音符のまま互いに送れる。ScanScore で読み取った楽譜は、ScoreNoter と Melodix に送れる。atelia の写真は Imagedit で直して戻せ、Imagedit の写真は atelia に送れる。Folia の写真も Imagedit で直して戻せ、Folia で作った印刷用の PDF は PrintFit PDF に送れる。EasyEdit PDF の作品も PrintFit PDF に送れ、PrintFit PDF の PDF は EasyEdit PDF で直して戻せる。Imagedit で作った色は、moviedit と Moxion の映像にもかけられる。Palettia で写真から取り出した配色は、atelia のブランドカラーに送れる。Glyphia で作ったフォントは、atelia と Folia に送れる。Melodix の曲と Audios の音声は Wavision の音源にでき、Wavision の映像は moviedit に送れる。moviedit の映像を Melodix に渡して、見ながら曲を作ることもできる。しくみは直下の `applink.js` 1 つにまとめ、各アプリは `<script src="../applink.js"></script>` で読み込む。
 
-- ScanScore だけは、CSP をゆるめないために、`applink.js` を `index.html` に組み込んで使う。`applink.js` を直したら `node scanscore/tools/build.mjs` で作り直す。
+- ScanScore と Glyphia は、CSP をゆるめないために、`applink.js` を `index.html` に組み込んで使う。`applink.js` を直したら `node scanscore/tools/build.mjs` と `node glyphia/tools/build.mjs` で作り直す。
 - `applink.js` を消したり動かしたりしない。ただし、読み込めなくても各アプリが単独で動く形を保つ（`window.AppLink?.ok` を見て、なければメニューも出さない）。
 - 渡すものは IndexedDB `apps-link` の `items` に置き、BroadcastChannel `apps-link` で開いているタブに知らせる。受け取ったら消す。受け取られないものは 30 日で消える。
 - 開いているタブは Web Locks の `apps-link:tab:(アプリ):(タブ)` で数える。返事を待つ時間で決め打ちしない（裏のタブは返事に 1 秒近くかかることがある）。
@@ -31,6 +31,7 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 |---|---|---|
 | `media` | 送る側 → moviedit・Moxion・Melodix・ScoreNoter・atelia・Wavision（`to`） | 新しい素材。`file` と `from: { app, doc, docName, sub, opts }`。曲には `music` も付く |
 | `palette` | Palettia → atelia | 配色。`palette: { name, colors: ['#rrggbb'…] }` と `from`。使う前に `AppLink.palette()` で形を確かめる |
+| `font` | Glyphia → atelia・Folia | フォント。`font: { name, file }`（`name` は一覧に出す名前、`file` は OTF）と `from`。使う前に `AppLink.font()` で形を確かめる |
 | `edit` | 受けた側 → 元のアプリ | 編集の依頼。`doc`・`sub`・`opts` と戻り先 `back`（`app`・`project`・`media`）。URL は `(アプリ)/?link=(id)` |
 | `update` | 元のアプリ → 依頼した側 | 直した中身。`project` と `media` の素材を入れ替える |
 
@@ -75,7 +76,12 @@ Moxion・Melodix・atelia・Imagedit・ScoreNoter で作ったものを moviedit
 - `applink.js` の文は moviedit 向けに書き、ほかの送り先では `WORDS` で用語（素材ビン → 素材、プロジェクト → 作品）を置き換える。
 - `palette` は作品に入れるものではないので、atelia は作品を開いていなくても受け取る（`deliver` も、作品を開いていないタブに届ける）。ほかの受けるアプリを足すときも、作品がなくても使えるものだけにする。
   - atelia は、配色ごとにブランドカラーの組を 1 つ作り、`link`（`app`・`doc`・送ったときの `name` と色 `got`）を持たせる。同じ `doc` が届いたら入れ替えるが、atelia で色を変えた組は残して、別の組にする。付け替えた名前も残す（`receivePalette`）。
+  - 作品を開いていないタブでも受け取れる `kind` は、`AppLink.init` の `free` に並べる（Folia の `font`）。送る側は、そのタブがあれば「待つ」にせず、すぐに渡す。
   - Palettia は、CSP の `script-src` に `'self'` を足して `applink.js` を読む。`connect-src 'none'` はそのままなので、写真は外に出ない。
+- `font` は、同じ作品（`from.app` と `from.doc`）からもう一度届いたら、前のフォントと入れ替える。中身が同じなら何も変えない（Glyphia は、同じ内容なら 1 バイトも違わないファイルを作る。作成時刻は、作品を作った時刻にしてある）。
+  - atelia は、作品の `assets` に `type: 'font'` で入れ、`link` に送り元を持つ。入れ替えても `family`（文字が指している名前）は変えない。別の作品から同じ名前のものが届いたら、`(名前) 2` にする（`receiveFont`）。
+  - Folia は、端末の `fonts` に入れ、`link` に送り元を持つ。書体の ID は中身のハッシュなので、入れ替えると ID が変わる。前の書体は、ほかの本が使っていることがあるので消さず、`next` に新しい ID を付けて一覧から隠す。開いている本はその場で入れ替え（取り消せる）、ほかの本は開いたときに尋ねる（`swapFonts`・`offerFonts`）。
+  - 受け渡しを変えたら `node glyphia/tests/run.mjs i-link`（Folia）と `node atelia/tests/run.mjs font`（atelia）を動かす。どちらも本物を開いて往復する。
 - 送る側を増やすときは、`AppLink.init` に `current`・`check`・`options`・`render`・`save`・`open` を渡し（受ける側は `canTake`・`receive`・`changed` も）、`applink.js` の `NAMES` に足す。新しい渡し方を足すときは、`applink.js` の `TEXT` に文も足す。
 - 受け取りの後片づけは、作品そのものを保存できたあとにする。`receive` が `false` を返すと、届いたものは残る。見本の画像づくりなど、遅れることのある処理は待たない。
 - 送る前の画面で、ほかの項目しだいで使わない項目は、`options` の `when(選んだ値)` で隠す。隠した項目は `opts` に入らない。

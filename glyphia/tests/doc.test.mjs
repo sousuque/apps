@@ -35,8 +35,8 @@ test('作品を保存して読み直しても同じ。壊れた所は飛ばす',
   const y=E.checkDoc(x);assert.equal(y.skip,3);assert.equal(y.doc.info.ver,'1.000');assert.equal(y.doc.info.lic.kind,'all');assert.deepEqual(y.doc.set.groups,['hira']);assert.deepEqual(y.doc.kern,[[65,86,500]]);assert.equal(y.doc.test.size,48);
   for(const v of [null,1,'x',[],{},{v:2}])assert.equal(E.checkDoc(v),null);
 });
-test('index.html は、今の src と keep.js から作ったもの',async()=>{
+test('index.html は、今の src と keep.js・applink.js から作ったもの',async()=>{
   const fs=await import('node:fs'),rd=f=>fs.readFileSync(new URL(f,import.meta.url),'utf8').replace(/\r\n/g,'\n'),h=rd('../index.html');
-  assert.ok(h.includes(rd('../../keep.js')),'keep.js が古い。node glyphia/tools/build.mjs で作り直す');for(const f of fs.readdirSync(new URL('../src/',import.meta.url)).filter(f=>/\.(js|css)$/.test(f)))assert.ok(h.includes(rd('../src/'+f)),f+' が古い');
+  assert.ok(h.includes(rd('../../keep.js')),'keep.js が古い。node glyphia/tools/build.mjs で作り直す');assert.ok(h.includes(rd('../../applink.js')),'applink.js が古い。node glyphia/tools/build.mjs で作り直す');for(const f of fs.readdirSync(new URL('../src/',import.meta.url)).filter(f=>/\.(js|css)$/.test(f)))assert.ok(h.includes(rd('../src/'+f)),f+' が古い');
   assert.match(h,/connect-src blob: data:;/);assert.doesNotMatch(h,/unsafe-eval/);
 });

@@ -105,12 +105,43 @@ export async function useOf(book) { const u = await usage(), H = hashesOf(book);
 export async function useDlg() { const u = await useOf(S.book), kv = L => h("dl", { class: "kv", style: "grid-template-columns:12em 1fr" }, L.flatMap(([a, b]) => [h("dt", {}, a), h("dd", {}, b)])); await dialog({ title: "使用量", small: fmtBytes(u.mine), body: [kv([["この本", `${fmtBytes(u.mine)}（写真 ${S.book.photos.length} 枚）`], ["元の写真（すべての本）", fmtBytes(u.orig)], ["縮小画像（すべての本）", fmtBytes(u.thumbs)], ["足した書体", fmtBytes(u.fonts)], ["ブラウザで使っている量", fmtBytes(u.usage)], ["空き", fmtBytes(u.free)]]), h("p", { class: "hint", style: "margin-top:16px" }, "「ブラウザで使っている量」と「空き」は、apps.sousuque.com のほかのアプリの分も含みます。写真はこの端末のブラウザの中だけにあります。大切な本は、「ファイル > 本のファイルに書き出す」で残してください。")], acts: [{ label: "閉じる", cls: "pri" }] }); }
 
 /* ---------- 書体を足す ---------- */
-let fonts = []; export const fontList = () => fonts; export const loadFonts = async () => { try { fonts = (await idb.all("fonts")).map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "ja")); } catch { fonts = []; } };
+/* 端末に足した書体 [{ id, name, next }]。next は、同じ作品から送り直された新しい書体の id（ほかのアプリから届いたものだけ） */
+let fonts = []; export const fontList = () => fonts; export const loadFonts = async () => { try { fonts = (await idb.all("fonts")).map(({ id, name, next }) => ({ id, name, ...(next ? { next } : {}) })).sort((a, b) => a.name.localeCompare(b.name, "ja")); } catch { fonts = []; } };
+/**
+ * 書体を端末に入れる → { id, name } か { why: 使えないわけ } か null（保存できない）。name を渡さなければ、書体の中の名前を使う。
+ * link（送ってきたアプリと作品）が同じ前の書体には、新しい書体の id を付ける。ほかの本が使っていることがあるので、消さない
+ */
+export async function keepFont(b, file, { name, link } = {}) {
+  let why; try { why = embedReason(b); } catch { why = "書体のファイルを読めませんでした"; } const base = file.replace(/\.\w+$/, "");
+  if (!why) try { const x = new Face(b, "t").f; name ||= [x.familyName, x.subfamilyName].filter(q => typeof q === "string" && q && q !== "Regular").join(" ") || base; } catch (e) { console.warn(e); why = "書体のファイルを読めませんでした"; }
+  if (why) return { why };
+  const id = "u:" + [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map(v => v.toString(16).padStart(2, "0")).join("");
+  try {
+    await idb.put("fonts", { id, name, at: Date.now(), b: new Blob([b], { type: "font/otf" }), ...(link ? { link } : {}) });
+    if (link) for (const f of await idb.all("fonts")) if (f.id !== id && f.link?.app === link.app && f.link.doc === link.doc && f.next !== id) await idb.put("fonts", { ...f, next: id });
+  } catch (e) { console.warn(e); return null; }
+  forget(id); await loadFonts(); return { id, name };
+}
+const noRoom = () => toast("書体を保存できませんでした（保存領域が足りない可能性があります）", true);
 export async function addFont() {
-  const [f] = await pickFiles(".ttf,.otf,font/ttf,font/otf", false); if (!f) return null; const b = new Uint8Array(await f.arrayBuffer()); let why; try { why = embedReason(b); } catch { why = "書体のファイルを読めませんでした"; } let name = f.name.replace(/\.\w+$/, "");
-  if (!why) try { const x = new Face(b, "t").f; name = [x.familyName, x.subfamilyName].filter(q => typeof q === "string" && q && q !== "Regular").join(" ") || name; } catch (e) { console.warn(e); why = "書体のファイルを読めませんでした"; }
-  if (why) { await dialog({ title: "この書体は使えません", cls: "confirm", body: [h("p", {}, `${f.name}：${why}。`), h("p", { class: "hint" }, "印刷用の PDF に入れるため、埋め込みが許された書体だけを使えます。")], acts: [{ label: "閉じる", cls: "pri" }] }); return null; }
-  const id = "u:" + [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map(v => v.toString(16).padStart(2, "0")).join(""); try { await idb.put("fonts", { id, name, at: Date.now(), b: new Blob([b], { type: "font/otf" }) }); } catch { toast("書体を保存できませんでした（保存領域が足りない可能性があります）", true); return null; } forget(id); await loadFonts(); toast(`書体「${name}」を足しました`); return { id, name };
+  const [f] = await pickFiles(".ttf,.otf,font/ttf,font/otf", false); if (!f) return null; const r = await keepFont(new Uint8Array(await f.arrayBuffer()), f.name); if (!r) { noRoom(); return null; }
+  if (r.why) { await dialog({ title: "この書体は使えません", cls: "confirm", body: [h("p", {}, `${f.name}：${r.why}。`), h("p", { class: "hint" }, "印刷用の PDF に入れるため、埋め込みが許された書体だけを使えます。")], acts: [{ label: "閉じる", cls: "pri" }] }); return null; }
+  toast(`書体「${r.name}」を足しました`); return r;
+}
+/** 送り直された書体の、一番新しいもの。なければ null */
+export function newestOf(id) { let f = fonts.find(x => x.id === id); if (!f?.next) return null; const seen = new Set(); while (f?.next && !seen.has(f.id)) { seen.add(f.id); const n = fonts.find(x => x.id === f.next); if (!n) break; f = n; } return f.id === id ? null : f; }
+/** 本の中の前の書体を、新しいものに替える。only を渡せば、その書体になるものだけ。替えた文字の数を返す */
+export function swapFonts(only) {
+  const to = new Map(); for (const p of S.book.pages) for (const i of p.items) if (i.type === "text" && !to.has(i.font)) { const n = newestOf(i.font); if (n && (!only || n.id === only)) to.set(i.font, n); }
+  if (!to.size) return 0; let n = 0; const pages = S.book.pages.map(p => p.items.some(i => to.has(i.font)) ? { ...p, items: p.items.map(i => { const f = i.type === "text" && to.get(i.font); if (!f) return i; n++; return { ...i, font: f.id }; }) } : p);
+  change({ ...S.book, pages, fonts: { ...S.book.fonts, ...Object.fromEntries([...to.values()].map(f => [f.id, f.name])) } }, "書体の更新"); return n;
+}
+/** 開いた本が、送り直される前の書体を使っていたら、入れ替えるかを尋ねる。「そのまま」にした書体は、次から尋ねない */
+export async function offerFonts() {
+  const id = S.book?.id, N = new Map(); if (!id || document.querySelector("dialog[open]")) return; for (const p of S.book.pages) for (const i of p.items) if (i.type === "text") { const n = newestOf(i.font); if (n) N.set(n.id, n); }
+  const no = ls.get("oldfont", {}), key = [...N.keys()].sort().join(); if (!N.size || no[id] === key) return;
+  const v = await dialog({ title: "新しい書体が届いています", cls: "confirm", body: [h("p", {}, `この本で使っている${[...N.values()].map(f => `「${f.name}」`).join("")}は、あとから新しいものが届いています。この本の文字も入れ替えますか？`), h("p", { class: "hint" }, "字の幅が変わると、行の折り返しが変わることがあります。入れ替えたあとも、取り消し（Ctrl+Z）で戻せます。")], acts: [{ label: "そのまま", value: false }, { label: "入れ替える", cls: "pri", value: true }] });
+  if (S.book?.id !== id) return; if (v) { const n = swapFonts(); if (n) toast(`${n} か所の書体を入れ替えました`); } else if (v === false) ls.set("oldfont", { ...Object.fromEntries(Object.entries(no).slice(-50)), [id]: key });
 }
 
 /* ---------- 配色 ---------- */

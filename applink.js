@@ -8,9 +8,9 @@
 (() => {
 'use strict';
 const ok = /^https?:$/.test(location.protocol) && 'indexedDB' in window && 'BroadcastChannel' in window && !!navigator.locks;
-/* ScanScore は、CSP をゆるめないために、このファイルを index.html に組み込んで使う（src がない） */
+/* ScanScore と Glyphia は、CSP をゆるめないために、このファイルを index.html に組み込んで使う（src がない） */
 const SRC = document.currentScript.src, ROOT = new URL(SRC ? './' : '../', SRC || location.href).href;
-const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter', scanscore: 'ScanScore', palettia: 'Palettia', folia: 'Folia', printfitpdf: 'PrintFit PDF', easyeditpdf: 'EasyEdit PDF', audios: 'Audios', wavision: 'Wavision' };
+const NAMES = { moviedit: 'moviedit', moxion: 'Moxion', melodix: 'Melodix', atelia: 'atelia', imagedit: 'Imagedit', scorenoter: 'ScoreNoter', scanscore: 'ScanScore', palettia: 'Palettia', folia: 'Folia', printfitpdf: 'PrintFit PDF', easyeditpdf: 'EasyEdit PDF', audios: 'Audios', wavision: 'Wavision', glyphia: 'Glyphia' };
 const KEEP = 30 * 864e5; // 受け取られなかったものは 30 日で消す
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const TAB = uid();
@@ -47,7 +47,7 @@ for (const t of ['focus', 'pointerdown', 'keydown']) addEventListener(t, () => {
 bc.addEventListener('message', ({ data: m }) => {
   if (!cfg || !m) return;
   /* 編集を別のタブに移したタブ（keep.js）は、作品を開いていないものとして返す */
-  if (m.t === 'who' && m.app === cfg.app) post({ t: 'me', q: m.q, tab: TAB, app: cfg.app, seen, ...(!window.AppKeep?.away && cfg.current() || { doc: null }) });
+  if (m.t === 'who' && m.app === cfg.app) post({ t: 'me', q: m.q, tab: TAB, app: cfg.app, seen, ...(!window.AppKeep?.away && cfg.current() || { doc: null }), free: window.AppKeep?.away ? [] : cfg.free || [] });
   else if (m.t === 'edit' && m.tab === TAB) begin(m.id);
   else if (m.t === 'mail' && m.to === cfg.app) { if (m.tab === TAB) drain(); cfg.changed?.(); }
 });
@@ -125,8 +125,8 @@ const WORDS = {
   wavision: [['素材ビンに入ります', '作品の音源になります'], ['の素材ビンに入りました', 'を開いているタブに届きました'], ['でプロジェクトを開くか作ると、作品の音源になります', 'を開くと、新しい作品になります'], ['素材', '音源'],
     ['It goes to the media bin', 'It becomes the audio of a work'], ['Added to the media bin of “{}” in moviedit', 'Delivered to the tab where “{}” is open in Wavision'], ['Open or create a project in moviedit to add it to the media bin', 'Open Wavision to turn it into a new work'], ['moviedit', 'Wavision'], ['プロジェクト', '作品']],
 };
-/* 渡し方：file 書き出した 1 つのファイル / pdf 印刷用の PDF / work 仕上がった PDF を新しい作品として渡す（戻ってこない） / scene レイヤーに分ける / score パートごとの音符 / lut 写真の色 / palette 配色 */
-const wayOf = (to, opts = {}) => (to === 'printfitpdf' ? 'pdf' : to === 'easyeditpdf' ? 'work' : cfg.palette?.(to) ? 'palette' : cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : cfg.lut?.(to, opts) ? 'lut' : 'file');
+/* 渡し方：file 書き出した 1 つのファイル / pdf 印刷用の PDF / work 仕上がった PDF を新しい作品として渡す（戻ってこない） / scene レイヤーに分ける / score パートごとの音符 / lut 写真の色 / palette 配色 / font フォント */
+const wayOf = (to, opts = {}) => (cfg.font?.(to) ? 'font' : to === 'printfitpdf' ? 'pdf' : to === 'easyeditpdf' ? 'work' : cfg.palette?.(to) ? 'palette' : cfg.scene?.(to) ? 'scene' : cfg.score?.(to) ? 'score' : cfg.lut?.(to, opts) ? 'lut' : 'file');
 const TEXT = {
   file: {
     note: '素材ビンに入ります。あとから moviedit で「{} で直す」を選ぶと、ここに戻って直せます。',
@@ -168,6 +168,12 @@ const TEXT = {
     making: 'moviedit に配色を渡しています',
     took: 'moviedit のブランドカラーに、配色が入りました。',
     wait: '送りました。moviedit を開くと、ブランドカラーに配色が入ります。',
+  },
+  font: {
+    note: 'moviedit で使えるフォントになります。ここからもう一度送ると、前に送ったフォントと入れ替わります。',
+    making: 'moviedit に渡すフォントを作っています',
+    took: 'moviedit に、フォントが入りました。',
+    wait: '送りました。moviedit を開くと、フォントが届いています。',
   },
 };
 const L = (s, ...a) => {
@@ -218,7 +224,7 @@ async function make(d, req, item) {
     const cur = cfg.current(), it = {
       id: uid(), at: Date.now(), to: dest, ...item,
       from: { app: cfg.app, doc: cur.doc, docName: cur.name, sub: r.sub ?? null, opts: req.opts },
-      ...(r.palette ? { palette: r.palette } : r.score ? { score: r.score } : r.lut ? { lut: r.lut } : r.scene ? { scene: r.scene, files: r.files } : { file: new File([r.blob], r.name, { type: r.blob.type }) }),
+      ...(r.palette ? { palette: r.palette } : r.font ? { font: r.font } : r.score ? { score: r.score } : r.lut ? { lut: r.lut } : r.scene ? { scene: r.scene, files: r.files } : { file: new File([r.blob], r.name, { type: r.blob.type }) }),
       ...(r.music ? { music: r.music } : {}), ...(r.xml ? { xml: r.xml } : {}),
     };
     await put(it);
@@ -231,7 +237,7 @@ async function make(d, req, item) {
 }
 /* 受け取れるタブがあれば知らせて、受け取ったという返事を待つ */
 async function deliver(it) {
-  const tabs = (await who(it.to)).filter(t => it.kind === 'palette' || t.doc && (it.kind === 'update' ? t.doc === it.project : !t.home && !t.solo)).sort((a, b) => b.seen - a.seen);
+  const tabs = (await who(it.to)).filter(t => it.kind === 'palette' || t.free?.includes(it.kind) || t.doc && (it.kind === 'update' ? t.doc === it.project : !t.home && !t.solo)).sort((a, b) => b.seen - a.seen);
   if (!tabs.length) { post({ t: 'mail', to: it.to }); return { state: 'wait' }; }
   const tab = tabs[0].tab;
   const name = await new Promise(res => {
@@ -299,7 +305,7 @@ async function send(to = 'moviedit') {
   };
   const go = async () => {
     try { localStorage.setItem(cfg.app + '.link', JSON.stringify({ ...last, ...opts })); } catch { }
-    const r = await make(d, { sub: null, opts: Object.fromEntries(F.filter(used).map(f => [f.k, opts[f.k]])) }, { kind: way() === 'palette' ? 'palette' : 'media' });
+    const r = await make(d, { sub: null, opts: Object.fromEntries(F.filter(used).map(f => [f.k, opts[f.k]])) }, { kind: ['palette', 'font'].includes(way()) ? way() : 'media' });
     const T = TEXT[way()];
     result(d, r, ['score', 'pdf', 'work'].includes(way()) || to === 'wavision' ? { take: r.id } : null, { took: n => L(T.took, n), wait: () => L(T.wait) }, form);
   };
@@ -403,11 +409,17 @@ function palette(m) {
   return colors.length ? { name: String(m.name || '').replace(/\s+/g, ' ').trim().slice(0, 40), colors } : null;
 }
 
+/* フォント（Glyphia → atelia・Folia）。使う前に形を確かめる。{ name: 一覧に出す名前, file: OTF か TTF の File }。中身が読めるかは、受けた側が開いて確かめる */
+function font(m) {
+  const name = m && typeof m.name === 'string' ? m.name.replace(/["'\\<>{};,\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  return name && m.file instanceof Blob && m.file.size >= 100 && m.file.size <= 60e6 ? { name, file: m.file } : null;
+}
+
 /* ---------- 使い始める ----------
    共通   app, current() → { doc, name, home?, solo?, key? } か null（solo は、開いている作品に新しいものを足せないアプリ）, toast(文, 失敗か)
-   送る側 slot, check(送り先), options(前回, 送り先) → [{ k, label, v, list: [[値, 名前, 選べない理由]], when(選んだ値) → 出すか }], scene(送り先) → レイヤーに分けて送るか, score(送り先) → 音符で送るか, lut(送り先, 選んだ値) → 色だけを送るか, palette(送り先) → 配色を送るか,
-          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score, xml? } か { lut } か { palette }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先, 選んだ値) → 文か文の並び
-   受け側 canTake(もの), receive(もの), changed() */
+   送る側 slot, check(送り先), options(前回, 送り先) → [{ k, label, v, list: [[値, 名前, 選べない理由]], when(選んだ値) → 出すか }], scene(送り先) → レイヤーに分けて送るか, score(送り先) → 音符で送るか, lut(送り先, 選んだ値) → 色だけを送るか, palette(送り先) → 配色を送るか, font(送り先) → フォントを送るか,
+          render({ sub, opts, to }, { signal, tick }) → { blob, name, sub?, music? } か { scene, files, sub? } か { score, xml? } か { lut } か { palette } か { font }, save(), open(依頼) → true・false・'wait'・{ doc }, tr(文), note(送り先, 選んだ値) → 文か文の並び
+   受け側 canTake(もの), receive(もの), changed(), free: 作品を開いていなくても受け取れる kind の並び */
 function init(c) {
   cfg = c;
   stay(cfg.app);
@@ -418,5 +430,5 @@ function init(c) {
 }
 /* 画面に出す文つきの失敗 */
 const fail = msg => Object.assign(new Error(msg), { userMsg: msg });
-window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, take, inbox, discard: del, urlOf, fail, music, score, lut, palette };
+window.AppLink = { ok, NAMES, tab: TAB, isApp, init, send, edit, drain, take, inbox, discard: del, urlOf, fail, music, score, lut, palette, font };
 })();

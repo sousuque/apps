@@ -35,7 +35,7 @@ function exportDialog(){
 }
 function howDialog(msg=''){
   const I=A.doc?.info,css=`@font-face {\n  font-family: "${I?.ascii||'My Font'}";\n  src: url("${I?.ascii?fileOf(I):'MyFont-Regular.otf'}") format("opentype");\n}`;
-  dialog({title:'フォントの入れかた',cls:'wide',cancel:'',ok:'閉じる',body:`${msg?`<div class="sum"><p>${esc(msg)}</p></div>`:''}<dl class="how"><dt>Windows</dt><dd>ファイルを右クリックして「インストール」を選びます。前の版を入れてあれば、先に設定の「フォント」で消してから入れ、使うアプリを開き直します。</dd><dt>Mac</dt><dd>ファイルをダブルクリックし、Font Book で「インストール」を選びます。</dd><dt>atelia</dt><dd>「フォントを読み込む」で開きます。同じファイル名のフォントがすでにあるときは、先にそれを消します。</dd><dt>ウェブページ</dt><dd>フォントのファイルを置き、次の CSS を加えます。<pre id="hC">${esc(css)}</pre><button class="link" type="button" id="hB" style="margin-top:8px">CSS をコピー</button></dd></dl>`,
+  dialog({title:'フォントの入れかた',cls:'wide',cancel:'',ok:'閉じる',body:`${msg?`<div class="sum"><p>${esc(msg)}</p></div>`:''}<dl class="how"><dt>Windows</dt><dd>ファイルを右クリックして「インストール」を選びます。前の版を入れてあれば、先に設定の「フォント」で消してから入れ、使うアプリを開き直します。</dd><dt>Mac</dt><dd>ファイルをダブルクリックし、Font Book で「インストール」を選びます。</dd><dt>atelia・Folia</dt><dd>ファイルを入れなくても、ファイルメニューの「atelia に送る…」「Folia に送る…」で直接渡せます。直したあとにもう一度送ると、前のフォントと入れ替わります。</dd><dt>ウェブページ</dt><dd>フォントのファイルを置き、次の CSS を加えます。<pre id="hC">${esc(css)}</pre><button class="link" type="button" id="hB" style="margin-top:8px">CSS をコピー</button></dd></dl>`,
     setup:d=>$('#hB',d).addEventListener('click',async()=>{try{await navigator.clipboard.writeText(css);$('#dlgMsg').textContent='コピーしました。'}catch{const s=getSelection();s.selectAllChildren($('#hC',d));$('#dlgMsg').textContent='選んだ状態にしました。Ctrl+C でコピーしてください。'}})});
 }
 /* スマホでは書き出せないので、右上のボタンを「ファイルに保存」にする */

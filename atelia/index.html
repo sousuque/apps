@@ -1914,6 +1914,13 @@ const I18N=EN?{
 "写真の更新":"Update photo",
 "ほかのアプリから届いた写真が {} 件あります。作品を開くか作ると、アートボードに入ります。":"{} photos arrived from other apps. Open or create a design to place them.",
 "ほかのアプリから届いた写真が {} 件あります。":"{} photos arrived from other apps.",
+"ほかのアプリから届いたものが {} 件あります。作品を開くか作ると、入ります。":"{} items arrived from other apps. Open or create a design to add them.",
+"{}「{}」のフォント":"Font from {} “{}”",
+"{} のフォントを読み込めませんでした":"Couldn't load the font from {}",
+"フォント「{}」に、変わったところはありませんでした":"No changes in the font “{}”",
+"フォント「{}」を、新しいものに入れ替えました":"Replaced the font “{}” with the new one",
+"フォント「{}」が届きました。文字を選ぶと、フォントの一覧から使えます":"The font “{}” arrived. Select text to use it from the font list",
+"フォントの更新":"Update font",
 "{}「{}」：「{}」を開くと差し替わります":"{} “{}”: open “{}” to update it",
 "{}「{}」（差し替え先の作品がありません）":"{} “{}” (its design is no longer here)",
 "新しい作品にする":"Make a new design",
@@ -7490,7 +7497,7 @@ function startKeep(){
 /* 別のタブで編集している作品は、一覧から変えられない */
 async function heldElsewhere(id){const b=!!await Keep?.busy(id);if(b)toast('別のタブで編集しています。先にそのタブで閉じてください',true);return b}
 
-/* ---------- moviedit・Moxion・Imagedit・Palettia との受け渡し（../applink.js） ---------- */
+/* ---------- moviedit・Moxion・Imagedit・Palettia・Glyphia との受け渡し（../applink.js） ---------- */
 const Link=window.AppLink?.ok?window.AppLink:null;
 /* 自動保存の途中なら、終わってから保存し直す */
 async function saveSure(){for(let i=0;i<50&&S.saving;i++)await new Promise(r=>setTimeout(r,100));S.dirty=true;await autosave()}
@@ -7549,14 +7556,32 @@ async function receivePhoto(it){
   for(const[n,o]of hit)swapPhoto(n,o,a);for(const[p]of tex)p.asset=a.id;
   commit('写真の更新');toast(T`${app}「${nm}」の内容に差し替えました`);await saveSure();return true;
 }
+/* Glyphia から届いたフォントを、開いている作品に入れる。asset.link に送り元の作品を持ち、
+   同じ作品から前に届いたものがあれば、名前を変えずに中身を入れ替える（使っている文字は、そのまま新しい形になる） */
+async function receiveFont(it){
+  const app=Link.NAMES[it.from?.app]||'',f=Link.font(it.font),doc=S.doc;if(!doc)return false;if(!f){toast(T`${app} のフォントを読み込めませんでした`,true);return true}
+  exitSymbol(true);finishTextEdit();endCrop();
+  const mine=Object.values(doc.assets).filter(a=>a.type==='font'),old=mine.find(a=>a.link&&a.link.app===it.from.app&&a.link.doc===it.from.doc);
+  let data;try{const raw=await readAsDataURL(f.file);data='data:font/otf;base64,'+raw.slice(raw.indexOf(',')+1)}catch(err){console.error(err);toast(T`${app} のフォントを読み込めませんでした`,true);return true}
+  if(S.doc!==doc)return false;if(old&&old.data===data){toast(T`フォント「${old.family}」に、変わったところはありませんでした`);return true}
+  let fam=old?old.family:f.name;if(!old){const used=n=>mine.some(a=>a.family===n)||BASE_FONTS.includes(n)||Object.hasOwn(WEBFONTS,n);for(let i=2;used(fam);i++)fam=`${f.name} ${i}`}
+  const a={id:uid(),type:'font',family:fam,mime:'font/otf',data,link:{app:it.from.app,doc:it.from.doc,docName:it.from.docName}},drop=id=>{const ff=FONT_FACES.get(id);if(ff){try{document.fonts.delete(ff)}catch{}FONT_FACES.delete(id)}};
+  try{await registerFont(a,true)}catch(err){console.error(err);toast(T`${app} のフォントを読み込めませんでした`,true);return true}
+  if(S.doc!==doc){drop(a.id);return false}
+  doc.assets[a.id]=a;if(old){drop(old.id);delete doc.assets[old.id]}
+  DOWN.clear();relayoutTexts();commit(old?'フォントの更新':'フォントを読み込む');onFontsChanged();renderProps();
+  toast(old?T`フォント「${fam}」を、新しいものに入れ替えました`:T`フォント「${fam}」が届きました。文字を選ぶと、フォントの一覧から使えます`);await saveSure();return true;
+}
 /* ホーム画面に、まだ受け取っていないものを出す */
 async function drawInbox(){
   const box=$('#inbox'),L=Link?(await Link.inbox().catch(()=>[])).filter(x=>x.kind!=='palette'):[],names=new Map(L.length?(await dbAllMeta().catch(()=>[])).map(m=>[m.id,m.name]):[]);
   box.hidden=!L.length;box.textContent='';if(!L.length)return;
-  box.append(el('p',{class:'note'},L.some(x=>x.kind==='media')?T`ほかのアプリから届いた写真が ${L.length} 件あります。作品を開くか作ると、アートボードに入ります。`:T`ほかのアプリから届いた写真が ${L.length} 件あります。`));
+  if(L.some(x=>x.kind==='font'))box.append(el('p',{class:'note'},T`ほかのアプリから届いたものが ${L.length} 件あります。作品を開くか作ると、入ります。`));
+  else box.append(el('p',{class:'note'},L.some(x=>x.kind==='media')?T`ほかのアプリから届いた写真が ${L.length} 件あります。作品を開くか作ると、アートボードに入ります。`:T`ほかのアプリから届いた写真が ${L.length} 件あります。`));
   const link=(t,fn,del)=>el('button',{class:'link'+(del?' del':''),type:'button',onclick:fn},t);
   for(const x of L){
     const up=x.kind==='update',to=names.get(x.project),app=Link.NAMES[x.from.app]||'',nm=x.from.docName;
+    if(x.kind==='font'){box.append(el('div',{class:'inrow'},el('span',{translate:'no'},T`${app}「${nm}」のフォント`),link('受け取らない',async()=>{await Link.discard(x.id);drawInbox()},true)));continue}
     box.append(el('div',{class:'inrow'},el('span',{translate:'no'},!up?`${app}「${nm}」`:to?T`${app}「${nm}」：「${to}」を開くと差し替わります`:T`${app}「${nm}」（差し替え先の作品がありません）`),
       up?to?link('開く',()=>openFromDb(x.project)):null:link('新しい作品にする',()=>Link.take(x.id)),link('受け取らない',async()=>{await Link.discard(x.id);drawInbox()},true)));
   }
@@ -7570,8 +7595,8 @@ function startLink(){
     current:()=>S.doc?{doc:S.doc.id,name:S.doc.name}:null,
     check:()=>{exitSymbol(true);finishTextEdit();endCrop();return artboards().length?'':'書き出すものがありません'},
     save:saveSure,
-    canTake:it=>it.kind==='palette'?!document.querySelector('dialog[open]'):!!S.doc&&S.ready&&!drag&&!S.editing&&!document.querySelector('dialog[open]')&&(it.kind==='media'||it.kind==='update'&&it.project===S.doc.id),
-    receive:it=>it.kind==='palette'?receivePalette(it):receivePhoto(it),changed(){if(!S.doc)drawInbox()},
+    canTake:it=>it.kind==='palette'?!document.querySelector('dialog[open]'):!!S.doc&&S.ready&&!drag&&!S.editing&&!document.querySelector('dialog[open]')&&(it.kind==='media'||it.kind==='font'||it.kind==='update'&&it.project===S.doc.id),
+    receive:it=>it.kind==='palette'?receivePalette(it):it.kind==='font'?receiveFont(it):receivePhoto(it),changed(){if(!S.doc)drawInbox()},
     async open(it){if(S.doc?.id===it.doc)return true;const r=await dbGet(it.doc);if(!r)return false;await flushSave();loadDoc(r.doc);return true},
     scene:to=>to==='moxion',
     /* 動きのうち、送れないものを先に知らせる */

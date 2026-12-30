@@ -11,3 +11,9 @@ export const fill=(p,s)=>p.ev(s=>{const gl={};let i=0;for(const c of s){const cp
 /* 同じ id が 2 つあると、別の部品に操作が届く。待つたびに確かめる */
 const twins=p=>p.ev(()=>{const n={};for(const e of document.querySelectorAll('[id]'))n[e.id]=(n[e.id]||0)+1;return Object.keys(n).filter(k=>n[k]>1)});
 export async function soon(p,fn,...a){const d=await twins(p);if(d.length)throw new Error('同じ id が 2 つある：'+d);for(const t=Date.now();Date.now()-t<20000;){if(await p.ev(fn,...a))return true;await new Promise(r=>setTimeout(r,60))}throw new Error('20 秒待っても成り立ちません：'+String(fn).slice(0,120)+' ／ '+(await p.ev(()=>(document.querySelector('dialog[open]')||document.body).innerText.slice(-160))))}
+/* ほかのアプリに送る（atelia/tests/ui/font.ui.mjs からも使う） */
+export const fileMenu=async(p,t)=>{await p.click('[data-menu=file]');await soon(p,()=>OPEN);await p.ev(t=>[...document.querySelectorAll('.mi')].find(b=>b.textContent.includes(t)).click(),t)};
+/** 送って、送る前の画面の文と、結果の文を返す。chip は、送る前に押すチップ */
+export async function sendFont(p,to,chip){const box=()=>p.ev(()=>document.querySelector('dialog.alk')?.textContent||'');await fileMenu(p,to+' に送る');await soon(p,()=>document.querySelector('dialog.alk .pri')&&!/準備中/.test(document.querySelector('dialog.alk').textContent));const before=await box();if(chip)await p.ev(t=>[...document.querySelectorAll('dialog.alk .chip')].find(b=>b.textContent===t).click(),chip);await p.click('dialog.alk .pri');await soon(p,()=>/入りました|届いています|渡せませんでした/.test(document.querySelector('dialog.alk')?.textContent||''));const after=await box();await p.key('Escape');await soon(p,()=>!document.querySelector('dialog.alk'));return[before,after]}
+/** かなの字幅を変える */
+export const setWidth=(p,c,w)=>p.ev((c,w)=>{const k=hex(c.codePointAt(0)),g=A.doc.glyphs[k];commit('幅',{glyphs:{[k]:{...ownG(g),m:{w}}}})},c,w);

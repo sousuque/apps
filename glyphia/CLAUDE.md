@@ -3,7 +3,7 @@
 - 決まりは `SPEC.md`（詳細仕様書）にある。変えたら、仕様書も直す。
 - `index.html` は生成物。`src/` を直して `node tools/build.mjs`。スクリプトは名前の番号順につながる。60 より前（計算）は DOM を使わない（Node のテストと、のちの Worker で動かすため）。計算と画面は別の `<script>` だが、一番外の名前は共有するので、同じ名前を使わない。
 - 見た目は Sousuqué アプリ用スタイルガイドに従う。`src/app-guide.css` はガイドの標準 CSS の写しなので変更せず、足すものは `src/app.css` に書く。
-- `src/index.html` の CSP をゆるめない。文字を外に送らないための要。`../keep.js` も、そのために `tools/build.mjs` で組み込む。`keep.js` を直したら、ここも作り直す。
+- `src/index.html` の CSP をゆるめない。文字を外に送らないための要。`../keep.js` と `../applink.js` も、そのために `tools/build.mjs` で組み込む。どちらかを直したら、ここも作り直す。
 - 保存名は `glyphia.`（localStorage）と `glyphia`（IndexedDB）。
 
 ## データの形
@@ -30,6 +30,12 @@
 - 画面を開いたまま待つ処理で「作品が変わったか」を見るときは、`A.doc` ではなく `A.ver` を比べる。自動保存が `A.doc` を新しいものに置きかえるため。
 - SVG は `DOMParser` で読むだけで、画面の DOM には入れない。塗りだけなら曲線のまま（`vectorC`）、それ以外は `<img>` で描いてから輪郭にする（スクリプトも外の参照も動かない）。
 - 画面へのドロップは、すべて `79-load.js` の `takeFiles` で振り分ける。
+
+## ほかのアプリへ送る（`89-link.js`）
+
+- atelia と Folia に、フォントを直接送る。受ける側は `atelia/index.html` の `receiveFont` と、`folia/js/link.js` の `receiveFont`。決まりは、リポジトリ直下の `CLAUDE.md` にある。
+- 同じ内容なら、いつも同じファイルになるようにする（`now` に作品を作った時刻を渡す）。ここが変わると、直していないのに「入れ替えました」になり、Folia の書体が増え続ける。
+- 確かめ方は `node tests/run.mjs i-link`（Folia）と `node ../atelia/tests/run.mjs font`（atelia）。
 
 ## 気を付けること
 

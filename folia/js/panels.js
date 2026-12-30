@@ -52,7 +52,7 @@ function setCap(id, v, done) {
   if (v !== c.text) change(mapPage(S.book, g.page.id, p => mapItem(p, c.id, i => ({ ...i, text: v }))), "説明を編集", { tag });
 }
 function textPanel(id) {
-  const it = () => Edit.find(id)?.it, one = S.sel.length === 1, set = (v, l, live) => setSel(v, l, live), fonts = () => [...Object.entries(FONTS).map(([k, f]) => [k, f.name]), ...ctx.fonts().map(f => [f.id, f.name]), ...(it() && !FONTS[it().font] && !ctx.fonts().some(f => f.id === it().font) ? [[it().font, (S.book.fonts?.[it().font] || "名前不明") + "（見つかりません）"]] : [])];
+  const it = () => Edit.find(id)?.it, one = S.sel.length === 1, set = (v, l, live) => setSel(v, l, live), fonts = () => [...Object.entries(FONTS).map(([k, f]) => [k, f.name]), ...ctx.fonts().filter(f => !f.next || f.id === it()?.font).map(f => [f.id, f.name + (f.next ? "（前のもの）" : "")]), ...(it() && !FONTS[it().font] && !ctx.fonts().some(f => f.id === it().font) ? [[it().font, (S.book.fonts?.[it().font] || "名前不明") + "（見つかりません）"]] : [])];
   const ta = one && textField({ label: "本文", area: true, rows: 5, placeholder: "ここに書くと、紙面に出ます", get: () => it()?.text ?? "", set: v => { if (v !== it()?.text) change(mapPage(S.book, Edit.find(id).page.id, p => mapItem(p, id, i => ({ ...i, text: v }))), "文字を編集", { tag: "text:" + id }); } });
   if (ta) { ta.input.id = "body"; if (wantFocus) setTimeout(() => { ta.input.focus(); ta.input.select(); }, 30); } wantFocus = false;
   const over = h("p", { class: "hint bad" }, "枠に入りきらない行は、出ていません。枠を広げるか、文字を小さくしてください。"), miss = h("p", { class: "hint bad" }); ctrls.push({ refresh() { const l = Edit.find(id)?.q.lay; miss.hidden = !l?.miss.length; miss.textContent = l?.miss.length ? `「${l.miss.join("")}」は、この書体にありません。□ で出ます。` : ""; } });

@@ -1,0 +1,17 @@
+// Folia へ、フォントを直接送る（../../applink.js）。相手も本物を開いて確かめる。atelia へは ../../../atelia/tests/ui/font.ui.mjs（atelia の中を見るには、atelia の土台が要るため）
+import { make, fill, soon, fileMenu, sendFont, setWidth } from '../kit.mjs';
+export default {
+  async '送る前の確かめ：字がない・スマホ'(R, open) {
+    const p = await make(open, { groups: ['hira'] }); await fileMenu(p, 'atelia に送る'); await soon(p, () => __said.some(t => /先に字を書いてください/.test(t))); R.is('字がなければ送らない', await p.ev(() => !document.querySelector('dialog.alk')));
+    const q = await make(open, { groups: ['hira'], page: { width: 390, height: 780, mobile: true } }); await fill(q, 'あ'); await q.ev(() => Link.send('folia')); await soon(q, () => __said.some(t => /Folia に送る機能は、パソコンかタブレットで使えます/.test(t))); R.is('スマホでは案内する', await q.ev(() => !document.querySelector('dialog.alk')));
+  },
+  async 'Folia に送る：どの本でも使え、送り直すと入れ替わる'(R, open) {
+    const p = await make(open, { title: 'アルバムの字', groups: ['hira'] }); await fill(p, 'あいう'); const f = await open('/folia/'); await f.until(() => window.__folia); await f.ev(async () => { window.K = await import('/folia/tests/kit.js'); }); const recs = () => f.ev(async () => (await K.idb.all('fonts')).map(r => ({ id: r.id, name: r.name, next: r.next || '' })));
+    const [b, a] = await sendFont(p, 'Folia'); R.is('送る前の説明', /Folia に送る/.test(b) && /Folia で使えるフォントになります/.test(b) && !/moviedit|素材/.test(b), b); R.is('本を開いていなくても届く', /Folia に、フォントが入りました/.test(a), a); const r1 = await recs(); R.eq('端末の書体に入る', r1.map(r => [r.name, r.next]), [['アルバムの字', '']]);
+    const mk = (id, name) => f.ev(async (id, name) => { const b = { ...K.M.newBook({ name, preset: 'A5' }), fonts: { [id]: 'アルバムの字' } }; b.pages = [K.M.newPage(10, [], [K.M.newText('title', 'left', { text: 'あいう', font: id })])]; await __folia.start(b); await __folia.save(); return b.id; }, id, name); const one = await mk(r1[0].id, '1 冊目'); await f.ev(() => __folia.goHome()); await f.until(() => !__folia.S.book); const two = await mk(r1[0].id, '2 冊目'); void two; await f.ev(() => new Promise(r => setTimeout(r, 400))); await f.shot('glyphia-in-folia');
+    const pdf = await f.ev(async () => K.text(await K.pdf((await K.run('pdf', __folia.S.book, { unit: 'single', bleed: 0, quality: .9 })).blob), 1)); R.eq('印刷用の PDF にも入る', pdf, 'あいう');
+    await sendFont(p, 'Folia'); await soon(f, () => true); R.eq('中身が同じなら、書体は増えない', (await recs()).length, 1); await setWidth(p, 'い', 900); const [, a2] = await sendFont(p, 'Folia'); R.is('送り直せる', /入りました/.test(a2), a2); await f.until(id => __folia.S.book.pages[0].items[0].font !== id, r1[0].id); const r2 = await recs(), nu = r2.find(r => !r.next), at = () => f.ev(() => __folia.S.book.pages[0].items[0].font); R.eq('開いている本の文字が、新しい書体になる', [await at() === nu.id, r2.length, r2.find(r => r.next)?.next === nu.id], [true, 2, true]); await f.key('Ctrl+Z'); R.eq('取り消せる', await at(), r1[0].id); await f.key('Ctrl+Shift+Z'); R.eq('やり直せる', await at(), nu.id);
+    await f.ev(id => __folia.goHome().then(() => __folia.openById(id)), one); await f.until(() => /新しい書体が届いています/.test(document.querySelector('dialog[open]')?.textContent || '')); await f.shot('glyphia-folia-offer'); R.eq('ほかの本は、前の書体のまま開く', await at(), r1[0].id); await f.ev(() => [...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === '入れ替える').click()); await f.until(id => __folia.S.book.pages[0].items[0].font === id, nu.id); R.is('尋ねてから入れ替える', true);
+    R.eq('書体の一覧には、新しいものだけが出る', await f.ev(() => __folia.D.fontList().filter(x => !x.next).length), 1);
+  },
+};
