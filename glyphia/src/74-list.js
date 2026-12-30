@@ -1,7 +1,7 @@
 /* 一覧 */
 const grid=$('#grid'),cellAt=cp=>grid.querySelector(`[data-k="${hex(cp)}"]`);
-const shown=()=>charsOf(A.doc.set).filter(c=>A.filter==='all'||stateOf(G(c))===A.filter);
-function cellHTML(cp){const g=G(cp),s=stateOf(g),why=s==='fix'?(g.flag?['「直す」の印']:[]).concat(issuesOf(g).map(k=>ISSUE[k])).join('／'):'';
+const shown=()=>charsOf(A.doc.set).filter(c=>A.filter==='all'||stateOf(G(c),c)===A.filter);
+function cellHTML(cp){const g=G(cp),s=stateOf(g,cp),why=s==='fix'?(g.flag?['「直す」の印']:[]).concat(issuesOf(g,cp).map(k=>ISSUE[k])).join('／'):'';
   return`<button class="cell ${s}" type="button" role="option" tabindex="-1" data-k="${hex(cp)}" aria-selected="${A.sel.has(cp)}" aria-label="${esc(nameOf(cp))} ${SNAME[s]}" title="${esc(nameOf(cp))}　${SNAME[s]}${why?'：'+esc(why):''}"><span class="cl">${cp===0x5c?'<span class="bs">\\</span>':esc(chr(cp))}${HINT.has(cp)?` ${HINT.get(cp)}`:''}</span>${faceOf(cp,g)}${s==='done'?'<i class="mk">✓</i>':s==='fix'?'<i class="mk">!</i>':''}</button>`}
 function renderList(){
   grid.style.setProperty('--cs',A.cell+'px');const S=A.filter==='all'?null:new Set(shown());
@@ -12,7 +12,7 @@ function updateCell(cp){const e=cellAt(cp);if(e){const had=e===document.activeEl
 /* Tab で入れるのは 1 つだけにし、中は矢印で動く */
 function roving(){const c=(A.cur!=null&&cellAt(A.cur))||$('.cell',grid);$$('.cell[tabindex="0"]',grid).forEach(b=>b.tabIndex=-1);if(c)c.tabIndex=0}
 function counts(){
-  const n={none:0,fix:0,done:0};let tot=0;for(const g of rangeOf(A.doc.set)){let k=0;for(const c of g.cps){const s=stateOf(G(c));n[s]++;tot++;if(s!=='none')k++}const e=$(`[data-g="${g.id}"] h3 small`,grid);if(e)e.textContent=`${k} / ${g.cps.length}`}
+  const n={none:0,fix:0,done:0};let tot=0;for(const g of rangeOf(A.doc.set)){let k=0;for(const c of g.cps){const s=stateOf(G(c),c);n[s]++;tot++;if(s!=='none')k++}const e=$(`[data-g="${g.id}"] h3 small`,grid);if(e)e.textContent=`${k} / ${g.cps.length}`}
   $('#lCount').innerHTML=`<strong>${n.done}</strong> / ${tot} できた${n.fix?`　直す <strong>${n.fix}</strong>`:''}`;A.n=n;
 }
 function select(cp,how){
@@ -22,7 +22,7 @@ function select(cp,how){
   else{A.sel=new Set(cp==null?[]:[cp]);A.anchor=cp}
   if(cp!=null)A.cur=cp;$$('.cell',grid).forEach(e=>e.setAttribute('aria-selected',A.sel.has(cpOf(e.dataset.k))));roving();panel();
 }
-function edit(cp){if(!charsOf(A.doc.set).includes(cp))return;if(A.cur!==cp)V.fit=true;A.cur=cp;setView('edit')}
+function edit(cp){if(!charsOf(A.doc.set).includes(cp))return;if(A.cur!==cp){V.fit=true;clearSel()}A.cur=cp;setView('edit')}
 grid.addEventListener('click',e=>{const c=e.target.closest('.cell');if(!c)return;const cp=cpOf(c.dataset.k);if(e.pointerType==='touch'&&A.sel.size<2)return edit(cp);select(cp,e.shiftKey?'range':e.ctrlKey||e.metaKey?'add':'')});
 grid.addEventListener('dblclick',e=>{const c=e.target.closest('.cell');if(c&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey)edit(cpOf(c.dataset.k))});
 $('#vList').addEventListener('click',e=>{if(!e.target.closest('.cell'))select(null)});

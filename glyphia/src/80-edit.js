@@ -1,5 +1,5 @@
 /* 編集：書く・消す・見る */
-const work=$('#vEdit'),cv=$('#cv'),cx=cv.getContext('2d'),V={z:.6,x:0,y:0,fit:true};
+const work=$('#stage'),cv=$('#cv'),cx=cv.getContext('2d'),V={z:.6,x:0,y:0,fit:true};
 let lay=null,raf=0,op=null,opLoop=null,hover=null,penSeen=false,hold=false,live=null; // live は、設定を動かしている間の仮の形
 function paint(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(A.view==='edit'&&A.doc&&!$('#ed').hidden)draw()})}
 /* 前後に薄く出す字。決めていなければ、同じ種類の代表の字、なければ組の中でできている字 */
@@ -27,7 +27,7 @@ function draw(){
   c.strokeStyle=COL.mute;hl(0,X0,X1);c.strokeStyle=COL.line;c.strokeRect(B.x0,B.y0,1000,1000);
   /* 前後の字と、字幅の左右の端 */
   c.fillStyle=COL.ink;c.globalAlpha=.22;
-  {const a=near('l'),b=near('r');if(a!=null){const q=G(a),m=metrics(a,q,A.doc.def);c.save();c.translate(xl-m.adv+m.dx,0);c.fill(path2(q.c));c.restore()}if(b!=null){const q=G(b),m=metrics(b,q,A.doc.def);c.save();c.translate(xr+m.dx,0);c.fill(path2(q.c));c.restore()}}
+  {const a=near('l'),b=near('r'),kn=(p,q)=>kernWorks(p,q)?kernOf(p,q):0;if(a!=null){const q=G(a),m=metrics(a,q,A.doc.def);c.save();c.translate(xl-kn(a,A.cur)-m.adv+m.dx,0);c.fill(path2(q.c));c.restore()}if(b!=null){const q=G(b),m=metrics(b,q,A.doc.def);c.save();c.translate(xr+kn(A.cur,b)+m.dx,0);c.fill(path2(q.c));c.restore()}}
   c.globalAlpha=1;c.strokeStyle=COL.acc;c.setLineDash([5*px,4*px]);vl(xl,EM.bottom,EM.top);vl(xr,EM.bottom,EM.top);c.setLineDash([]);
   /* 字。消している間は、別の面で削ってから重ねる */
   const er=op&&op.e;
@@ -39,7 +39,8 @@ function draw(){
   const L=isProp(A.cur)?[[EM.cap,'大文字の高さ'],[EM.xh,'小文字の高さ'],[0,'ベースライン'],[EM.low,'下の線']]:[[0,'ベースライン']];for(const[y,t]of L){const sy=V.y-y*V.z;if(sy>14&&sy<r.height)c.fillText(t,8,sy-2)}
   if(!hasShape(g)&&!op){c.globalAlpha=.5;c.textBaseline='top';c.textAlign='center';c.font=`300 13px ${getComputedStyle(document.body).fontFamily}`;c.fillText(`「${chr(A.cur)}」を書く${HINT.has(A.cur)?`（${HINT.get(A.cur)}）`:''}`,V.x+500*V.z,V.y-B.y1*V.z+10);c.textAlign='left'}
   c.globalAlpha=1;
-  if(hover&&A.tool!=='hand'&&!hold){const R=(A.tool==='erase'?pen.ew:pen.w)/2*V.z;c.beginPath();c.arc(hover[0],hover[1],Math.max(1,R),0,7);c.lineWidth=3;c.strokeStyle=COL.bg;c.stroke();c.lineWidth=1;c.strokeStyle=COL.acc;c.stroke()}
+  if(SHAPE(A.tool)&&hasShape(g))drawShape(c,dp);
+  if(hover&&(A.tool==='pen'||A.tool==='erase')&&!hold){const R=(A.tool==='erase'?pen.ew:pen.w)/2*V.z;c.beginPath();c.arc(hover[0],hover[1],Math.max(1,R),0,7);c.lineWidth=3;c.strokeStyle=COL.bg;c.stroke();c.lineWidth=1;c.strokeStyle=COL.acc;c.stroke()}
 }
 
 /* 表示の位置 */
@@ -53,11 +54,12 @@ cv.addEventListener('wheel',e=>{e.preventDefault();const r=work.getBoundingClien
 
 /* 書く・消す */
 const drawing=()=>!!op;
-const TIP={pen:'枠の中に書く。Enter で次のまだの字へ',erase:'なぞった所を削る',hand:'ドラッグで表示を動かす'};
-function setTool(t){A.tool=t;$$('#tools .chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===t));$('#tip').textContent=TIP[t];curCursor();penBar();paint()}
-const curCursor=g=>{work.dataset.cur=g?'grab':A.tool==='hand'||hold?'hand':'draw'};
-$('#tools').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)setTool(b.dataset.tool)});
+const TIP={sel:'輪郭を選んで、動かす・大きさを変える・回す。Shift で比率と角度をそろえる',node:'点と取っ手を動かす。線を引くと曲がる。Alt で片側だけ',add:'線の上を押すと、点を足す',pen:'枠の中に書く。Enter で次のまだの字へ',erase:'なぞった所を削る',hand:'ドラッグで表示を動かす'};
+function setTool(t){if(SHAPE(t)&&PHONE.matches)t='pen';A.tool=t;$$('#tools .tool').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===t));$('#tip').textContent=TIP[t];$('#tName').textContent={sel:'選ぶ',node:'点',add:'点を足す',pen:'書く',erase:'消す',hand:'手のひら'}[t];curCursor();penBar();if(A.doc&&A.view==='edit')panel();paint()}
+const curCursor=g=>{work.dataset.cur=g?'grab':A.tool==='hand'||hold?'hand':SHAPE(A.tool)?'':'draw'};
+$('#tools').addEventListener('click',e=>{const b=e.target.closest('.tool');if(b)setTool(b.dataset.tool)});
 function penBar(){
+  if(SHAPE(A.tool)){if(A.doc)shapeBar();else $('#penSet').innerHTML='';return}
   const er=A.tool==='erase',box=$('#penSet');if(A.tool==='hand'){box.innerHTML='';return}
   box.innerHTML=sliderHTML('pW','太さ',...PEN.w,er?pen.ew:pen.w,er?100:50)+(er?'':sliderHTML('pS','手ぶれ補正',...PEN.sm,pen.sm,30)+`<button class="chip" type="button" id="pP" aria-pressed="${!!pen.pr}" title="ペンで書いたときに、筆圧で太さを変える">筆圧</button>`);
   const keep=()=>mem.set('pen',pen);
@@ -66,15 +68,16 @@ function penBar(){
 function penStep(d){const k=A.tool==='erase'?'ew':'w';pen[k]=clamp(pen[k]+d*(pen[k]>=100?10:5),...PEN.w);mem.set('pen',pen);$('#pW')?.show(pen[k]);paint()}
 const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left-V.x)/V.z,(V.y-(e.clientY-r.top))/V.z]},r1=v=>Math.round(v*10)/10,F=new Map();let act=null;
 function addPoint(e){if(op.p.length>=LIM.opPts)return;const[x,y]=at(e);op.p.push(r1(clamp(x,-2000,3000)),r1(clamp(y,-2000,3000)),e.pointerType==='pen'?Math.round(clamp(e.pressure||.5,0,1)*100)/100:.5)}
-function endDraw(){op=opLoop=null;act=null;F.clear();curCursor();paint()}
+function endDraw(){op=opLoop=null;if(act?.k==='shape'){live=null;snapLines=[]}act=null;F.clear();curCursor();paint()}
 cv.addEventListener('pointerdown',e=>{
   if(A.cur==null)return;cv.focus({preventScroll:true});const touch=e.pointerType==='touch';
   if(e.pointerType==='pen')penSeen=true;
-  if(touch){F.set(e.pointerId,[e.clientX,e.clientY]);if(F.size===2){op=opLoop=null;const[a,b]=[...F.values()];act={k:'pinch',d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2]};paint();cap(e);return}if(F.size>2)return}
+  if(touch){F.set(e.pointerId,[e.clientX,e.clientY]);if(F.size===2){op=opLoop=null;if(act?.k==='shape'){live=null;snapLines=[]}const[a,b]=[...F.values()];act={k:'pinch',d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2]};paint();cap(e);return}if(F.size>2)return}
   if(act)return;
   const pan=e.button===1||hold||A.tool==='hand'||(touch&&penSeen);if(!pan&&e.button!==0&&e.button!==5)return;
   e.preventDefault();cap(e);
   if(pan){act={k:'pan',id:e.pointerId,x:e.clientX,y:e.clientY};curCursor(true);return}
+  if(SHAPE(A.tool)){if(!hasShape(G(A.cur)))toast('まだ形がありません。「書く」で書いてください');else shapeDown(e);paint();return}
   const er=A.tool==='erase'||e.button===5||!!(e.buttons&32);
   act={k:'draw',id:e.pointerId};op={w:er?pen.ew:pen.w,sm:er?0:pen.sm,...(!er&&pen.pr&&e.pointerType==='pen'?{pr:1}:{}),...(er?{e:1}:{}),p:[]};addPoint(e);opLoop=loopPath(inkLoop(op));paint();
 });
@@ -85,12 +88,13 @@ cv.addEventListener('pointermove',e=>{
   if(act.k==='pinch'){if(F.size<2)return;const[a,b]=[...F.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];V.x+=m[0]-act.m[0];V.y+=m[1]-act.m[1];zoom(d/(act.d||d||1),m[0]-r.left,m[1]-r.top);act.d=d;act.m=m;return}
   if(e.pointerId!==act.id)return;
   if(act.k==='pan'){V.x+=e.clientX-act.x;V.y+=e.clientY-act.y;act.x=e.clientX;act.y=e.clientY;moved();return}
+  if(act.k==='shape')return shapeMove(e);
   const L=e.getCoalescedEvents?.()||[];for(const q of L.length?L:[e])addPoint(q);opLoop=loopPath(inkLoop(op));paint();
 });
 function up(e){
   F.delete(e.pointerId);if(!act)return;
   if(act.k==='pinch'){if(!F.size)act=null;return}
-  if(e.pointerId!==act.id)return;const o=op,k=act.k;endDraw();if(k!=='draw'||!o||e.type==='pointercancel')return;
+  if(e.pointerId!==act.id)return;if(act.k==='shape')return shapeUp(e.type==='pointercancel'?null:e);const o=op,k=act.k;endDraw();if(k!=='draw'||!o||e.type==='pointercancel')return;
   stroke(o);
 }
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('pointerleave',()=>{hover=null;paint()});cv.addEventListener('contextmenu',e=>e.preventDefault());
@@ -114,14 +118,14 @@ function tryTrace(ch){const n=++imT,cp=A.cur,im=imOf(G(cp));if(im)requestAnimati
 async function setTrace(ch){const n=++imT,cp=A.cur,g=G(cp),im=imOf(g);if(!im)return;const r=await traceIm(im,ch);live=null;if(!r){toast('元の画像が見つかりません',true);return}if(n!==imT||A.cur!==cp)return;if(!r.c.length){toast('この濃さでは、形がなくなります');paint();panel();return}const{ok,cut,src,...rest}=g;commit(`元の画像から作り直す：${chr(cp)}`,{glyphs:{[hex(cp)]:{...rest,c:r.c,src:{kind:'sheet',im:{...im,...ch}},...(r.cut?{cut:1}:{})}}},{merge:'im'+cp});paint()}
 
 /* 字を移る */
-const order=()=>{const L=charsOf(A.doc.set);return A.todo?L.filter(c=>c===A.cur||stateOf(G(c))!=='done'):L};
-function goChar(cp){if(cp==null)return;endDraw();live=null;const was=A.cur;A.cur=cp;A.sel=new Set([cp]);A.anchor=cp;$$('.cell[aria-selected=true]',grid).forEach(e=>e.setAttribute('aria-selected',false));cellAt(cp)?.setAttribute('aria-selected',true);if(isProp(was)!==isProp(cp)||V.fit)fitView();strip();panel();paint()}
+const order=()=>{const L=charsOf(A.doc.set);return A.todo?L.filter(c=>c===A.cur||stateOf(G(c),c)!=='done'):L};
+function goChar(cp){if(cp==null)return;endDraw();live=null;clearSel();const was=A.cur;A.cur=cp;A.sel=new Set([cp]);A.anchor=cp;$$('.cell[aria-selected=true]',grid).forEach(e=>e.setAttribute('aria-selected',false));cellAt(cp)?.setAttribute('aria-selected',true);if(isProp(was)!==isProp(cp)||V.fit)fitView();strip();panel();paint()}
 function step(d){const L=order(),i=L.indexOf(A.cur);goChar(L[(i+d+L.length)%L.length])}
-function nextTodo(){const L=charsOf(A.doc.set),i=L.indexOf(A.cur);for(let k=1;k<=L.length;k++){const c=L[(i+k)%L.length];if(stateOf(G(c))==='none'){if(c===A.cur)break;goChar(c);return}}toast(stateOf(G(A.cur))==='none'?'まだの字は、この字だけです':'まだの字はありません')}
+function nextTodo(){const L=charsOf(A.doc.set),i=L.indexOf(A.cur);for(let k=1;k<=L.length;k++){const c=L[(i+k)%L.length];if(stateOf(G(c),c)==='none'){if(c===A.cur)break;goChar(c);return}}toast(stateOf(G(A.cur),A.cur)==='none'?'まだの字は、この字だけです':'まだの字はありません')}
 function strip(){
   if(A.cur==null)return;const L=order(),i=L.indexOf(A.cur),box=$('#cList'),coarse=matchMedia('(pointer:coarse)').matches,size=coarse?46:38,W=$('#strip').getBoundingClientRect().width-(PHONE.matches?230:520),n=Math.min(L.length,Math.max(1,Math.floor(W/size))|1),h=n>>1;
   const S=n>=L.length?L:Array.from({length:n},(_,k)=>L[(i-h+k+L.length)%L.length]);
-  box.innerHTML=S.map(c=>`<button type="button" class="${stateOf(G(c))}" data-k="${hex(c)}" ${c===A.cur?'aria-current="true"':''} aria-label="${esc(nameOf(c))} ${SNAME[stateOf(G(c))]}" title="${esc(nameOf(c))}">${faceOf(c,G(c))}</button>`).join('');
+  box.innerHTML=S.map(c=>`<button type="button" class="${stateOf(G(c),c)}" data-k="${hex(c)}" ${c===A.cur?'aria-current="true"':''} aria-label="${esc(nameOf(c))} ${SNAME[stateOf(G(c),c)]}" title="${esc(nameOf(c))}">${faceOf(c,G(c))}</button>`).join('');
   $('#zInfo').textContent=`${i+1} / ${L.length}`;
 }
 $('#cList').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){goChar(cpOf(b.dataset.k));cv.focus({preventScroll:true})}});

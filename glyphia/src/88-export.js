@@ -16,10 +16,11 @@ async function verifyFont(bytes,f){
 const fileOf=I=>I.ascii.replace(/ /g,'')+'-Regular.otf';
 function exportDialog(){
   if(!A.doc)return;endDraw();if(PHONE.matches&&matchMedia('(pointer:coarse)').matches){toast('書き出しは、パソコンかタブレットで使えます');return}
-  const L=charsOf(A.doc.set),st=k=>L.filter(c=>stateOf(G(c))===k),none=st('none'),fix=st('fix'),n=L.length-none.length;if(!n){toast('まだ、形のある字がありません。先に字を書いてください');return}
-  const I=A.doc.info,mark=fontMark(A.doc),ver=I.last&&I.last!==mark?nextVer(I.ver):I.ver,list=a=>esc(a.slice(0,60).map(chr).join(''))+(a.length>60?'…':'');
-  dialog({title:'フォントを書き出す',sub:'OTF',cls:'wide',ok:'書き出す',body:`<div class="sum"><p>${n} 字を入れます。</p>${none.length?`<p class="hint">足りない字 ${none.length}：${list(none)}<br>ない字は入れません。使うアプリが、ほかのフォントで補います。</p>`:''}${fix.length?`<p class="hint">「直す」の字 ${fix.length}：${list(fix)}</p><label class="chk"><input type="checkbox" id="xS">「直す」の字を除く</label>`:''}</div>${infoHTML({...I,ver},'x')}${ver!==I.ver?`<p class="hint">前の書き出しから中身が変わったので、版番号を ${I.ver} から上げています。</p>`:''}`,
-    setup:()=>wireInfo('x'),
+  const L=charsOf(A.doc.set),st=k=>L.filter(c=>stateOf(G(c),c)===k),none=st('none'),fix=st('fix'),n=L.length-none.length;if(!n){toast('まだ、形のある字がありません。先に字を書いてください');return}
+  const I=A.doc.info,mark=fontMark(A.doc),ver=I.last&&I.last!==mark?nextVer(I.ver):I.ver,list=a=>esc(a.slice(0,60).map(chr).join(''))+(a.length>60?'…':''),FX={};
+  for(const c of L)if(hasShape(G(c)))for(const k of cleanOf(G(c).c).fixes)(FX[k]??=[]).push(c);const mend=Object.keys(FX).length;
+  dialog({title:'フォントを書き出す',sub:'OTF',cls:'wide',ok:'書き出す',body:`<div class="sum"><p>${n} 字を入れます。</p>${none.length?`<p class="hint">足りない字 ${none.length}：${list(none)}<br>ない字は入れません。使うアプリが、ほかのフォントで補います。</p>`:''}${fix.length?`<p class="hint">「直す」の字 ${fix.length}：${list(fix)}</p><label class="chk"><input type="checkbox" id="xS">「直す」の字を除く</label>`:''}${mend?`<div id="xM"><p class="hint">書き出すファイルでは、次を自動で直します（作品の形は変わりません）。<br>${Object.entries(FX).map(([k,a])=>`${FIXES[k]} ${a.length} 字：${list(a)}`).join('<br>')}</p><button class="link" type="button" id="xR">作品にも反映する</button></div>`:''}</div>${infoHTML({...I,ver},'x')}${ver!==I.ver?`<p class="hint">前の書き出しから中身が変わったので、版番号を ${I.ver} から上げています。</p>`:''}`,
+    setup:()=>{wireInfo('x');$('#xR')?.addEventListener('click',()=>{const N=[...new Set(Object.values(FX).flat())];commit(`${N.length} 字の輪郭を整える`,{glyphs:Object.fromEntries(N.map(c=>{const g=G(c);return[hex(c),{...g,c:cleanOf(g.c).c}]}))});$('#xM').innerHTML=`<p class="hint">${N.length} 字を整えました（取り消せます）。</p>`})},
     onOk:async d=>{
       const say=(t,id)=>{const m=$('#dlgMsg');m.textContent=t;m.classList.add('err-t');if(id)$('#'+id).focus();return false},r=readInfo('x',I);
       if(r.bad)return say(r.bad+'。',r.badId);if(!r.info.ascii)return say('英字の名前を入れてください。日本語に対応しないアプリで表示されます。','xA');

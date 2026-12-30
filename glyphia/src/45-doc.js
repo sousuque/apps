@@ -17,7 +17,7 @@ function newDoc(title,groups,now=Date.now()){
 /* 字幅。英数字は形に合わせ、ほかは全角。m に利用者が決めた値が入る
    英数字の m = { l, r }（左右の余白）、ほかの m = { w, x }（字幅と、左右のずらし） */
 function metrics(cp,g,def){
-  const b=hasShape(g)?bboxOf(g.c):null,m=(g&&g.m)||{};
+  const k=hasShape(g)?cleanOf(g.c).c:NONE,b=k.length?bboxOf(k):null,m=(g&&g.m)||{};
   if(isProp(cp)){const l=m.l??def.lsb,r=m.r??def.rsb;return b?{dx:Math.round(l-b[0]),adv:clamp(Math.round(l+b[2]-b[0]+r),0,3000),l,r,b}:{dx:0,adv:clamp(l+r+400,0,3000),l,r,b}}
   const adv=m.w??1000,dx=m.x??0;return{dx,adv,l:b?Math.round(b[0]+dx):0,r:b?Math.round(adv-b[2]-dx):0,b};
 }
@@ -26,9 +26,9 @@ const box=(x0,y0,x1,y1,rev)=>{const P=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0
 const NOTDEF=[box(250,0,750,760),box(290,40,710,720,true)],NONE=[],WIDE_SPACE=[];
 /** 作品 → makeOTF に渡すもの。o.skip が真なら「直す」の字を除く */
 function fontInput(doc,o={}){
-  const I=doc.info,cps=charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)]);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
+  const I=doc.info,cps=charsOf(doc.set).filter(cp=>{const s=stateOf(doc.glyphs[hex(cp)],cp);return s==='done'||(s==='fix'&&!o.skip)}),L=LICENSES[I.lic.kind]||LICENSES.all;
   const glyphs=[{name:'.notdef',cps:[],adv:1000,dx:0,c:NOTDEF},{name:'space',cps:[0x20,0xa0],adv:doc.def.space,dx:0,c:NONE},{name:'uni3000',cps:[0x3000],adv:1000,dx:0,c:WIDE_SPACE}],id=new Map();
-  for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:ALIAS.has(cp)?[cp,ALIAS.get(cp)]:[cp],adv:m.adv,dx:m.dx,c:g.c})}
+  for(const cp of cps){const g=doc.glyphs[hex(cp)],m=metrics(cp,g,doc.def);id.set(cp,glyphs.length);glyphs.push({name:gname(cp),cps:ALIAS.has(cp)?[cp,ALIAS.get(cp)]:[cp],adv:m.adv,dx:m.dx,c:cleanOf(g.c).c})}
   const kern=doc.kern.filter(([l,r,v])=>v&&id.has(l)&&id.has(r)).map(([l,r,v])=>[id.get(l),id.get(r),v]);
   const asc=I.ascii||'Glyphia Font';
   return{made:doc.made,now:o.now??Date.now(),glyphs,kern,cps,names:{family:I.family.trim()||asc,ascii:asc,ps:asc.replace(/ /g,'')+'-Regular',ver:I.ver,by:I.by.trim(),copy:I.copy.trim()||(I.by.trim()?`© ${new Date(doc.made).getFullYear()} ${I.by.trim()}`:''),lic:I.lic.kind==='own'?I.lic.text.trim():L.text,url:L.url||''}};
@@ -64,7 +64,7 @@ function checkGlyph(cp,g){
     const ops=[];let ok=true;
     for(const o of s.ops){if(!o||!Array.isArray(o.p)||o.p.length%3||o.p.length>LIM.opPts||!o.p.every(v=>Number.isFinite(v)&&Math.abs(v)<=9000)){ok=false;break}ops.push({w:intIn(o.w,...PEN.w,50),sm:intIn(o.sm,...PEN.sm,30),...(o.pr?{pr:1}:{}),...(o.e?{e:1}:{}),p:o.p.slice()})}
     const base=s.base?checkContours(s.base):null;if(ok&&!(s.base&&!base)){const im=checkIm(s.im);out.src={kind:'pen',ops,...(base?{base}:{}),...(im?{im}:{})}}
-  }else if(s&&s.kind==='sheet'){const im=checkIm(s.im);if(im)out.src={kind:'sheet',im}}
+  }else if(s&&(s.kind==='sheet'||s.kind==='hand')){const im=checkIm(s.im);if(im)out.src={kind:s.kind,im};else if(s.kind==='hand')out.src={kind:'hand'}}
   if(g.cut)out.cut=1;
   if(g.flag)out.flag=1;if(Array.isArray(g.ok)){const k=g.ok.filter(x=>Object.hasOwn(ISSUE,x));if(k.length)out.ok=k}
   return out;

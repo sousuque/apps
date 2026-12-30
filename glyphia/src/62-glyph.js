@@ -11,5 +11,5 @@ const PATH2=new WeakMap();
 function path2(cs){let p=PATH2.get(cs);if(!p){p=new Path2D();for(const c of cs){p.moveTo(c[0].x,c[0].y);for(const[,a,b,e]of segsOf(c))a?p.bezierCurveTo(a.x,a.y,b.x,b.y,e.x,e.y):p.lineTo(e.x,e.y);p.closePath()}PATH2.set(cs,p)}return p}
 const loopPath=L=>{const p=new Path2D();L.forEach((q,i)=>i?p.lineTo(q.x,q.y):p.moveTo(q.x,q.y));p.closePath();return p};
 /* 起動画面と版の履歴に出す見本。字を横に並べた SVG にする */
-function thumbOf(doc){const cps=charsOf(doc.set).filter(c=>hasShape(doc.glyphs[hex(c)])),pick=[...new Set([...cpsOf('あAいa').filter(c=>cps.includes(c)),...cps])].slice(0,2);return pick.map(c=>{const g=doc.glyphs[hex(c)],m=metrics(c,g,doc.def);return{d:pathD(g.c,m.dx),w:m.adv}})}
+function thumbOf(doc){const cps=charsOf(doc.set).filter(c=>hasShape(doc.glyphs[hex(c)])),pick=[...new Set([...cpsOf('あAいa').filter(c=>cps.includes(c)),...cps])].slice(0,2);return pick.map(c=>{const g=doc.glyphs[hex(c)],m=metrics(c,g,doc.def);return{d:pathD(cleanOf(g.c).c,m.dx),w:m.adv}})}
 function thumbSVG(t){if(!Array.isArray(t)||!t.length)return'';let x=0;const s=t.map(q=>{const r=/^[MCLZ\d .-]*$/.test(q.d)?`<path transform="translate(${+x||0} 0)" d="${q.d}"/>`:'';x+=+q.w||0;return r}).join('');return`<svg viewBox="-20 -920 ${x+40} 1080" aria-hidden="true">${s}</svg>`}

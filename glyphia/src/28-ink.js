@@ -71,5 +71,5 @@ const inkLoop=op=>strokeLoop(centre(op));
 function inkShape(ops,base){
   const list=base&&base.length?[{loops:base.map(c=>flatten(c))}]:[];
   for(const op of ops)list.push({loops:[inkLoop(op)],e:!!op.e});
-  return list.length?shapeOf(list,INK_ERR):[];
+  return list.length?cleanOf(shapeOf(list,INK_ERR)).c:[]; // 座標の丸めで残った、わずかな交わりも整えておく
 }

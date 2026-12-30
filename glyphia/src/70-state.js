@@ -25,17 +25,17 @@ function apply(p,o={}){
 function travel(from,to,key){
   const h=from.pop();if(!h)return;to.push(h);const p=h[key],ks=Object.keys(p.glyphs||{});
   /* 見えていない字が変わるときは、その字に移る */
-  if(A.view==='edit'&&ks.length===1&&cpOf(ks[0])!==A.cur)A.cur=cpOf(ks[0]);
+  if(A.view==='edit'&&ks.length===1&&cpOf(ks[0])!==A.cur){A.cur=cpOf(ks[0]);clearSel()}
   apply(p);toast(`${key==='b'?'取り消し':'やり直し'}：${h.label}`);
 }
-const undo=()=>{if(!drawing())travel(A.undo,A.redo,'b')},redo=()=>{if(!drawing())travel(A.redo,A.undo,'a')};
+const undo=()=>{if(!drawing()&&!act)travel(A.undo,A.redo,'b')},redo=()=>{if(!drawing()&&!act)travel(A.redo,A.undo,'a')};
 /* 変わった所だけを描き直す */
 function changed(p,o={}){
   const all=charsOf(A.doc.set);if(A.cur!=null&&!all.includes(A.cur))A.cur=all[0]??null;for(const c of A.sel)if(!all.includes(c))A.sel.delete(c);
   fontDirty=true;if('title' in p)titleBar();
   if('set' in p)renderList();else if(p.glyphs)for(const k in p.glyphs)updateCell(cpOf(k));
   counts();undoBtns();
-  if(A.view==='edit'){strip();paint()}else if(A.view==='test')refreshTest();
+  if(A.view==='edit'){pruneSel();shapeBar();strip();paint()}else if(A.view==='test')refreshTest();
   if(!o.noPanel)panel();
 }
 function undoBtns(){$('#bUndo').disabled=!A.undo.length;$('#bRedo').disabled=!A.redo.length}

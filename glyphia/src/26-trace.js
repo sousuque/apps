@@ -60,7 +60,7 @@ function traceCrop(crop,cp,o){
     const c=fitTrace(P,errOf(o.sm??50));if(c)out.push(c);
   }
   /* 捨てたかたまりの中の穴だけが残らないように、外側のない穴は除く */
-  return{c:out.some(c=>polyArea(flatten(c,2))>0)?out:[],cut};
+  return{c:out.some(c=>polyArea(flatten(c,2))>0)?cleanOf(out).c:[],cut};
 }
 /* 画素の境目のぎざぎざをならしながら、3 単位ごとに取り直し、角を見つけて曲線を当てはめる */
 function fitTrace(P,err){
