@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0c1a30">
+<title>Solas</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%230c1a30' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23ffe9a0' d='M0 1h1v1h2v1h2v1h1v1H5v1H3v1H1v1H0zM16 1h-1v1h-2v1h-2v1h-1v1h1v1h2v1h2v1h1z'/%3E%3Cpath fill='%23f4f0e4' d='M6 6h4v3h1v5H5V9h1z'/%3E%3Cpath fill='%23c89a4a' d='M6 9h4v1H6z'/%3E%3Cpath fill='%232a2a3a' d='M7 2h2v1h1v3H6V3h1z'/%3E%3Cpath fill='%23fff8d0' d='M7 4h2v1H7z'/%3E%3Cpath fill='%234a5a5a' d='M3 14h10v1h1v1H2v-1h1z'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#0c1a30;overscroll-behavior:none}
+body{user-select:none;-webkit-user-select:none;touch-action:none}
+canvas{image-rendering:pixelated}
+#c{position:fixed;left:0;top:0;display:block;cursor:pointer}
+.b,#again{border:0;padding:0;display:grid;place-items:center;cursor:pointer;clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px))}
+.b{position:fixed;top:calc(12px + env(safe-area-inset-top));width:46px;height:46px;background:#17142f;z-index:3}
+.b:hover{background:#3b3f7c}
+.b[hidden]{display:none}
+.b:focus-visible{background:#c9742f}
+.b canvas{width:24px;height:24px}
+#home{left:calc(12px + env(safe-area-inset-left))}
+#snd{right:calc(12px + env(safe-area-inset-right))}
+#pau{right:calc(64px + env(safe-area-inset-right))}
+#over{position:fixed;inset:0;z-index:2;visibility:hidden}
+#over.show{visibility:visible}
+#again{position:absolute;left:50%;top:57%;margin-left:-42px;width:84px;height:84px;background:#ffc766;box-shadow:inset 0 -8px #c9742f,inset 0 4px #fff3da}
+#again:hover,#again:focus-visible{background:#fff3da}
+#again:active{box-shadow:inset 0 4px #c9742f}
+#again canvas,#go canvas{width:48px;height:48px;margin-top:-6px}
+#go{position:fixed;left:50%;top:38%;margin-left:-48px;width:96px;height:96px;z-index:2;border:0;padding:0;display:grid;place-items:center;cursor:pointer;background:#ffc766;box-shadow:inset 0 -8px #c9742f,inset 0 4px #fff3da;clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px));animation:bob 1.2s steps(2) infinite}
+#go[hidden]{display:none}
+#go:hover,#go:focus-visible{background:#fff3da}
+#go:active{box-shadow:inset 0 4px #c9742f}
+@keyframes bob{50%{transform:translateY(-8px)}}
+@media(prefers-reduced-motion:reduce){#go{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="灯台守のゲーム。灯台の光の向きを回し、霧の中の船を照らして、岩から遠ざけます。"></canvas>
+<a class="b" id="home" href="../" aria-label="もどる"></a>
+<button class="b" id="pau" aria-label="一時停止" hidden></button>
+<button class="b" id="snd" aria-label="音"></button>
+<button id="go" aria-label="はじめる"></button>
+<div id="over" aria-hidden="true"><button id="again" aria-label="もういちど"></button></div>
+<script>
+(()=>{'use strict';
+const $=i=>document.getElementById(i),cv=$('c');let g=cv.getContext('2d');
+const INK='#17142f',RED='#ff4d5c',GOLD='#ffc766',CREAM='#fff3da',TAU=Math.PI*2;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t,rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0],int=(a,b)=>Math.floor(rnd(a,b+1));
+const hash=n=>{const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s)};
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const store={get(k){try{return localStorage.getItem('minigames.solas.'+k)}catch(e){return null}},set(k,v){try{localStorage.setItem('minigames.solas.'+k,v)}catch(e){}}};
+
+/* ---------- 画面 ----------
+   場所はすべてドットで数える。S×U が 1 ドットの大きさ（CSS のピクセル） */
+const U=2.5;let S=1,PW=360,PH=240,CX=180,tall=false;
+function resize(){
+  const w=innerWidth,h=innerHeight,dpr=devicePixelRatio||1,k=Math.max(1,Math.floor(Math.min(h/600,w/420)*U*dpr+.02)),q=k/dpr;
+  S=q/U;PW=Math.ceil(w*dpr/k);PH=Math.ceil(h*dpr/k);CX=Math.round(PW/2);tall=PH>PW*1.2;cv.width=PW;cv.height=PH;g.imageSmoothingEnabled=false;cv.style.width=PW*q+'px';cv.style.height=PH*q+'px';
+  const go=$('go').style,p=layout();go.left=p[0]*q+'px';go.top=p[1]*q+'px'}
+
+/* ---------- 音 ---------- */
+let ac=null,master,burn,muted=store.get('muted')==='1',noteT=0;
+const SCALE=[196,220,261.63,293.66,329.63,392,440,523.25,587.33,659.26,783.99,880];
+function audio(){
+  if(ac){if(ac.state==='suspended')ac.resume();return}
+  const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
+  ac=new A();master=ac.createGain();master.gain.value=muted?0:.5;master.connect(ac.destination);
+  const n=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=n.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const s=ac.createBufferSource();s.buffer=n;s.loop=true;
+  const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=650;f.Q.value=.6;
+  burn=ac.createGain();burn.gain.value=0;s.connect(f);f.connect(burn);burn.connect(master);s.start();
+}
+function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
+  if(!ac||muted)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime;
+  o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+len);
+  a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(v,t+.01);a.gain.exponentialRampToValueAtTime(.0005,t+len);
+  o.connect(a);a.connect(master);o.start(t);o.stop(t+len+.02);
+}
+/* ---------- 世界 ----------
+   上から見た夜の海。まん中に灯台の岩があり、船は端から端へ通り抜ける */
+let mode='demo',paused=false,time=0,T=0,res=null,best=+store.get('best')||0,LX=170,LY=100;
+function layout(){LX=Math.round(CX);LY=Math.round(PH*(tall?.46:.5));base=null;if(ships.length||rocks.length)rocksMake();return[CX,LY+(tall?26:22)]}
+/* 難しさの数。[はじめ, おわり]。gap は船の来る間、v は速さ、keep は照らした船が覚えている秒、fog は霧の数 */
+const Q={gap:[6.5,2.2],ramp:300,v:[8,14],keep:[9,3.8],fog:[0,5],most:[3,11],gain:.95,wide:.15,air:19,turn:2.5};
+let rocks=[],ships=[],fogs=[],ba=.4,bt=.4,bv=0,air=1,blow=0,score=0,lost=0,safe=0,streak=0,spawnT=0,parts=[],pops=[],overT=0,held={},drag=false,pid=-1;
+const lv=()=>clamp(T/Q.ramp,0,1),at=k=>lerp(Q[k][0],Q[k][1],lv()),mult=()=>1+Math.min(4,Math.floor(streak/4)),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function rocksMake(){rocks=[];const n=tall?8:9;for(let i=0;i<400&&rocks.length<n;i++){const r=Math.round(rnd(5,9)),x=rnd(18,PW-18),y=rnd(34,PH-14);if(Math.hypot(x-LX,(y-LY)*1.1)<46||rocks.some(q=>Math.hypot(q.x-x,q.y-y)<(tall?34:42)))continue;rocks.push({x,y,r,s:i*7+3})}}
+function reset(m){begin(m);T=m==='play'?0:90;rocksMake();ships=[];fogs=[];ba=.4;bt=.4;bv=0;air=1;blow=0;score=0;lost=0;safe=0;streak=0;spawnT=.3;parts=[];pops=[];overT=0;held={};drag=false;bot.t=0;bot.g=null;if(m==='demo')for(let i=0;i<4;i++){launch();const s=ships[ships.length-1];if(s){s.x+=Math.cos(s.a)*40;s.y+=Math.sin(s.a)*40}}}
+/* 船は、放っておくと岩に当たる向きで入ってくる */
+function launch(){for(let i=0;i<30;i++){const e=pick(tall?[0,1,2,3,2,3]:[0,1,0,1,2,3]),r=pick(rocks),x=e===0?-8:e===1?PW+8:rnd(20,PW-20),y=e===2?-8:e===3?PH+8:rnd(34,PH-10);if(!r||Math.hypot(r.x-x,r.y-y)<70)continue;if(ships.some(s=>Math.hypot(s.x-x,s.y-y)<30))continue;const a=Math.atan2(r.y-y,r.x-x),L=PW+PH;let t=1e9;const c=Math.cos(a),s=Math.sin(a);if(c>.01)t=Math.min(t,(PW+14-x)/c);if(c<-.01)t=Math.min(t,(-14-x)/c);if(s>.01)t=Math.min(t,(PH+14-y)/s);if(s<-.01)t=Math.min(t,(-14-y)/s);t=Math.min(t,L);ships.push({x,y,a,gx:x+c*t,gy:y+s*t,v:at('v')*rnd(.85,1.15),know:0,lit:0,k:Math.floor(Math.random()*3),in:0,dead:0,w:Math.random()*6,hit:99});return}}
+const inFog=(x,y)=>fogs.some(f=>Math.hypot((f.x-x)/f.r,(f.y-y)/(f.r*.6))<1);
+/* 向き a で進んだとき、岩に当たるまでの距離 */
+function ahead(s,a,m){const c=Math.cos(a),n=Math.sin(a);let b=999;for(const r of[{x:LX,y:LY,r:19},...rocks]){const dx=r.x-s.x,dy=r.y-s.y,t=dx*c+dy*n;if(t<0)continue;const d=Math.abs(dx*n-dy*c);if(d<r.r+m)b=Math.min(b,t-r.r)}return b}
+function sail(s,dt){
+  s.w+=dt;s.in+=dt;let want;if(s.know>0){s.know=Math.max(0,s.know-dt/at('keep'));const g=Math.atan2(s.gy-s.y,s.gx-s.x);want=g;let bv_=-1;for(const o of[0,.25,-.25,.5,-.5,.8,-.8,1.15,-1.15,1.6,-1.6]){const f=ahead(s,g+o,6);const v=Math.min(f,60)-Math.abs(o)*17;if(v>bv_){bv_=v;want=g+o}}}else{let b=null,d=1e9;for(const r of rocks){const q=Math.hypot(r.x-s.x,r.y-s.y),off=Math.abs(wrap(Math.atan2(r.y-s.y,r.x-s.x)-s.a));if(off<.7&&q<d){d=q;b=r}}want=b?Math.atan2(b.y-s.y,b.x-s.x):s.a}
+  s.a+=clamp(wrap(want-s.a),-1,1)*Math.min(1,dt*(s.know>0?2.2:.35));s.x+=Math.cos(s.a)*s.v*dt;s.y+=Math.sin(s.a)*s.v*dt;s.hit=s.know>0?99:ahead(s,s.a,3)/s.v}
+/* 自動操縦: いちばん危ない船へ光を向ける人のまね。k が大きいほど、気づくのも狙いも遅い */
+const bot={t:0,g:null,e:0};
+function pilot(dt,k){if((bot.t-=dt)<0||!bot.g||bot.g.know>.92||!ships.includes(bot.g)){if(bot.t<0||bot.w===undefined||bot.w<0){bot.t=.5+k*.7;let b=1e9;bot.g=null;for(const s of ships){if(s.dead||s.know>.6)continue;const v=(s.know>0?9+s.know*18:Math.min(s.hit,16))+(inFog(s.x,s.y)?4:0)+Math.random()*k*9;if(v<b){b=v;bot.g=s}}bot.e=rnd(-1,1)*k*.13;const n=ships.filter(s=>s.know<=0&&s.hit<9).length;if(air>=1&&n>=2&&Math.random()<1/(1+k*k*2))horn()}}
+  if(bot.g)aimAt(bot.g.x,bot.g.y,bot.e)}
+function aimAt(x,y,e=0){const a=Math.atan2(y-LY,x-LX)+e,d=wrap(a-ba);bt=ba+(Math.abs(d)>Math.PI/2?wrap(d+Math.PI):d)}
+function horn(){if(air<1||mode==='over')return;air=0;blow=1.9;for(const s of ships)if(!s.dead)s.know=Math.min(1,s.know+.62);if(mode==='play'){tone(98,.2,1.5,'sawtooth',92);tone(147,.12,1.5,'sawtooth',138);setTimeout(()=>tone(65,.2,.6,'sawtooth',62),1500)}}
+function step(dt){
+  time+=dt;for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt}parts=parts.filter(p=>p.l>0);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);if(blow>0)blow-=dt;
+  if(burn)burn.gain.setTargetAtTime(mode==='play'?.03+.015*Math.sin(time*.7):0,ac.currentTime,.4);if(mode==='over'){ba+=dt*.2;return}if(mode==='fall'){overT+=dt;if(overT>1.8)over(score,safe);return}
+  T+=dt;if(mode==='play')music(dt);if(mode==='demo'){pilot(dt,.6);if(T>220)T=90}
+  if(!botOn&&mode==='play'){const k=(held.r||0)-(held.l||0);if(k)bt=ba+k*.6;else if(held.on&&!drag){bt=ba;held.on=false}if(k)held.on=true}
+  const d=clamp(wrap(bt-ba)*7,-Q.turn,Q.turn);bv+=clamp(d-bv,-14*dt,14*dt);ba=wrap(ba+bv*dt);air=Math.min(1,air+dt/Q.air);
+  const n=Math.round(at('fog'));while(fogs.length<n)fogs.push({x:rnd(0,PW),y:rnd(40,PH),r:rnd(26,42),v:rnd(-4,4),s:Math.random()*99});for(const f of fogs){f.x+=f.v*dt;if(f.x<-50)f.x=PW+49;if(f.x>PW+50)f.x=-49}
+  if((spawnT-=dt)<0&&ships.length<Math.round(at('most'))+(T>Q.ramp?Math.floor((T-Q.ramp)/90):0)){spawnT=at('gap')*rnd(.8,1.2);launch()}
+  const c=Math.cos(ba),q=Math.sin(ba),tw=Math.tan(Q.wide);
+  for(const s of ships){if(s.dead){s.dead-=dt;continue}const dx=s.x-LX,dy=s.y-LY,al=Math.abs(dx*c+dy*q),cr=Math.abs(dx*q-dy*c);s.lit=cr<al*tw+3?1:0;if(s.lit){const o=s.know;s.know=Math.min(1,s.know+Q.gain*(inFog(s.x,s.y)?.3:1)*dt+dt/at('keep'));if(o<=0&&mode==='play')tone(660,.06,.25,'sine',880)}
+    sail(s,dt);if(Math.random()<dt*3)parts.push({x:s.x-Math.cos(s.a)*6,y:s.y-Math.sin(s.a)*4+2,vx:0,vy:0,l:1.4,c:'#4a7a94'});
+    for(const r of rocks)if(Math.hypot(r.x-s.x,r.y-s.y)<r.r+3){s.dead=2.6;for(let i=0;i<14;i++)parts.push({x:s.x,y:s.y,vx:rnd(-20,20),vy:rnd(-20,14),l:rnd(.4,1),c:pick(['#c8e8f0','#8ab8c8','#ffffff'])});if(mode==='play'){lost++;streak=0;tone(120,.24,.6,'square',50);if(lost>=5){mode='fall';overT=0;$('pau').hidden=true;tone(260,.2,1.6,'triangle',80)}}break}
+    if(Math.hypot(LX-s.x,LY-s.y)<20){s.a+=dt*3;s.know=Math.max(s.know,.2)}
+    if(!s.dead&&s.in>4&&(s.x<-10||s.x>PW+10||s.y<-10||s.y>PH+10)){s.gone=1;safe++;streak++;if(mode==='play'){const v=50*mult();score+=v;pops.push({n:v,x:clamp(s.x,24,PW-24),y:clamp(s.y,44,PH-16),l:1.2});[0,4,7].forEach((d,i)=>setTimeout(()=>tone(SCALE[d],.1,.5,'triangle'),i*90))}}}
+  ships=ships.filter(s=>!s.gone&&!(s.dead!==0&&s.dead<=0))}
+/* 静かな、ゆれるような旋律。その場で作り、既存の曲は使わない */
+const DS=[146.8,164.8,196,220,246.9,293.7,329.6,392,440];let nt=1,ni=3,nb=0;function music(dt){if((nt-=dt)>0)return;nt=.42*pick([1,1,2,3]);nb++;ni=clamp(ni+pick([-2,-1,1,1,2,-1]),0,8);tone(DS[ni],.055,1.1,'triangle');if(nb%5===0)tone(pick([73.4,98,110]),.08,2.4,'sine')}
+const state=()=>({T:+T.toFixed(1),score,lost,safe,streak,air:+air.toFixed(2),ba:+ba.toFixed(2),L:[LX,LY],ships:ships.map(s=>[Math.round(s.x),Math.round(s.y),+s.know.toFixed(2),+Math.min(99,s.hit).toFixed(1)])}),brief=()=>[safe,lost,score];
+/* ---------- 操作 ---------- */
+const KEYS=['ArrowLeft','ArrowRight','KeyA','KeyD','Space'],release=()=>{held={};drag=false;bt=ba};
+function down(x,y,e){if(Math.abs(x-LX)<15&&y>LY-42&&y<LY+15){horn();return}drag=true;pid=e.pointerId;aimAt(x,y)}
+function move(x,y,e){if(drag&&e.pointerId===pid)aimAt(x,y)}
+function up(x,y,e){if(e.pointerId===pid)drag=false}
+function key(c,on,rep){if(c==='Space'){if(on&&!rep)horn()}else held[c==='ArrowLeft'||c==='KeyA'?'l':'r']=on?1:0}
+/* ---------- ドット絵の道具 ---------- */
+const KEY={K:INK,R:RED,Y:'#ffd584',W:CREAM,O:'#f79a45',o:'#c9742f',b:'#e8cfa0',n:'#9a6a45',N:'#273a7a',C:'#2a2448',E:'#ffe58a',G:'#8f8aa8',w:'#fffbe0',T:'#2fb5b0',L:'#6cc4f0',B:'#2456c8',A:'#e08a1c'};
+const DIM={...KEY,O:'#3d3a66',Y:'#5d5a86',W:'#6d6a96',o:'#2c2a50',T:'#4c4a74',b:'#5d5a86',w:'#6d6a96'};
+const BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16),bay=(x,y)=>BAY[(y&3)*4+(x&3)];
+const R=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
+/* f(x,y) が色を返した所にドットを打つ。edge があれば 1 ドットのふちを付ける */
+function make2(w,h,f,edge){
+  const c=document.createElement('canvas'),e=edge?1:0;c.width=w+e*2;c.height=h+e*2;const q=c.getContext('2d'),on=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=f(x,y);if(v)on.push([x+e,y+e,v])}
+  if(edge){q.fillStyle=edge;for(const[x,y]of on){q.fillRect(x-1,y,3,1);q.fillRect(x,y-1,1,3)}}
+  for(const[x,y,v]of on){q.fillStyle=v;q.fillRect(x,y,1,1)}
+  return c}
+const spr=(s,edge,pal=KEY)=>{const r=s.trim().split(/\s+/);return make2(Math.max(...r.map(l=>l.length)),r.length,(x,y)=>pal[r[y][x]],edge)};
+const put=(s,x,y)=>g.drawImage(s,Math.round(x-s.width/2),Math.round(y-s.height/2));
+const glows={};
+function glow(x,y,r,a=1){
+  r=Math.round(r);const s=glows[r]||(glows[r]=make2(r*2+1,r*2+1,(i,j)=>{const t=1-Math.hypot(i-r,j-r)/r;return t*.8>bay(i,j)?'rgba(255,190,100,'+(t>.55?.5:.32)+')':0}));
+  const o=g.globalAlpha;g.globalAlpha=o*a;put(s,x+.5,y+.5);g.globalAlpha=o}
+const discs=new Map();
+function disc(x,y,r,c){const k=r+c;let s=discs.get(k);if(!s){s=make2(r*2+1,r*2+1,(i,j)=>Math.hypot(i-r,j-r)<r+.4?c:0);discs.set(k,s)}g.drawImage(s,Math.round(x)-r,Math.round(y)-r)}
+function line(x0,y0,x1,y1,c,w=1){x0=Math.round(x0);y0=Math.round(y0);x1=Math.round(x1);y1=Math.round(y1);const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0),1);g.fillStyle=c;for(let i=0;i<=n;i++)g.fillRect(Math.round(x0+(x1-x0)*i/n),Math.round(y0+(y1-y0)*i/n),w,w)}
+function ring(x,y,r,c){g.fillStyle=c;const n=Math.ceil(r*6);for(let i=0;i<n;i++){const a=i/n*TAU;g.fillRect(Math.round(x+Math.cos(a)*r),Math.round(y+Math.sin(a)*r),1,1)}}
+let veil=null;function shade(a){veil=veil||g.createPattern(make2(2,2,(x,y)=>(x+y)&1?INK:0),'repeat');g.globalAlpha=a;g.fillStyle=INK;g.fillRect(0,0,PW,PH);g.globalAlpha=1;g.fillStyle=veil;g.fillRect(0,0,PW,PH)}
+const DIG=['01110 10001 10001 10001 10001 10001 01110','00100 01100 00100 00100 00100 00100 01110','01110 10001 00001 00110 01000 10000 11111','11110 00001 00001 01110 00001 00001 11110','00010 00110 01010 10010 11111 00010 00010','11111 10000 11110 00001 00001 10001 01110','00110 01000 10000 11110 10001 10001 01110','11111 00001 00010 00100 00100 01000 01000','01110 10001 10001 01110 10001 10001 01110','01110 10001 10001 01111 00001 00010 01100'].map(d=>d.split(' '));
+function num(v,x,y,k,c){const s=String(v);for(const pass of[0,1])[...s].forEach((d,n)=>DIG[d].forEach((r,j)=>{for(let i=0;i<5;i++)if(r[i]==='1'){const X=x+(n*6+i)*k,Y=y+j*k;pass?R(X,Y,k,k,c):R(X-1,Y-1,k+2,k+3,INK)}}))}
+const numW=(v,k)=>(String(v).length*6-1)*k;
+const UP=spr('...WW... ..WWWW.. .WW..WW. WW....WW',INK),DOWN=spr('WW....WW .WW..WW. ..WWWW.. ...WW...',INK),NEXT=spr('W.. WW. .WW WW. W..');
+const HAND=spr('..KKK....... .KWWWK...... .KWWWK...... .KWWWK...... .KWWWKKK.... .KWWWKWWKKK. .KWWWWWWKWWK KKWWWWWWWWWK KWWWWWWWWWWK KWWWWWWWWWWK .KWWWWWWWWWK ..KWWWWWWWK. ..KWWWWWWWK. ...KKKKKKK..');
+const SPIKE=spr('.....K..... ....KKK.... ....KKK.... ...KKKKK... ...KKKKK... ..KKKKKKK.. ..KKKKKKK.. .KKKKKKKKK. KKKKKKKKKKK',RED),CROSS=spr('R.....R RR...RR .RR.RR. ..RRR.. .RR.RR. RR...RR R.....R');
+const FLAG=['WRR..... WRRRR... WRRRRRR. WRRRR... WRR..... W....... W....... W....... W.......','W....... WRRR.... WRRRRR.. WRRRRRR. WRRR.... WR...... W....... W....... W.......'].map(s=>spr(s));
+const PLAY=make2(16,21,(x,y)=>x<=15-Math.abs(y-10)*1.5?CREAM:0,INK);
+const hex=s=>[1,3,5].map(i=>parseInt(s.substr(i,2),16));
+const rgb=c=>'rgb('+c.map(Math.round)+')',mix=(a,b,t)=>a.map((v,n)=>lerp(v,b[n],t));
+const flip=s=>{const o=document.createElement('canvas');o.width=s.width;o.height=s.height;const q=o.getContext('2d');q.translate(o.width,0);q.scale(-1,1);q.drawImage(s,0,0);return o},pair=s=>[s,flip(s)],BACK=flip(NEXT);
+const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.ceil(w));c.height=Math.max(1,Math.ceil(h));return c};
+/* w×h の絵を、f(x,y) が返す色（'#rrggbb'）で作る。何も返さなければ透ける */
+const PACK={},pack=s=>PACK[s]||(PACK[s]=(v=>(255<<24|v[2]<<16|v[1]<<8|v[0])>>>0)(hex(s)));
+function paint(w,h,f){const c=canvas(w,h),q=c.getContext('2d'),im=q.createImageData(c.width,c.height),d=new Uint32Array(im.data.buffer);for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){const v=f(x,y);if(v)d[y*c.width+x]=pack(v)}q.putImageData(im,0,0);return c}
+const TB=new Float32Array(1024);for(let i=0;i<1024;i++)TB[i]=Math.sin(i/1024*TAU);const fsin=k=>TB[(k*162.97+1048576)&1023];
+const hx=c=>'#'+c.map(v=>Math.round(clamp(v,0,255)).toString(16).padStart(2,'0')).join(''),mixh=(a,b,t)=>hx(mix(hex(a),hex(b),t));
+function box(x,y,w,h){R(x+2,y,w-4,h,'#6a68b0');R(x,y+2,w,h-4,'#6a68b0');R(x+1,y+1,w-2,h-2,'#6a68b0');R(x+2,y+1,w-4,h-2,INK);R(x+1,y+2,w-2,h-4,INK)}
+const dots=(x,y,h)=>{for(let i=0;i<h;i+=3)R(x,y+i,1,1,'#6a68b0')};
+/* 上の点数と倍率。lives は残りの数、on と off はその絵。戻り値は、その下の y */
+function hud(score,lives,most,on,off,M){
+  const w=numW(score,2),css=S*U;num(score,Math.round(clamp((PW-w)/2,64/css,PW-118/css-w)),5,2,CREAM);const d=on?on.width+1:0,all=most*d,x0=CX-all/2-(M>1?8:0);for(let i=0;i<most;i++)put(i<lives?on:off,x0+d*(i+.5),28);
+  if(M>1){const x=Math.round(x0+all+4),y=25;for(let i=0;i<5;i++){R(x+i-1,y+1+i,3,1,INK);R(x+3-i,y+1+i,3,1,INK)}for(let i=0;i<5;i++){R(x+i,y+1+i,1,1,GOLD);R(x+4-i,y+1+i,1,1,GOLD)}num(M,x+8,y,1,GOLD)}}
+function meter(x,y,w,v,c,blink){R(x-1,y-1,w+2,6,blink&&Math.floor(time*7)&1?RED:INK);R(x,y,w,4,'#3a3462');R(x,y,Math.round(w*clamp(v,0,1)),4,c);R(x,y,Math.round(w*clamp(v,0,1)),1,'#ffffff')}
+/* 結果: 点数、集めた数、いちばんの記録との比べ。戻り値は、その下の y */
+function tally(m,rec,ref,n,on,off,per=10,most=3){
+  const k=String(m).length>4?3:String(m).length>3?4:5,w=numW(m,k),top=Math.round(PH*(tall?.13:.09));num(m,CX-Math.round(w/2),top,k,rec?GOLD:CREAM);let y=top+k*7+6;const t=Math.min(150,PW-36),x=CX-Math.round(t/2);
+  if(on){const rows=Math.min(most,Math.max(1,Math.ceil(n/per))),h=on.height+2;for(let i=0;i<rows*per;i++)put(i<n?on:off,x+(i%per+.5)*t/per,y+h/2+Math.floor(i/per)*h+(i<n&&!calm?Math.sin(time*3+i)*.6:0));y+=rows*h}
+  const q=y+9,e=x+Math.round(t*m/ref);for(let i=0;i<=t;i+=4)R(x+i,q,2,2,'#c8c4dc');R(x,q-1,Math.max(2,e-x),4,INK);R(x,q,Math.max(2,e-x),2,GOLD);g.drawImage(FLAG[rec&&!calm?Math.floor(time*5)&1:0],x+t-1,q-9);return q+8}
+const popups=(L,k=3)=>{for(const p of L)num(p.n,clamp(Math.round(p.x-numW(p.n,k)/2),2,PW-numW(p.n,k)-2),Math.round(p.y-(1.4-p.l)*9),k,GOLD)};
+
+/* ---------- 絵 ---------- */
+let base=null;
+function baseMake(){return paint(PW,PH,(x,y)=>{const b=bay(x,y),v=.5+.5*Math.sin(x*.05+Math.sin(y*.09)*2+y*.03);if((x+Math.floor(hash(y>>2)*40))%37<4&&y%7===0&&hash((x>>4)*3+y)<.4)return'#1c3c58';return v*.6+b*.4>.62?'#10263e':'#0c1f35'})}
+const SK={k:'#1a2434',h:'#3a4a5a',w:'#f0ece0',r:'#a83a34',b:'#2a5a8a',y:'#e8c060',s:'#d8c8a0',t:'#8a5a3a'};
+/* 船は 3 種類: 小さな漁船、煙突のある蒸気船、帆の船 */
+const SHIP=[spr('.......w........ .......w........ ......www....... ......wbw..r.... bbbbbbwwwbbb.... wwwwwwwwwwwwwww. .bbbbbbbbbbbbb.. ..bbbbbbbbbbb...',INK,SK),spr('.....rr......... .....kk......w.. .....rr...ww.w.. .....rr..wwwww.. rrrwwwwwwwbwbw.. kkkkkkkkkkkkkkkk .kkkkkkkkkkkkkk. ..rrrrrrrrrrrr..',INK,SK),spr('.......t........ ......stss...... .....sstsss..... ....ssstssss.... ...sssstsssss... .......t........ tttttttttttttttt .tttttttttttttt. ..yyyyyyyyyyyy..',INK,SK)].map(s=>[s,flip(s)]);
+function island(){const x=LX,y=LY;for(let j=-9;j<=11;j++){const w=Math.round(19*Math.sqrt(Math.max(0,1-(j/11.5)**2))+hash(j+4)*2);R(x-w-1,y+j+2,w*2+2,1,'#5a8aa4');}for(let j=-9;j<=10;j++){const w=Math.round(18*Math.sqrt(Math.max(0,1-(j/11)**2))+hash(j+4)*2);R(x-w,y+j,w*2,1,j<-3?'#5a6a54':j<4?'#4a5450':'#343c44');if(hash(j*3)<.6)R(x-w+hash(j)*w*1.6,y+j,3,1,'#7a8a70')}
+  /* 白い塔に、黄土色のふちと黒い灯室 */
+  R(x+7,y-7,9,7,INK);R(x+8,y-6,7,5,'#f0ece0');R(x+7,y-9,9,3,'#5a5a68');R(x+10,y-4,2,3,'#c89a4a');
+  for(let j=0;j<27;j++){const w=3+Math.round(j*.1);R(x-w-1,y-26+j,w*2+2,1,INK);R(x-w,y-26+j,w*2,1,'#f4f0e4');R(x+w-2,y-26+j,2,1,'#c0bcb4')}R(x-6,y,12,2,INK);R(x-5,y-1,10,2,'#c89a4a');R(x-5,y-28,10,3,INK);R(x-4,y-27,8,2,'#c89a4a');R(x-1,y-18,2,3,'#3a4a6a');R(x-1,y-9,2,3,'#3a4a6a');R(x-4,y-36,8,8,INK);R(x-3,y-35,6,7,'#fff3b0');R(x-1,y-35,1,7,INK);R(x+1,y-35,1,7,INK);R(x-3,y-38,6,2,INK);R(x-1,y-40,2,2,INK);glow(x,y-32,13,.9);
+  /* 霧笛 */
+  R(x-16,y-3,8,5,INK);R(x-15,y-2,6,3,'#a83a34');R(x-18,y-5,3,7,INK);R(x-17,y-4,1,5,blow>0?'#ffe08a':'#6a2020');if(blow>0)for(let i=0;i<3;i++){const r=((1.9-blow)*40+i*22);if(r>8&&r<170){g.globalAlpha=clamp(1-r/170,0,1)*.7;ring(x,y,r,'#c8e0f0');g.globalAlpha=1}}
+  if(mode==='play')meter(x-10,y+13,20,air,air>=1?'#ffd23a':'#8ab8d8',false)}
+function rock(r,lit){const c=lit?['#c8c0a8','#8a8478','#5a5650']:['#4a5260','#343c4a','#242c3a'],f=1+Math.sin(time*2+r.s)*.6;for(let j=-r.r;j<=r.r;j++){const w=Math.round(Math.sqrt(Math.max(0,r.r*r.r-j*j))*(.85+hash(j*3+r.s)*.35));if(w<1)continue;R(r.x-w-f,r.y+j*.7+2,w*2+f*2,1,lit?'#e8f8ff':'#3a6a88')}for(let j=-r.r;j<=r.r;j++){const w=Math.round(Math.sqrt(Math.max(0,r.r*r.r-j*j))*(.8+hash(j*3+r.s)*.35)*(j<0?.75:1));if(w<1)continue;R(r.x-w,r.y+j*.7-1,w*2,1,j<-r.r*.35?c[0]:j<r.r*.3?c[1]:c[2]);if(hash(j+r.s)<.5)R(r.x-w+hash(j*7+r.s)*w,r.y+j*.7-1,2,1,c[0])}}
+function beam(){const c=Math.cos(ba),q=Math.sin(ba),t1=Math.tan(Q.wide),t2=t1*.5;for(let y=0;y<PH;y++){const dy=y-LY;let s=-1,k=0;for(let x=y&1;x<=PW+1;x+=2){const dx=x-LX,al=Math.abs(dx*c+dy*q),cr=Math.abs(dx*q-dy*c),v=x>PW?0:cr<al*t2?2:cr<al*t1+2?1:0;if(v!==k){if(k){g.fillStyle=k===2?'rgba(255,240,170,.34)':'rgba(255,236,160,.17)';g.fillRect(s,y,x-s,1)}s=x;k=v}}}}
+const SHIPI=spr('...w.... ..ww.... .www.y.. wwww.y.. rrrrrrrr .rrrrrr.',INK,{w:'#fff3da',y:'#e8c060',r:'#d8483a'}),SHIPX=spr('........ ..x..... .xx..... xxx..x.. xxxxxxxx .xxxxxx.',INK,{x:'#4a5468'});
+function warn(x,y){R(x-2,y-10,5,11,INK);R(x-1,y-9,3,5,RED);R(x-1,y-2,3,2,RED)}
+function guide(){
+  const w=152,h=58,x=PW>330?PW-w-5:Math.round((PW-w)/2),y=PH-h-3,t=time*.5%2,a=t<1?lerp(-1.1,.12,Math.min(1,t*1.4)):.12;box(x,y,w,h);const lx=x+14,ly=y+34;for(let i=6;i<46;i++){const p=i*.13;R(lx+Math.cos(a)*i-1,ly+Math.sin(a)*i-p/2,2,p,'rgba(255,240,170,.5)')}R(lx-2,ly-2,5,12,'#f4f0e4');R(lx-2,ly-7,5,5,'#ffe08a');R(lx-2,ly+4,5,1,'#c89a4a');const k=t>1?1:0;put(SHIP[0][0],x+48+k*(t-1)*8,y+42-k*(t-1)*14);if(!k)warn(x+48,y+30);else ring(x+48+(t-1)*8,y+42-(t-1)*14,11,'#8dffc8');put(HAND,lx+Math.cos(a)*26+4,ly+Math.sin(a)*26+8);
+  dots(x+68,y+6,h-12);R(x+78,y+22,6,9,INK);R(x+79,y+23,4,7,'#f4f0e4');R(x+74,y+25,5,4,'#a83a34');for(let i=0;i<3;i++){const r=5+((time*12+i*7)%20);g.globalAlpha=1-r/26;ring(x+81,y+27,r,'#c8e0f0');g.globalAlpha=1}put(HAND,x+86,y+36);
+  dots(x+108,y+6,h-12);const v=3-Math.floor(time*.7%4);for(let i=0;i<3;i++)put(i<v?SHIPI:SHIPX,x+118+i*12,y+20);put(CROSS,x+130,y+42)}
+let bare=false;
+function draw(){
+  base=base||baseMake();g.drawImage(base,0,0);for(let i=0;i<26;i++){const x=(hash(i)*PW+time*3*(hash(i+9)-.5)+PW*9)%PW,y=hash(i*3+1)*PH;if((time*.6+hash(i))%1<.6)R(x,y,4,1,'#1e4260')}
+  const c=Math.cos(ba),q=Math.sin(ba),tw=Math.tan(Q.wide),lit=(x,y)=>Math.abs((x-LX)*q-(y-LY)*c)<Math.abs((x-LX)*c+(y-LY)*q)*tw+4;for(const p of parts)R(p.x,p.y,1,1,p.c);const L=[...rocks.map(r=>({y:r.y,f:()=>rock(r,lit(r.x,r.y))})),...ships.map(s=>({y:s.y,f:()=>{const f=Math.cos(s.a)<0?1:0,b=Math.sin(s.w*1.6)*1;g.globalAlpha=s.dead?clamp(s.dead,0,1):s.lit||s.know>0?1:.8;put(SHIP[s.k][f],s.x,s.y-4+b+(s.dead?(2.6-s.dead)*3:0));g.globalAlpha=1;if(!s.dead){R(s.x+(f?-6:5),s.y-3+b,1,1,'#ffe08a');glow(s.x+(f?-6:5),s.y-3+b,5,.6)}}}))].sort((a,b)=>a.y-b.y);
+  beam();for(const o of L)if(o.y<LY)o.f();island();for(const o of L)if(o.y>=LY)o.f();
+  for(const f of fogs){for(let j=-f.r*.6;j<=f.r*.6;j+=1){const w=Math.sqrt(Math.max(0,1-(j/(f.r*.6))**2))*f.r+Math.sin(j*.7+f.s+time*.3)*5;if(w<2)continue;const Y=Math.round(f.y+j);g.fillStyle='rgba(150,172,192,.2)';g.fillRect(Math.round(f.x-w),Y,Math.round(w*2),1);if(Y&1)g.fillRect(Math.round(f.x-w*.7+Math.sin(j+time*.2)*4),Y,Math.round(w*1.4),1)}}
+  for(const s of ships){if(s.dead)continue;if(s.know>0){const n=Math.ceil(s.know*28);g.fillStyle='#8dffc8';for(let i=0;i<n;i++){const a=-Math.PI/2+i/28*TAU;g.fillRect(Math.round(s.x+Math.cos(a)*13),Math.round(s.y-3+Math.sin(a)*9),1,1)}}else if(s.hit<7&&Math.floor(time*5)&1)warn(s.x,s.y-13)}
+  if(mode==='fall'){g.globalAlpha=Math.min(.55,overT*.32);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;popups(pops,2);if(mode==='demo')guide();
+  if(mode==='play'&&T<16&&!drag){const s=ships.filter(s=>!s.dead&&s.know<=0)[0];if(s)put(HAND,clamp(s.x,10,PW-10)+4,clamp(s.y,10,PH-14)+10+(Math.floor(time*3)&1)*2)}
+  if(mode==='play'||mode==='fall')hud(score,5-lost,5,SHIPI,SHIPX,mult());if(mode==='over'){shade(.5);tally(res.m,res.rec,res.ref,res.n,SHIPI,SHIPX,3,24)}if(paused){shade(.3);put(PLAY,PW/2,PH/2)}}
+/* ---------- ボタンの絵 ---------- */
+const ICON={home:'.....WW..... ....WWWW.... ...WW..WW... ..WW....WW.. .WW......WW. WW........WW .WW......WW. .WW......WW. .WW..WW..WW. .WW..WW..WW. .WW..WW..WW. .WWWWWWWWWW.',
+pause:'............ ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ............',
+play:'..WW........ ..WWWW...... ..WWWWWW.... ..WWWWWWWW.. ..WWWWWWWWW. ..WWWWWWWWWW ..WWWWWWWWWW ..WWWWWWWWW. ..WWWWWWWW.. ..WWWWWW.... ..WWWW...... ..WW........',
+sound:'............ ....WW....W. ...WWW.....W ..WWWW..W..W WWWWWW...W.W WWWWWW...W.W WWWWWW...W.W WWWWWW...W.W ..WWWW..W..W ...WWW.....W ....WW....W. ............',
+mute:'............ ....WW...... ...WWW...... ..WWWW.R...R WWWWWW.RR.RR WWWWWW..RRR. WWWWWW..RRR. WWWWWW.RR.RR ..WWWW.R...R ...WWW...... ....WW...... ............',
+again:'....KKKK..KK ..KKKKKKKKKK .KKK...KKKKK .KK.....KKKK KK.....KKKKK KK.......... KK........KK KK........KK .KK......KK. .KKK....KKK. ..KKKKKKKK.. ....KKKK....'};
+for(const k in ICON)ICON[k]=spr(ICON[k]);
+const icon=(id,k)=>{const c=document.createElement('canvas');c.width=c.height=12;c.getContext('2d').drawImage(ICON[k],0,0);$(id).replaceChildren(c)};
+icon('home','home');icon('again','again');
+ICON.go=spr('............ ...KK....... ...KKKK..... ...KKKKKK... ...KKKKKKKK. ...KKKKKKKKK ...KKKKKKKKK ...KKKKKKKK. ...KKKKKK... ...KKKK..... ...KK....... ............');icon('go','go');
+/* ---------- 共通の操作 ---------- */
+let botOn=false;const pt=e=>[e.clientX/S/U,e.clientY/S/U];
+function pause(v){if(mode!=='play')return;paused=v;release();icon('pau',v?'play':'pause');if(burn&&v)burn.gain.setTargetAtTime(0,ac.currentTime,.04)}
+cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();audio();if(paused){pause(false);return}if(mode==='play')down(...pt(e),e)});
+addEventListener('pointermove',e=>{if(mode==='play'&&!paused)move(...pt(e),e)});for(const t of['pointerup','pointercancel'])addEventListener(t,e=>up(...pt(e),e));addEventListener('contextmenu',e=>e.preventDefault());
+$('go').addEventListener('click',()=>{audio();if(mode==='demo')reset('play')});$('again').addEventListener('click',()=>{audio();if(mode==='over')reset('play')});
+addEventListener('keydown',e=>{if(e.code==='Escape'||e.code==='KeyP'){pause(!paused);return}if(!KEYS.includes(e.code)||e.target.tagName==='BUTTON'&&(e.code==='Space'||e.code==='Enter'))return;e.preventDefault();if(paused)pause(false);if(mode==='play')key(e.code,true,e.repeat)});addEventListener('keyup',e=>{if(KEYS.includes(e.code))key(e.code,false,false)});
+$('pau').addEventListener('click',e=>{pause(!paused);e.currentTarget.blur()});icon('snd',muted?'mute':'sound');
+$('snd').addEventListener('click',e=>{muted=!muted;store.set('muted',muted?1:0);icon('snd',muted?'mute':'sound');audio();if(master)master.gain.value=muted?0:.5;e.currentTarget.blur()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause(true)});addEventListener('blur',()=>pause(true));addEventListener('resize',resize);
+/* 画面の切り替え。begin は始める準備、over は結果へ */
+function begin(m){mode=m;paused=false;$('over').classList.remove('show');$('over').setAttribute('aria-hidden','true');$('again').tabIndex=-1;$('pau').hidden=m!=='play';$('go').hidden=m!=='demo';icon('pau','pause')}
+function over(score,n){mode='over';release();$('pau').hidden=true;const m=Math.floor(score),rec=m>best,ref=Math.max(best,m,1);if(rec){best=m;store.set('best',m)}res={m,rec,ref,n};$('over').classList.add('show');$('over').setAttribute('aria-hidden','false');$('again').tabIndex=0;if(rec)[0,2,4,7].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.16,.9,'triangle'),200+i*140))}
+let last=0,acc=0;
+function loop(t){const d=Math.min(.05,(t-last)/1000||0);last=t;if(!paused){acc+=d;while(acc>=1/60){step(1/60);acc-=1/60}}draw();requestAnimationFrame(loop)}
+resize();reset('demo');requestAnimationFrame(loop);
+/* 動作確認用: k は自動操縦の腕前（ゲームごとに意味が違う）。null なら何もしない */
+const sim=k=>{botOn=true;if(k!==null&&mode==='play')pilot(1/30,k);step(1/30)};
+window.__solas={Q,...(typeof extra==='object'?extra:{}),get s(){return{mode,paused,...state()}},view(){return{css:S*U,PW,PH}},start(){reset('play')},
+run(sec,k=1){for(let i=0;i<sec*30&&mode!=='over';i++)sim(k);botOn=false;draw();return this.s},
+/* 操縦役を使わず、いまのまま時間を進める */
+wait(sec){for(let i=0;i<sec*60;i++)step(1/60);draw();return this.s},
+trial(sec,k){reset('play');let t=0;for(;t<sec*30&&mode==='play';t++)sim(k);botOn=false;const r=[Math.round(t/30),...brief()].join('/');reset('demo');return r},
+trials(list,n=3,sec=1200){const o={},t=performance.now();for(const k of list)o[k]=Array.from({length:n},()=>this.trial(sec,k)).join('  ');o.ms=Math.round(performance.now()-t);return o},
+cost(q=40){const t=performance.now();for(let i=0;i<q;i++)draw();return +((performance.now()-t)/q).toFixed(1)},
+shot(){bare=true;draw();const u=cv.toDataURL();bare=false;return u}};
+})();
+</script>
+</body>
+</html>
