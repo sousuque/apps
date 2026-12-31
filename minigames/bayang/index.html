@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#1a0e16">
+<title>Bayang</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%238a2f2a' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23fbd58c' d='M1 1h14v14H1z'/%3E%3Cpath fill='%23fffbe4' d='M5 2h6v4H5z'/%3E%3Cpath fill='%232a1210' d='M7 2h2v2h1v2h1v2h1v2h1v3h-2v2H5v-2H3v-3h1V8h1V6h1V4h1z'/%3E%3Cpath fill='%23fbd58c' d='M7 7h2v2H7zM5 10h1v1H5zM10 10h1v1h-1zM7 12h2v1H7z'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#1a0e16;overscroll-behavior:none}
+body{user-select:none;-webkit-user-select:none;touch-action:none}
+canvas{image-rendering:pixelated}
+#c{position:fixed;left:0;top:0;display:block;cursor:pointer}
+.b,#again{border:0;padding:0;display:grid;place-items:center;cursor:pointer;clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px))}
+.b{position:fixed;top:calc(12px + env(safe-area-inset-top));width:46px;height:46px;background:#17142f;z-index:3}
+.b:hover{background:#3b3f7c}
+.b[hidden]{display:none}
+.b:focus-visible{background:#c9742f}
+.b canvas{width:24px;height:24px}
+#home{left:calc(12px + env(safe-area-inset-left))}
+#snd{right:calc(12px + env(safe-area-inset-right))}
+#pau{right:calc(64px + env(safe-area-inset-right))}
+#over{position:fixed;inset:0;z-index:2;visibility:hidden}
+#over.show{visibility:visible}
+#again{position:absolute;left:50%;top:57%;margin-left:-42px;width:84px;height:84px;background:#ffc766;box-shadow:inset 0 -8px #c9742f,inset 0 4px #fff3da}
+#again:hover,#again:focus-visible{background:#fff3da}
+#again:active{box-shadow:inset 0 4px #c9742f}
+#again canvas,#go canvas{width:48px;height:48px;margin-top:-6px}
+#go{position:fixed;left:50%;top:38%;margin-left:-48px;width:96px;height:96px;z-index:2;border:0;padding:0;display:grid;place-items:center;cursor:pointer;background:#ffc766;box-shadow:inset 0 -8px #c9742f,inset 0 4px #fff3da;clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px));animation:bob 1.2s steps(2) infinite}
+#go[hidden]{display:none}
+#go:hover,#go:focus-visible{background:#fff3da}
+#go:active{box-shadow:inset 0 4px #c9742f}
+@keyframes bob{50%{transform:translateY(-8px)}}
+@media(prefers-reduced-motion:reduce){#go{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="影絵と音楽のゲーム。人形を動かし、銅鑼が鳴る瞬間に影を輪郭へ重ねます。"></canvas>
+<a class="b" id="home" href="../" aria-label="もどる"></a>
+<button class="b" id="pau" aria-label="一時停止" hidden></button>
+<button class="b" id="snd" aria-label="音"></button>
+<button id="go" aria-label="はじめる"></button>
+<div id="over" aria-hidden="true"><button id="again" aria-label="もういちど"></button></div>
+<script>
+(()=>{'use strict';
+const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d');
+const INK='#17142f',RED='#ff4d5c',GOLD='#ffc766',CREAM='#fff3da',TAU=Math.PI*2;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t,rnd=(a,b)=>a+Math.random()*(b-a);
+const hash=n=>{const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s)};
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const store={get(k){try{return localStorage.getItem('minigames.bayang.'+k)}catch(e){return null}},set(k,v){try{localStorage.setItem('minigames.bayang.'+k,v)}catch(e){}}};
+
+/* ---------- 画面 ----------
+   場所はすべてドットで数える。幕は SX,SY から SW×SH。人形の足は、いつも幕の下のふち（SY+SH）にそろう */
+const masks=new Map(),lights=new Map();
+const U=2.5;let S=1,PW=320,PH=240,CX=160,SX=68,SY=38,SW=184,SH=112,TY=212,GX=34,GY=128,tall=false,scene=null,K=.5;
+function resize(){
+  const w=innerWidth,h=innerHeight,dpr=devicePixelRatio||1,k=Math.max(1,Math.floor(Math.min(h/600,w/420)*U*dpr+.02));
+  S=k/dpr/U;PW=Math.ceil(w*dpr/k);PH=Math.ceil(h*dpr/k);CX=Math.round(PW/2);tall=PH>=300;
+  SW=Math.min(tall?PW-12:188,PW-12);SX=CX-(SW>>1);SY=tall?50:42;SH=tall?Math.round(Math.min(134,PH*.36)):Math.round(PH*.45);K=SH/224;TY=SY+SH+(tall?62:58);GX=tall?CX-44:Math.round(SX/2);GY=tall?TY+48:SY+SH-28;
+  const q=k/dpr;cv.width=PW;cv.height=PH;cv.style.width=PW*q+'px';cv.style.height=PH*q+'px';scene=null;masks.clear();lights.clear();const go=$('go').style;go.left=(tall||PW<250?CX:PW-Math.round((PW-SX-SW)/2))*q+'px';go.top=(tall?TY+42:PW<250?PH*.38:SY+26)*q+'px'}
+
+/* ---------- 音 ---------- */
+let ac=null,master,burn,muted=store.get('muted')==='1',noteT=0;
+function audio(){
+  if(ac){if(ac.state==='suspended')ac.resume();return}
+  const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
+  ac=new A();master=ac.createGain();master.gain.value=muted?0:.5;master.connect(ac.destination);
+  const n=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=n.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const s=ac.createBufferSource();s.buffer=n;s.loop=true;
+  const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=650;f.Q.value=.6;
+  burn=ac.createGain();burn.gain.value=0;s.connect(f);f.connect(burn);burn.connect(master);s.start();
+}
+function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
+  if(!ac||muted)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime;
+  o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+len);
+  a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(v,t+.01);a.gain.exponentialRampToValueAtTime(.0005,t+len);
+  o.connect(a);a.connect(master);o.start(t);o.stop(t+len+.02);
+}
+/* ---------- ガムランの音 ----------
+   スレンドロは 1 オクターブをほぼ 5 等分する音階。金属の響きは、整数倍にならない倍音で作る */
+const note=k=>146.8*Math.pow(2,k/5+[0,.012,-.008,.01,-.006][((k%5)+5)%5]);
+function metal(f,v,len,parts=[[1,1],[2.76,.32],[5.4,.12]]){if(!ac||muted)return;const t=ac.currentTime;for(const[m,a]of parts){if(f*m>9000)continue;const o=ac.createOscillator(),q=ac.createGain(),l=len/Math.sqrt(m);o.frequency.value=f*m;q.gain.setValueAtTime(0,t);q.gain.linearRampToValueAtTime(v*a,t+.004);q.gain.exponentialRampToValueAtTime(.0004,t+l);o.connect(q);q.connect(master);o.start(t);o.stop(t+l+.03)}}
+const ring_={};const hit_=(n,f)=>{ring_[n]=time;if(mode==='play')f()};
+const PLAY_={
+ gong:()=>hit_('gong',()=>metal(66,.42,4.6,[[1,1],[1.022,.8],[1.51,.35],[2.02,.3],[2.74,.14]])),
+ kempul:k=>hit_('kempul',()=>metal(note(k-5),.26,1.7,[[1,1],[1.013,.4],[1.98,.25],[2.9,.1]])),
+ kenong:k=>hit_('kenong',()=>metal(note(k+5),.2,1.4,[[1,1],[2.05,.3],[3.1,.12]])),
+ kethuk:()=>hit_('kethuk',()=>metal(330,.11,.16,[[1,1],[1.6,.5]])),
+ saron:k=>hit_('saron',()=>metal(note(k+5),.17,.85)),
+ bonang:k=>hit_('bonang',()=>metal(note(k+10),.085,.5,[[1,1],[2.3,.25]])),
+ gambang:k=>hit_('gambang',()=>metal(note(k+10),.06,.16,[[1,1],[3.9,.2]])),
+ drum:h=>hit_('drum',()=>{tone(h?190:105,h?.13:.26,h?.12:.26,'sine',h?130:58)})};
+
+/* ---------- 世界 ----------
+   beat は拍の数。due の拍（いつも 4 の倍数）で、影の重なりを確かめる */
+let mode='demo',paused=false,time=0,beat=0,lastHalf=-1,cur={k:0,x:0,s:1.3,f:1,X:0,G:1.3},trio=[0,1,2],goal=null,tune=[],hitN=0,act=0,sceneN=0,oil=100,bonus=0,streak=0,layer=0,made=0,perf=0,parts=[],pops=[],flash=null,wipe=0,shake=0,overT=0,res=null,night=0,best=+store.get('best')||0;
+const PERSC=6,ACTS=[[1,0,3],[4,2,1],[0,3,4]],mult=()=>Math.min(5,1+Math.floor(streak/4)),pick=a=>a[Math.random()*a.length|0],shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a},level=()=>clamp(sceneN/9,0,1),bpm=()=>lerp(96,150,level()),X_=u=>CX+u*SW/2;
+/* 骨組みの旋律（バルンガン）を、幕ごとの大事な音へ向かうように作る。前半と後半で同じ形をくり返す */
+function compose(){const end=ACTS[act%3],leg=(a,b)=>{const o=[];let p=a;for(let i=0;i<3;i++){const d=b-p;p+=d>1?pick([1,2]):d<-1?pick([-1,-2]):pick([1,-1]);p=clamp(p,-2,7);o.push(p)}o.push(b);return o},s=[end[1],end[2]+pick([0,5]),end[1],end[0]];const A=leg(s[3],s[0]),B=leg(s[0],s[1]);tune=[...A,...B,...(Math.random()<.6?A.slice(0,3):leg(s[1],s[2]).slice(0,3)),s[2],...leg(s[2],s[3])]}
+function newScene(){sceneN++;hitN=0;act=Math.floor((sceneN-1)/2);const hard=sceneN>4;trio=sceneN===1?[0,3,2]:shuffle(hard&&Math.random()<.6?pick([[0,4,1],[0,1,4],[5,7,6],[2,3,1]]).slice():shuffle([0,1,2,3,4,5,6,7]).slice(0,3));compose()}
+function aim(first){
+  const L=level(),gap=first?8:sceneN>1&&Math.random()<.18+L*.5?4:8,b=Math.round(beat);
+  if(hitN>=PERSC){goal={k:8,x:0,s:rnd(1.45,1.7),f:1,due:b+8,t0:time,amp:0};cur.k=8;cur.f=1;return}
+  let k=gap===4&&goal&&goal.k<8&&trio.includes(goal.k)?goal.k:pick(trio),x,s,t=0;do{x=rnd(-.62,.62);s=rnd(1.02,1.82)}while(t++<20&&goal&&Math.abs(x-goal.x)<.22&&Math.abs(s-goal.s)<.2);
+  goal={k,x,s,f:Math.random()<.5&&(gap===8||goal===null)?-1:gap===4&&goal?goal.f:1,due:b+gap,t0:time,amp:sceneN>4&&gap===8&&Math.random()<L*.7?rnd(.12,.24)*(Math.random()<.5?-1:1):0}}
+const gx=()=>{const u=clamp(1-(goal.due-beat)/8,0,1);return goal.x+goal.amp*Math.sin((1-u)*Math.PI*1.5)};
+const miss=()=>cur.k!==goal.k||(cur.f!==goal.f&&goal.k!==8)?9:Math.abs(cur.x-gx())*SW/2/15+Math.abs(cur.s-goal.s)/.27;
+function reset(m){
+  mode=m;beat=0;lastHalf=-1;sceneN=0;act=0;oil=100;bonus=0;streak=0;layer=m==='demo'?3:0;made=0;perf=0;parts=[];pops=[];flash=null;wipe=0;shake=0;overT=0;night=0;goal=null;paused=false;for(const k in ring_)ring_[k]=-9;newScene();cur={k:trio[0],x:0,s:1.3,f:1,X:0,G:1.3};aim(true);bot.t=0;bot.g=null;
+  $('over').classList.remove('show');$('over').setAttribute('aria-hidden','true');$('again').tabIndex=-1;$('pau').hidden=m!=='play';$('go').hidden=m!=='demo';icon('pau','pause')}
+function strike(big){
+  const e=miss(),q=e<.42?3:e<.95?2:e<1.6?1:0,g=goal,play=mode==='play';flash={q,t:time,x:gx(),s:g.s,k:g.k,f:g.f};
+  if(q){made++;if(q===3)perf++;streak=q>1?streak+1:streak;layer=Math.min(3,Math.floor(streak/2));const v=[0,30,60,100][q]*mult()*(big?2:1)*(g.k===8?2:1);oil=Math.min(100,oil+(g.k===8?34:[0,4,8,12][q]*(big?1.4:1)));
+    if(play){bonus+=v;pops.push({n:v,x:X_(g.x),y:SY+SH-70*K*g.s*2-6,l:1.1,g:q===3})}
+    for(let i=0;i<6+q*7;i++){const a=Math.random()*TAU,r=rnd(10,40);parts.push({x:X_(g.x)+Math.cos(a)*r,y:SY+SH-55*K*g.s+Math.sin(a)*r,vx:Math.cos(a)*rnd(10,46),vy:Math.sin(a)*rnd(10,46),g:20,l:rnd(.4,.9),c:pick([GOLD,CREAM,'#ff9a3c'])})}
+    if(g.k===8){wipe=1.5;night=Math.min(1,night+.11);newScene();cur.k=trio[0];if(!play&&sceneN>3){reset('demo');return}}else hitN++}
+  else{streak=0;layer=Math.max(0,layer-1);oil-=play?lerp(7,13,level()):0;if(!calm)shake=.6;if(play){tone(150,.2,.3,'triangle',70);navigator.userActivation?.hasBeenActive&&navigator.vibrate?.(40)}if(g.k===8){hitN=3;cur.k=trio[0]}}
+  aim()}
+/* 1 拍の半分ごとに、楽器を鳴らす。続けて決めるほど、鳴る楽器が増える */
+function half(h){
+  const b=h>>1,on=!(h&1),i=((b-1)%16+16)%16,p=i+1,n=tune[i],nx=tune[(i+1)%16],goalN=tune[(Math.floor(i/4)*4+3)%16];
+  if(on&&b>0){if(p===16)PLAY_.gong();if(p%4===0)PLAY_.kenong(n);else if(p%4===2&&p!==2)PLAY_.kempul(n);if(p%2===1)PLAY_.kethuk();if(layer>0)PLAY_.saron(n);if(p%4===1||p%8===6)PLAY_.drum(0);else if(p%4===3)PLAY_.drum(1)}
+  else if(!on&&(p%4===3||p%8===5))PLAY_.drum(1);
+  if(layer>1)PLAY_.bonang([n,nx][(h&1)]);
+  if(layer>2){const w=clamp(goalN+[3,2,4,1,2,-1,1,0][h&7],-2,9);PLAY_.gambang(w)}
+  if(on&&goal&&b>=goal.due)strike(p===16||p===0)}
+/* 自動操縦: skill は選ぶまでの秒数のばらつきと、位置のずれ */
+const bot={t:0,g:null};
+function pilot(dt,skill){
+  if(bot.g!==goal){bot.g=goal;bot.t=.35+Math.random()*skill*1.6;bot.dx=(Math.random()-.5)*skill*.42;bot.ds=(Math.random()-.5)*skill*.6;bot.bad=Math.random()<skill*.16}
+  bot.t-=dt;if(bot.t>0)return;if(cur.k!==goal.k&&!bot.bad)cur.k=goal.k;if(cur.f!==goal.f&&bot.t<-.3)cur.f=goal.f;if(bot.t<-.35){const k=1-Math.exp(-dt*6);cur.X+=(gx()+bot.dx-cur.X)*k;cur.G+=(goal.s+bot.ds-cur.G)*k}}
+function step(dt){
+  time+=dt;if(mode==='over')return;const play=mode==='play';shake=Math.max(0,shake-dt*2.5);wipe=Math.max(0,wipe-dt);
+  if(mode==='fall'){overT+=dt;oil=0;if(overT>2)finish()}
+  else{if(mode==='demo')pilot(dt,.05);const v=1-Math.exp(-dt*20);cur.x+=(cur.X-cur.x)*v;cur.s+=(cur.G-cur.s)*v;beat+=dt*bpm()/60;const h=Math.floor(beat*2);while(lastHalf<h){lastHalf++;half(lastHalf)}
+    if(play){oil-=dt*lerp(1.15,3,level());if(oil<=0){oil=0;mode='fall';overT=0;$('pau').hidden=true;drag=null;PLAY_.gong();metal(66,.4,4.5,[[1,1],[1.02,.8],[1.5,.3]])}}}
+  for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt}parts=parts.filter(p=>p.l>0);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);
+  if(burn)burn.gain.setTargetAtTime(0,ac.currentTime,.1)}
+function finish(){
+  mode='over';const m=bonus,rec=m>best,ref=Math.max(best,m,1);if(rec){best=m;store.set('best',m)}res={m,rec,ref,n:made,p:perf};
+  $('over').classList.add('show');$('over').setAttribute('aria-hidden','false');$('again').tabIndex=0;if(rec)[0,2,3,5].forEach((d,i)=>setTimeout(()=>metal(note(d+5),.2,1.2),200+i*160))}
+
+/* ---------- ドット絵の道具 ---------- */
+const KEY={K:INK,R:RED,Y:'#ffd584',W:CREAM,O:'#f79a45',o:'#c9742f',b:'#e8cfa0',n:'#9a6a45',N:'#273a7a',C:'#2a2448',E:'#ffe58a',G:'#8f8aa8',w:'#fffbe0',T:'#2fb5b0',L:'#6cc4f0',B:'#2456c8',A:'#e08a1c'};
+const DIM={...KEY,O:'#3d3a66',Y:'#5d5a86',W:'#6d6a96',o:'#2c2a50',T:'#4c4a74',b:'#5d5a86',w:'#6d6a96'};
+const BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16),bay=(x,y)=>BAY[(y&3)*4+(x&3)];
+const R=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
+const P=v=>Math.round(v/U);
+/* f(x,y) が色を返した所にドットを打つ。edge があれば 1 ドットのふちを付ける */
+function make2(w,h,f,edge){
+  const c=document.createElement('canvas'),e=edge?1:0;c.width=w+e*2;c.height=h+e*2;const q=c.getContext('2d'),on=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=f(x,y);if(v)on.push([x+e,y+e,v])}
+  if(edge){q.fillStyle=edge;for(const[x,y]of on){q.fillRect(x-1,y,3,1);q.fillRect(x,y-1,1,3)}}
+  for(const[x,y,v]of on){q.fillStyle=v;q.fillRect(x,y,1,1)}
+  return c}
+const spr=(s,edge,pal=KEY)=>{const r=s.trim().split(/\s+/);return make2(Math.max(...r.map(l=>l.length)),r.length,(x,y)=>pal[r[y][x]],edge)};
+const put=(s,x,y)=>g.drawImage(s,Math.round(x-s.width/2),Math.round(y-s.height/2));
+const glows={};
+function glow(x,y,r,a=1){
+  r=Math.round(r);const s=glows[r]||(glows[r]=make2(r*2+1,r*2+1,(i,j)=>{const t=1-Math.hypot(i-r,j-r)/r;return t*.8>bay(i,j)?'rgba(255,190,100,'+(t>.55?.5:.32)+')':0}));
+  const o=g.globalAlpha;g.globalAlpha=o*a;put(s,x+.5,y+.5);g.globalAlpha=o}
+const discs=new Map();
+function disc(x,y,r,c){const k=r+c;let s=discs.get(k);if(!s){s=make2(r*2+1,r*2+1,(i,j)=>Math.hypot(i-r,j-r)<r+.4?c:0);discs.set(k,s)}g.drawImage(s,Math.round(x)-r,Math.round(y)-r)}
+function line(x0,y0,x1,y1,c,w=1){x0=Math.round(x0);y0=Math.round(y0);x1=Math.round(x1);y1=Math.round(y1);const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0),1);g.fillStyle=c;for(let i=0;i<=n;i++)g.fillRect(Math.round(x0+(x1-x0)*i/n),Math.round(y0+(y1-y0)*i/n),w,w)}
+function ring(x,y,r,c){g.fillStyle=c;const n=Math.ceil(r*6);for(let i=0;i<n;i++){const a=i/n*TAU;g.fillRect(Math.round(x+Math.cos(a)*r),Math.round(y+Math.sin(a)*r),1,1)}}
+let veil=null;function shade(a){veil=veil||g.createPattern(make2(2,2,(x,y)=>(x+y)&1?INK:0),'repeat');g.globalAlpha=a;g.fillStyle=INK;g.fillRect(0,0,PW,PH);g.globalAlpha=1;g.fillStyle=veil;g.fillRect(0,0,PW,PH)}
+/* ---------- 絵の型 ---------- */
+const DIG=['01110 10001 10001 10001 10001 10001 01110','00100 01100 00100 00100 00100 00100 01110','01110 10001 00001 00110 01000 10000 11111','11110 00001 00001 01110 00001 00001 11110','00010 00110 01010 10010 11111 00010 00010','11111 10000 11110 00001 00001 10001 01110','00110 01000 10000 11110 10001 10001 01110','11111 00001 00010 00100 00100 01000 01000','01110 10001 10001 01110 10001 10001 01110','01110 10001 10001 01111 00001 00010 01100'].map(d=>d.split(' '));
+function num(v,x,y,k,c){const s=String(v);for(const pass of[0,1])[...s].forEach((d,n)=>DIG[d].forEach((r,j)=>{for(let i=0;i<5;i++)if(r[i]==='1'){const X=x+(n*6+i)*k,Y=y+j*k;pass?R(X,Y,k,k,c):R(X-1,Y-1,k+2,k+3,INK)}}))}
+const numW=(v,k)=>(String(v).length*6-1)*k;
+const UP=spr('...WW... ..WWWW.. .WW..WW. WW....WW',INK),DOWN=spr('WW....WW .WW..WW. ..WWWW.. ...WW...',INK),NEXT=spr('W.. WW. .WW WW. W..');
+const HAND=spr('..KKK....... .KWWWK...... .KWWWK...... .KWWWK...... .KWWWKKK.... .KWWWKWWKKK. .KWWWWWWKWWK KKWWWWWWWWWK KWWWWWWWWWWK KWWWWWWWWWWK .KWWWWWWWWWK ..KWWWWWWWK. ..KWWWWWWWK. ...KKKKKKK..');
+const SPIKE=spr('.....K..... ....KKK.... ....KKK.... ...KKKKK... ...KKKKK... ..KKKKKKK.. ..KKKKKKK.. .KKKKKKKKK. KKKKKKKKKKK',RED),CROSS=spr('R.....R RR...RR .RR.RR. ..RRR.. .RR.RR. RR...RR R.....R');
+const FLAG=['WRR..... WRRRR... WRRRRRR. WRRRR... WRR..... W....... W....... W....... W.......','W....... WRRR.... WRRRRR.. WRRRRRR. WRRR.... WR...... W....... W....... W.......'].map(s=>spr(s));
+const PLAY=make2(16,21,(x,y)=>x<=15-Math.abs(y-10)*1.5?CREAM:0,INK);
+const hex=s=>[1,3,5].map(i=>parseInt(s.substr(i,2),16));
+const rgb=c=>'rgb('+c.map(Math.round)+')',mix=(a,b,t)=>a.map((v,n)=>lerp(v,b[n],t));
+/* 人形。右向きで、足が y=0。[色, 角を丸めるか, 点…]。役柄の特徴だけを参考にした、オリジナルの形 */
+const SKIN='#e8c078',GILD='#d89a2c',CL1='#8a2f2a',CL2='#2f4f7a',DK='#2a1a22',LEAF='#2f6a4a';
+const DOLLS=[
+ /* 細身の貴公子 */[[CL1,1,-18,0,22,0,20,6,9,8,12,30,3,47,-10,47,-15,28,-19,8,-27,5],[GILD,0,-14,24,-34,8,-30,22,-14,40],[SKIN,1,-11,45,4,46,9,64,3,73,-8,73,-13,62],[GILD,1,-14,70,-6,64,4,64,9,69,4,60,-4,57,-12,61],[SKIN,1,-7,71,4,71,9,76,23,73,12,83,8,91,-4,93,-12,84],[DK,1,-9,84,-22,90,-24,106,-10,115,2,107,-6,107,-14,103,-12,95,0,95],[SKIN,1,6,67,12,65,23,45,36,41,46,46,44,40,33,35,19,40],[SKIN,1,-10,67,-15,65,-26,45,-22,26,-17,20,-15,28,-18,44,-7,63]],
+ /* 踏んばる武人 */[[CL2,1,-36,0,-15,0,-13,7,-10,27,0,34,12,27,17,7,19,0,42,0,40,7,29,9,21,36,11,52,-15,52,-25,36,-31,9],[GILD,0,-20,40,-44,30,-34,46,-18,52],[SKIN,1,-17,48,13,48,21,71,8,81,-12,81,-23,71],[GILD,1,-21,77,-9,69,6,69,19,76,8,63,-3,59,-14,64],[SKIN,1,-9,78,8,78,11,84,22,87,18,93,12,95,8,102,-9,102,-15,92],[GILD,0,-14,98,10,98,12,104,4,106,6,112,0,111,-1,121,-6,112,-12,113,-10,106,-17,105],[SKIN,1,14,75,21,72,34,59,46,75,52,86,45,86,38,75,32,68,20,80],[SKIN,1,-17,75,-23,71,-40,58,-36,40,-30,34,-29,42,-32,55,-14,68]],
+ /* 牙のある鬼 */[[CL1,1,-32,0,-9,0,-8,9,8,9,9,0,34,0,30,11,27,31,33,49,26,66,10,75,-14,75,-29,63,-35,40,-31,14],[GILD,0,-30,36,-46,20,-42,40,-30,52],[SKIN,1,-13,70,15,70,26,76,20,81,31,86,23,91,25,99,10,107,-12,105,-23,92,-21,78],[DK,0,-8,100,-18,116,-21,105,-34,111,-30,98,-44,96,-32,88,-42,79,-26,79,-16,88],['#ffffff',0,18,79,21,87,24,79],[SKIN,1,23,62,35,63,46,51,56,56,58,47,49,40,38,41,29,52],[SKIN,1,-27,62,-41,51,-50,34,-43,25,-36,36,-34,47,-22,53]],
+ /* まるい道化 */[[CL2,1,-22,0,-3,0,-1,7,6,7,8,0,27,0,21,9,26,24,32,40,25,54,8,61,-15,59,-30,45,-28,24,-19,10],[SKIN,1,-13,55,6,55,16,62,24,69,15,75,10,85,-2,90,-15,85,-20,72],[DK,1,-8,86,1,86,0,95,9,102,1,107,-9,101],[SKIN,1,18,46,31,43,43,57,50,72,45,73,37,59,26,51,15,54],[SKIN,1,-20,48,-34,40,-42,24,-36,20,-30,32,-18,38]],
+ /* 長い衣の姫 */[[CL1,1,-16,0,18,0,15,7,10,11,12,35,4,51,-8,51,-14,35,-12,11,-23,7],[LEAF,0,-12,30,-28,4,-20,4,-8,36],[SKIN,1,-10,48,3,48,7,64,1,71,-8,71,-12,60],[GILD,1,-13,68,-5,62,3,62,8,67,3,57,-4,55,-11,59],[SKIN,1,-8,68,3,68,8,73,18,71,10,79,7,88,-4,91,-13,82],[DK,1,-9,88,-22,92,-31,82,-24,71,-12,75],[GILD,0,-6,90,-2,99,4,92,7,97,9,88],[SKIN,1,4,64,9,61,17,42,30,49,35,60,30,59,25,52,17,49],[SKIN,1,-9,64,-14,60,-22,44,-15,30,-10,26,-10,33,-15,44,-6,59]],
+ /* 角のある鹿 */[[SKIN,1,-37,0,-31,0,-29,22,-23,31,8,31,14,22,15,0,21,0,22,26,29,40,33,59,45,57,48,63,37,71,27,71,19,53,6,47,-28,49,-38,43,-46,48,-41,36,-37,28],[GILD,0,27,68,22,82,8,88,23,88,21,99,29,90,40,99,34,86,33,69],[CL1,0,-20,48,4,48,2,37,-18,37]],
+ /* 尾を広げた鳥 */[[LEAF,1,-5,28,-44,16,-53,40,-49,66,-30,86,-13,74,-2,46],[SKIN,1,-9,23,8,23,19,36,19,53,15,64,19,73,31,72,21,81,14,89,5,81,3,63,-7,47],[DK,0,-1,0,3,0,5,25,1,25],[DK,0,9,0,14,0,10,25,6,25],[GILD,0,9,87,3,101,11,94,14,106,18,93,26,99,17,85]],
+ /* 牙のある象 */[[CL2,1,-39,0,-25,0,-24,20,-6,22,-4,0,9,0,11,26,20,35,27,30,30,13,39,8,45,16,37,21,35,38,32,57,18,68,3,63,-10,58,-31,58,-43,45,-43,22],['#ffffff',0,26,36,38,30,42,38,29,41],[GILD,0,-26,57,4,62,2,74,-22,70],[SKIN,1,0,40,14,38,16,56,4,62,-4,52]],
+ /* 山の形のグヌンガン */[[GILD,1,-22,0,22,0,24,9,36,26,40,45,31,64,17,86,5,104,0,120,-5,104,-17,86,-31,64,-40,45,-36,26,-24,9],[LEAF,1,-3,30,3,30,4,56,16,66,10,82,0,94,-10,82,-16,66,-4,56],[CL1,0,-15,2,15,2,15,20,0,31,-15,20]]];
+const EYES=[[7,80],[9,91],[14,92],[6,75],[6,80],[37,64],[18,81],[29,50],[0,0]];
+function route(q,p,s,h){q.beginPath();const n=(p.length-2)/2,X=i=>p[2+(i%n)*2]*s+0,Y=i=>h-p[3+(i%n)*2]*s;if(p[1]){q.moveTo((X(0)+X(1))/2,(Y(0)+Y(1))/2);for(let i=1;i<=n;i++)q.quadraticCurveTo(X(i),Y(i),(X(i)+X(i+1))/2,(Y(i)+Y(i+1))/2)}else{q.moveTo(X(0),Y(0));for(let i=1;i<n;i++)q.lineTo(X(i),Y(i))}q.closePath()}
+/* 人形を大きさ s（1 単位あたりのドット）で描き、影・ふち・色つきの 3 枚にする。透かし彫りの穴もここで開ける */
+
+function doll(k,s){
+  s=Math.max(.12,Math.round(s*40)/40);const key=k+'|'+s;let m=masks.get(key);if(m)return m;const w=Math.ceil(112*s)+4,h=Math.ceil(124*s)+3,mk=()=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c},c=mk(),q=c.getContext('2d',{willReadFrequently:true});q.translate(w/2,0);
+  for(const p of DOLLS[k]){route(q,p,s,h-1);q.fillStyle=p[0];q.fill()}const d=q.getImageData(0,0,w,h),a=d.data,on=(x,y)=>x>=0&&y>=0&&x<w&&y<h&&a[(y*w+x)*4+3]>127,S_=new Uint8Array(w*h),r=Math.max(1,Math.round(3.1*s));
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(on(x,y)){const u=(x-w/2)/s,v=(h-1-y)/s;
+    const n=(y*w+x)*4,skin=a[n]===232&&a[n+1]===192,deep=on(x-r,y)&&on(x+r,y)&&on(x,y-r)&&on(x,y+r)&&on(x-r,y-r)&&on(x+r,y+r),[ex,ey]=EYES[k],eu=u-ex,ev=v-ey+eu*.18;
+    const row=Math.floor(v/7.4),gx_=((u/9+(row&1)*.5)%1+1)%1-.5,gy_=((v/7.4)%1+1)%1-.5,dia=Math.abs(gx_)*1.15+Math.abs(gy_)<.3,bit=Math.hypot(Math.abs(gx_)-.5,gy_)<.13;
+    S_[y*w+x]=(ey&&Math.abs(eu)<4.4&&Math.abs(ev)<1.5)||(!skin&&deep&&(dia||bit))||(skin&&k>4&&deep&&dia&&row%2===0)?2:1}
+  const get=(x,y)=>x<0||y<0||x>=w||y>=h?0:S_[y*w+x],mkI=f=>{const o=mk(),z=o.getContext('2d'),im=z.createImageData(w,h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=f(x,y);if(v){const n=(y*w+x)*4;im.data[n]=v[0];im.data[n+1]=v[1];im.data[n+2]=v[2];im.data[n+3]=255}}z.putImageData(im,0,0);return o};
+  const edge=(x,y)=>get(x,y)===0&&(get(x-1,y)||get(x+1,y)||get(x,y-1)||get(x,y+1));
+  m={w,h,s,shade:mkI((x,y)=>get(x,y)===1?[42,18,16]:0),rim:mkI((x,y)=>edge(x,y)?[255,246,220]:0),good:mkI((x,y)=>edge(x,y)?[70,190,120]:0),color:mkI((x,y)=>{const v=get(x,y);if(edge(x,y))return[28,14,22];if(!v)return 0;const n=(y*w+x)*4;return v===2?[52,26,26]:(get(x-1,y)&&get(x,y-1))?[a[n],a[n+1],a[n+2]]:[Math.min(255,a[n]+46),Math.min(255,a[n+1]+42),Math.min(255,a[n+2]+34)]})};masks.set(key,m);return m}
+const stamp=(im,x,y,f)=>{x=Math.round(x);y=Math.round(y);if(f<0){g.save();g.translate(x,0);g.scale(-1,1);g.drawImage(im,-Math.round(im.width/2),y-im.height+1);g.restore()}else g.drawImage(im,x-Math.round(im.width/2),y-im.height+1)};
+
+/* ---------- 景色 ---------- */
+function build(){
+  const c=document.createElement('canvas');c.width=PW;c.height=PH;const q=c.getContext('2d'),B=(x,y,w,h,k)=>{q.fillStyle=k;q.fillRect(Math.round(x),Math.round(y),w,h)},fy=SY+SH+14;
+  /* 板の床と、柱 */
+  for(let y=fy;y<PH;y++)for(let x=0;x<PW;x++){const l=clamp(1-Math.hypot((x-CX)*.8,y-fy)/(tall?150:130),0,1)+(bay(x,y)-.5)*.2;B(x,y,1,1,y===fy?'#1a0e16':(y-fy)%11===0?'#2a1620':l>.62?'#8a5236':l>.36?'#683c30':l>.12?'#4a2a2a':'#352024')}
+  /* 彫りのある赤と金の枠 */
+  const f=7;B(SX-f-1,SY-f-1,SW+f*2+2,SH+f+12,'#1a0e16');B(SX-f,SY-f,SW+f*2,SH+f+10,'#8a2f2a');for(let x=0;x<SW+f*2;x++)for(let y=0;y<f;y++){const u=Math.abs((x+400-(SW>>1)-f)%12-6),v=Math.abs(y-3);if(u+v*1.4<3)B(SX-f+x,SY-f+y,1,1,u+v<1?'#fff0c0':'#e0a83c')}for(let y=0;y<SH+8;y++)for(let x=0;x<f;x++){const u=Math.abs(x-3),v=Math.abs(y%12-6);if(v+u*1.4<3){B(SX-f+x,SY+y,1,1,'#e0a83c');B(SX+SW+x,SY+y,1,1,'#e0a83c')}}
+  for(const s of[-1,1])for(let i=0;i<9;i++)B(CX+s*(SW/2+f-i)-(s>0?0:1),SY-f-1-Math.round(Math.sin(i/9*Math.PI)*5),1,Math.round(Math.sin(i/9*Math.PI)*5)+1,'#e0a83c');
+  /* 人形を挿すバナナの幹 */
+  for(const[y,x,w]of[[SY+SH+1,SX-f,SW+f*2],[TY-1,tall?10:CX-88,tall?PW-20:177]]){for(let j=0;j<9;j++)B(x,y+j,w,1,['#c8d890','#a4c06a','#8cac58','#7a9a4c','#6c8a44','#5e7a3c','#4e6834','#3c5228','#1a0e16'][j]);for(let i=6;i<w;i+=17)B(x+i,y+1,1,6,'#5e7a3c')}
+  return c}
+function outside(){ // 幕のまわりの夜。場面が進むと、明けていく
+  const fy=SY+SH+14,n=night,top=mix(hex('#0b0a24'),hex('#4a5a9a'),n),low=mix(hex('#2a1c48'),hex('#f0a878'),n);for(let i=0;i<9;i++)R(0,i*fy/9,PW,Math.ceil(fy/9),rgb(mix(top,low,Math.pow(i/8,1.5))));
+  for(let i=0;i<40;i++){const x=hash(i)*PW,y=hash(i+40)*fy*.7;if(Math.sin(time*1.4+i)>-.6+n*1.6)R(x,y,1,1,'#e8e0ff')}
+  const t=rgb(mix(hex('#120c24'),hex('#4a3a5a'),n));for(let x=0;x<PW;x++){const h=9+Math.abs(Math.sin(x*.11))*5+Math.abs(Math.sin(x*.043+1))*9;R(x,fy-h,1,h,t)}
+  for(const[X,h]of tall?[[4,50],[PW-5,58]]:[[10,74],[SX-22,56],[PW-14,82],[SX+SW+22,60]]){for(let j=0;j<h;j++)R(X+Math.sin(j*.05)*4,fy-j,2,1,t);const tx=X+Math.sin(h*.05)*4;for(let a=0;a<8;a++)for(let r=1;r<13;r++)R(tx+Math.cos(a/8*TAU)*r,fy-h+Math.sin(a/8*TAU)*r*.5+r*r*.045,1,2,t)}}
+function screen(){
+  const fl=1+Math.sin(time*9)*.02+Math.sin(time*23)*.012,dim=mode==='fall'||mode==='over'?Math.max(.12,1-overT*.6):lerp(.5,1,clamp(oil/45,0,1)),dq=Math.round(dim*14),fq=Math.round((fl-1)*90),ck=dq+'|'+fq+'|'+SW+'|'+SH;let im=lights.get(ck);
+  if(!im){if(lights.size>90)lights.clear();im=make2(SW>>1,SH>>1,(x,y)=>{const d=Math.hypot((x*2-SW/2)/(SW*.62),(y*2-SH*.3)/(SH*.86))/(1+fq/90)/Math.sqrt(dq/14)+(bay(x,y)-.5)*.13;return d<.16?'#fffbe4':d<.36?'#ffeebc':d<.58?'#fbd58c':d<.8?'#eab062':d<1.02?'#c9803f':d<1.28?'#94502c':'#5a2c22'});lights.set(ck,im)}g.drawImage(im,SX,SY,(SW>>1)*2,(SH>>1)*2);if(SW&1)R(SX+SW-1,SY,1,SH,'#94502c');
+  /* 幕のふちに映る、木と門の影。場面ごとに変わる */
+  const k=(sceneN-1)%3,c='#7a4028';g.globalAlpha=.55;for(const s of[-1,1]){const x0=s<0?SX:SX+SW-1;if(k===0)for(let i=0;i<20;i++){const h=34+Math.sin(i*.9)*7-i*1.2;R(x0-s*i,SY+SH-h*(i<4?1.5:.5),1,h*(i<4?1.5:.5),c)}else if(k===1){for(let i=0;i<17;i++){const h=i<12?46-Math.floor(i/4)*9:12;R(x0-s*i,SY+SH-h,1,h,c)}}else for(let i=0;i<26;i++){const h=8+Math.pow(1-i/26,1.6)*44;R(x0-s*i,SY+SH-h,1,h,c)}}g.globalAlpha=1}
+function shadow(){
+  if(!goal||mode==='over')return;const by=SY+SH,near=miss(),left=goal.due-beat;g.save();g.beginPath();g.rect(SX,SY,SW,SH);g.clip();
+  /* めざす輪郭 */
+  const D=doll(goal.k,K*goal.s),wob=left<4?1-(left%1):0,ok=near<.95;if(mode!=='fall'){g.globalAlpha=.16;stamp(D.shade,X_(gx()),by,goal.f);g.globalAlpha=1;stamp(ok?D.good:D.rim,X_(gx()),by,goal.f);if(left<4){const E=doll(goal.k,K*goal.s*(1+.07*(1-wob)));g.globalAlpha=.4*wob;stamp(E.rim,X_(gx()),by,goal.f);g.globalAlpha=1}}
+  /* 影。灯りに近いほど、大きくぼやける */
+  const M=doll(cur.k,K*cur.s),b=Math.round((cur.s-1)*3.6),x=X_(cur.x)+Math.sin(time*11)*.35,al=mode==='fall'?Math.max(0,1-overT):1;if(b>0){g.globalAlpha=.2*al;for(let i=1;i<=b;i++)for(const[u,v]of[[-i,0],[i,0],[0,-i],[0,i]])stamp(M.shade,x+u,by+v,cur.f)}g.globalAlpha=(b>1?.8:.93)*al;stamp(M.shade,x,by,cur.f);g.globalAlpha=1;
+  if(flash&&time-flash.t<.45){const F=doll(flash.k,K*flash.s*(1+(time-flash.t)*.35));g.globalAlpha=1-(time-flash.t)/.45;stamp(flash.q?F.good:F.rim,X_(flash.x),by,flash.f);g.globalAlpha=1;if(!flash.q){g.globalAlpha=.25*(1-(time-flash.t)/.45);R(SX,SY,SW,SH,'#5a1010');g.globalAlpha=1}}
+  if(wipe>0){const G=doll(8,K*1.86),u=1-wipe/1.5;for(let i=0;i<3;i++)stamp(G.shade,SX-60+(SW+120)*u-i*46,by,1)}g.restore()}
+/* 手元の 3 体 */
+const slot=i=>({x:CX+(i-1)*(tall?50:56),y:TY-1}),TK=()=>tall?.38:.35;
+function tray(){for(let i=0;i<3;i++){const s=slot(i),on=cur.k===trio[i],D=doll(trio[i],TK()),up=on?5+Math.round(Math.sin(time*5)):0;if(cur.k===8){g.globalAlpha=.35}if(on)glow(s.x,s.y-22,24,.8);R(s.x,s.y-5-up,1,8+up,'#e8d8b0');stamp(D.color,s.x,s.y-2-up,on?cur.f:1);g.globalAlpha=1;if(goal&&goal.k===trio[i]&&!on&&sceneN<3&&Math.floor(time*4)&1)stamp(D.rim,s.x,s.y-2-up,1)}
+  if(cur.k===8){const D=doll(8,TK()*1.05);glow(CX,TY-24,30,.9);stamp(D.color,CX,TY-6+Math.round(Math.sin(time*5)),1)}}
+/* ゴングは拍の盤も兼ねる。まわりの 16 の点を光が回り、てっぺんで大きな銅鑼が鳴る */
+const age=n=>time-(ring_[n]===undefined?-9:ring_[n]);
+function dial(){
+  const r=tall?21:Math.min(23,GX-9),v=age('gong'),sw=v<2?Math.round(Math.sin(v*17)*2.4*Math.exp(-v*1.6)):0;
+  R(GX-r-5,GY-r-9,r*2+11,3,'#8a2f2a');R(GX-r-5,GY-r-9,r*2+11,1,'#e0a83c');for(const s of[-1,1]){R(GX+s*(r+4)-1,GY-r-9,3,r*2+22,'#8a2f2a');R(GX+s*(r+4)-1,GY-r-9,1,r*2+22,'#c4584a');R(GX+s*(r+4)-4,GY+r+12,9,2,'#e0a83c')}R(GX-8+sw,GY-r-6,1,7,'#e8d8b0');R(GX+8+sw,GY-r-6,1,7,'#e8d8b0');
+  if(v<.7)glow(GX,GY,Math.round(r*1.7),1-v/.7);const G=r-5;disc(GX+sw,GY,G,'#6a3a1c');disc(GX+sw,GY,G-1,v<.25?'#ffe08a':'#c8862c');disc(GX+sw,GY,Math.round(G*.62),v<.25?'#fff2c0':'#a86a22');disc(GX+sw,GY,Math.round(G*.3),'#e8b048');R(GX+sw-2,GY-2,2,1,'#fff6d8');
+  const p=((beat%16)+16)%16,b=Math.floor(p),due=goal?((goal.due%16)+16)%16:-1;for(let i=0;i<16;i++){const a=-Math.PI/2+i/16*TAU,x=GX+Math.cos(a)*r,y=GY+Math.sin(a)*r,big=i%4===0,t=i===due;if(t&&Math.floor(time*6)&1)glow(x,y,6,1);if(big||t)disc(x,y,2,INK);else R(x-1,y-1,3,3,INK);const c=t?'#8dffc8':i===b?'#ffffff':big?GOLD:'#8a6a4a';if(big||t)disc(x,y,1,c);else R(x,y,1,1,c)}
+  const a=-Math.PI/2+p/16*TAU;disc(GX+Math.cos(a)*r,GY+Math.sin(a)*r,2,'#fffbe0')}
+/* ほかの楽器。鳴ると光り、加わっていないものは暗い */
+function band(){
+  const on=n=>age(n)<.16,pot=(x,y,r,n,k=1)=>{const l=on(n);if(l)glow(x,y-2,r+6,.8);disc(x,y,r,'#1a0e16');disc(x,y,r-1,!k?'#5a4430':l?'#ffe08a':'#c8862c');disc(x,y-1,Math.max(1,r>>1),!k?'#6e5438':l?'#fffbe0':'#e8b048')},bars=(x,y,w,n,k,c)=>{const l=on(n);R(x-1,y+2,w+2,7,'#1a0e16');R(x,y+3,w,5,k?'#8a2f2a':'#4a2426');const m=Math.floor(w/5),j=Math.floor(time*7+x)%m;for(let i=0;i<m;i++)R(x+1+i*5,y+(i>>2),4,6,!k?'#5a4a40':l&&i===j?'#fffbe0':c)};
+  const x0=tall?CX+2:SX+SW+14,w=tall?PW-x0-6:PW-x0-6,y0=tall?TY+22:SY+SH-20;if(!tall&&PW<250)return;
+  pot(x0+7,y0,5,'kempul');R(x0+1,y0-9,w-2,2,'#8a2f2a');R(x0+7,y0-8,1,4,'#e8d8b0');pot(x0+20,y0,4,'kempul');R(x0+20,y0-8,1,4,'#e8d8b0');if(w>40){pot(x0+w-19,y0+3,5,'kenong');pot(x0+w-7,y0+3,3,'kethuk')}
+  bars(x0,y0+15,Math.min(w,44),'saron',layer>0,'#e0a83c');for(let i=0;i<5;i++){pot(x0+4+i*9,y0+34,3,'bonang',layer>1);pot(x0+8+i*9,y0+40,3,'bonang',layer>1)}bars(x0,y0+49,Math.min(w,44),'gambang',layer>2,'#c98a5a');
+  const dx=tall?GX-30:GX,dy=tall?GY+38:PH-20,l=on('drum');if(!tall||mode!=='demo'){R(dx-10,dy-6,21,12,'#1a0e16');R(dx-9,dy-5,19,10,'#a8562e');R(dx-9,dy-5,19,2,'#c9824e');R(dx-9,dy-5,3,10,l?'#ffffff':'#e8d8b0');R(dx+7,dy-5,3,10,l?'#ffffff':'#e8d8b0');for(let i=0;i<4;i++)R(dx-5+i*4,dy-5+(i&1)*3,1,7,'#e8d8b0')}}
+function lamp(){ // 幕の上の灯り（ブレンチョン）と、油の残り
+  const x=CX,y=SY+3,f=mode==='fall'||mode==='over'?0:clamp(oil/100,0,1);R(x-1,SY-9,3,8,'#c8862c');for(let i=0;i<7;i++)R(x-9+i,y-3+i*.4,19-i*2,1,i<2?'#ffe08a':'#c8862c');if(f>0){glow(x,y+7,12+Math.round(f*12),.9);for(let i=0;i<5+f*5;i++)R(x-2+Math.sin(time*13+i)*.8+Math.min(i,2)*.3,y+4+i-2,i<4?4:2,1,i<3?'#fffbe0':i<6?'#ffd860':'#ff9a34')}}
+function box(x,y,w,h){R(x+2,y,w-4,h,'#6a68b0');R(x,y+2,w,h-4,'#6a68b0');R(x+1,y+1,w-2,h-2,'#6a68b0');R(x+2,y+1,w-4,h-2,INK);R(x+1,y+2,w-2,h-4,INK)}
+function plus(X,y,v){R(X-1,y+2,5,3,INK);R(X,y+1,3,5,INK);R(X,y+3,3,1,GOLD);R(X+1,y+2,1,3,GOLD);num(v,X+5,y,1,GOLD)}
+function guide(){
+  const w=152,h=58,X=Math.round((PW-w)/2),y=PH-h-2;box(X,y,w,h);const u=.5-.5*Math.cos(time*1.5),by=y+h-6,x0=X+27;
+  /* 左: 下げると灯りに近づき、影が大きくなる */
+  R(X+5,y+5,45,h-11,'#fbd58c');R(X+5,by,45,1,'#7a9a4c');g.save();g.beginPath();g.rect(X+5,y+5,45,h-11);g.clip();const D=doll(3,lerp(.2,.4,Math.round(u*8)/8));stamp(D.shade,x0,by,1);g.restore();put(HAND,X+61,y+16+u*22);for(let i=0;i<3;i++){R(X+53,y+15+i*7,1,3,'#8f8aa8')}put(UP,X+53.5,y+10);put(DOWN,X+53.5,y+42);
+  for(let i=6;i<h-6;i+=3)R(X+73,y+i,1,1,'#6a68b0');
+  /* 右: 銅鑼が鳴る瞬間に重ねると点 / 外すと油が減る */
+  const a=y+17,d=y+42,p=(time*.75)%1,bang=p<.18,G=(x,yy)=>{if(bang)glow(x,yy,12,1);disc(x,yy,6,'#6a3a1c');disc(x,yy,5,bang?'#ffe08a':'#c8862c');disc(x,yy,2,'#e8b048')},T=(k,x,yy,ok)=>{R(x-10,yy-12,21,25,'#fbd58c');const E=doll(k,.18);g.save();g.beginPath();g.rect(x-10,yy-12,21,25);g.clip();if(ok===2){stamp(E.shade,x,yy+12,1);stamp(E.good,x,yy+12,1)}else{stamp(E.shade,x-5,yy+12,1);stamp(E.rim,x+3,yy+12,1)}g.restore()};
+  T(3,X+87,a-1,2);G(X+107,a);for(let i=0;i<8;i++){const g_=-Math.PI/2+i/8*TAU;R(X+107+Math.cos(g_)*9,a+Math.sin(g_)*9,1,1,i===Math.floor(p*8)?'#ffffff':'#8a6a4a')}put(NEXT,X+121,a);plus(X+127,a-3,100);
+  T(3,X+87,d-1,0);G(X+107,d);put(NEXT,X+121,d);const o=time%1.6/1.6;R(X+128,d-2,18,6,'#6a68b0');R(X+129,d-1,16,4,'#241a30');R(X+129,d-1,Math.round(lerp(13,6,clamp(o*2-.4,0,1))),4,'#ff9a34');R(X+136,d-8,2,4,'#ffd860')}
+function result(){
+  shade(.42);const{m,rec,ref,n,p}=res,k=String(m).length>4?3:String(m).length>3?4:5,w=numW(m,k),top=Math.round(PH*.18);num(m,CX-Math.round(w/2),top,k,rec?GOLD:CREAM);
+  /* 重ねた数と、ぴったりの数 */
+  const y=top+k*7+14,wn=numW(n,1),wp=numW(p,1),all=17+wn+16+17+wp,l=CX-Math.round(all/2);const D=doll(3,.15);stamp(D.color,l+6,y+12,1);num(n,l+17,y,1,CREAM);const z=l+17+wn+16;disc(z+5,y+3,6,'#6a3a1c');disc(z+5,y+3,5,'#c8862c');disc(z+5,y+3,2,'#ffe08a');num(p,z+16,y,1,CREAM);
+  const T=Math.min(150,PW-36),X=CX-Math.round(T/2),q=y+38,e=X+Math.round(T*m/ref);for(let i=0;i<=T;i+=4)R(X+i,q,2,2,'#8f8aa8');R(X,q-1,Math.max(2,e-X),4,INK);R(X,q,Math.max(2,e-X),2,GOLD);g.drawImage(FLAG[rec&&!calm?Math.floor(time*5)&1:0],X+T-1,q-9);stamp(doll(8,.17).color,rec?e-12:e,q-1,1)}
+let bare=false;
+function draw(){
+  scene=scene||build();g.save();if(shake>0)g.translate(Math.round(Math.sin(time*70)*2*shake),0);outside();g.drawImage(scene,0,0);screen();shadow();lamp();dial();band();tray();
+  for(const p of parts)R(p.x,p.y,1,1,p.c);g.restore();if(bare)return;
+  /* 重ねる拍までの残り。最後が銅鑼 */
+  if(goal&&mode!=='fall'&&mode!=='over'){const left=goal.due-beat,n=Math.min(8,Math.ceil(left)),y=SY+SH+5;for(let i=0;i<8;i++){const x=CX-42+i*12,on=8-i<=n;if(i===7){disc(x,y,3,INK);disc(x,y,2,left<1?'#ffffff':'#e8a83c')}else{R(x-2,y-2,4,4,INK);R(x-1,y-1,2,2,on?'#fff3da':'#6a4430')}}}
+  for(const p of pops){const k=p.g?2:1;num(p.n,clamp(Math.round(p.x-numW(p.n,k)/2),2,PW-numW(p.n,k)-2),Math.round(clamp(p.y,SY+8,SY+60)-(1.1-p.l)*10),k,GOLD)}
+  if(mode==='demo')guide();
+  if(mode==='play'||mode==='fall'){const w=numW(bonus,2),css=S*U;num(bonus,Math.round(clamp((PW-w)/2,64/css,PW-118/css-w)),5,2,CREAM);const x=CX-26,y=24;R(x-1,y-1,54,7,INK);R(x,y,52,5,'#3a2430');R(x,y,Math.round(52*oil/100),5,oil<25?(Math.floor(time*6)&1?RED:'#ff9a34'):'#ff9a34');R(x,y,Math.round(52*oil/100),1,'#ffd860');
+    const M=mult();if(M>1){const X=PW<250?CX-45:CX+33;for(let i=0;i<5;i++){R(X+i-1,24+i,3,1,INK);R(X+3-i,24+i,3,1,INK)}for(let i=0;i<5;i++){R(X+i,24+i,1,1,GOLD);R(X+4-i,24+i,1,1,GOLD)}num(M,X+8,23,1,GOLD)}}
+  if(mode==='over')result();if(paused){shade(.3);put(PLAY,PW/2,PH/2)}}
+
+/* ---------- ボタンの絵 ---------- */
+const ICON={home:'.....WW..... ....WWWW.... ...WW..WW... ..WW....WW.. .WW......WW. WW........WW .WW......WW. .WW......WW. .WW..WW..WW. .WW..WW..WW. .WW..WW..WW. .WWWWWWWWWW.',
+pause:'............ ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ............',
+play:'..WW........ ..WWWW...... ..WWWWWW.... ..WWWWWWWW.. ..WWWWWWWWW. ..WWWWWWWWWW ..WWWWWWWWWW ..WWWWWWWWW. ..WWWWWWWW.. ..WWWWWW.... ..WWWW...... ..WW........',
+sound:'............ ....WW....W. ...WWW.....W ..WWWW..W..W WWWWWW...W.W WWWWWW...W.W WWWWWW...W.W WWWWWW...W.W ..WWWW..W..W ...WWW.....W ....WW....W. ............',
+mute:'............ ....WW...... ...WWW...... ..WWWW.R...R WWWWWW.RR.RR WWWWWW..RRR. WWWWWW..RRR. WWWWWW.RR.RR ..WWWW.R...R ...WWW...... ....WW...... ............',
+again:'....KKKK..KK ..KKKKKKKKKK .KKK...KKKKK .KK.....KKKK KK.....KKKKK KK.......... KK........KK KK........KK .KK......KK. .KKK....KKK. ..KKKKKKKK.. ....KKKK....'};
+for(const k in ICON)ICON[k]=spr(ICON[k]);
+const icon=(id,k)=>{const c=document.createElement('canvas');c.width=c.height=12;c.getContext('2d').drawImage(ICON[k],0,0);$(id).replaceChildren(c)};
+icon('home','home');icon('again','again');
+ICON.go=spr('............ ...KK....... ...KKKK..... ...KKKKKK... ...KKKKKKKK. ...KKKKKKKKK ...KKKKKKKKK ...KKKKKKKK. ...KKKKKK... ...KKKK..... ...KK....... ............');icon('go','go');
+/* ---------- 操作 ----------
+   手元の人形を押すと持ちかえる。動かすと、左右が位置、上下が灯りとの距離。軽く押すと向きが変わる */
+let drag=null;const pt=e=>({x:e.clientX/S/U,y:e.clientY/S/U});
+function move(X,G){cur.X=clamp(X,-.9,.9);cur.G=clamp(G,.92,1.95)}
+const point=p=>move((p.x-CX)/(SW/2),1+.9*(p.y-SY-6)/(SH-10));
+function pause(v){if(mode!=='play')return;paused=v;drag=null;icon('pau',v?'play':'pause')}
+cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();audio();if(paused){pause(false);return}if(mode!=='play'||drag)return;const p=pt(e);let tray_=false;for(let i=0;i<3;i++){const s=slot(i);if(Math.abs(p.x-s.x)<(tall?25:28)&&p.y>s.y-50&&p.y<s.y+14){tray_=true;if(cur.k!==8&&cur.k!==trio[i]){cur.k=trio[i];cur.f=1;tone(520,.08,.07,'triangle',700)}}}drag={id:e.pointerId,x:p.x,y:p.y,X:cur.X,G:cur.G,far:false,tray:tray_,mouse:e.pointerType==='mouse'}});
+addEventListener('pointermove',e=>{if(mode!=='play'||paused)return;const p=pt(e);if(e.pointerType==='mouse'){if(p.y<SY+SH+8&&p.y>SY-6)point(p);if(drag&&Math.hypot(p.x-drag.x,p.y-drag.y)>5)drag.far=true;return}if(!drag||drag.id!==e.pointerId)return;if(Math.hypot(p.x-drag.x,p.y-drag.y)>4)drag.far=true;if(drag.far)move(drag.X+(p.x-drag.x)/(SW/2)*1.15,drag.G+(p.y-drag.y)/SH*1.15)});
+const lift=(e,no)=>{if(!drag||drag.id!==e.pointerId)return;const d=drag;drag=null;if(!no&&!d.far&&!d.tray&&mode==='play'&&!paused&&cur.k!==8){cur.f=-cur.f;tone(620,.07,.06,'triangle',500)}};addEventListener('pointerup',e=>lift(e));addEventListener('pointercancel',e=>lift(e,true));addEventListener('contextmenu',e=>e.preventDefault());
+$('go').addEventListener('click',()=>{audio();if(mode==='demo')reset('play')});$('again').addEventListener('click',()=>{audio();if(mode==='over')reset('play')});
+addEventListener('keydown',e=>{if(e.code==='Escape'||e.code==='KeyP'){pause(!paused);return}if(mode!=='play'||paused||(e.target.closest&&e.target.closest('.b,#again,#go')))return;const n={Digit1:0,Digit2:1,Digit3:2}[e.code];if(n!==undefined&&cur.k!==8)cur.k=trio[n];else if(e.code==='ArrowLeft')move(cur.X-.07,cur.G);else if(e.code==='ArrowRight')move(cur.X+.07,cur.G);else if(e.code==='ArrowUp')move(cur.X,cur.G-.06);else if(e.code==='ArrowDown')move(cur.X,cur.G+.06);else if(e.code==='Space'&&!e.repeat&&cur.k!==8)cur.f=-cur.f;else return;e.preventDefault()});
+$('pau').addEventListener('click',e=>{pause(!paused);e.currentTarget.blur()});icon('snd',muted?'mute':'sound');
+$('snd').addEventListener('click',e=>{muted=!muted;store.set('muted',muted?1:0);icon('snd',muted?'mute':'sound');audio();if(master)master.gain.value=muted?0:.5;e.currentTarget.blur()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause(true)});addEventListener('blur',()=>pause(true));addEventListener('resize',resize);
+let last=0,acc=0;
+function loop(t){const d=Math.min(.05,(t-last)/1000||0);last=t;if(!paused){acc+=d;while(acc>=1/120){step(1/120);acc-=1/120}}draw();requestAnimationFrame(loop)}
+resize();reset('demo');requestAnimationFrame(loop);
+/* 動作確認用: skill は遅れとずれの大きさ（0 が完璧）。null なら何もしない */
+const sim=k=>{if(k!==null&&mode==='play')pilot(1/60,k);step(1/60)};
+window.__bayang={get s(){return{mode,beat:+beat.toFixed(1),scene:sceneN,hitN,k:cur.k,goal:goal&&goal.k,due:goal&&goal.due,miss:goal?+miss().toFixed(2):0,x:+cur.X.toFixed(2),size:+cur.G.toFixed(2),f:cur.f,oil:Math.round(oil),layer,score:bonus,streak,made,perf,trio,paused}},start(){reset('play')},
+run(sec,k=0){for(let i=0;i<sec*60&&mode!=='over';i++)sim(k);draw();return this.s},
+trial(sec,k){reset('play');let t=0;for(;t<sec*60&&mode==='play';t++)sim(k);const r={t:Math.round(t/60),oil:Math.round(oil),score:bonus,made,perf,scene:sceneN};reset('demo');return r},
+/* 曲の決まり: 16 拍で、4 拍ごとの音が幕の大事な音になっているか */
+tune(n=200){let bad=0;for(let i=0;i<n;i++){act=i%3;compose();const e=ACTS[act];if(tune.length!==16||tune[15]!==e[0]||tune[3]!==e[1]||tune.some(v=>v<-2||v>9||!Number.isInteger(v)))bad++}reset('demo');return bad},
+sheet(){const c=document.createElement('canvas');c.width=360;c.height=150;const q=c.getContext('2d');q.fillStyle='#fbd58c';q.fillRect(0,0,360,150);for(let k=0;k<9;k++){const a=doll(k,.35),b=doll(k,.6);q.drawImage(a.color,k*40,60-a.h);q.drawImage(b.shade,k*40-14,148-b.h)}return c.toDataURL()},
+cost(q=60){const t=performance.now();for(let i=0;i<q;i++)draw();return(performance.now()-t)/q},
+shot(){bare=true;draw();const u=cv.toDataURL();bare=false;return u}};
+})();
+</script>
+</body>
+</html>
