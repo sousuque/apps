@@ -26,7 +26,13 @@ canvas{image-rendering:pixelated}
 #again{position:absolute;left:50%;top:57%;margin-left:-42px;width:84px;height:84px;background:#ffc766;box-shadow:inset 0 -8px #c9742f,inset 0 4px #fff3da}
 #again:hover,#again:focus-visible{background:#fff3da}
 #again:active{box-shadow:inset 0 4px #c9742f}
-#again canvas{width:48px;height:48px;margin-top:-6px}
+#again canvas,#go canvas{width:48px;height:48px;margin-top:-6px}
+#go{position:fixed;left:50%;top:38%;margin-left:-48px;width:96px;height:96px;z-index:2;border:0;padding:0;display:grid;place-items:center;cursor:pointer;background:#ffc766;box-shadow:inset 0 -8px #c9742f,inset 0 4px #fff3da;clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px));animation:bob 1.2s steps(2) infinite}
+#go[hidden]{display:none}
+#go:hover,#go:focus-visible{background:#fff3da}
+#go:active{box-shadow:inset 0 4px #c9742f}
+@keyframes bob{50%{transform:translateY(-8px)}}
+@media(prefers-reduced-motion:reduce){#go{animation:none}}
 </style>
 </head>
 <body>
@@ -34,6 +40,7 @@ canvas{image-rendering:pixelated}
 <a class="b" id="home" href="../" aria-label="もどる"></a>
 <button class="b" id="pau" aria-label="一時停止" hidden></button>
 <button class="b" id="snd" aria-label="音"></button>
+<button id="go" aria-label="はじめる"></button>
 <div id="over" aria-hidden="true"><button id="again" aria-label="もういちど"></button></div>
 <script>
 (()=>{'use strict';
@@ -85,7 +92,7 @@ function reset(m){
   lives=3;count=0;chain=0;inv=0;shake=0;flash=0;overT=0;shown=false;hold=false;paused=false;
   b={y:H*.46,vy:0,heat:.45,cheer:0};tail=Array.from({length:5},(_,i)=>({x:BX()-10*i,y:b.y+80+12*i}));
   $('over').classList.remove('show');$('over').setAttribute('aria-hidden','true');$('again').tabIndex=-1;
-  $('pau').hidden=m!=='play';icon('pau','pause');
+  $('pau').hidden=m!=='play';$('go').hidden=m!=='demo';icon('pau','pause');
 }
 const FIRST=['free','spire','kite','spire','storm','crow'];
 function make(type,x){
@@ -340,18 +347,20 @@ mute:'............ ....WW...... ...WWW...... ..WWWW.R...R WWWWWW.RR.RR WWWWWW..R
 again:'....KKKK..KK ..KKKKKKKKKK .KKK...KKKKK .KK.....KKKK KK.....KKKKK KK.......... KK........KK KK........KK .KK......KK. .KKK....KKK. ..KKKKKKKK.. ....KKKK....'};
 for(const k in ICON)ICON[k]=spr(ICON[k]);
 const icon=(id,k)=>{const c=document.createElement('canvas');c.width=c.height=12;c.getContext('2d').drawImage(ICON[k],0,0);$(id).replaceChildren(c)};
-icon('home','home');icon('again','again');
+ICON.go=spr('............ ...KK....... ...KKKK..... ...KKKKKK... ...KKKKKKKK. ...KKKKKKKKK ...KKKKKKKKK ...KKKKKKKK. ...KKKKKK... ...KKKK..... ...KK....... ............');
+icon('home','home');icon('again','again');icon('go','go');
 
 /* ---------- 操作 ---------- */
 function pause(v){if(mode!=='play')return;paused=v;hold=false;icon('pau',v?'play':'pause');if(burn)burn.gain.setTargetAtTime(0,ac.currentTime,.04)}
-function press(){audio();if(mode==='demo'){reset('play');hold=true}else if(paused){pause(false);hold=true}else if(mode==='play')hold=true;else if(mode==='over'&&performance.now()-overT>650){reset('play')}}
+/* 始まるのは ▶ と、結果の画面の ↻ を押したときだけ */
+function press(){audio();if(paused){pause(false);hold=true}else if(mode==='play')hold=true}
+$('go').addEventListener('click',()=>{audio();if(mode==='demo')reset('play')});
 const lift=()=>{if(mode==='play')hold=false};
 cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();press()});
-$('over').addEventListener('pointerdown',e=>{if(!e.target.closest('#again'))press()});
 $('again').addEventListener('click',()=>{audio();if(mode==='over')reset('play')});
 addEventListener('pointerup',lift);addEventListener('pointercancel',lift);addEventListener('contextmenu',e=>e.preventDefault());
 const KEYS=['Space','ArrowUp','KeyW'];
-addEventListener('keydown',e=>{if(e.code==='Escape'||e.code==='KeyP'){pause(!paused);return}if(!KEYS.includes(e.code)&&e.code!=='Enter')return;if(e.target.closest&&e.target.closest('.b,#again'))return;e.preventDefault();if(!e.repeat)press()});
+addEventListener('keydown',e=>{if(e.code==='Escape'||e.code==='KeyP'){pause(!paused);return}if(!KEYS.includes(e.code)&&e.code!=='Enter')return;if(e.target.closest&&e.target.closest('.b,#again,#go'))return;e.preventDefault();if(!e.repeat)press()});
 addEventListener('keyup',e=>{if(KEYS.includes(e.code)||e.code==='Enter')lift()});
 $('pau').addEventListener('click',e=>{pause(!paused);e.currentTarget.blur()});
 icon('snd',muted?'mute':'sound');
