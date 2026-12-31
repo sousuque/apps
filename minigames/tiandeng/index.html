@@ -80,68 +80,73 @@ function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
 }
 /* ---------- 世界 ----------
    cam は天燈の高さ。物の高さ a は上向きで、画面の y は LY-(a-cam) */
-let mode='demo',paused=false,x=200,vx=0,tx=200,cam=0,sp=150,time=0,things=[],stars=[],pearls=[],path=[],parts=[],pops=[];
-let nextA=0,rowN=0,sincePearl=0,power=0,safeT=0,bonus=0,got=0,chain=0,shake=0,overT=0,res=null,town=null,lookKey='',best=+store.get('best')||0;
+let mode='demo',paused=false,x=200,vx=0,tx=200,cam=0,sp=150,time=0,things=[],stars=[],pearls=[],parts=[],pops=[];
+let runT=0,nextA=0,nextS=0,nextP=0,rowN=0,open=[],openA=0,chainT=0,power=0,safeT=0,bonus=0,got=0,chain=0,shake=0,overT=0,res=null,town=null,lookKey='',best=+store.get('best')||0;
 const POWER=6.5,held={l:false,r:false};
-const metres=()=>Math.floor(cam/14),score=()=>metres()+bonus,diff=()=>clamp(cam/11000,0,1),speed=()=>lerp(140,215,diff());
+const metres=()=>Math.floor(cam/14),score=()=>metres()+bonus;
+/* 速さは、始めてからの秒数で上がり続ける（上限 SMAX）。トゲの間もだんだん詰まる */
+const SMAX=470,speed=()=>Math.min(SMAX,150+runT*2.1),diff=()=>clamp(runT/130,0,1);
 const sy=a=>LY-(a-cam);
 function reset(m){
-  mode=m;x=tx=200;vx=0;cam=0;sp=140;things=[];stars=[];pearls=[];parts=[];pops=[];path=[{a:0,x:200},{a:260,x:200}];nextA=520;rowN=0;sincePearl=0;
+  mode=m;x=tx=200;vx=0;cam=0;sp=150;runT=0;things=[];stars=[];pearls=[];parts=[];pops=[];nextA=430;nextS=230;nextP=rnd(1500,2000);rowN=0;open=[[LEFT,RIGHT]];openA=0;chainT=0;plan.t=0;
   power=0;safeT=0;bonus=0;got=0;chain=0;shake=0;overT=0;paused=false;held.l=held.r=false;
   $('over').classList.remove('show');$('over').setAttribute('aria-hidden','true');$('again').tabIndex=-1;$('pau').hidden=m!=='play';$('go').hidden=m!=='demo';icon('pau','pause')}
-/* 1 段分のトゲと、そこを通れる x */
-function row(type,a){
-  const out=[],L=Math.random()<.5,br=(left,len)=>out.push({t:'br',a,left,len:Math.round(len/U)*U});
-  if(type==='side'){const len=rnd(165,205+45*diff());br(L,len);const s=(len+372)/2;return{out,safe:L?s:FW-s}}
-  if(type==='gate'){const g=lerp(158,122,diff()),c=rnd(115,285);br(true,c-g/2);br(false,FW-c-g/2);return{out,safe:c}}
-  if(type==='nut'){const c=L?rnd(95,130):rnd(270,305);out.push({t:'nut',a,x:c,A:rnd(25,50),p:rnd(0,6)});return{out,safe:L?rnd(300,330):rnd(70,100)}}
-  if(type==='pair'){const c=rnd(150,250);out.push({t:'nut',a,x:c-108,A:8,p:rnd(0,6)},{t:'nut',a:a+14,x:c+108,A:8,p:rnd(0,6)});return{out,safe:c}}
-  if(type==='spin'){out.push({t:'spin',a,x:L?130:270,p:rnd(0,3),w:(Math.random()<.5?-1:1)*rnd(1.3,2)});return{out,safe:L?316:84}}
-  return{out,safe:rnd(110,290)}}
-const FIRST=['free','side','side','gate','nut','spin'];
+/* トゲの実は、でたらめな位置に 1 つずつ出す。ただし、通り抜けられる道 open（x の範囲の並び）が
+   なくなる置き方だけはやり直す。流れる実の x は高さの差だけで決まるので、すれちがう時の位置は o.x になる */
+const LEFT=42,RIGHT=FW-42,NR=33,NH=42;
+const nutX=(o,c=cam)=>{let v=o.x+o.d*(o.a-c)-20;const w=FW-40;v=((v%(2*w))+2*w)%(2*w);return 20+(v>w?2*w-v:v)};
+function advance(set,from,to,list){
+  const k=300/Math.max(sp,speed());for(let a=from;a<to;a+=8){
+    let n=[];for(const[l,r]of set){const q=[Math.max(LEFT,l-k*8),Math.min(RIGHT,r+k*8)],e=n[n.length-1];if(e&&q[0]<=e[1])e[1]=Math.max(e[1],q[1]);else n.push(q)}
+    for(const o of list)if(Math.abs(o.a-a)<NH){const x=nutX(o,a),m=[];for(const[l,r]of n){if(x-NR>l)m.push([l,Math.min(r,x-NR)]);if(x+NR<r)m.push([Math.max(l,x+NR),r])}n=m.filter(q=>q[1]>=q[0])}
+    set=n;if(!n.length)break}
+  return set}
 function spawn(){
-  while(nextA<cam+LY+220){
-    const last=path[path.length-1],pool=['side','side','gate','nut','spin','pair','free'];if(diff()>.3)pool.push('gate','spin','side','pair');
-    let r=null;for(let i=0;i<14;i++){const q=row(rowN<FIRST.length&&i<8?FIRST[rowN]:pool[Math.random()*pool.length|0],nextA);if(Math.abs(q.safe-last.x)<lerp(215,235,diff())){r=q;break}}
-    if(!r)r={out:[],safe:lerp(last.x,200,.5)};
-    path.push({a:nextA,x:r.safe});things.push(...r.out);sincePearl++;
-    if(rowN===5||(rowN>5&&sincePearl>8&&Math.random()<.4)){const a=lerp(last.a,nextA,.5);pearls.push({a,x:way(a)});sincePearl=0}
-    else if(rowN<3||Math.random()<.7){const set={n:0};for(let i=0;i<5;i++){const a=lerp(last.a,nextA,.2+i*.15);stars.push({a,x:way(a),set,p:i})}}
-    rowN++;nextA+=lerp(262,236,diff())}
-  while(path.length>3&&path[1].a<cam-60)path.shift()}
-function way(a){for(let i=1;i<path.length;i++)if(a<=path[i].a){const t=clamp(((a-path[i-1].a)/(path[i].a-path[i-1].a)-.14)/.68,0,1);return lerp(path[i-1].x,path[i].x,t*t*(3-2*t))}return path[path.length-1].x}
-const nutX=o=>o.x+Math.sin(time*1.4+o.p)*o.A,spinE=o=>{const t=time*o.w+o.p;return[Math.cos(t)*56,Math.sin(t)*56]};
-function segD(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,t=clamp(((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(px-ax-t*dx,py-ay-t*dy)}
-function touch(o){
-  for(const d of[8,-9]){const a=cam+d; // 天燈の上と下
-    if(o.t==='br'&&segD(x,a,o.left?0:FW,o.a,o.left?o.len-6:FW-o.len+6,o.a)<25)return true;
-    if(o.t==='nut'&&Math.hypot(x-nutX(o),a-o.a)<31)return true;
-    if(o.t==='spin'){const[c,s]=spinE(o);if(segD(x,a,o.x-c,o.a-s,o.x+c,o.a+s)<20||Math.hypot(x-o.x-c,a-o.a-s)<30||Math.hypot(x-o.x+c,a-o.a+s)<30)return true}}
-  return false}
+  const top=cam+LY+60;
+  while(nextA<top){
+    let o=null;for(let i=0;i<12;i++){const d=rowN>9&&Math.random()<lerp(.2,.45,diff())?rnd(.1,.35)*(Math.random()<.5?-1:1):0,q={a:nextA,x:rnd(24,FW-24),d,p:Math.random()*9};
+      if(advance(open,openA,nextA+NH+8,[...things,q]).length){o=q;break}}
+    if(o)things.push(o);rowN++;nextA+=rnd(.55,1.45)*lerp(112,84,diff());
+    const to=nextA-NH-8;if(to>openA){const n=advance(open,openA,to,things);open=n.length?n:[[LEFT,RIGHT]];openA+=Math.ceil((to-openA)/8)*8}}
+  /* 星もでたらめに散らす。トゲの実に重なる所は避ける */
+  while(nextS<top-70){for(let i=0;i<8;i++){const x=rnd(34,FW-34);if(things.every(o=>Math.hypot(o.x-x,o.a-nextS)>52)){stars.push({a:nextS,x,p:Math.random()*9});break}}nextS+=rnd(35,115)}
+  while(nextP<top-70){for(let i=0;i<12;i++){const x=rnd(60,FW-60);if(things.every(o=>Math.hypot(o.x-x,o.a-nextP)>70)){pearls.push({a:nextP,x});break}}nextP+=speed()*rnd(14,21)}}
+/* 自動操縦: 少し先までの升目を上からたどり、トゲを避けて星の多い道を選ぶ */
+const plan={t:0,x:200};
+function way(){
+  const DA=16,DX=8,N=Math.floor((RIGHT-LEFT)/DX)+1,M=Math.ceil(Math.min(LY+40,460)/DA),c=Math.max(1,Math.floor(330*DA/sp/DX));let v=new Float32Array(N),first=null;
+  for(let m=M;m>=0;m--){const a=cam+m*DA,n=new Float32Array(N),near=things.filter(o=>Math.abs(o.a-a)<NH+6),st=stars.filter(s=>!s.dead&&Math.abs(s.a-a)<=DA/2),pe=pearls.filter(s=>!s.dead&&Math.abs(s.a-a)<=DA/2);
+    for(let i=0;i<N;i++){const X=LEFT+i*DX;let b=-1e9;for(let j=Math.max(0,i-c);j<=Math.min(N-1,i+c);j++)b=Math.max(b,v[j]-Math.abs(j-i)*.05);
+      for(const o of near){const d=Math.abs(nutX(o,a)-X);if(power<=.4)b-=d<NR-2?1000:d<NR+16?(NR+16-d)*.12:0}
+      for(const s of st)if(Math.abs(s.x-X)<26)b+=3;for(const s of pe)if(Math.abs(s.x-X)<30)b+=20;n[i]=b}
+    if(m===1)first=n;v=n}
+  let b=-1e9,to=x;const i0=(x-LEFT)/DX;for(let i=0;i<N;i++){const q=first[i]-Math.max(0,Math.abs(i-i0)-c)*400-Math.abs(i-i0)*.05;if(q>b){b=q;to=LEFT+i*DX}}
+  return clamp(x+(to-x)*3.2,LEFT,RIGHT)}
+function steer(dt){if((plan.t-=dt)<=0){plan.t=.04;plan.x=way()}tx=plan.x}
+function touch(o){const X=nutX(o);return Math.hypot(x-X,cam+8-o.a)<26||Math.hypot(x-X,cam-9-o.a)<26} // 天燈の上と下
 function burst(X,Y,n,cols,v,g=90){for(let i=0;i<n;i++){const a=Math.random()*TAU,s=rnd(.25,1)*v;parts.push({x:X,y:Y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,g,l:rnd(.4,1),c:cols[i%cols.length],r:Math.random()<.4?2:1})}}
 /* 花火: 輪になって開く */
 function firework(X,Y,cols){for(const[r,n]of[[150,18],[85,10]])for(let i=0;i<n;i++){const a=i/n*TAU;parts.push({x:X,y:Y,vx:Math.cos(a)*r,vy:Math.sin(a)*r,g:55,drag:1.6,l:rnd(.8,1.15),c:cols[i%cols.length],r:r>100?2:1})}}
 function add(n,X,a){bonus+=n;if(mode==='play'&&n>10)pops.push({n,x:X,a,l:.9})}
 function hit(o){
   if(mode!=='play'&&mode!=='demo')return;
-  if(power>0){o.dead=true;const X=o.t==='br'?(o.left?Math.min(x,o.len):Math.max(x,FW-o.len)):o.x;burst(X,sy(o.a),20,[INK,RED,GOLD],210);add(5,X,o.a);if(!calm)shake=Math.max(shake,.5);if(mode==='play')tone(150,.3,.2,'sawtooth',60);return}
+  if(power>0){o.dead=true;const X=nutX(o);burst(X,sy(o.a),20,[INK,RED,GOLD],210);add(5,X,o.a);if(!calm)shake=Math.max(shake,.5);if(mode==='play')tone(150,.3,.2,'sawtooth',60);return}
   if(safeT>0||mode==='demo')return;
   mode='fall';overT=0;if(!calm)shake=1;$('pau').hidden=true;burst(x,LY,34,['#fff0b0',GOLD,'#f79a45','#d9583f'],190,-60);tone(620,.3,.9,'triangle',90);tone(140,.4,.35,'square',50);navigator.userActivation?.hasBeenActive&&navigator.vibrate?.(70)}
 function step(dt){
   time+=dt;if(mode==='over')return;const play=mode==='play';
-  if(mode==='demo'){tx=way(cam+sp*.3);if(cam>6200)reset('demo')}
+  if(mode!=='fall')runT+=dt;if(mode==='demo'){steer(dt);if(cam>6200)reset('demo')}
   if(play&&(held.l||held.r)){const d=held.r-held.l;tx=x+d*95}
-  const want=mode==='fall'?0:speed()*(power>0?1.6:1);sp+=(want-sp)*(1-Math.exp(-dt*(mode==='fall'?5:3)));cam+=sp*dt;spawn();
+  const want=mode==='fall'?0:speed()+(power>0?90:0);sp+=(want-sp)*(1-Math.exp(-dt*(mode==='fall'?5:3)));cam+=sp*dt;spawn();
   tx=clamp(tx,40,FW-40);if(mode!=='fall'){vx+=((tx-x)*95-vx*17)*dt;vx=clamp(vx,-620,620);x=clamp(x+vx*dt,40,FW-40)}
   if(power>0){power-=dt;if(power<=0){power=0;safeT=1.1}}safeT=Math.max(0,safeT-dt);shake=Math.max(0,shake-dt*2.8);
   for(const o of things)if(!o.dead&&Math.abs(o.a-cam)<100&&touch(o))hit(o);
   if(mode!=='fall'){
-    for(const s of stars)if(!s.dead&&Math.hypot(s.x-x,s.a-cam)<38){s.dead=true;s.got=true;got++;add(10,s.x,s.a);burst(s.x,sy(s.a),6,[GOLD,CREAM],90);
-      if(play)tone(SCALE[Math.min(3+chain++%8,10)]*2,.16,.35);
-      if(++s.set.n===5){add(50,x,cam+70);firework(x,sy(cam+120),[['#ffc766','#fff3da'],['#6cc4f0','#fff3da'],['#f79ac0','#ffc766']][rowN%3]);if(play)[5,7,9,10].forEach((n,i)=>setTimeout(()=>tone(SCALE[n]*2,.13,.6),70+i*70))}}
+    for(const s of stars)if(!s.dead&&Math.hypot(s.x-x,s.a-cam)<36){s.dead=true;s.got=true;got++;add(10,s.x,s.a);burst(s.x,sy(s.a),4,[GOLD,CREAM],60);
+      chain=time-chainT<1.6?chain+1:0;chainT=time;if(play)tone(SCALE[Math.min(3+chain%8,10)]*2,.13,.35);
+      if(got%20===0){add(50,x,cam+70);firework(x,sy(cam+120),[['#ffc766','#fff3da'],['#6cc4f0','#fff3da'],['#f79ac0','#ffc766']][got/20%3]);if(play)[5,7,9,10].forEach((n,i)=>setTimeout(()=>tone(SCALE[n]*2,.13,.6),70+i*70))}}
     for(const p of pearls)if(!p.dead&&Math.hypot(p.x-x,p.a-cam)<44){p.dead=true;power=POWER;add(20,p.x,p.a);burst(p.x,sy(p.a),24,['#8ff0d0',GOLD,CREAM],190);if(play)[0,2,4,5,7,9].forEach((n,i)=>setTimeout(()=>tone(SCALE[n]*2,.18,.4),i*55))}}
-  for(const s of stars)if(!s.dead&&s.a<cam-45){s.dead=true;chain=0}
-  const low=cam-(H-LY)-80;things=things.filter(o=>!o.dead&&o.a>low);stars=stars.filter(o=>!o.got&&o.a>low&&!(o.dead&&o.got));pearls=pearls.filter(o=>!o.dead&&o.a>low);
+  const low=cam-(H-LY)-80;things=things.filter(o=>!o.dead&&o.a>low);stars=stars.filter(o=>!o.got&&o.a>low);pearls=pearls.filter(o=>!o.dead&&o.a>low);
   if(mode!=='fall'&&Math.random()<dt*(power>0?46:14))parts.push({x:x+rnd(-7,7),y:LY+24,vx:-vx*.1+rnd(-12,12),vy:sp*.5,g:0,l:rnd(.3,.7),c:power>0?(Math.random()<.5?GOLD:'#8ff0d0'):'#f79a45',r:1});
   for(const p of parts){if(p.drag){p.vx*=1-p.drag*dt;p.vy*=1-p.drag*dt}p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt}parts=parts.filter(p=>p.l>0);
   for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);
@@ -197,14 +202,10 @@ const LANT=[0,.12,.24].map(b=>make2(21,24,(i,y)=>{const x=i-10,hw=y<4?[5,8,9,10]
 /* ぶら下がっているのは、胸に白い V のある台湾のツキノワグマ */
 const BEAR=spr('K..KKK..K KK.KKK.KK KKKKKKKKK .KKEKEKK. .KKbKbKK. ..KKKKK.. ..WKKKW.. ..KWKWK.. ..KKWKK.. ..KKKKK.. ..KK.KK..','#8f86b8'),LEAF=spr('......T...... ...TTTTTTT... .TTTTTTTTTTT. TTTTTTTTTTTTT TT.TT...TT.TT ......b...... ......b......','#17142f');
 const TINY=spr('.OOOOO. OOYYYOO OYYwYYO OYYwYYO OYwwwYO .OYwYO. .ooooo.');
-const STAR=['....Y.... ....Y.... ...YWY... YYYWWWYYY .YWWWWWY. ..YWWWY.. ..YWWWY.. .YYY.YYY. .Y.....Y.','....w.... ....w.... ...www... wwwwwwwww .wwwwwww. ..wwwww.. ..wwwww.. .www.www. .w.....w.'].map(s=>spr(s,INK));
+const STAR=['...Y... ...Y... .YYWYY. ..YWY.. .YY.YY.','...w... ...w... .wwwww. ..www.. .ww.ww.'].map(s=>spr(s,null,{Y:'#e6bd72',W:CREAM,w:CREAM}));
 const PEARL=[0,1].map(f=>make2(15,16,(i,j)=>{const x=i-7,y=j-9,d=Math.hypot(x,y);if(d<4.6)return Math.hypot(x+1.5,y+1.5)<1.6?'#fffbe0':d<3.4?'#8ff0d0':'#2fb5b0';
   if(y<0&&d<7.6&&Math.abs(Math.sin((x+f)*1.4))>.55&&d>4.8)return d>6.3?'#f79a45':GOLD;return 0},INK));
-const NUT=[0,1,2].map(f=>make2(17,17,(i,j)=>{const x=i-8,y=j-8,d=Math.hypot(x,y),c=Math.cos(8*(Math.atan2(y,x)+f*TAU/24));if(d>4.7+3.6*Math.max(0,c)*Math.max(0,c))return 0;return d<4.6&&Math.hypot(x+1.5,y+1.5)<1.8?'#5a4a86':INK},RED));
-const branches=new Map();
-function branch(left,len){const L=P(len),k=(left?'l':'r')+L;let s=branches.get(k);if(!s){
-  s=make2(L,13,(i,j)=>{const x=left?i:L-1-i,y=j-6,end=L-1-x;if(end<6)return Math.abs(y)<=end*.5?INK:0;if(Math.abs(y)<=1)return x%16===3?'#6a5a96':y===-1?'#3a2f5c':INK;
-    const q=Math.abs((x+(y>0?4:0))%8-4);return Math.abs(y)<=6-q*2?INK:0},RED);branches.set(k,s)}return s}
+const NUT=[0,1,2].map(f=>make2(15,15,(i,j)=>{const x=i-7,y=j-7,d=Math.hypot(x,y),c=Math.cos(8*(Math.atan2(y,x)+f*TAU/24));if(d>4+3.2*Math.max(0,c)*Math.max(0,c))return 0;return d<4&&Math.hypot(x+1.3,y+1.3)<1.5?'#5a4a86':INK},RED));
 const HEAD=spr('..b...b.... ..bb..bb... ...YYYYY... oYYYYYYYYY. ooYYYKwYYYY oYYYYYYYYYY .oYYYYOOOO. ..oYYYYYY.. ...oooo....',INK),HEADL=flip(HEAD);
 const SEG=[4,3,3,2].map(r=>make2(r*2+1,r*2+1,(i,j)=>{const d=Math.hypot(i-r,j-r);return d>r+.3?0:j<r?'#ffe58a':j===r?GOLD:'#e08a1c'},INK));
 /* 遠くの天燈 */
@@ -232,7 +233,7 @@ function makeTown(){
 function scenery(){
   g.fillStyle=look.sky;g.fillRect(-4,-4,PW+8,PH+8);
   const hi=clamp(metres()/160,.35,1),lift=P(cam*.02);
-  for(let i=0;i<110;i++){if(hash(i+5)>hi)continue;const X=hash(i)*PW,y=(hash(i+90)*PH+lift*(1+i%3*.4))%PH,t=Math.sin(time*1.3+i*2);if(t<-.8)continue;const c=t>.2?CREAM:'#a9a4cf';R(X,y,1,1,c);if(i%13===0&&t>.4){R(X-1,y,3,1,c);R(X,y-1,1,3,c)}}
+  for(let i=0;i<110;i++){if(hash(i+5)>hi)continue;const X=hash(i)*PW,y=(hash(i+90)*PH+lift*(1+i%3*.4))%PH,t=Math.sin(time*1.3+i*2);if(t<-.8)continue;const c=t>.2?'#a9a4cf':'#77749f';R(X,y,1,1,c);}
   const mx=Math.round(PW*.79),my=Math.round(PH*.17+Math.min(30,cam*.003));glow(mx,my,38,.75);disc(mx,my,13,'#ffe9bd');disc(mx-1,my-1,11,'#fff6da');for(const[a,b,r]of[[-5,-3,3],[5,3,2],[1,-8,1],[-2,7,1]])disc(mx+a,my+b,r,'#edcda0');
   /* みんなの天燈 */
   for(let i=0;i<34;i++){const n=i<4?0:i<11?1:i<21?2:3,q=[.34,.24,.15,.08][n],span=PH+60,y=((hash(i+40)*span+cam*q/U-time*[5,4,3,2][n])%span+span)%span-30,X=hash(i+12)*PW+Math.sin(time*.4+i)*(5-n);if(n<2)glow(X,y+2,n?6:9,.55);put(FAR[n],X,y)}
@@ -249,9 +250,7 @@ function poles(){
 const X_=v=>P(FX+v),Y_=a=>P(sy(a));
 function thing(o){
   const y=Y_(o.a);if(y<-40||y>PH+40)return;
-  if(o.t==='br'){const s=branch(o.left,o.len);g.drawImage(s,o.left?X_(0)+4:X_(FW)-4-s.width+1,y-7)}
-  else if(o.t==='nut')put(NUT[Math.floor(time*9)%3],X_(nutX(o))+.5,y+.5);
-  else{const[c,s]=spinE(o),X=X_(o.x),a=P(c),b=P(-s);line(X-a-2,y-b-2,X+a-2,y+b-2,RED,5);line(X-a-1,y-b-1,X+a-1,y+b-1,INK,3);R(X-3,y-3,7,7,RED);R(X-2,y-2,5,5,INK);R(X-1,y-1,3,3,'#6a5a96');const f=Math.floor(time*9)%3;put(NUT[f],X-a+.5,y-b+.5);put(NUT[f],X+a+.5,y+b+.5)}}
+  put(NUT[Math.floor(time*(o.d?14:9)+o.p)%3],X_(nutX(o))+.5,y+.5)}
 function dragon(X,y,front){
   const n=Math.max(3,Math.ceil(power/POWER*15));for(let i=n;i>=0;i--){const t=time*5.5-i*.4,z=Math.sin(t);if((z>0)!==front)continue;const px=X+Math.cos(t)*18,py=y-12+i*1.9+z*4;
     if(i===0)put(-Math.sin(t)>0?HEAD:HEADL,px,py);else{put(SEG[i>n-2?3:i>n-5?2:i>3?1:0],px+.5,py+.5);if(i%2)R(px,py-5,1,2,'#2fb5b0')}}}
@@ -288,7 +287,7 @@ let bare=false;
 function draw(){
   dress();g.save();if(shake>0)g.translate(Math.round(Math.sin(time*70)*3*shake),Math.round(Math.cos(time*57)*2*shake));
   scenery();for(const o of things)thing(o);poles();
-  for(const s of stars){const X=X_(s.x),y=Y_(s.a)+Math.round(Math.sin(time*3+s.p));if(y>-12&&y<PH+12&&!s.got){glow(X,y,9,.75);put(STAR[(time*1.1+s.p*.16)%1.4>1.25?1:0],X+.5,y+.5)}}
+  for(const s of stars){const X=X_(s.x),y=Y_(s.a);if(y>-12&&y<PH+12&&!s.got){put(STAR[(time*.7+s.p)%1.8>1.65?1:0],X+.5,y+.5)}}
   for(const p of pearls){const X=X_(p.x),y=Y_(p.a),r=(time*1.1)%1;glow(X,y,20);ring(X,y,9+r*11,r<.5?'#8ff0d0':'#4a9a98');put(PEARL[Math.floor(time*6)&1],X+.5,y-.5)}
   lantern();for(const p of parts)R((FX+p.x)/U,p.y/U,p.r,p.r,p.c);
   if(!bare)for(const p of pops)plus(p.n,clamp(X_(p.x),14,PW-14),P(LY)-(p.n>20?62:44)-(.9-p.l)*14,p.n>20?2:1,p.n>20?GOLD:CREAM);g.restore();
@@ -330,10 +329,11 @@ let last=0,acc=0;
 function loop(t){const d=Math.min(.05,(t-last)/1000||0);last=t;if(!paused){acc+=d;while(acc>=1/120){step(1/120);acc-=1/120}}draw();requestAnimationFrame(loop)}
 resize();reset('demo');requestAnimationFrame(loop);
 /* 動作確認用 */
-const auto=()=>{tx=way(cam+sp*.3)};
-window.__tiandeng={get s(){return{mode,m:metres(),score:score(),got,power:+power.toFixed(1),x:Math.round(x),paused}},start(){reset('play')},
-run(sec,ai){for(let i=0;i<sec*120&&mode!=='over';i++){if(ai&&mode==='play')auto();step(1/120)}draw();return this.s},
-trial(sec,ai,noPower){reset('play');let t=0;for(;t<sec*120&&mode==='play';t++){if(ai)auto();if(noPower)pearls=[];step(1/120)}const r={t:Math.round(t/120),dead:mode!=='play',m:metres(),score:score(),near:things.filter(o=>Math.abs(o.a-cam)<100).map(o=>o.t).join()};reset('demo');return r},
+/* lag: 気づくのが遅れる秒数と、狙いのずれをまねる */
+const auto=(dt,lag)=>{if(!lag)return steer(dt);if((plan.t-=dt)<=0){plan.t=lag*rnd(.6,1.4);plan.x=clamp(way()+rnd(-90,90)*lag,LEFT,RIGHT)}tx=plan.x};
+window.__tiandeng={get s(){return{mode,m:metres(),score:score(),got,t:Math.round(runT),sp:Math.round(sp),power:+power.toFixed(1),x:Math.round(x),paused}},start(){reset('play')},
+run(sec,ai){for(let i=0;i<sec*120&&mode!=='over';i++){if(ai&&mode==='play')auto(1/120);step(1/120)}draw();return this.s},
+trial(sec,ai,noPower,lag=0){reset('play');let t=0;for(;t<sec*120&&mode==='play';t++){if(ai)auto(1/120,lag);if(noPower)pearls=[];step(1/120)}const r={t:Math.round(t/120),dead:mode!=='play',m:metres(),score:score(),sp:Math.round(sp),got};reset('demo');return r},
 shot(){bare=true;draw();const u=cv.toDataURL();bare=false;return u}};
 })();
 </script>
