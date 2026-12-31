@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#2a1f2c">
+<title>Tictac</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%232a1f2c' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23e8b84a' d='M7 1h2v2h2V2h2v2h1v2h-1v1h2v2h-2v1h1v2h-2v2h-2v-1H9v2H7v-2H5v1H3v-2H2v-2h1V9H1V7h2V6H2V4h2V2h1v1h2z'/%3E%3Cpath fill='%232a1f2c' d='M6 5h4v1h1v4h-1v1H6v-1H5V6h1z'/%3E%3Cpath fill='%23ff4d5c' d='M7 7h2v2H7z'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#2a1f2c;overscroll-behavior:none}
+body{user-select:none;-webkit-user-select:none;touch-action:none}
+canvas{image-rendering:pixelated}
+#c{position:fixed;left:0;top:0;display:block;cursor:pointer}
+.b,#again{border:0;padding:0;display:grid;place-items:center;cursor:pointer;clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px))}
+.b{position:fixed;top:calc(12px + env(safe-area-inset-top));width:46px;height:46px;background:#17142f;z-index:3}
+.b:hover{background:#3b3f7c}
+.b[hidden]{display:none}
+.b:focus-visible{background:#c9742f}
+.b canvas{width:24px;height:24px}
+#home{left:calc(12px + env(safe-area-inset-left))}
+#snd{right:calc(12px + env(safe-area-inset-right))}
+#pau{right:calc(64px + env(safe-area-inset-right))}
+#over{position:fixed;inset:0;z-index:2;visibility:hidden}
+#over.show{visibility:visible}
+#again{position:absolute;left:50%;top:57%;margin-left:-42px;width:84px;height:84px;background:#ffc766;box-shadow:inset 0 -8px #c9742f,inset 0 4px #fff3da}
+#again:hover,#again:focus-visible{background:#fff3da}
+#again:active{box-shadow:inset 0 4px #c9742f}
+#again canvas,#go canvas{width:48px;height:48px;margin-top:-6px}
+#go{position:fixed;left:50%;top:38%;margin-left:-48px;width:96px;height:96px;z-index:2;border:0;padding:0;display:grid;place-items:center;cursor:pointer;background:#ffc766;box-shadow:inset 0 -8px #c9742f,inset 0 4px #fff3da;clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px));animation:bob 1.2s steps(2) infinite}
+#go[hidden]{display:none}
+#go:hover,#go:focus-visible{background:#fff3da}
+#go:active{box-shadow:inset 0 4px #c9742f}
+@keyframes bob{50%{transform:translateY(-8px)}}
+@media(prefers-reduced-motion:reduce){#go{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="時計職人のゲーム。歯車を赤い石の軸にはめて、ぜんまいの力を針まで伝え、見本と同じ向きと速さで回します。"></canvas>
+<a class="b" id="home" href="../" aria-label="もどる"></a>
+<button class="b" id="pau" aria-label="一時停止" hidden></button>
+<button class="b" id="snd" aria-label="音"></button>
+<button id="go" aria-label="はじめる"></button>
+<div id="over" aria-hidden="true"><button id="again" aria-label="もういちど"></button></div>
+<script>
+(()=>{'use strict';
+const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d');
+const INK='#17142f',RED='#ff4d5c',GOLD='#ffc766',CREAM='#fff3da',TAU=Math.PI*2;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t,rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0],int=(a,b)=>Math.floor(rnd(a,b+1));
+const hash=n=>{const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s)};
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const store={get(k){try{return localStorage.getItem('minigames.tictac.'+k)}catch(e){return null}},set(k,v){try{localStorage.setItem('minigames.tictac.'+k,v)}catch(e){}}};
+
+/* ---------- 画面 ----------
+   機械の台は BW×BH ドットで、どの画面でも同じ広さ。BX・BY はその左上、TY は手元の歯車を置く所の上のはし、DESK は作業台のはし */
+const U=2.5,BW=172,BH=116;let S=1,PW=360,PH=240,CX=180,BX=94,BY=36,TY=160,TH=74,DESK=140,tall=false,back=null,stage=-1,slots=[];
+function resize(){
+  const w=innerWidth,h=innerHeight,dpr=devicePixelRatio||1,k=Math.max(1,Math.floor(Math.min(h/600,w/420)*U*dpr+.02));
+  S=k/dpr/U;PW=Math.ceil(w*dpr/k);PH=Math.ceil(h*dpr/k);CX=Math.round(PW/2);tall=PH>PW*1.2;BX=CX-BW/2;BY=tall?Math.round(PH*.32):Math.max(36,Math.round((PH-240)*.4)+36);TY=BY+BH+(tall?12:8);TH=PH-TY-(tall?14:6);DESK=BY+BH-(tall?6:14);
+  slots=[];if(tall)for(let i=0;i<10;i++)slots.push([CX-81+i*18,BY-12]);else for(let r=0;r<2;r++)for(const s of[-1,1])for(let i=0;i<8;i++){const x=CX+s*(BW/2+14+i*17);if(x>9&&x<PW-9)slots.push([x,DESK-40+r*36])}
+  const q=k/dpr;cv.width=PW;cv.height=PH;g.imageSmoothingEnabled=false;cv.style.width=PW*q+'px';cv.style.height=PH*q+'px';back=null;const go=$('go').style;go.left=(PW<330?CX:Math.round(PW*.13))*q+'px';go.top=(tall?PH*.12:PH*.26)*q+'px';tidy(true)}
+
+/* ---------- 音 ---------- */
+let ac=null,master,burn,muted=store.get('muted')==='1',noteT=0;
+const SCALE=[196,220,261.63,293.66,329.63,392,440,523.25,587.33,659.26,783.99,880];
+function audio(){
+  if(ac){if(ac.state==='suspended')ac.resume();return}
+  const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
+  ac=new A();master=ac.createGain();master.gain.value=muted?0:.5;master.connect(ac.destination);
+  const n=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=n.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const s=ac.createBufferSource();s.buffer=n;s.loop=true;
+  const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=650;f.Q.value=.6;
+  burn=ac.createGain();burn.gain.value=0;s.connect(f);f.connect(burn);burn.connect(master);s.start();
+}
+function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
+  if(!ac||muted)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime;
+  o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+len);
+  a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(v,t+.01);a.gain.exponentialRampToValueAtTime(.0005,t+len);
+  o.connect(a);a.connect(master);o.start(t);o.stop(t+len+.02);
+}
+/* ---------- 世界 ----------
+   歯車は半径 r（歯の数も r）。2 つの軸の間が半径の和と同じなら、かみ合う。
+   job は 1 つの時計: piv は軸（t は針の番号、cap はふさがれた軸）、goal は針の [向き, 速さの段]、sol は答えの 1 つ */
+const SZ=[22,16,12,8],DRIVE=16,rank=r=>SZ.indexOf(r)+1;
+/* 難しさの数。drain はぜんまいがほどけきるまでの秒 [はじめ, おわり]、gain は完成したときに巻き戻る量 */
+const Q={drain:[82,44],ramp:260,gain:.15,per:.034,slip:.05};
+let mode='demo',paused=false,time=0,T=0,job=null,gears=[],power=1,theta=0,beat=0,step_=0,score=0,done=0,streak=0,clean=true,jobT=0,win=0,jam=0,slide=0,shake=0,parts=[],pops=[],overT=0,res=null,drag=null,best=+store.get('best')||0;
+const mult=()=>1+Math.min(4,Math.floor(streak/2)),level=()=>clamp(T/Q.ramp,0,1);
+const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)-a.r-b.r,MESH=1.1;
+/* ぜんまいから順に力を伝える。向きが食い違う輪ができたら、かみ合ったまま動かない（jam） */
+function run(list){
+  for(const o of list){o.w=0;o.on=false}const b=list[0];b.w=1;b.on=true;b.th=theta;let bad=false;const q=[b];
+  while(q.length){const a=q.shift();for(const c of list){if(c===a||Math.abs(gap(a,c))>MESH)continue;const w=-a.w*a.r/c.r;if(c.on){if(Math.sign(c.w)!==Math.sign(w))bad=true;continue}c.on=true;c.w=w;const f=Math.atan2(c.y-a.y,c.x-a.x);c.th=f+Math.PI+(a.r*(f-a.th)-Math.PI)/c.r;q.push(c)}}
+  return bad}
+/* 針 i が見本どおりに回っているか */
+const meets=(list,j,i)=>{const p=j.piv.findIndex(p=>p.t===i),o=list.find(o=>o.p===p),q=j.goal[i];return!!(o&&o.on&&Math.sign(o.w)===q[0]&&rank(o.r)===q[1])};
+/* 時計を 1 つ作る。先に答えを組み、別の道や余分な軸と歯車を足す */
+function make(k){for(let t=0;t<600;t++){const j=attempt(k);if(j)return j}return attempt(1)||make(1)}
+function attempt(k){
+  const base={x:26,y:rnd(34,BH-34),r:DRIVE,p:-1},sol=[base],piv=[],goal=[],ok=(x,y,r)=>x>r+4&&y>r+4&&x<BW-r-4&&y<BH-r-4;
+  const grow=(from,n,t)=>{let a=from;for(let i=0;i<=n;i++){let c=null;for(let z=0;z<24&&!c;z++){const r=pick(i===n?SZ:[12,16,16,22,8]),f=rnd(-1.5,1.5)+(Math.random()<.15?Math.PI:0),o={x:a.x+Math.cos(f)*(a.r+r),y:a.y+Math.sin(f)*(a.r+r),r,p:piv.length};if(ok(o.x,o.y,r)&&sol.every(s=>s===a||gap(s,o)>2.6))c=o}if(!c)return false;piv.push({x:c.x,y:c.y,t:i===n?t:-1,cap:false});sol.push(c);a=c}return true};
+  const nT=k<7?1:k<13?2:k%3?2:3,m=k===1?0:k<4?1:k<8?int(1,2):int(1,3);if(!grow(base,m,0))return null;for(let t=1;t<nT;t++)if(!grow(pick(sol),k<11?int(0,1):int(0,2),t))return null;
+  if(run(sol))return null;for(let t=0;t<nT;t++){const o=sol.find(s=>s.p>=0&&piv[s.p].t===t);goal.push([Math.sign(o.w),rank(o.r)])}
+  const tray=sol.slice(1).map(o=>o.r),far=(x,y)=>piv.every(p=>Math.hypot(p.x-x,p.y-y)>10)&&Math.hypot(base.x-x,base.y-y)>DRIVE+5;
+  /* 別の道: 間に入る数がちがうので、針が逆に回る */
+  if(k>2&&(k<6||Math.random()<.65)){const e=sol.find(s=>s.p>=0&&piv[s.p].t===0),same=Math.sign(e.w);let hit=false;for(let z=0;z<80&&!hit;z++){const n=same<0?1:2,rs=Array.from({length:n},()=>pick([22,16,12,12])),L=[];let a=base,bad=false;if(n===2){const f=rnd(-1.6,1.6);a={x:base.x+Math.cos(f)*(DRIVE+rs[0]),y:base.y+Math.sin(f)*(DRIVE+rs[0]),r:rs[0]};if(!ok(a.x,a.y,a.r))continue;L.push(a)}
+      const r=rs[n-1],A=a.r+r,B=e.r+r,D=Math.hypot(e.x-a.x,e.y-a.y);if(D>A+B||D<Math.abs(A-B)||D<1)continue;const u=(A*A-B*B+D*D)/(2*D),v=Math.sqrt(Math.max(0,A*A-u*u))*(Math.random()<.5?-1:1),dx=(e.x-a.x)/D,dy=(e.y-a.y)/D,c={x:a.x+dx*u-dy*v,y:a.y+dy*u+dx*v,r};L.push(c);
+      if(!ok(c.x,c.y,r)||n===2&&(gap(c,base)<2.6||gap(L[0],e)<2.6)||L.some(o=>!far(o.x,o.y)))continue;hit=true;for(const o of L)piv.push({x:o.x,y:o.y,t:-1,cap:k>8&&Math.random()<.35});const have=tray.slice();for(const o of L){const i=have.indexOf(o.r);i<0?tray.push(o.r):have.splice(i,1)}}
+    if(!hit)return null}
+  for(let i=0,n=Math.min(3,Math.floor(k/3));i<n;i++)for(let z=0;z<20;z++){const x=rnd(14,BW-14),y=rnd(14,BH-14);if(!far(x,y))continue;piv.push({x,y,t:-1,cap:k>8&&Math.random()<.4});break}
+  for(let i=0,n=Math.min(3,1+Math.floor(k/4));i<n;i++)tray.push(pick(SZ));if(tray.length>8)return null;tray.sort(()=>Math.random()-.5);
+  return{k,base,piv,goal,tray,sol:sol.slice(1).map(o=>[o.p,o.r]),t0:tray.length}}
+/* gears[0] はぜんまい。p が -1 なら手元にある */
+function next(){job=make(done+1);gears=[{...job.base,th:0,w:1,on:true,fix:true},...job.tray.map((r,i)=>({x:0,y:0,r,p:-1,th:hash(i+done)*TAU,w:0,on:false,i,tx:0,ty:0}))];jobT=0;win=0;jam=0;clean=true;slide=1;bot.t=-1;tidy(true)}
+/* 手元の歯車を並べる場所を決める */
+function tidy(now){
+  if(!gears.length)return;const L=gears.slice(1),w=Math.min(PW-10,tall?178:PW-20),rows=[[]];let x=0;for(const o of L){const d=o.r*2+9;if(x+d>w&&rows.length<3){rows.push([]);x=0}rows[rows.length-1].push(o);x+=d}
+  const hs=rows.map(r=>Math.max(...r.map(o=>o.r))*2+8),H=hs.reduce((a,b)=>a+b,0);let y=TY+Math.max(0,(Math.min(TH,H+30)-H)/2);rows.forEach((r,n)=>{let x=CX-r.reduce((a,o)=>a+o.r*2+9,0)/2;for(const o of r){o.tx=x+o.r+4.5-BX;o.ty=y+hs[n]/2-BY;x+=o.r*2+9;if(o.p<0&&now){o.x=o.tx;o.y=o.ty}}y+=hs[n]})}
+const onBoard=()=>gears.filter(o=>o.fix||o.p>=0);
+function drop(o,p){ // 軸 p にはめる。ほかの歯車にぶつかるなら、はまらない
+  const q=job.piv[p],c={x:q.x,y:q.y,r:o.r};if(q.cap||onBoard().some(s=>s!==o&&gap(s,c)<-MESH)){slip();o.p=-1;return false}
+  o.x=q.x;o.y=q.y;o.p=p;if(mode==='play'){tone(1250,.09,.05,'square',700);tone(520,.08,.12,'triangle')}
+  const was=jam;if(run(onBoard())){if(!was){jam=.01;slip(true)}}else jam=0;return true}
+function slip(j){power-=Q.slip*(j?.6:1);clean=false;streak=0;shake=.35;if(mode==='play')tone(j?95:140,.18,.2,'square',70)}
+function lift(o){o.p=-1;if(!run(onBoard()))jam=0}
+/* 自動操縦: 考える時間も、1 手の時間も skill 秒に合わせて長くなる人のまね。ときどき違う歯車をはめる */
+const bot={t:-1};
+function pilot(dt,skill){
+  if(win>0||slide>0)return;if(bot.t<0)bot.t=skill*(.9+.32*job.sol.length);if((bot.t-=dt)>0)return;bot.t=skill*rnd(.55,.95);
+  const wrong=gears.find(o=>o.p>=0&&!job.sol.some(([p,r])=>p===o.p&&r===o.r));if(wrong){lift(wrong);return}
+  const s=job.sol.find(([p])=>!gears.some(o=>o.p===p));if(!s)return;let o=gears.find(o=>!o.fix&&o.p<0&&o.r===s[1]);if(Math.random()<skill*.055){const e=gears.filter(o=>!o.fix&&o.p<0&&o.r!==s[1]);if(e.length)o=pick(e)}if(o)drop(o,s[0])}
+function step(dt){
+  time+=dt;for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt}parts=parts.filter(p=>p.l>0);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);shake=Math.max(0,shake-dt);slide=Math.max(0,slide-dt*2.2);
+  /* 1 秒に 5 回、カチッと進む（毎時 18,000 振動） */
+  const o=beat;beat+=dt*(mode==='fall'?Math.max(0,5-overT*3):5);const f=beat%1;if(Math.floor(o)!==Math.floor(beat)){step_++;tick()}
+  if(mode!=='over'&&!jam)theta=(Math.floor(beat)+Math.min(1,f*3.2))*.25;
+  if(burn)burn.gain.setTargetAtTime(0,ac.currentTime,.1);if(mode==='over')return;if(mode==='fall'){overT+=dt;if(overT>2)finish();return}
+  T+=dt;const L=onBoard();if(jam)jam+=dt;run(L);for(const s of gears)if(s.p<0&&!(drag&&drag.o===s)&&!s.fix){const k=1-Math.exp(-dt*14);s.x+=(s.tx-s.x)*k;s.y+=(s.ty-s.y)*k}
+  if(mode==='demo'){pilot(dt,1.1);power=.75}
+  if(win>0){win-=dt;if(win<=0){done++;next()}return}if(slide>0)return;jobT+=dt;
+  if(!jam&&job.goal.every((_,i)=>meets(L,job,i)))solve();
+  if(mode==='play'){power-=dt/lerp(Q.drain[0],Q.drain[1],level())*(1+Math.max(0,T-Q.ramp)/220);if(power<=0){power=0;mode='fall';overT=0;drag=null;$('pau').hidden=true;tone(300,.2,1.8,'triangle',90)}}}
+function solve(){
+  win=1.5;drag=null;const n=job.sol.length;if(clean)streak++;power=Math.min(1,power+Q.gain+Q.per*n);const v=(100+Math.round(100*clamp(1-jobT/(7+n*4.5),0,1)))*mult();
+  for(const p of job.piv)if(p.t>=0)for(let i=0;i<16;i++)parts.push({x:BX+p.x,y:BY+p.y,vx:rnd(-40,40),vy:rnd(-55,5),g:70,l:rnd(.5,1.1),c:pick(['#ffe27a','#fff3da','#8dffc8'])});
+  if(mode==='play'){score+=v;pops.push({n:v,x:CX,y:BY+BH/2-14,l:1.4});[0,2,4,7,9].forEach((d,i)=>setTimeout(()=>{tone(SCALE[d]*3,.07,1.5,'sine');tone(SCALE[d]*6,.025,.7,'sine')},i*110))}}
+/* 棚の時計が増えるほど、刻む音が重なる。決まった曲はなく、完成した順に 16 拍のどこかへ入る */
+const BEATS=[[0,4,8,12],[2,10],[6,14],[0,3,6,8,11,14],[5,13],[1,9],[4,7,12,15],[2,6,10,14]];
+function tick(){
+  if(mode!=='play'&&mode!=='fall')return;const s=step_%16,on=onBoard().filter(o=>o.on).length;if(!jam&&on>1)tone(step_%2?1700:1350,.03+.004*on,.03,'square',900);
+  for(let i=0;i<Math.min(8,done);i++)if(BEATS[i].includes(s))tone([2100,1500,1180,2600,990,1900,2350,820][i],.028,.025+(i%3)*.012,i%2?'triangle':'square',700);
+  if(done>1&&s%4===0&&Math.random()<.55)tone(SCALE[pick([0,1,2,3,4,5,6,7])]*2,.045,1.1,'sine');if(done>3&&s===0)tone(98,.12,.6,'triangle');
+  if(power<.22&&s%4===0)tone(660,.09,.12,'triangle',600)}
+function finish(){
+  mode='over';const m=score,rec=m>best,ref=Math.max(best,m,1);if(rec){best=m;store.set('best',m)}res={m,rec,ref,n:done};
+  $('over').classList.add('show');$('over').setAttribute('aria-hidden','false');$('again').tabIndex=0;if(rec)[0,2,4,7].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.16,.9,'triangle'),200+i*140))}
+function reset(m){
+  mode=m;T=0;power=1;score=0;done=m==='play'?0:5;streak=0;parts=[];pops=[];overT=0;drag=null;paused=false;back=null;next();if(m==='play')done=0;
+  $('over').classList.remove('show');$('over').setAttribute('aria-hidden','true');$('again').tabIndex=-1;$('pau').hidden=m!=='play';$('go').hidden=m!=='demo';icon('pau','pause')}
+
+/* ---------- ドット絵の道具 ---------- */
+const KEY={K:INK,R:RED,Y:'#ffd584',W:CREAM,O:'#f79a45',o:'#c9742f',b:'#e8cfa0',n:'#9a6a45',N:'#273a7a',C:'#2a2448',E:'#ffe58a',G:'#8f8aa8',w:'#fffbe0',T:'#2fb5b0',L:'#6cc4f0',B:'#2456c8',A:'#e08a1c'};
+const DIM={...KEY,O:'#3d3a66',Y:'#5d5a86',W:'#6d6a96',o:'#2c2a50',T:'#4c4a74',b:'#5d5a86',w:'#6d6a96'};
+const BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16),bay=(x,y)=>BAY[(y&3)*4+(x&3)];
+const R=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(Math.round(x),Math.round(y),w,h)};
+const P=v=>Math.round(v/U);
+/* f(x,y) が色を返した所にドットを打つ。edge があれば 1 ドットのふちを付ける */
+function make2(w,h,f,edge){
+  const c=document.createElement('canvas'),e=edge?1:0;c.width=w+e*2;c.height=h+e*2;const q=c.getContext('2d'),on=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=f(x,y);if(v)on.push([x+e,y+e,v])}
+  if(edge){q.fillStyle=edge;for(const[x,y]of on){q.fillRect(x-1,y,3,1);q.fillRect(x,y-1,1,3)}}
+  for(const[x,y,v]of on){q.fillStyle=v;q.fillRect(x,y,1,1)}
+  return c}
+const spr=(s,edge,pal=KEY)=>{const r=s.trim().split(/\s+/);return make2(Math.max(...r.map(l=>l.length)),r.length,(x,y)=>pal[r[y][x]],edge)};
+const put=(s,x,y)=>g.drawImage(s,Math.round(x-s.width/2),Math.round(y-s.height/2));
+const glows={};
+function glow(x,y,r,a=1){
+  r=Math.round(r);const s=glows[r]||(glows[r]=make2(r*2+1,r*2+1,(i,j)=>{const t=1-Math.hypot(i-r,j-r)/r;return t*.8>bay(i,j)?'rgba(255,190,100,'+(t>.55?.5:.32)+')':0}));
+  const o=g.globalAlpha;g.globalAlpha=o*a;put(s,x+.5,y+.5);g.globalAlpha=o}
+const discs=new Map();
+function disc(x,y,r,c){const k=r+c;let s=discs.get(k);if(!s){s=make2(r*2+1,r*2+1,(i,j)=>Math.hypot(i-r,j-r)<r+.4?c:0);discs.set(k,s)}g.drawImage(s,Math.round(x)-r,Math.round(y)-r)}
+function line(x0,y0,x1,y1,c,w=1){x0=Math.round(x0);y0=Math.round(y0);x1=Math.round(x1);y1=Math.round(y1);const n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0),1);g.fillStyle=c;for(let i=0;i<=n;i++)g.fillRect(Math.round(x0+(x1-x0)*i/n),Math.round(y0+(y1-y0)*i/n),w,w)}
+function ring(x,y,r,c){g.fillStyle=c;const n=Math.ceil(r*6);for(let i=0;i<n;i++){const a=i/n*TAU;g.fillRect(Math.round(x+Math.cos(a)*r),Math.round(y+Math.sin(a)*r),1,1)}}
+let veil=null;function shade(a){veil=veil||g.createPattern(make2(2,2,(x,y)=>(x+y)&1?INK:0),'repeat');g.globalAlpha=a;g.fillStyle=INK;g.fillRect(0,0,PW,PH);g.globalAlpha=1;g.fillStyle=veil;g.fillRect(0,0,PW,PH)}
+const DIG=['01110 10001 10001 10001 10001 10001 01110','00100 01100 00100 00100 00100 00100 01110','01110 10001 00001 00110 01000 10000 11111','11110 00001 00001 01110 00001 00001 11110','00010 00110 01010 10010 11111 00010 00010','11111 10000 11110 00001 00001 10001 01110','00110 01000 10000 11110 10001 10001 01110','11111 00001 00010 00100 00100 01000 01000','01110 10001 10001 01110 10001 10001 01110','01110 10001 10001 01111 00001 00010 01100'].map(d=>d.split(' '));
+function num(v,x,y,k,c){const s=String(v);for(const pass of[0,1])[...s].forEach((d,n)=>DIG[d].forEach((r,j)=>{for(let i=0;i<5;i++)if(r[i]==='1'){const X=x+(n*6+i)*k,Y=y+j*k;pass?R(X,Y,k,k,c):R(X-1,Y-1,k+2,k+3,INK)}}))}
+const numW=(v,k)=>(String(v).length*6-1)*k;
+const UP=spr('...WW... ..WWWW.. .WW..WW. WW....WW',INK),DOWN=spr('WW....WW .WW..WW. ..WWWW.. ...WW...',INK),NEXT=spr('W.. WW. .WW WW. W..');
+const HAND=spr('..KKK....... .KWWWK...... .KWWWK...... .KWWWK...... .KWWWKKK.... .KWWWKWWKKK. .KWWWWWWKWWK KKWWWWWWWWWK KWWWWWWWWWWK KWWWWWWWWWWK .KWWWWWWWWWK ..KWWWWWWWK. ..KWWWWWWWK. ...KKKKKKK..');
+const SPIKE=spr('.....K..... ....KKK.... ....KKK.... ...KKKKK... ...KKKKK... ..KKKKKKK.. ..KKKKKKK.. .KKKKKKKKK. KKKKKKKKKKK',RED),CROSS=spr('R.....R RR...RR .RR.RR. ..RRR.. .RR.RR. RR...RR R.....R');
+const FLAG=['WRR..... WRRRR... WRRRRRR. WRRRR... WRR..... W....... W....... W....... W.......','W....... WRRR.... WRRRRR.. WRRRRRR. WRRR.... WR...... W....... W....... W.......'].map(s=>spr(s));
+const PLAY=make2(16,21,(x,y)=>x<=15-Math.abs(y-10)*1.5?CREAM:0,INK);
+const hex=s=>[1,3,5].map(i=>parseInt(s.substr(i,2),16));
+const rgb=c=>'rgb('+c.map(Math.round)+')',mix=(a,b,t)=>a.map((v,n)=>lerp(v,b[n],t));
+const flip=s=>{const o=document.createElement('canvas');o.width=s.width;o.height=s.height;const q=o.getContext('2d');q.translate(o.width,0);q.scale(-1,1);q.drawImage(s,0,0);return o},BACK=flip(NEXT);
+/* 歯車の色は大きさごとに決める: [明るい, ふつう, 暗い] */
+const METAL={22:['#ffe08a','#e0a83a','#a8702a'],16:['#e4ecf6','#aebccc','#74849a'],12:['#ffc09a','#dc8452','#a05434'],8:['#c8f0dc','#6cc0a0','#3e8a74']},ABGR=s=>{const v=hex(s);return(255<<24|v[2]<<16|v[1]<<8|v[0])>>>0},MC={};for(const r in METAL)MC[r]=METAL[r].map(ABGR);const IK=ABGR('#1c1626'),buf={};
+/* 歯車を 1 枚描く。歯は半径と同じ数だけある */
+function gear(x,y,r,th,a=1,shade_=true){
+  const N=(r+3)*2+1,c=r+3,o=buf[r]||(buf[r]=(()=>{const e=document.createElement('canvas');e.width=e.height=N;const q=e.getContext('2d'),im=q.createImageData(N,N);return{e,q,im,px:new Uint32Array(im.data.buffer)}})()),px=o.px,M=MC[r],sp=r>18?6:r>14?5:r>10?4:0,rim=r>14?5:4;
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const dx=i-c,dy=j-c,d=Math.hypot(dx,dy),n=j*N+i;px[n]=0;if(d>r+2.9)continue;const f=Math.atan2(dy,dx)-th,t=Math.cos(r*f),edge=r+(t>-.05?1.7:-1.5);if(d>edge+.95)continue;if(d>edge){px[n]=IK;continue}
+    let v=1;if(sp&&d<r-rim&&d>4.2){const s=Math.abs(Math.sin(sp*f/2))*d/sp*2;if(s>1.7){if(s<2.7||d>r-rim-1)px[n]=IK;continue}}const l=(-dx-dy)/(d+.01);if(d>r-1.2)v=l>.2?0:1;else if(d>r-rim)v=l>.5?0:l<-.55?2:1;else if(d<4.2)v=l>.2?0:2;else v=l>0?1:2;px[n]=M[v]}
+  o.q.putImageData(o.im,0,0);g.globalAlpha=a;if(shade_){g.globalAlpha=a*.3;disc(x+2,y+3,r,'#0a0814');g.globalAlpha=a}g.drawImage(o.e,Math.round(x)-c,Math.round(y)-c);g.globalAlpha=1}
+const RUBY=spr('.yyy. yRRRy yRWRy yRRRy .yyy.',INK,{y:'#e8b84a',R:'#e8284a',W:'#ffb0c0'}),CAP=spr('.sss. sSSSs skkks sSSSs .sss.',INK,{s:'#74849a',S:'#c8d4e2',k:'#3a4458'});
+const HUES=['#d85a4a','#3a8a9a','#e0a83a','#5a6ab8','#8a5a9a','#4a9a62','#c87a3a','#b8486a'];
+/* 棚に並ぶ時計。形は 3 とおり */
+const CLOCKS=HUES.map((c,k)=>k%3===0?make2(13,17,(x,y)=>{const d=Math.hypot(x-6,y-10);return d<4.4?'#fff3da':d<6.4?(x<5?'#ffe08a':'#e0a83a'):y<4&&Math.abs(x-6)<2&&y>1?'#e0a83a':y<2&&Math.abs(x-6)<3?'#ffe08a':0},INK):k%3===1?make2(13,17,(x,y)=>{const a=Math.abs(x-6);if(y>14)return a<6.5?'#7a4a34':0;if(y<4)return a<=y*1.6?c:0;return Math.hypot(x-6,y-8.5)<4?'#fff3da':a<6?(x<2?'#fff3da':c):0},INK):make2(13,17,(x,y)=>{const a=Math.abs(x-6);if(y>14)return a>3&&a<6?'#a8703c':0;const d=Math.hypot(x-6,y-8);return d<4.2?'#fff3da':d<6.5?c:y<3&&a>2&&a<5?'#e0a83a':0},INK)),CY=[10,8.5,8];
+function clock(i,x,y){const s=CLOCKS[i%8];put(s,x,y-s.height/2+1);const cy=y-s.height+1+CY[i%8%3]+1,a=(Math.floor(beat)+i*3)*.4;line(x,cy,x+Math.sin(a)*3,cy-Math.cos(a)*3,INK);R(x,cy,1,1,'#e8284a')}
+
+/* ---------- 工房 ----------
+   窓ぎわの作業台。窓は 2 つずつ組になって並び、外は雪の山里。時間とともに暮れていく */
+const WIN=[];
+function backMake(){
+  const c=document.createElement('canvas');c.width=PW;c.height=PH;const q=c.getContext('2d'),F=(x,y,w,h,k)=>{q.fillStyle=k;q.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h))},n=stage/7,sk=t=>rgb(n<.5?mix(hex(['#8ab8dc','#c8e0ee'][t]),hex(['#6a78b8','#ffc09a'][t]),n*2):mix(hex(['#6a78b8','#ffc09a'][t]),hex(['#141a40','#2c3a70'][t]),n*2-1)),dim=(k,m=.42)=>rgb(mix(hex(k),[34,30,72],n*m));
+  for(let y=0;y<DESK;y++)for(let x=0;x<PW;x+=1){const b=bay(x,y),p=x%19===0;q.fillStyle=y>DESK-24?(p?dim('#4a2c2c'):b<.2?dim('#6e4438'):dim('#7a4c3c')):b<.12?dim('#c8a888'):dim('#d4b492');q.fillRect(x,y,1,1)}F(0,DESK-26,PW,3,dim('#8a5a44'));F(0,DESK-23,PW,1,dim('#3a2228'));
+  /* 窓 */WIN.length=0;const wy=tall?Math.max(34,BY-86):6,wh=tall?58:DESK-40,ww=34,step=tall?94:96;for(let i=-3;i<=3;i++)for(const s of[0,1]){const x=Math.round(CX+(i+(tall?-.0:0))*step-ww-2+s*(ww+4));if(x>PW||x+ww<0)continue;WIN.push([x,wy,ww,wh]);F(x-3,wy-3,ww+6,wh+6,dim('#5a3830'));F(x-2,wy-2,ww+4,wh+4,dim('#f0e4d0'));for(let Y=0;Y<wh;Y++)for(let X=0;X<ww;X++){const gx=x+X,h=wh-Y,b=bay(gx,Y),m1=wh*.5+8*Math.sin(gx*.03+1)+4*Math.sin(gx*.09),m2=wh*.3+5*Math.sin(gx*.045+4),fir=(gx*7%23<9)?Math.max(0,9-Math.abs(gx*7%23-4)*2.2):0;let k;if(h<m2)k=b<.12?dim('#c4d4ea',.75):dim('#eaf2fa',.75);else if(h<m2+fir)k=dim('#3a5a5c',.7);else if(h<m1)k=b<.3?dim('#a8bcd8',.8):dim('#c0d0e6',.8);else k=sk(Y/(wh*.6)+(b-.5)*.5>.5?1:0);q.fillStyle=k;q.fillRect(gx,wy+Y,1,1)}
+    /* 屋根の大きな農家 */if((i+s+9)%3===0){const hx=x+17,hy=wy+wh-Math.round(wh*.16);F(hx-9,hy-7,18,8,dim('#e8dcc8',.7));for(let j=0;j<8;j++)F(hx-12+j,hy-7-j,24-j*2,1,j>4?dim('#f6fbff',.7):dim('#dce8f4',.7));F(hx-13,hy-6,26,1,dim('#5a4a50',.7));for(let j=0;j<4;j++)F(hx-7+j*4,hy-4,2,3,n>.4?'#ffc85a':'#5a6a88')}
+    F(x+ww/2-1,wy,2,wh,dim('#f0e4d0'));F(x,wy+Math.round(wh*.36),ww,2,dim('#f0e4d0'));F(x-5,wy+wh+3,ww+10,3,dim('#e8d8c0'));F(x-5,wy+wh+6,ww+10,1,dim('#7a5040'))}
+  /* 棚 */const ys=[...new Set(slots.map(s=>s[1]))];for(const y of ys){const xs=slots.filter(s=>s[1]===y).map(s=>s[0]);if(tall){F(4,y+1,PW-8,3,dim('#8a5a3c'));F(4,y+4,PW-8,1,dim('#4a2c28'))}else for(const s of[-1,1]){const l=xs.filter(x=>(x-CX)*s>0);if(!l.length)continue;const a=Math.min(...l)-10,b=Math.max(...l)+10;F(a,y+1,b-a,3,dim('#8a5a3c'));F(a,y+4,b-a,1,dim('#4a2c28'))}}
+  /* 作業台。手前に、道具がころがり落ちないための溝がある */for(let y=DESK;y<PH;y++)for(let x=0;x<PW;x++){const r=Math.floor((y-DESK)/13),b=hash(Math.floor((x+r*37)/53)+r*7);q.fillStyle=y<DESK+2?dim('#e8b078',.3):(y-DESK)%13===0?dim('#7a4a30',.3):hash(x*.13|0+y*31)>.93?dim('#8e5a3a',.3):b>.5?dim('#a86e46',.3):dim('#b47a50',.3);q.fillRect(x,y,1,1)}F(0,PH-5,PW,2,dim('#6a3e2a',.3));F(0,PH-3,PW,3,dim('#c08a5c',.3));
+  /* 道具: ルーペ、ピンセット、ねじ回し */const tx=16,ty=PH-(tall?26:20);if(tx>8){for(let j=-8;j<=8;j++)for(let i=-8;i<=8;i++){const d=Math.hypot(i,j);if(d<8.3)F(tx+i,ty+j,1,1,d>6.4?'#2a2230':d>5.4?'#8a7a88':i+j<-3?'#f4fbff':'#b8d4e0')}for(let i=0;i<24;i++){F(tx+16+i,ty-3+i*.12,1,1,'#dce4ee');F(tx+16+i,ty+3-i*.12,1,1,'#98a6b8')}F(tx+13,ty-3,4,7,'#98a6b8')}
+  const sx=PW-46,sy=PH-(tall?24:20);if(sx+34<PW)for(const[d,k]of[[0,'#d85a4a'],[8,'#3a8a9a']]){F(sx,sy+d,16,5,INK);F(sx+1,sy+d+1,14,3,k);F(sx+16,sy+d+2,14,1,'#e4ecf6')}
+  return c}
+function plate(x,y){ // 機械の台。すみのねじと、石の軸
+  R(x+3,y+5,BW,BH,'rgba(10,8,20,.35)');R(x+3,y-1,BW-6,BH+2,INK);R(x-1,y+3,BW+2,BH-6,INK);R(x+1,y+1,BW-2,BH-2,INK);R(x+3,y,BW-6,BH,'#5c6478');R(x,y+3,BW,BH-6,'#5c6478');R(x+1,y+1,BW-2,BH-2,'#5c6478');g.drawImage(PLATE,x+3,y+3);for(const[a,b]of[[8,8],[BW-9,8],[8,BH-9],[BW-9,BH-9]])put(CAP,x+a+.5,y+b+.5)}
+const PLATE=make2(BW-6,BH-6,(x,y)=>{const a=x%12-6,b=y%12-6,d=Math.hypot(a,b);return y<1||x<1?'#a8b2c4':d<5.6&&d>4.4&&a+b<0?'#868fa4':d<5.6&&d>4.4?'#6a7288':bay(x,y)<.25?'#747d92':'#7a8398'});
+/* 見本の針: 向きと速さを、回る針と、後ろに続く点の数で見せる */
+function ghost(x,y,q,t,ok){
+  const a=t*q[0]*DRIVE/SZ[q[1]-1]*1.25,c=ok?'#8dffc8':'#fff3da',r=14;for(let i=q[1];i>=1;i--){const b=a-q[0]*(.1+i*.46),X=Math.round(x+Math.cos(b)*r),Y=Math.round(y+Math.sin(b)*r);R(X-2,Y-2,5,5,INK);R(X-1,Y-1,3,3,c)}
+  const X=x+Math.cos(a)*r,Y=y+Math.sin(a)*r,f=a+q[0]*Math.PI/2,u=Math.cos(f),v=Math.sin(f);for(const p of[0,1])for(let j=-2;j<=5;j+=.7)for(let z=-1;z<=1;z+=.25){const w=(5-j)*.62*z,A=X+u*j-v*w,B=Y+v*j+u*w;p?R(A,B,1,1,c):R(A-1,B-1,3,3,INK)}}
+function hand(x,y,a,ok){const X=x+Math.cos(a)*15,Y=y+Math.sin(a)*15;line(x-1,y-1,X-1,Y-1,INK,3);line(x,y,X,Y,ok?'#8dffc8':'#4a8aff');disc(X,Y,1,ok?'#8dffc8':'#4a8aff')}
+function barrel(x,y,o){ // ぜんまいの箱。うず巻きの詰まり方で、残りの力が分かる
+  gear(x,y,o.r,o.th);disc(x,y,11,'#2a2030');const n=lerp(1.6,4.6,power),c=power<.22&&Math.floor(time*6)&1?RED:'#9ad0ff';let px=null,py;for(let i=0;i<=70;i++){const u=i/70,f=u*n*TAU+o.th,d=lerp(2.5,10,Math.pow(u,power*.5+.55)),X=x+Math.cos(f)*d,Y=y+Math.sin(f)*d;if(px!==null)line(px,py,X,Y,c);px=X;py=Y}disc(x,y,2,'#ffe08a')}
+function board(){
+  const x=Math.round(BX+(slide>0?slide*slide*PW*.7:0)-(win>0&&win<.35?(1-win/.35)**2*PW*.7:0)+(shake>0?Math.sin(shake*70)*2:0)),y=BY;plate(x,y);const L=onBoard(),hot=drag?near_():-1;
+  job.piv.forEach((p,i)=>{if(p.cap){put(CAP,x+p.x,y+p.y);return}if(p.t>=0){disc(x+p.x,y+p.y,7,INK);disc(x+p.x,y+p.y,6,'#3a5ab8')}if(i===hot)ring(x+p.x,y+p.y,6+Math.sin(time*9),'#ffe27a');put(RUBY,x+p.x,y+p.y)});
+  for(const o of L)if(!(drag&&drag.o===o)){const j=jam?Math.sin(time*60+o.x)*.08:0;o.fix?barrel(x+o.x,y+o.y,o):gear(x+o.x,y+o.y,o.r,o.th+j);if(!o.fix){put(RUBY,x+o.x,y+o.y);if(jam&&o.on&&Math.floor(time*8)&1)ring(x+o.x,y+o.y,o.r+2,RED)}}
+  job.goal.forEach((q,i)=>{const p=job.piv.find(p=>p.t===i),o=L.find(o=>o.p>=0&&job.piv[o.p]===p),ok=!jam&&meets(L,job,i);hand(x+p.x,y+p.y,o?o.th:-Math.PI/2,ok);ghost(x+p.x,y+p.y,q,time,ok);put(RUBY,x+p.x,y+p.y)})}
+function tray(){
+  const y=TY-1,h=Math.min(TH+2,tall?112:76),w=Math.min(PW-8,tall?184:PW-16)>>1;g.globalAlpha=.32;R(CX-w,y,w*2,h,'#2a1820');g.globalAlpha=1;for(const s of[y,y+h-1])R(CX-w,s,w*2,1,'#7a4a30');R(CX-w,y,1,h,'#7a4a30');R(CX+w-1,y,1,h,'#7a4a30');
+  for(const o of gears)if(!o.fix&&o.p<0&&!(drag&&drag.o===o)){gear(BX+o.x,BY+o.y,o.r,o.th);disc(BX+o.x,BY+o.y,1,INK)}
+  if(drag){const o=drag.o;gear(BX+o.x,BY+o.y,o.r,o.th,.92);disc(BX+o.x,BY+o.y,1,INK)}}
+function box(x,y,w,h){R(x+2,y,w-4,h,'#6a68b0');R(x,y+2,w,h-4,'#6a68b0');R(x+1,y+1,w-2,h-2,'#6a68b0');R(x+2,y+1,w-4,h-2,INK);R(x+1,y+2,w-2,h-4,INK)}
+/* はじめの 2 つだけ、しばらく手が止まっていたら、はめ方を見せる */
+function hint(){if(mode!=='play'||done>1||drag||win>0||jobT<2.5)return;const s=job.sol.find(([p])=>!gears.some(o=>o.p===p));if(!s)return;const o=gears.find(o=>!o.fix&&o.p<0&&o.r===s[1]);if(!o)return;const p=job.piv[s[0]],t=clamp(time*.6%1.5,0,1),e=t*t*(3-2*t),x=lerp(o.x,p.x,e)+BX,y=lerp(o.y,p.y,e)+BY;gear(x,y,o.r,0,.45,false);put(HAND,x+5,y+8)}
+function guide(){
+  const w=152,h=58,x=PW>330?PW-w-5:Math.round((PW-w)/2),y=PH-h-3,t=time*.4%1.6,e=clamp(t*1.6,0,1),on=e>=1,a=on?time*1.25:0;box(x,y,w,h);
+  /* 左: 歯車をはめて、見本と同じ向きと速さで針を回す */
+  const X=x+19,Y=y+30;gear(X,Y,12,a,1,false);const f=(12*(0-a)-Math.PI)/12+Math.PI,gx=lerp(X+34,X+24,e),gy=lerp(Y+20,Y,e);gear(gx,gy,12,on?f:0,1,false);ghost(X+48,Y,[1,3],on?time:time,on);const f2=(12*(0-f)-Math.PI)/12+Math.PI;gear(X+48,Y,12,on?f2:0,on?1:.95,false);ghost(X+48,Y,[1,3],time,on);if(!on)put(HAND,gx+5,gy+8);
+  for(let i=6;i<h-6;i+=3)R(x+84,y+i,1,1,'#6a68b0');
+  /* 右: 小さいほど速い / ぜんまいがほどけると終わり */
+  gear(x+98,y+17,8,time*2.4,1,false);for(let i=0;i<3;i++)put(NEXT,x+111+i*5,y+17);gear(x+136,y+17,12,time*.7,1,false);
+  const p=1-(time*.35%1.2),n=clamp(p,0,1);R(x+91,y+40,36,6,'#3a3462');R(x+91,y+40,Math.round(36*n),6,n<.3?RED:'#9ad0ff');put(CROSS,x+138,y+43)}
+function result(){
+  shade(.5);const{m,rec,ref,n}=res,k=String(m).length>4?3:String(m).length>3?4:5,w=numW(m,k),top=Math.round(PH*(tall?.13:.08));num(m,CX-Math.round(w/2),top,k,rec?GOLD:CREAM);
+  const y=top+k*7+22,t=Math.min(150,PW-36),x=CX-Math.round(t/2),per=9,rows=Math.min(2,Math.max(1,Math.ceil(n/per)));for(let i=0;i<Math.min(n,per*rows);i++)clock(i,x+(i%per+.5)*t/per,y+Math.floor(i/per)*20);if(n>per*rows)num(n,x+t+5,y-8,1,CREAM);
+  const q=y+(rows-1)*20+12,e=x+Math.round(t*m/ref);for(let i=0;i<=t;i+=4)R(x+i,q,2,2,'#c8c4dc');R(x,q-1,Math.max(2,e-x),4,INK);R(x,q,Math.max(2,e-x),2,GOLD);g.drawImage(FLAG[rec&&!calm?Math.floor(time*5)&1:0],x+t-1,q-9)}
+let bare=false;
+function draw(){
+  const s=mode==='demo'?2:Math.floor(clamp(T/300,0,1)*7);if(!back||s!==stage){stage=s;back=backMake()}g.drawImage(back,0,0);
+  /* 雪 */for(const[x,y,w,h]of WIN)for(let i=0;i<9;i++){const u=(hash(i+x)+time*(.07+hash(i+x+5)*.06))%1,X=x+((hash(i*3+x)*w+Math.sin(time+i)*3)%w+w)%w;if(Math.abs(X-x-w/2)>1.5)R(X,y+u*h,i%3?1:2,i%3?1:2,'#ffffff')}
+  const n=done;slots.forEach(([x,y],i)=>{const k=n>slots.length?n-slots.length+i:i;if(k<n)clock(k,x,y)});if(stage>3)for(const s of tall?[0]:[-1,1])glow(CX+s*(BW/2+30),tall?BY-24:BY+14,34,(stage-3)*.16);
+  board();tray();for(const p of parts)R(p.x,p.y,1,1,p.c);if(mode==='fall'){g.globalAlpha=Math.min(.5,overT*.3);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;hint();
+  for(const p of pops)num(p.n,clamp(Math.round(p.x-numW(p.n,3)/2),2,PW),Math.round(p.y-(1.4-p.l)*9),3,GOLD);
+  if(mode==='demo')guide();
+  if(mode==='play'||mode==='fall'){const w=numW(score,2),css=S*U;num(score,Math.round(clamp((PW-w)/2,64/css,PW-118/css-w)),5,2,CREAM);const W=52,x=CX-26-(mult()>1?8:0),y=24,low=power<.22&&Math.floor(time*6)&1;R(x-1,y-1,W+2,6,low?RED:INK);R(x,y,W,4,'#3a3462');R(x,y,Math.round(W*power),4,power<.22?RED:'#5aa8ff');R(x,y,Math.round(W*power),1,power<.22?'#ff9aa0':'#c8e8ff');
+    const M=mult(),X=x+W+6,Y=y-2;if(M>1){for(let i=0;i<5;i++){R(X+i-1,Y+1+i,3,1,INK);R(X+3-i,Y+1+i,3,1,INK)}for(let i=0;i<5;i++){R(X+i,Y+1+i,1,1,GOLD);R(X+4-i,Y+1+i,1,1,GOLD)}num(M,X+8,Y,1,GOLD)}}
+  if(mode==='over')result();if(paused){shade(.3);put(PLAY,PW/2,PH/2)}}
+
+/* ---------- ボタンの絵 ---------- */
+const ICON={home:'.....WW..... ....WWWW.... ...WW..WW... ..WW....WW.. .WW......WW. WW........WW .WW......WW. .WW......WW. .WW..WW..WW. .WW..WW..WW. .WW..WW..WW. .WWWWWWWWWW.',
+pause:'............ ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ..WWW..WWW.. ............',
+play:'..WW........ ..WWWW...... ..WWWWWW.... ..WWWWWWWW.. ..WWWWWWWWW. ..WWWWWWWWWW ..WWWWWWWWWW ..WWWWWWWWW. ..WWWWWWWW.. ..WWWWWW.... ..WWWW...... ..WW........',
+sound:'............ ....WW....W. ...WWW.....W ..WWWW..W..W WWWWWW...W.W WWWWWW...W.W WWWWWW...W.W WWWWWW...W.W ..WWWW..W..W ...WWW.....W ....WW....W. ............',
+mute:'............ ....WW...... ...WWW...... ..WWWW.R...R WWWWWW.RR.RR WWWWWW..RRR. WWWWWW..RRR. WWWWWW.RR.RR ..WWWW.R...R ...WWW...... ....WW...... ............',
+again:'....KKKK..KK ..KKKKKKKKKK .KKK...KKKKK .KK.....KKKK KK.....KKKKK KK.......... KK........KK KK........KK .KK......KK. .KKK....KKK. ..KKKKKKKK.. ....KKKK....'};
+for(const k in ICON)ICON[k]=spr(ICON[k]);
+const icon=(id,k)=>{const c=document.createElement('canvas');c.width=c.height=12;c.getContext('2d').drawImage(ICON[k],0,0);$(id).replaceChildren(c)};
+icon('home','home');icon('again','again');
+ICON.go=spr('............ ...KK....... ...KKKK..... ...KKKKKK... ...KKKKKKKK. ...KKKKKKKKK ...KKKKKKKKK ...KKKKKKKK. ...KKKKKK... ...KKKK..... ...KK....... ............');icon('go','go');
+/* ---------- 操作 ----------
+   歯車を引っぱって軸にはめる。はめた歯車は、引っぱるか軽く押すと手元へ戻る */
+let botOn=false;const pt=e=>[e.clientX/S/U-BX,e.clientY/S/U-BY];
+function near_(){const o=drag&&drag.o;if(!o)return-1;let b=13,r=-1;job.piv.forEach((p,i)=>{if(p.cap||gears.some(q=>q!==o&&q.p===i))return;const d=Math.hypot(p.x-o.x,p.y-o.y);if(d<b){b=d;r=i}});return r}
+function pause(v){if(mode!=='play')return;if(v&&drag){drag.o.p=-1;drag=null}paused=v;icon('pau',v?'play':'pause');if(burn&&v)burn.gain.setTargetAtTime(0,ac.currentTime,.04)}
+cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();audio();if(paused){pause(false);return}if(mode!=='play'||drag||win>0||slide>0)return;const[x,y]=pt(e);let b=1,o=null;for(const q of gears){if(q.fix)continue;const d=Math.hypot(q.x-x,q.y-y)/Math.max(13,q.r+3);if(d<b){b=d;o=q}}if(!o)return;const up=e.pointerType==='touch'?16:0;drag={id:e.pointerId,o,was:o.p,dx:o.x-x,dy:o.y-y,x0:x,y0:y,up,mv:false};if(o.p>=0)lift(o);tone(900,.05,.04,'square',1200)});
+addEventListener('pointermove',e=>{const d=drag;if(!d||d.id!==e.pointerId||paused)return;const[x,y]=pt(e);if(!d.mv&&Math.hypot(x-d.x0,y-d.y0)>4)d.mv=true;if(d.mv){d.o.x=x+d.dx;d.o.y=y+d.dy-d.up}});
+const end=e=>{const d=drag;if(!d||d.id!==e.pointerId)return;const p=d.mv?near_():-1;drag=null;if(e.type==='pointerup'&&p>=0)drop(d.o,p)};addEventListener('pointerup',end);addEventListener('pointercancel',end);addEventListener('contextmenu',e=>e.preventDefault());
+$('go').addEventListener('click',()=>{audio();if(mode==='demo')reset('play')});$('again').addEventListener('click',()=>{audio();if(mode==='over')reset('play')});
+addEventListener('keydown',e=>{if(e.code==='Escape'||e.code==='KeyP')pause(!paused)});
+$('pau').addEventListener('click',e=>{pause(!paused);e.currentTarget.blur()});icon('snd',muted?'mute':'sound');
+$('snd').addEventListener('click',e=>{muted=!muted;store.set('muted',muted?1:0);icon('snd',muted?'mute':'sound');audio();if(master)master.gain.value=muted?0:.5;e.currentTarget.blur()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause(true)});addEventListener('blur',()=>pause(true));addEventListener('resize',resize);
+let last=0,acc=0;
+function loop(t){const d=Math.min(.05,(t-last)/1000||0);last=t;if(!paused){acc+=d;while(acc>=1/60){step(1/60);acc-=1/60}}draw();requestAnimationFrame(loop)}
+resize();reset('demo');requestAnimationFrame(loop);
+/* 動作確認用: skill は 1 手にかかる秒数のめやす。null なら何もしない */
+const sim=k=>{botOn=true;if(k!==null&&mode==='play')pilot(1/30,k);step(1/30)};
+window.__tictac={Q,get s(){return{mode,t:+T.toFixed(1),done,power:+power.toFixed(2),score,streak,win:+win.toFixed(2),jam:+jam.toFixed(1),slide:+slide.toFixed(2),piv:job.piv.map(p=>[Math.round(p.x),Math.round(p.y),p.t,p.cap]),goal:job.goal,sol:job.sol,gears:gears.map(o=>[o.r,o.p,Math.round(o.x),Math.round(o.y),o.on]),paused}},view(){return{css:S*U,bx:BX,by:BY}},start(k=1){reset('play');if(k>1){done=k-1;next()}},
+run(sec,k=1){for(let i=0;i<sec*30&&mode!=='over';i++)sim(k);botOn=false;draw();return this.s},
+/* 操縦役を使わず、いまのまま時間を進める */
+wait(sec){for(let i=0;i<sec*60;i++)step(1/60);draw();return this.s},
+trial(sec,k){reset('play');let t=0;for(;t<sec*30&&mode==='play';t++)sim(k);botOn=false;const r={t:Math.round(t/30),done,score};reset('demo');return r},
+/* k 番目の時計を n 個作り、答えがちゃんと動くか、作るのに何ミリ秒かかるかを調べる */
+check(k,n=40){let bad=0,g0=0,tr=0;const t=performance.now();for(let i=0;i<n;i++){const j=make(k),L=[{...j.base},...j.sol.map(([p,r])=>({x:j.piv[p].x,y:j.piv[p].y,r,p}))];if(j.k!==k)g0++;if(run(L)||!j.goal.every((_,i)=>meets(L,j,i)))bad++;tr+=j.tray.length}return{k,bad,easy:g0,tray:+(tr/n).toFixed(1),ms:+((performance.now()-t)/n).toFixed(1)}},
+cost(q=60){const t=performance.now();for(let i=0;i<q;i++)draw();return(performance.now()-t)/q},
+shot(){bare=true;draw();const u=cv.toDataURL();bare=false;return u}};
+})();
+</script>
+</body>
+</html>
