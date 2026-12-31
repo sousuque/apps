@@ -85,7 +85,7 @@ function layout(){WL=tall?Math.round(PH*.45):Math.round(PH*.49);hills=null;retur
 /* 難しさの数。[はじめ, おわり]。beat は漕ぐ間合い、day は 1 日の秒数、fish は魚の泳ぐ速さ、weed は水草の多さ、gap は大きな舟が来る間隔 */
 const Q={beat:.62,day:46,fish:[5,17],weed:[.22,.62],gap:[34,17],ramp:8};
 let bx=0,v=0,face=1,lastRow=-9,oar=0,oarT=0,good=0,net=null,fishes=[],weeds=[],bubbles=[],waves_=[],motor=null,motorT=20,day=1,sun=0,got=0,lives=3,streak=0,score=0,all_=0,rest_=0,wob=0,parts=[],pops=[],overT=0,seen=0,flashQ=0;
-const lv=()=>clamp((day-1)/Q.ramp,0,1),at=k=>lerp(Q[k][0],Q[k][1],lv()),quota=d=>Math.min(15,3+Math.round(d*1.25)),mult=()=>1+Math.min(4,Math.floor(streak/3));
+const lv=()=>clamp((day-1)/Q.ramp,0,1),at=k=>lerp(Q[k][0],Q[k][1],lv()),quota=d=>Math.min(18,3+Math.round(d*1.6)),mult=()=>1+Math.min(4,Math.floor(streak/3));
 const KINDS=[{p:20,w:1},{p:40,w:1.5},{p:80,w:2}];
 function addFish(near){const s=Math.random()<.5?-1:1,x=bx+s*(near?rnd(36,80):rnd(70,190)),n=int(1,3),k=Math.random();fishes.push({x,y:rnd(.45,.85),n:k>.86?1:n,k:k>.86?2:k>.55?1:0,d:Math.random()<.5?-1:1,v:rnd(.6,1.3),s:Math.random()*9,b:0,flee:0})}
 function addWeed(){const s=Math.random()<.5?-1:1,x=bx+s*rnd(150,280);if(weeds.some(w=>Math.abs(w.x-x)<46))return;weeds.push({x,w:rnd(9,16),t:Math.random()<.3?1:0,s:Math.random()*99})}
@@ -103,7 +103,7 @@ function nextDay(){const ok=got>=quota(day);if(ok){if(mode==='play'){const b=50*
 const bot={t:0,e:0,f:null};
 function pilot(dt,k){
   if(net||rest_>0||(bot.t-=dt)>0)return;const c=fishes.filter(f=>!weeds.some(w=>Math.abs(w.x-f.x)<NETW+w.w*.35+4)).sort((a,b)=>Math.abs(a.x-bx)-a.n*14-Math.abs(b.x-bx)+b.n*14)[0];if(!c){row(face);bot.t=Q.beat;return}if(bot.f!==c){bot.f=c;bot.e=(Math.random()+Math.random()-1)*k*13;bot.t=k*.35;return}
-  const d=c.x+bot.e+c.d*c.v*at('fish')*.55-(bx+v*.5+face*4);if(Math.abs(d)<9&&Math.abs(v)<34){cast();bot.t=k*.5;return}if(Math.abs(d)>16||Math.abs(v)<5){row(Math.sign(d));bot.t=Math.abs(d)<30?Q.beat*1.6:Q.beat*(1+(Math.random()-.5)*k*.5)}else bot.t=.12}
+  const d=c.x+bot.e+c.d*c.v*at('fish')*.55-(bx+v*.5+face*4);if(Math.abs(d)<9&&Math.abs(v)<34){if(weeds.some(w=>Math.abs(w.x-bx-face*4)<NETW+w.w*.35+5-k*2.5)){bot.f=null;bot.t=.3;row(Math.random()<.5?-1:1);return}cast();bot.t=k*.5;return}if(Math.abs(d)>16||Math.abs(v)<5){row(Math.sign(d));bot.t=Math.abs(d)<30?Q.beat*1.6:Q.beat*(1+(Math.random()-.5)*k*.5)}else bot.t=.12}
 function step(dt){
   time+=dt;for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt}parts=parts.filter(p=>p.l>0&&p.y<90);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);wob=Math.max(0,wob-dt*.7);oarT=Math.max(0,oarT-dt*1.7);
   const play=mode==='play';if(burn)burn.gain.setTargetAtTime(play?.022+(motor?.1*clamp(1-Math.abs(motor.x-bx)/260,0,1):0):0,ac.currentTime,.3);
@@ -184,7 +184,7 @@ const SKY=[[0,['#8ab0c8','#f4c8a8','#ffe8c0']],[.2,['#5aa8d8','#a8d8e8','#eaf6ee
 const tone3=t=>{let i=0;while(i<SKY.length-2&&t>=SKY[i+1][0])i++;const u=(t-SKY[i][0])/(SKY[i+1][0]-SKY[i][0]);return SKY[i][1].map((c,j)=>mix(c,SKY[i+1][1][j],clamp(u,0,1)))};
 let skyP=null,skyK='';function sky(){const c=tone3(sun).map(v=>v.map(q=>Math.round(q/6)*6)),k=c.join()+WL;if(k!==skyK){skyK=k;const b=Array.from({length:9},(_,i)=>{const t=i/8*2,a=Math.min(1,Math.floor(t));return hx(mix(c[a],c[a+1],t-a))});skyP=g.createPattern(paint(4,WL,(x,y)=>b[clamp(Math.floor(y/WL*8+(bay(x,y)-.5)*.9+.4),0,8)]),'repeat-x')}g.fillStyle=skyP;g.fillRect(0,0,PW,WL)}
 /* 山なみは 3 枚。くり返す幅は HW */
-const HW=512;let hills=null;function hillMake(){const f=(x,k)=>[[30,17,9],[21,12,6],[12,6,3]][k].reduce((s,a,i)=>s+a*Math.sin(x/HW*TAU*[2,5,11][i]+k*2.3+i)*(i?.8:.4),[44,29,15][k]);hills=[0,1,2].map(k=>paint(HW,70,(x,y)=>{const h=70-y;return h<f(x,k)?(bay(x,y)<.12?['#8aa8b8','#6a9490','#4a7a64'][k]:['#7a9ab0','#5c8884','#3e6e58'][k]):0}))}
+const HW=512;let hills=null;function hillMake(){const f=(x,k)=>[[30,17,9],[21,12,6],[12,6,3]][k].reduce((s,a,i)=>s+a*Math.sin(x/HW*TAU*[2,5,11][i]+k*2.3+i)*(i?.8:.4),[44,29,15][k]);hills=[0,1,2].map(k=>paint(HW,90,(x,y)=>{const h=90-y;return h<f(x,k)?(bay(x,y)<.12?['#8aa8b8','#6a9490','#4a7a64'][k]:['#7a9ab0','#5c8884','#3e6e58'][k]):0}))}
 const HOUSE=[0,1].map(s=>make2(46,38,(x,y)=>{const a=Math.abs(x-22.5);if(y<13)return a<6+y*1.35?(y%3===2?'#8a6a3a':'#b08a4c'):0;if(y<26)return a<18?(Math.abs(x-(s?14:30))<4&&y>15?'#3a2a2c':(x+y)%4===0?'#8a5a3c':'#a8764c'):0;if(y<28)return a<21?'#6a4430':0;return(x%9===3||x%9===4)&&a<19?'#5a3a2c':0},'#2a2430'));
 const GARDEN=make2(74,16,(x,y)=>{const t=6+Math.sin(x*.5)*2+Math.sin(x*1.3)*1.5;if(y>12)return x%2?'#4a3a30':'#5a4a38';return y>t?(hash(x*3+y*7)>.9?'#e8483a':hash(x*5+y)>.5?'#4a8a4a':'#3a7240'):0},'#1c3a34');
 const STUPA=make2(23,34,(x,y)=>{const a=Math.abs(x-11);const w=y<8?0.6:y<16?(y-7)*.35+.5:y<26?4+Math.pow((y-16)/10,.6)*5:10-((y-26)%3===0?0:1);return a<=w?(x<11?'#ffe08a':'#e0a83a'):0},'#6a4a2a');
@@ -209,7 +209,7 @@ function guide(){
 let bare=false;
 function draw(){
   sky();if(!hills)hillMake();const sx=lerp(PW*.12,PW*.88,sun),sy=WL-12-Math.sin(clamp(sun,0,1)*Math.PI)*(WL*.72);glow(sx,sy,22,.7);disc(sx,sy,7,sun>.8?'#ffb06a':'#fff6d0');
-  const par=(im,f,y)=>{const w=im.width,o=((bx*f)%w+w)%w;for(let x=-o;x<PW;x+=w)g.drawImage(im,Math.round(x),y)};hills.forEach((im,k)=>par(im,[.05,.12,.2][k],WL-70));
+  const par=(im,f,y)=>{const w=im.width,o=((bx*f)%w+w)%w;for(let x=-o;x<PW;x+=w)g.drawImage(im,Math.round(x),y)};hills.forEach((im,k)=>par(im,[.05,.12,.2][k],WL-90));
   const row_=(im,n,sp,f,y,s)=>{const W_=sp*n,o=bx*f;for(let i=0;i<n;i++){const x=((i*sp+hash(i+s)*sp*.5-o)%W_+W_)%W_-80;if(x<PW+50)put(im(i),x,y)}};const N=Math.ceil((PW+260)/150);row_(i=>i%3===0?STUPA:HOUSE[i%2],N+1,150,.38,WL-15,3);g.globalAlpha=.2;for(let i=0;i<5;i++)R(0,WL-16+i*4,PW,2,'#ffffff');g.globalAlpha=1;row_(()=>GARDEN,N,170,.62,WL-4,40);lake();
   for(const w of weeds){const x=CX+w.x-bx;if(x<-30||x>PW+30)continue;const b=WL+DEP;if(w.t){for(const o of[-5,4]){R(x+o,WL-14,4,DEP+16,INK);R(x+o+1,WL-13,2,DEP+14,'#b8945a');for(let j=0;j<DEP;j+=14)R(x+o+1,WL-10+j,2,1,'#7a5a34')}}else for(let i=0;i<w.w*1.1;i++){const h=DEP*(.72+hash(i+w.s)*.3),X=x-w.w*.6+i*1.2;for(let j=0;j<h;j+=2)R(X+Math.sin(time*1.4+i+j*.08)*j*.05,b-j,1,2,(i+(j>>3))%3?'#3a8a5a':'#6ac07a')}}
   const vis=mode==='demo'?.75:lerp(.5,.16,clamp((day-1)/4,0,1));for(const f of fishes){const x=CX+f.x-bx,im=FISHES[f.k][f.d<0?1:0];if(x<-30||x>PW+30)continue;g.globalAlpha=f.flee>0?.75:vis;for(let i=0;i<f.n;i++)put(im,x+Math.sin(time*2+f.s+i*2)*5+(i-(f.n-1)/2)*11,WL+f.y*DEP+(i%2)*8-4+Math.sin(time*3+i)*1.5);g.globalAlpha=1}
