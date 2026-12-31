@@ -79,20 +79,20 @@ function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
   o.connect(a);a.connect(master);o.start(t);o.stop(t+len+.02);
 }
 /* ---------- 世界 ----------
-   絵の型: [点の列, 一筆書きの順]。点は 0〜20 の方眼。魚、さぎ、リャマ、かたつむり、ちょう、ふくろう、かめ、舟、サボテン、かに、かえる、太陽、きつね、ひょうたん */
+   絵の型: [点の列, 一筆書きの順]。点は 0〜20 の方眼。魚、さぎ、リャマ、かたつむり、ちょう、ふくろう、かめ、舟、サボテン、かに、かえる、星、きつね、ひょうたん */
 const P2=s=>s.split(' ').map(p=>p.split(',').map(Number)),FIG=[
 ['2,10 7,5 13,6 16,10 20,5 20,15 13,14 7,15',[0,1,2,3,4,5,3,6,7,0]],
 ['4,2 8,4 9,9 6,13 13,12 18,8 9,20 13,20',[0,1,2,3,4,5,2,4,7,6,3]],
-['3,2 6,5 6,10 16,10 18,7 17,20 14,14 8,14 6,20',[0,1,2,3,4,3,5,6,7,8,2]],
+['3,3 6,1 7,6 7,11 16,10 20,6 17,19 14,14 10,14 7,20',[2,1,0,2,3,9,8,7,6,5,4,3]],
 ['1,17 18,17 19,10 14,5 8,8 8,13 13,14 14,10 3,9',[8,0,1,2,3,4,5,6,7,4]],
-['10,6 4,1 1,7 10,11 3,18 10,15 17,18 19,7 16,1',[3,0,1,2,3,4,5,3,6,5,6]],
+['10,6 10,14 3,1 1,8 17,1 19,8 4,19 16,19 3,13 17,13',[0,2,3,0,4,5,0,1,6,8,1,7,9,1]],
 ['5,2 10,5 15,2 17,10 13,18 7,18 3,10 10,10',[0,1,2,3,4,5,6,0,7,2]],
-['10,2 5,7 3,3 5,14 3,18 10,18 15,14 17,18 15,7 17,3',[2,1,0,8,9,8,6,7,6,5,3,4,3,1]],
+['10,2 7,6 13,6 4,10 7,17 13,17 16,10 0,7 1,13 20,7 19,13',[1,0,2,6,9,10,6,5,4,3,7,8,3,1,2]],
 ['1,14 19,14 15,19 5,19 10,14 10,2 17,11 4,11',[4,0,3,2,1,4,5,6,7,5]],
 ['8,20 12,20 12,13 17,13 17,7 12,9 12,2 8,2 8,11 3,11 3,5 8,7',[1,2,3,4,5,6,7,11,10,9,8,0,1]],
-['10,8 4,10 2,4 6,2 6,14 3,19 14,14 17,19 16,10 18,4 14,2',[3,2,1,0,8,9,10,9,8,6,7,6,4,5,4,1]],
+['6,9 14,9 16,13 10,16 4,13 2,5 6,1 14,1 18,5 1,18 19,18',[0,5,6,0,1,7,8,1,2,10,3,9,4,0]],
 ['6,3 14,3 18,9 14,15 19,19 10,17 1,19 6,15 2,9',[8,0,1,2,3,4,5,6,7,8,2]],
-['10,5 15,10 10,15 5,10 10,0 20,10 10,20 0,10',[4,0,1,5,6,2,3,7,4,1,2,6]],
+['10,0 20,10 10,20 0,10 13,7 13,13 7,13 7,7',[4,1,5,2,6,3,7,0,4,5,6,7,4]],
 ['3,3 7,6 3,11 9,13 9,19 16,19 16,12 20,4 13,9',[0,1,8,3,2,0,2,3,4,5,6,7,8]],
 ['10,1 13,5 11,9 16,14 13,20 7,20 4,14 9,9 7,5',[0,1,2,7,8,0,8,7,6,5,4,3,2]]];
 /* 同じ線を 2 回通る所を除き、線の一覧にする */
@@ -100,10 +100,10 @@ const FIGS=FIG.map(([p,o])=>{const seen=new Set(),path=[];const E=[];for(let i=1
 function euler(n,E){const d=Array(n).fill(0);for(const[a,b]of E){d[a]++;d[b]++}return d.filter(v=>v%2).length<=2&&d.every(v=>v>0)}
 let mode='demo',paused=false,time=0,T=0,res=null,best=+store.get('best')||0;
 /* 難しさの数。[はじめ, おわり]。sun は日が沈むまでの秒 */
-const Q={sun:[84,46],ramp:260,gain:.16,per:.018,slip:.05};
+const Q={sun:[72,38],ramp:220,gain:.16,per:.018,slip:.05};
 let SK=null,GR=null,job=null,left=[],trail=[],cur=-1,drag=null,power=1,score=0,done=0,streak=0,clean=true,win=0,slide=0,jobT=0,peek=0,parts=[],pops=[],overT=0,shake=0,bad=null,deck=[],arts=[];
 const mult=()=>1+Math.min(4,Math.floor(streak/2)),level=()=>clamp(T/Q.ramp,0,1);
-function layout(){if(tall){const w=Math.min(PW-16,176),sh=Math.round(PH*.27);SK={x:CX-w/2,y:44,w,h:sh};GR={x:CX-w/2,y:44+sh+10,w,h:Math.min(w+6,PH-sh-64)}}else{const h=PH-50,w=Math.min(h*1.02,(PW-24)/2),tot=w*1.8+10;SK={x:Math.round(CX-tot/2),y:42,w:Math.round(w*.8),h:Math.round(w*.8)};GR={x:Math.round(CX-tot/2+w*.8+10),y:42,w:Math.round(w),h}}ground=null;return tall?[SK.x+SK.w/2,SK.y+SK.h*.5]:[SK.x+SK.w/2,Math.min(PH-24,SK.y+SK.h+28)]}
+function layout(){if(tall){const w=Math.min(PW-16,176),sh=Math.round(PH*.27);SK={x:CX-w/2,y:44,w,h:sh};GR={x:CX-w/2,y:44+sh+10,w,h:Math.min(w+6,PH-sh-64)}}else{const h=PH-50,w=Math.min(h*1.02,(PW-24)/2),tot=w*1.8+10;SK={x:Math.round(CX-tot/2),y:42,w:Math.round(w*.8),h:Math.round(w*.8)};GR={x:Math.round(CX-tot/2+w*.8+10),y:42,w:Math.round(w),h}}ground=null;return[SK.x+SK.w/2,SK.y+SK.h/2-19]}
 function next(){
   if(!deck.length)deck=FIGS.map((_,i)=>i).filter(i=>FIGS[i].ok).sort((a,b)=>FIGS[a].E.length-FIGS[b].E.length);const k=done,easy=Math.min(deck.length,3+k),i=k<6?deck.splice(int(0,Math.min(1,deck.length-1)),1)[0]:deck.splice(int(0,easy-1)%deck.length,1)[0],f=FIGS[i];
   const rot=k<4?0:k<8?pick([0,1,3]):int(0,3),mir=k>9&&Math.random()<.5,G=f.p.map(([x,y])=>{let a=x-10,b=y-10;if(mir)a=-a;for(let r=0;r<rot;r++)[a,b]=[-b,a];return[a/20,b/20]});
@@ -128,7 +128,7 @@ function step(dt){
   time+=dt;for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt}parts=parts.filter(p=>p.l>0);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);shake=Math.max(0,shake-dt);slide=Math.max(0,slide-dt*1.8);if(bad&&(bad.t-=dt)<0)bad=null;
   if(burn)burn.gain.setTargetAtTime(mode==='play'?.03+.02*Math.sin(time*.6):0,ac.currentTime,.4);if(mode==='over')return;if(mode==='fall'){overT+=dt;if(overT>1.8)over(score,done);return}
   T+=dt;if(mode==='play')music(dt);if(mode==='demo'){pilot(dt,.8);power=.7}if(win>0){win-=dt;if(win<=0)next();return}if(slide>0)return;jobT+=dt;peek-=dt;
-  if(mode==='play'){power-=dt/lerp(Q.sun[0],Q.sun[1],level())*(1+Math.max(0,T-Q.ramp)/220);if(power<=0){power=0;mode='fall';overT=0;drag=null;$('pau').hidden=true;tone(300,.2,1.6,'triangle',90)}}}
+  if(mode==='play'){power-=dt/lerp(Q.sun[0],Q.sun[1],level())*(1+Math.max(0,T-Q.ramp)/150);if(power<=0){power=0;mode='fall';overT=0;drag=null;$('pau').hidden=true;tone(300,.2,1.6,'triangle',90)}}}
 /* 笛のような五音の旋律を、その場で作る。既存の曲は使わない */
 let nt=0,ni=4;function music(dt){if((nt-=dt)>0)return;nt=pick([.4,.4,.8,1.2]);ni=clamp(ni+pick([-2,-1,-1,1,1,2]),0,9);tone(SCALE[ni],.055,nt*1.3,'sine',SCALE[ni]*1.004);if(Math.random()<.22)tone(98,.12,.3,'sine',70)}
 const state=()=>({T:+T.toFixed(1),done,power:+power.toFixed(2),score,streak,win:+win.toFixed(1),slide,left:left.length,cur,fig:job.i,rot:job.rot,plan:win>0?null:solve(),at:job.G.map((_,i)=>gp(i).map(Math.round))}),brief=()=>[done,score];
@@ -140,6 +140,8 @@ function move(x,y,e){if(!drag||drag.id!==e.pointerId)return;drag.x=x;drag.y=y;co
 function up(x,y,e){if(drag&&drag.id===e.pointerId)drag=null}
 function key(c,on){if(on&&trail.length>1&&win<=0){const t=trail.pop();left.push(t.e);cur=trail[trail.length-1].n;tone(280,.07,.12,'triangle',200)}}
 
+/* 一筆書きにならない型の番号を返す（空なら問題なし） */
+const extra={check:()=>FIGS.map((f,i)=>f.ok?-1:i).filter(i=>i>=0),figs:()=>FIGS.map(f=>[f.p,f.E])};
 /* ---------- ドット絵の道具 ---------- */
 const KEY={K:INK,R:RED,Y:'#ffd584',W:CREAM,O:'#f79a45',o:'#c9742f',b:'#e8cfa0',n:'#9a6a45',N:'#273a7a',C:'#2a2448',E:'#ffe58a',G:'#8f8aa8',w:'#fffbe0',T:'#2fb5b0',L:'#6cc4f0',B:'#2456c8',A:'#e08a1c'};
 const DIM={...KEY,O:'#3d3a66',Y:'#5d5a86',W:'#6d6a96',o:'#2c2a50',T:'#4c4a74',b:'#5d5a86',w:'#6d6a96'};
@@ -260,7 +262,7 @@ function loop(t){const d=Math.min(.05,(t-last)/1000||0);last=t;if(!paused){acc+=
 resize();reset('demo');requestAnimationFrame(loop);
 /* 動作確認用: k は自動操縦の腕前（ゲームごとに意味が違う）。null なら何もしない */
 const sim=k=>{botOn=true;if(k!==null&&mode==='play')pilot(1/30,k);step(1/30)};
-window.__nasca={Q,get s(){return{mode,paused,...state()}},view(){return{css:S*U,PW,PH}},start(){reset('play')},
+window.__nasca={Q,...(typeof extra==='object'?extra:{}),get s(){return{mode,paused,...state()}},view(){return{css:S*U,PW,PH}},start(){reset('play')},
 run(sec,k=1){for(let i=0;i<sec*30&&mode!=='over';i++)sim(k);botOn=false;draw();return this.s},
 /* 操縦役を使わず、いまのまま時間を進める */
 wait(sec){for(let i=0;i<sec*60;i++)step(1/60);draw();return this.s},
