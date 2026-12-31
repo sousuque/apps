@@ -120,12 +120,19 @@ let coarse = null, fine = null, pins = [], box = FULL, dot = 1, raf = 0;
 function frame(r) { const [a, b, s, n] = VIEW[r], x0 = X(a), x1 = x0 + (b - a) * W / 360, y0 = Y(n), y1 = Y(s), w = Math.max(x1 - x0, (y1 - y0) * W / H), h = w * H / W; return [Math.max(0, Math.min(W - w, (x0 + x1 - w) / 2)), Math.max(0, Math.min(H - h, (y0 + y1 - h) / 2)), w, h] }
 function layer(shapes, move) { const g = el('g', move ? { transform: move } : {}); el('path', { class: 'wv', d: shapes.wave }, g);
   for (const r in NAME) { const s = shapes[r], n = count(r); if (!s) continue; const e = el(n ? 'a' : 'g', { class: 'rg r-' + r, 'data-r': r, ...(n ? { href: '#map-' + r, 'aria-label': `${NAME[r]}、ゲーム ${n} 個` } : { 'aria-hidden': true }) }, g); for (const k of 'abc') el('path', { class: k, d: s[k] }, e) } return g }
+/* 印に合わせたゲームを、一覧の先頭へ動かす。離しても、別の印に合わせるか地域を変えるまで、そのままにする */
+function lead(l, p, mouse) {
+  if (mouse) for (const q of pins) if (q !== p && q.dataset.r === p.dataset.r) svg.insertBefore(q, p); // 重なった印は、合わせた方を手前に
+  const on = lis.filter(q => !q.hidden); if (!svg.classList.contains('in') || gal.firstElementChild === l) return;
+  const was = on.map(q => q.getBoundingClientRect()); gal.prepend(l); if (calm.matches) return;
+  on.forEach((q, i) => { const r = q.getBoundingClientRect(), x = was[i].left - r.left, y = was[i].top - r.top; if (x || y) q.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.7,.1,1)' }) }) }
 function build() {
   coarse = layer(raster(0, 0, 1, W + 7, H)); svg.append(coarse);
   for (const l of lis) { const [la, lo] = l.dataset.at.split(',').map(Number), x = X(lo), y = Y(la), a = l.querySelector('a'), p = el('a', { class: 'pin', 'data-r': l.dataset.r, href: a.getAttribute('href'), 'aria-label': `${l.dataset.c}、${a.textContent.trim()}`, transform: `translate(${x.toFixed(2)} ${y.toFixed(2)})` }, svg), g = el('g', {}, p);
     el('path', { class: 'k', d: 'M-1.5-7.5h3v1h1v1h1v3h-1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1h-1v-3h1v-1h1z' }, g); el('path', { class: 'f', d: 'M-1.5-6.5h3v1h1v3h-1v1h-1v1h-1v-1h-1v-1h-1v-3h1z' }, g); el('path', { class: 'w', d: 'M-.5-5.5h1v1h1v1h-1v1h-1v-1h-1v-1h1z' }, g);
     el('path', { class: 'd', d: 'M-1-1h3v3h-3z', transform: `translate(${(Math.floor(x) - x).toFixed(2)} ${(Math.floor(y) - y).toFixed(2)})` }, p); pins.push(p);
     /* 地図の印と、下の一覧を結びつける */
+    for (const e of ['mouseenter', 'focusin']) p.addEventListener(e, () => lead(l, p, e === 'mouseenter'));
     for (const [s, t] of [[l, p], [p, l]]) { for (const e of ['mouseenter', 'focusin']) s.addEventListener(e, () => t.classList.add('hot')); for (const e of ['mouseleave', 'focusout']) s.addEventListener(e, () => t.classList.remove('hot')) } }
   world.prepend(svg) }
 /* 1 ドットを画面の整数倍にそろえる。小さい画面では幅いっぱいにする */
@@ -144,7 +151,7 @@ const region = () => { const r = /^#map-(\w+)$/.exec(location.hash)?.[1]; return
 function show(now) {
   const on = /^#map/.test(location.hash), r = on ? region() : null; world.hidden = !on; gal.hidden = on && !r; $('up').hidden = !r;
   for (const [i, v] of [['v-list', !on], ['v-map', on]]) v ? $(i).setAttribute('aria-current', 'true') : $(i).removeAttribute('aria-current');
-  for (const l of lis) l.hidden = !!r && l.dataset.r !== r; $('say').textContent = r ? `${NAME[r]}、ゲーム ${count(r)} 個` : '';
+  gal.append(...lis); for (const l of lis) l.hidden = !!r && l.dataset.r !== r; $('say').textContent = r ? `${NAME[r]}、ゲーム ${count(r)} 個` : '';
   if (on) { if (!coarse) build(); fit(); svg.classList.toggle('in', !!r); mark(r); for (const p of pins) { const y = p.dataset.r === r; p.classList.toggle('on', y); p.setAttribute('tabindex', y ? 0 : -1); p.setAttribute('aria-hidden', !y) } zoom(r ? frame(r) : FULL, r, now) }
   try { localStorage.setItem(KEY, on ? location.hash : '#list') } catch (e) { } }
 document.querySelector('.sw').hidden = false;
