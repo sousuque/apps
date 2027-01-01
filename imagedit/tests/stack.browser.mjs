@@ -1,8 +1,9 @@
-// 比較明合成を画面で確かめる。`node imagedit/tests/stack.browser.mjs [max order raw look skip cancel after ui memory]`（部分ごとに分けて同時に動かせる）
+// 比較明合成を画面で確かめる。`node imagedit/tests/stack.browser.mjs [max order raw cr3 look skip cancel after ui memory]`（部分ごとに分けて同時に動かせる）
 // memory は 3600 万画素の写真を重ねて、メモリの増え方と時間を見る。ほかのものと同時に動かさない。PHOTOS=(K-1 Mark II の PEF) があれば、それも重ねる
 import { start, PHOTOS } from './lib.mjs';
 import { makePef, makeCr2 } from './rawfile.mjs';
 import { exifApp1 } from './exiffile.mjs';
+import { makeCr3 } from './cr3file.mjs';
 import { execFileSync } from 'node:child_process';
 const only = process.argv.slice(2), want = n => only.length ? only.includes(n) : n !== 'memory';
 let ok = 0, ng = 0;
@@ -24,6 +25,8 @@ const TOOLS = () => {
   };
   window.rgbOf = s => { if (s.deep) return s.data; const o = new Uint8Array(s.W * s.H * 3); for (let i = 0, j = 0; i < s.data.length; i += 4) { o[j++] = s.data[i]; o[j++] = s.data[i + 1]; o[j++] = s.data[i + 2]; } return o; };
   window.hashOf = s => sum(rgbOf(s));
+  // GPU の計算は、同じ写真を同じ順で重ねても、わずかな値が 16 ビットの数十だけ揺れる。8 ビットの 1/4 段階（64）までで、1000 個に 1 個より少なければ同じとみなす
+  window.near = L => { let m = 0, n = 0; for (const a of L) { const [x, y] = gap(a, L[0]); m = Math.max(m, x); n = Math.max(n, y); } return { m, n, ok: m <= 64 && n < .1 }; };
   window.shut = () => { if ($('#stackDlg').open) $('#stackDlg').close(); };
   window.gap = (a, b) => { let m = a.length === b.length ? 0 : 1e9, n = 0; for (let i = 0; i < a.length && m < 1e9; i++) { const d = Math.abs(a[i] - b[i]); if (d) { n++; if (d > m) m = d; } } return [m, n / a.length * 100]; };
 };
@@ -60,15 +63,16 @@ await part('max', async () => {
 });
 
 await part('order', async () => {
-  // 明るさもホワイトバランスも違う RAW と、補正をかけた JPEG。順番を変えても 1 ビットも変わらない
+  // JPEG・PNG の補正なしは、順番を変えても 1 ビットも変わらない。明るさもホワイトバランスも違う RAW と、補正をかけた JPEG は、GPU の揺れのほかは変わらない
   const raws = [pef(0), pef(1, { gain: 1.5, wb: [12000, 8192, 8192, 15000] }), pef(2, { gain: .5, wb: [18000, 8192, 8192, 9000] }), pef(3, { gain: .1 })];
   const p = await open(), r = await p.ev(async raws => {
-    const F = raws.map((b, i) => b64(b, `n${i}.PEF`)), J = await Promise.all([1, 2, 3, 4].map(k => pic(k, 320, 200, { type: 'image/jpeg', name: k + '.jpg' }))), out = { raw: [], look: [], names: [] }, orders = [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1]];
-    for (const o of orders) { await stack(o.map(i => F[i])); out.raw.push(await hashOf(S)); out.names.push(S.name); shut(); }
-    for (const o of orders) { await openFile(J[0]); P.exposure = .5; P.dehaze = 40; P.clarity = 30; P.temp = 20; commit('x'); await stack(o.map(i => [J[1], J[2], J[3], F[1]][i]).filter(f => /jpg/.test(f.name)), 'current'); out.look.push(await hashOf(S)); shut(); }
-    return out;
+    const F = raws.map((b, i) => b64(b, `n${i}.PEF`)), J = await Promise.all([1, 2, 3, 4].map(k => pic(k, 320, 200, { type: 'image/jpeg', name: k + '.jpg' }))), out = { plain: [], names: [] }, R = [], K = [], orders = [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1]];
+    for (const o of orders) { await stack(o.map(i => J[i])); out.plain.push(await hashOf(S)); shut(); }
+    for (const o of orders) { await stack(o.map(i => F[i])); R.push(rgbOf(S).slice()); out.names.push(S.name); shut(); }
+    for (const o of orders) { await openFile(J[0]); P.exposure = .5; P.dehaze = 40; P.clarity = 30; P.temp = 20; commit('x'); await stack(o.map(i => [J[1], J[2], J[3], F[1]][i]).filter(f => /jpg/.test(f.name)), 'current'); K.push(rgbOf(S).slice()); shut(); }
+    out.raw = near(R); out.look = near(K); return out;
   }, raws);
-  eq('RAW：順番を変えても同じ', new Set(r.raw).size, 1); eq('RAW：名前も同じ', new Set(r.names).size, 1); eq('補正をかけて重ねても同じ', new Set(r.look).size, 1); eq('エラーなし', p.errors, []);
+  eq('JPEG の補正なし：順番を変えても 1 ビットも変わらない', new Set(r.plain).size, 1); is('RAW：順番を変えても同じ', r.raw.ok, r.raw); eq('RAW：名前も同じ', new Set(r.names).size, 1); is('補正をかけて重ねても同じ', r.look.ok, r.look); eq('エラーなし', p.errors, []);
 });
 
 await part('raw', async () => {
@@ -88,6 +92,24 @@ await part('raw', async () => {
   eq('結果は 16 ビット', [r.bits, r.two.deep], ['Uint16Array', true]); is('大きさの欄にも 16bit と出る', / · 16bit$/.test(r.dims), r.dims); eq('大きさが同じ', r.size[0], r.size[1]); is('開いたときの見た目と同じ（差は 8 ビットで 1 段階まで）', r.look <= 1.01, r.look); is('8 ビットより細かい段階がある', r.levels > 400, r.levels);
   eq('撮影情報を引き継ぐ', r.info, ['PENTAX K-1', 400, 5.6]); is('暗い写真は、1 枚だけで開くと範囲が変わる（前からの動き）', r.alone < r.dark[2], [r.alone, r.dark]); eq('重ねるときは範囲を揃える', r.dark[0], 'a_比較明2枚.png');
   is('ホワイトバランスを揃える', Math.max(...r.wb) < .002, r.wb); eq('CR2', r.cr2, ['a_比較明2枚.png', [312, 200]]); eq('エラーなし', p.errors, []);
+});
+
+await part('cr3', async () => {
+  // 可逆の CR3 と C-RAW。縦位置、カメラの JPEG から直している写真の補正を使うとき、現像できない機種も見る
+  const p = await open(), W = 528, H = 330, crop = [40, 12, 519, 323], jpg = await p.ev(async () => { const c = new OffscreenCanvas(480, 312), x = c.getContext('2d'); x.fillStyle = '#456'; x.fillRect(0, 0, 480, 312); x.fillStyle = '#fc8'; x.fillRect(100, 60, 200, 120); return btoa(String.fromCharCode(...new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: .9 })).arrayBuffer()))); });
+  const jpeg = new Uint8Array(Buffer.from(jpg, 'base64')), raw = k => (x, y) => (x < 40 || y < 12 ? 2048 : Math.min(16383, 2300 + x + y + ((x - 120 - k * 40) ** 2 + (y - 120) ** 2 < 60 ? 9000 : 0))), make = (k, o) => b64(makeCr3({ W, H, crop, raw: raw(k), jpeg, model: 'Canon EOS R', ...o }));
+  const r = await p.ev(async (A, C, T, X) => {
+    const out = {}, F = (L, n) => L.map((b, i) => b64(b, n + i + '.CR3'));
+    for (const [n, L] of [['raw', A], ['craw', C], ['tall', T]]) {
+      const files = F(L, n); await openFile(files[0]); const one = pixels(await shot()), q = await stack([files[0], new File([files[0]], 'z.CR3', { lastModified: 9 })]); let m = 0; for (let i = 0, j = 0; i < one.length; i += 4) for (let c = 0; c < 3; c++) m = Math.max(m, Math.abs(one[i + c] - S.data[j++] / 257)); shut();
+      openStack(); await stackFiles(files); const heads = ST.files.map(f => [f.head.w, f.head.h, f.odd]); shut(); const a = await stack(files), h1 = rgbOf(S).slice(); shut(); await stack(files.slice().reverse()); out[n] = { m, heads, size: a.size, deep: a.deep, name: a.name, msg: a.msg, order: near([h1, rgbOf(S)]).ok }; shut();
+    }
+    // カメラの JPEG から直している写真の補正を使うときは、全部をカメラの JPEG から重ねる（大きさも JPEG のもの）
+    const f = F(A, 'j'); await openFile(f[0]); await cr3Switch('jpeg'); P.exposure = .3; commit('x'); const j = await stack(f, 'current'); out.jpeg = [j.size, j.msg, (await idbGet('edits', fileKey(f[0]))).hist.length]; shut();
+    const u = await stack(F(X, 'x')); out.unknown = [u.size, u.deep, u.msg]; shut(); return out;
+  }, [make(0), make(1), make(2)], [make(0, { levels: 3 }), make(1, { levels: 3 })], [make(0, { orientation: 6 }), make(1, { orientation: 6 })], [make(0, { model: 'Canon EOS X99' }), make(1, { model: 'Canon EOS X99' })]);
+  for (const [n, size, k] of [['raw', [480, 312], 3], ['craw', [480, 312], 2], ['tall', [312, 480], 2]]) { is('CR3 ' + n + '：開いたときの見た目と同じ', r[n].m <= 1.01, r[n]); eq('CR3 ' + n + '：大きさ・名前・順番', [r[n].heads, r[n].size, r[n].deep, r[n].name, r[n].order], [Array(k).fill([...size, '']), size, true, `${n}0_比較明${k}枚.png`, true]); }
+  eq('カメラの JPEG から直している写真の補正で重ねる', [r.jpeg[0], r.jpeg[2] >= 2], [[480, 312], true]); eq('色の変換表にない機種は、カメラの JPEG を重ねる', r.unknown.slice(0, 2), [[480, 312], false]); eq('エラーなし', p.errors, []);
 });
 
 await part('look', async () => {
