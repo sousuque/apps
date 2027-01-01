@@ -134,14 +134,25 @@ function pilot(dt,skill){
 function step(dt){
   time+=dt;for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt}parts=parts.filter(p=>p.l>0);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);shake=Math.max(0,shake-dt);slide=Math.max(0,slide-dt*2.2);
   /* 1 秒に 5 回、カチッと進む（毎時 18,000 振動） */
-  const o=beat;beat+=dt*(mode==='fall'?Math.max(0,5-overT*3):5);const f=beat%1;if(Math.floor(o)!==Math.floor(beat)){step_++;tick()}
+  const o=beat;beat+=dt*(mode==='fall'?(ans&&ans.run>0?5:Math.max(0,5-overT*3)):5);const f=beat%1;if(Math.floor(o)!==Math.floor(beat)){step_++;tick()}
   if(mode!=='over'&&!jam)theta=(Math.floor(beat)+Math.min(1,f*3.2))*.25;
-  if(burn)burn.gain.setTargetAtTime(0,ac.currentTime,.1);if(mode==='over')return;if(mode==='fall'){overT+=dt;if(overT>2)finish();return}
+  if(burn)burn.gain.setTargetAtTime(0,ac.currentTime,.1);if(mode==='over')return;if(mode==='fall'){overT+=dt;answer(dt);run(onBoard());for(const s of gears)if(s.p<0&&!s.fix&&!(ans&&ans.put.some((q,i)=>q.o===s&&q.u>0))){const k=1-Math.exp(-dt*14);s.x+=(s.tx-s.x)*k;s.y+=(s.ty-s.y)*k}return}
   T+=dt;const L=onBoard();if(jam)jam+=dt;run(L);for(const s of gears)if(s.p<0&&!(drag&&drag.o===s)&&!s.fix){const k=1-Math.exp(-dt*14);s.x+=(s.tx-s.x)*k;s.y+=(s.ty-s.y)*k}
   if(mode==='demo'){pilot(dt,1.1);power=.75}
   if(win>0){win-=dt;if(win<=0){done++;next()}return}if(slide>0)return;jobT+=dt;
   if(!jam&&job.goal.every((_,i)=>meets(L,job,i)))solve();
   if(mode==='play'){power-=dt/lerp(Q.drain[0],Q.drain[1],level())*(1+Math.max(0,T-Q.ramp)/220);if(power<=0){power=0;mode='fall';overT=0;drag=null;$('pau').hidden=true;tone(300,.2,1.8,'triangle',90)}}}
+/* 終わったとき、その時計の答えを組んで見せる。はじめに違う歯車を外し（赤い輪）、足りない歯車を 1 つずつはめ（緑の輪）、動かしてから結果へ移る。
+   SHOW は秒: wait 止まるのを待つ、off 違う歯車を見せる、each 1 つはめる、run 動かして見せる */
+const SHOW={wait:1.3,off:.9,each:.5,run:3.2};let ans=null;
+function answer(dt){
+  if(!ans){if(overT<SHOW.wait)return;const ok=o=>job.sol.some(([p,r])=>p===o.p&&r===o.r),bad=gears.filter(o=>!o.fix&&o.p>=0&&!ok(o)),free=gears.filter(o=>!o.fix&&(o.p<0||bad.includes(o))),put_=[];
+    for(const[p,r]of job.sol)if(!gears.some(o=>o.p===p&&o.r===r)){const i=free.findIndex(o=>o.r===r);if(i>=0)put_.push({p,o:free.splice(i,1)[0],u:0})}ans={t:0,bad,put:put_,n:0,run:0};if(bad.length&&mode==='fall')tone(150,.1,.2,'square',90);return}
+  ans.t+=dt;if(ans.bad.length){if(ans.t<SHOW.off)return;for(const o of ans.bad)o.p=-1;ans.bad=[];jam=0;tidy();return}
+  const q=ans.put[ans.n];if(q){if(!q.u){q.x=q.o.x;q.y=q.o.y}q.u=Math.min(1,q.u+dt/SHOW.each);const e=q.u*q.u*(3-2*q.u),p=job.piv[q.p];q.o.p=-1;q.o.x=lerp(q.x,p.x,e);q.o.y=lerp(q.y,p.y,e);if(q.u>=1){q.o.p=q.p;q.o.x=p.x;q.o.y=p.y;ans.n++;tone(1250,.07,.05,'square',700);tone(520,.06,.12,'triangle')}return}
+  if(!ans.run)[0,4,7].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.06,.9,'sine'),i*110));ans.run+=dt;if(ans.run>SHOW.run)finish()}
+/* 答えを見終わったら、押して先へ進める */
+const skip=()=>{if(mode==='fall'&&ans&&ans.run>.5)finish()};
 function solve(){
   win=1.5;drag=null;const n=job.sol.length;if(clean)streak++;power=Math.min(1,power+Q.gain+Q.per*n);const v=(100+Math.round(100*clamp(1-jobT/(7+n*4.5),0,1)))*mult();
   for(const p of job.piv)if(p.t>=0)for(let i=0;i<16;i++)parts.push({x:BX+p.x,y:BY+p.y,vx:rnd(-40,40),vy:rnd(-55,5),g:70,l:rnd(.5,1.1),c:pick(['#ffe27a','#fff3da','#8dffc8'])});
@@ -157,7 +168,7 @@ function finish(){
   mode='over';const m=score,rec=m>best,ref=Math.max(best,m,1);if(rec){best=m;store.set('best',m)}res={m,rec,ref,n:done};
   $('over').classList.add('show');$('over').setAttribute('aria-hidden','false');$('again').tabIndex=0;if(rec)[0,2,4,7].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.16,.9,'triangle'),200+i*140))}
 function reset(m){
-  mode=m;T=0;power=1;score=0;done=m==='play'?0:5;streak=0;parts=[];pops=[];overT=0;drag=null;paused=false;back=null;next();if(m==='play')done=0;
+  mode=m;T=0;power=1;score=0;done=m==='play'?0:5;streak=0;parts=[];pops=[];overT=0;ans=null;drag=null;paused=false;back=null;next();if(m==='play')done=0;
   $('over').classList.remove('show');$('over').setAttribute('aria-hidden','true');$('again').tabIndex=-1;$('pau').hidden=m!=='play';$('go').hidden=m!=='demo';icon('pau','pause')}
 
 /* ---------- ドット絵の道具 ---------- */
@@ -243,6 +254,9 @@ function tray(){
   for(const o of gears)if(!o.fix&&o.p<0&&!(drag&&drag.o===o)){gear(BX+o.x,BY+o.y,o.r,o.th);disc(BX+o.x,BY+o.y,1,INK)}
   if(drag){const o=drag.o;gear(BX+o.x,BY+o.y,o.r,o.th,.92);disc(BX+o.x,BY+o.y,1,INK)}}
 function box(x,y,w,h){R(x+2,y,w-4,h,'#6a68b0');R(x,y+2,w,h-4,'#6a68b0');R(x+1,y+1,w-2,h-2,'#6a68b0');R(x+2,y+1,w-4,h-2,INK);R(x+1,y+2,w-2,h-4,INK)}
+/* 外す歯車は赤い輪と ×、足した歯車は緑の輪 */
+function answerDraw(){const b=Math.floor(time*6)&1;for(const o of ans.bad){const x=BX+o.x,y=BY+o.y;ring(x,y,o.r+2,RED);ring(x,y,o.r+3,RED);if(b)put(CROSS,x+.5,y+.5)}
+  ans.put.forEach((q,i)=>{const x=BX+q.o.x,y=BY+q.o.y;if(i===ans.n&&q.u>0){gear(x,y,q.o.r,q.o.th);put(HAND,x+6,y+9)}else if(i<ans.n&&(b||ans.run>0)){ring(x,y,q.o.r+2,'#8dffc8')}})}
 /* 歯車がつながって回っているのに、見本と違うとき: 左は向き、右は速さ（棒の数が今の速さ、金の印が見本の速さ）。違う方が赤い。
    向きが違うときは、今の向き（赤と ×）と見本の向き（緑）をかわるがわる見せる */
 const SPIN=spr('..WWW.... .W...W... W.....W.. W....WWW. W.....W.. .W....... ..WWW....',INK,{W:'#8dffc8'}),SPINX=spr('..WWW.... .W...W... W.....W.. W....WWW. W.....W.. .W....... ..WWW....',INK,{W:RED}),SPINL=[flip_(SPIN),flip_(SPINX)];
@@ -274,7 +288,7 @@ function draw(){
   const s=mode==='demo'?2:Math.floor(clamp(T/300,0,1)*7);if(!back||s!==stage){stage=s;back=backMake()}g.drawImage(back,0,0);
   /* 雪 */for(const[x,y,w,h]of WIN)for(let i=0;i<9;i++){const u=(hash(i+x)+time*(.07+hash(i+x+5)*.06))%1,X=x+((hash(i*3+x)*w+Math.sin(time+i)*3)%w+w)%w;if(Math.abs(X-x-w/2)>1.5)R(X,y+u*h,i%3?1:2,i%3?1:2,'#ffffff')}
   const n=done;slots.forEach(([x,y],i)=>{const k=n>slots.length?n-slots.length+i:i;if(k<n)clock(k,x,y)});if(stage>3)for(const s of tall?[0]:[-1,1])glow(CX+s*(BW/2+30),tall?BY-24:BY+14,34,(stage-3)*.16);
-  board();tray();for(const p of parts)R(p.x,p.y,1,1,p.c);if(mode==='fall'){g.globalAlpha=Math.min(.5,overT*.3);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;differ();noDraw();hint();
+  if(mode==='fall'){g.globalAlpha=Math.min(.5,overT*.3);R(0,0,PW,PH,INK);g.globalAlpha=1}board();tray();for(const p of parts)R(p.x,p.y,1,1,p.c);if(mode==='fall'&&ans)answerDraw();if(bare)return;differ();noDraw();hint();
   for(const p of pops)num(p.n,clamp(Math.round(p.x-numW(p.n,3)/2),2,PW),Math.round(p.y-(1.4-p.l)*9),3,GOLD);
   if(mode==='demo')guide();
   if(mode==='play'||mode==='fall'){const w=numW(score,2),css=S*U;num(score,Math.round(clamp((PW-w)/2,64/css,PW-118/css-w)),5,2,CREAM);const W=52,x=CX-26-(mult()>1?8:0),y=24,low=power<.22&&Math.floor(time*6)&1;R(x-1,y-1,W+2,6,low?RED:INK);R(x,y,W,4,'#3a3462');R(x,y,Math.round(W*power),4,power<.22?RED:'#5aa8ff');R(x,y,Math.round(W*power),1,power<.22?'#ff9aa0':'#c8e8ff');
@@ -297,11 +311,11 @@ ICON.go=spr('............ ...KK....... ...KKKK..... ...KKKKKK... ...KKKKKKKK. ..
 let botOn=false;const pt=e=>[e.clientX/S/U-BX,e.clientY/S/U-BY];
 function near_(){const o=drag&&drag.o;if(!o)return-1;let b=13,r=-1;job.piv.forEach((p,i)=>{if(p.cap||gears.some(q=>q!==o&&q.p===i))return;const d=Math.hypot(p.x-o.x,p.y-o.y);if(d<b){b=d;r=i}});return r}
 function pause(v){if(mode!=='play')return;if(v&&drag){drag.o.p=-1;drag=null}paused=v;icon('pau',v?'play':'pause');if(burn&&v)burn.gain.setTargetAtTime(0,ac.currentTime,.04)}
-cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();audio();if(paused){pause(false);return}if(mode!=='play'||drag||win>0||slide>0)return;const[x,y]=pt(e);let b=1,o=null;for(const q of gears){if(q.fix)continue;const d=Math.hypot(q.x-x,q.y-y)/Math.max(13,q.r+3);if(d<b){b=d;o=q}}if(!o)return;const up=e.pointerType==='touch'?16:0;drag={id:e.pointerId,o,was:o.p,dx:o.x-x,dy:o.y-y,x0:x,y0:y,up,mv:false};if(o.p>=0)lift(o);tone(900,.05,.04,'square',1200)});
+cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();audio();if(paused){pause(false);return}skip();if(mode!=='play'||drag||win>0||slide>0)return;const[x,y]=pt(e);let b=1,o=null;for(const q of gears){if(q.fix)continue;const d=Math.hypot(q.x-x,q.y-y)/Math.max(13,q.r+3);if(d<b){b=d;o=q}}if(!o)return;const up=e.pointerType==='touch'?16:0;drag={id:e.pointerId,o,was:o.p,dx:o.x-x,dy:o.y-y,x0:x,y0:y,up,mv:false};if(o.p>=0)lift(o);tone(900,.05,.04,'square',1200)});
 addEventListener('pointermove',e=>{const d=drag;if(!d||d.id!==e.pointerId||paused)return;const[x,y]=pt(e);if(!d.mv&&Math.hypot(x-d.x0,y-d.y0)>4)d.mv=true;if(d.mv){d.o.x=x+d.dx;d.o.y=y+d.dy-d.up}});
 const end=e=>{const d=drag;if(!d||d.id!==e.pointerId)return;const p=d.mv?near_():-1,t=p<0?taken():-1;drag=null;if(e.type!=='pointerup')return;if(p>=0)drop(d.o,p);else if(t>=0){full={p:t,t:time};tone(170,.1,.14,'square',120)}};addEventListener('pointerup',end);addEventListener('pointercancel',end);addEventListener('contextmenu',e=>e.preventDefault());
 $('go').addEventListener('click',()=>{audio();if(mode==='demo')reset('play')});$('again').addEventListener('click',()=>{audio();if(mode==='over')reset('play')});
-addEventListener('keydown',e=>{if(e.code==='Escape'||e.code==='KeyP')pause(!paused)});
+addEventListener('keydown',e=>{if(e.code==='Escape'||e.code==='KeyP')pause(!paused);else if((e.code==='Space'||e.code==='Enter')&&!e.repeat&&mode==='fall'){e.preventDefault();skip()}});
 $('pau').addEventListener('click',e=>{pause(!paused);e.currentTarget.blur()});icon('snd',muted?'mute':'sound');
 $('snd').addEventListener('click',e=>{muted=!muted;store.set('muted',muted?1:0);icon('snd',muted?'mute':'sound');audio();if(master)master.gain.value=muted?0:.5;e.currentTarget.blur()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause(true)});addEventListener('blur',()=>pause(true));addEventListener('resize',resize);
