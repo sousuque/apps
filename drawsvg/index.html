@@ -176,6 +176,11 @@ dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
       <div class="row"><input type="range" id="opRange" min="1" max="100" value="100"><span class="small" id="opVal">100%</span></div>
     </section>
     <section class="opt" data-for="pen">
+      <h3>筆圧</h3>
+      <label class="row small"><input type="checkbox" id="prOn" checked> 筆圧で太さを変える（ペン入力のみ）</label>
+      <div class="row" style="margin-top:6px"><span class="small" style="width:56px">効き具合</span><input type="range" id="prRange" min="0" max="100" value="80"><span class="small" id="prVal">80</span></div>
+    </section>
+    <section class="opt" data-for="pen">
       <h3>手ぶれ補正</h3>
       <div class="row"><input type="range" id="smRange" min="0" max="100" value="20"><span class="small" id="smVal">20</span></div>
     </section>
@@ -269,7 +274,7 @@ const S = {
   W: 1600, H: 1200, bg: '#ffffff', bgT: false,
   tool: 'pen', color: '#1a1a1a', opacity: 100, smooth: 20,
   pen: 'pen', bleed: 10, eraseMode: 'object', prevTool: 'pen',
-  size: { pen: 4, eraser: 24 }, tol: 32, fillRef: 'all', lassoAll: false,
+  size: { pen: 4, eraser: 24 }, tol: 32, pressure: true, prStr: 80, fillRef: 'all', lassoAll: false,
   palm: true, penSeen: false, view: { x: 0, y: 0, k: 1 }
 };
 let layers = [], activeId = null, layerSeq = 0;
@@ -347,8 +352,8 @@ function segDist2(px, py, x1, y1, x2, y2) {
   let t = L ? ((px - x1) * dx + (py - y1) * dy) / L : 0; t = clamp(t, 0, 1);
   const ex = px - (x1 + t*dx), ey = py - (y1 + t*dy); return ex*ex + ey*ey;
 }
-function rdp(P, eps) {
-  const n = P.length / 2; if (n < 3 || eps <= 0) return P;
+function rdp(P, eps, F, fk = 0) {
+  const n = P.length / 2; if (n < 3 || eps <= 0) { if (!F) return P; const q = P.slice(); q.F = F; return q; }
   const keep = new Uint8Array(n); keep[0] = keep[n-1] = 1;
   const st = [0, n - 1];
   while (st.length) {
@@ -356,11 +361,13 @@ function rdp(P, eps) {
     let md = 0, mi = -1;
     for (let k = i + 1; k < j; k++) {
       const d = segDist2(P[2*k], P[2*k+1], P[2*i], P[2*i+1], P[2*j], P[2*j+1]);
+      if (F) { const e = (F[k] - (F[i] + (F[j] - F[i]) * (k - i) / (j - i))) * fk; d = Math.max(d, e * e); }
       if (d > md) { md = d; mi = k; }
     }
     if (mi >= 0 && md > eps * eps) { keep[mi] = 1; st.push(i, mi, mi, j); }
   }
-  const out = []; for (let k = 0; k < n; k++) if (keep[k]) out.push(P[2*k], P[2*k+1]); return out;
+  const out = []; for (let k = 0; k < n; k++) if (keep[k]) out.push(P[2*k], P[2*k+1]); if (F) out.F = F.filter((_, k) => keep[k]);
+  return out;
 }
 function rdpClosed(P, eps) {
   const n = P.length / 2; if (n < 5 || eps <= 0) return P;
@@ -408,11 +415,12 @@ function refreshFilters() { defs.querySelectorAll('filter').forEach(f => f.remov
 function ensureFiltersIn(g) { g.querySelectorAll('[filter]').forEach(e => { const m = /#(\w+)/.exec(e.getAttribute('filter')); if (m) ensureFilter(m[1]); }); }
 const filtDefs = () => `<defs>${[...filterIds].map(filterMarkup).join('')}</defs>`;
 
-function styleOf(t, c, w, op, b) {
+function styleOf(t, c, w, op, b, vary) {
   const a = {}; let fid = null;
-  if (t === 'brush') { a.fill = c; if (op < 1) a['fill-opacity'] = fmt(op, 2); return { a, fid }; }
-  a.stroke = c; a['stroke-width'] = fmt(w, 2); if (op < 1) a['stroke-opacity'] = fmt(op, 2);
-  if (t === 'marker') { a['stroke-linecap'] = 'square'; a.style = 'mix-blend-mode:multiply'; }
+  const filled = vary || t === 'brush';
+  if (filled) { a.fill = c; if (op < 1) a['fill-opacity'] = fmt(op, 2); }
+  else { a.stroke = c; a['stroke-width'] = fmt(w, 2); if (op < 1) a['stroke-opacity'] = fmt(op, 2); }
+  if (t === 'marker') { if (!filled) a['stroke-linecap'] = 'square'; a.style = 'mix-blend-mode:multiply'; }
   else if (t === 'water') { const s = Math.round((b / 20) * Math.max(w * 0.5, 2) * 4) / 4; if (s > 0) fid = 'wc' + Math.round(s * 100); }
   else if (t === 'pencil') fid = 'pcl';
   if (fid) { a.filter = `url(#${fid})`; ensureFilter(fid); }
@@ -423,17 +431,19 @@ function sinfo(e) {
     w: parseFloat(e.getAttribute('data-w') || e.getAttribute('stroke-width')) || 1,
     o: parseFloat(e.getAttribute('data-o') || e.getAttribute('stroke-opacity') || 1), b: parseFloat(e.getAttribute('data-b') || 0) };
 }
-function brushOutline(P, w) {
+function brushOutline(P, w, F, brush) {
   const n = P.length / 2;
-  if (n === 1) { const o = [], r = w / 2; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; o.push(P[0] + r * Math.cos(a), P[1] + r * Math.sin(a)); } return o; }
+  if (n === 1) { const o = [], r = w / 2 * (F ? F[0] : 1); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; o.push(P[0] + r * Math.cos(a), P[1] + r * Math.sin(a)); } return o; }
   const sp = new Array(n).fill(0);
   for (let i = 1; i < n; i++) sp[i] = Math.hypot(P[2*i] - P[2*i-2], P[2*i+1] - P[2*i-1]);
   sp[0] = sp[1];
   const hw = [], T = Math.min(6, Math.max(1, n / 2));
   for (let i = 0; i < n; i++) {
     let s = 0, c = 0; for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) { s += sp[j]; c++; }
-    s /= c; const speed = clamp(1.15 - 0.55 * s / (w + 6), 0.5, 1.15), tp = clamp(0.3 + 0.7 * Math.min(i, n - 1 - i) / T, 0.3, 1);
-    hw.push(w / 2 * speed * tp);
+    s /= c;
+    // 筆は両端を細くする。筆圧があれば速さではなく筆圧で太さを決める
+    const speed = brush && !F ? clamp(1.15 - 0.55 * s / (w + 6), 0.5, 1.15) : 1, tp = brush ? clamp(0.3 + 0.7 * Math.min(i, n - 1 - i) / T, 0.3, 1) : 1;
+    hw.push(w / 2 * speed * tp * (F ? F[i] : 1));
   }
   const L = [], R = [], nr = [];
   for (let i = 0; i < n; i++) {
@@ -452,11 +462,26 @@ function closedSmoothD(Q, prec) {
   for (let i = 0; i < m; i++) { const j = (i + 1) % m; d += `Q${f(Q[2*i])} ${f(Q[2*i+1])} ${f((Q[2*i] + Q[2*j]) / 2)} ${f((Q[2*i+1] + Q[2*j+1]) / 2)}`; }
   return d + 'Z';
 }
-const strokeD2 = (t, P, w, prec) => t === 'brush' ? closedSmoothD(brushOutline(P, w), prec) : strokeD(P, prec);
-function makeStrokeEl(t, P, c, w, op, b) {
-  const st = styleOf(t, c, w, op, b);
-  const e = el('path', { d: strokeD2(t, P, w, 2), 'data-k': 's', 'data-t': t, 'data-c': c, 'data-w': fmt(w, 2), 'data-o': fmt(op, 2), 'data-p': ptsAttr(P) });
+// 急な折り返しで輪郭がねじれて穴が空かないよう、その点に円を重ねる（輪郭と同じ回り方向）
+function jointDots(P, w, F, prec) {
+  let d = '';
+  for (let i = 1; i < P.length / 2 - 1; i++) {
+    const ax = P[2*i] - P[2*i-2], ay = P[2*i+1] - P[2*i-1], bx = P[2*i+2] - P[2*i], by = P[2*i+3] - P[2*i+1];
+    if (ax * bx + ay * by >= 0.5 * Math.hypot(ax, ay) * Math.hypot(bx, by)) continue;
+    const r = w / 2 * F[i], Q = [];
+    for (let k = 0; k < 12; k++) { const t = -k * Math.PI / 6; Q.push(P[2*i] + r * Math.cos(t), P[2*i+1] + r * Math.sin(t)); }
+    d += closedSmoothD(Q, prec);
+  }
+  return d;
+}
+const strokeD2 = (t, P, w, prec, F) => F ? closedSmoothD(brushOutline(P, w, F, t === 'brush'), prec) + jointDots(P, w, F, prec)
+  : t === 'brush' ? closedSmoothD(brushOutline(P, w, null, true), prec) : strokeD(P, prec);
+const factorsOf = e => { const v = e.getAttribute('data-f'); return v ? v.split(' ').map(Number) : null; };
+function makeStrokeEl(t, P, c, w, op, b, F) {
+  const st = styleOf(t, c, w, op, b, !!F);
+  const e = el('path', { d: strokeD2(t, P, w, 2, F), 'data-k': 's', 'data-t': t, 'data-c': c, 'data-w': fmt(w, 2), 'data-o': fmt(op, 2), 'data-p': ptsAttr(P) });
   if (t === 'water') e.setAttribute('data-b', b);
+  if (F) e.setAttribute('data-f', ptsAttr(F));
   for (const k in st.a) e.setAttribute(k, st.a[k]);
   return e;
 }
@@ -656,6 +681,8 @@ $('#sizeRange').addEventListener('input', e => setSize(sliderToSize(+e.target.va
 $('#sizeNum').addEventListener('input', e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { const w = clamp(Math.round(v * 100) / 100, 0.1, 100); S.size[curKey()] = w; $('#sizeRange').value = sizeToSlider(w); updatePrev(); updateCursorSize(); } });
 $('#sizeNum').addEventListener('change', () => setSize(S.size[curKey()]));
 $('#opRange').addEventListener('input', e => { S.opacity = +e.target.value; $('#opVal').textContent = S.opacity + '%'; updatePrev(); });
+$('#prOn').addEventListener('change', e => S.pressure = e.target.checked);
+$('#prRange').addEventListener('input', e => { S.prStr = +e.target.value; $('#prVal').textContent = S.prStr; });
 $('#smRange').addEventListener('input', e => { S.smooth = +e.target.value; $('#smVal').textContent = S.smooth; });
 $('#tolRange').addEventListener('input', e => { S.tol = +e.target.value; $('#tolVal').textContent = S.tol; });
 $('#fillRef').addEventListener('change', e => S.fillRef = e.target.value);
@@ -758,6 +785,20 @@ function lassoSelect(poly) {
 }
 
 /* ================= 消しゴム ================= */
+// 筆圧つきの線を部分消去した切れ端に、元の線の近い位置の太さを割り当てる
+function factorsFor(piece, P, F) {
+  const out = [];
+  for (let j = 0; j < piece.length; j += 2) {
+    const x = piece[j], y = piece[j+1]; let best = Infinity, v = F[0];
+    for (let i = 0; i < P.length - 2; i += 2) {
+      const dx = P[i+2] - P[i], dy = P[i+3] - P[i+1], L = dx*dx + dy*dy, u = L ? clamp(((x - P[i]) * dx + (y - P[i+1]) * dy) / L, 0, 1) : 0;
+      const d = (x - P[i] - dx*u) ** 2 + (y - P[i+1] - dy*u) ** 2;
+      if (d < best) { best = d; v = F[i/2] + (F[i/2+1] - F[i/2]) * u; }
+    }
+    out.push(v);
+  }
+  return out;
+}
 function cutPoly(P, cx, cy, t) {
   const n = P.length / 2, t2 = t * t, out = []; let cur = [];
   const flush = () => { if (cur.length >= 4) out.push(cur); cur = []; };
@@ -777,7 +818,7 @@ function cutPoly(P, cx, cy, t) {
 function cutStroke(e, x, y, r) {
   const m = meta(e), M = getM(e), [lx, ly] = mapply(minv(M), x, y), sc = Math.sqrt(Math.abs(M[0]*M[3] - M[1]*M[2])) || 1;
   const pieces = cutPoly(m.loops[0], lx, ly, r / sc + m.w / 2), i = sinfo(e), tr = e.getAttribute('transform');
-  for (const P of pieces) { const n = makeStrokeEl(i.t, P, i.c, i.w, i.o, i.b); if (tr) n.setAttribute('transform', tr); e.before(n); }
+  for (const P of pieces) { const F = factorsOf(e), n = makeStrokeEl(i.t, P, i.c, i.w, i.o, i.b, F && factorsFor(P, m.loops[0], F)); if (tr) n.setAttribute('transform', tr); e.before(n); }
   e.remove(); dirty(D.L); D.n++;
 }
 async function eraseFillRaster(e, trail, r) {
@@ -919,6 +960,8 @@ async function pickColor(wx, wy) {
 }
 
 /* ================= ポインタ操作 ================= */
+// 筆圧 0〜1 を太さの倍率に。最大の筆圧で設定した太さになる
+const pressureFactor = p => clamp(1 - S.prStr / 100 * (1 - clamp(p, 0, 1)), 0.05, 1);
 const effTool = e => (e.pointerType === 'pen' && (e.buttons & 32)) ? 'eraser' : S.tool;
 function abortDraw() {
   if (!D) return;
@@ -975,7 +1018,7 @@ vp.addEventListener('pointerdown', e => {
   }
   if (tool === 'pen') {
     const w = S.size.pen, t = S.pen;
-    D = { kind: 'pen', id: e.pointerId, L: activeLayer(), P: [wx, wy], sx: wx, sy: wy, w, t, b: S.bleed, color: S.color, op: S.opacity / 100,
+    D = { kind: 'pen', F: S.pressure && e.pointerType === 'pen' ? [pressureFactor(e.pressure)] : null, real: e.pointerType === 'pen' && e.pressure !== 0.5, sp: pressureFactor(e.pressure), id: e.pointerId, L: activeLayer(), P: [wx, wy], sx: wx, sy: wy, w, t, b: S.bleed, color: S.color, op: S.opacity / 100,
       base: `M${fmt(wx)} ${fmt(wy)}`, path: el('path', { fill: 'none', stroke: S.color, 'stroke-width': fmt(t === 'brush' ? w * 0.9 : w, 2), 'stroke-linecap': t === 'marker' ? 'square' : 'round', 'stroke-linejoin': 'round', 'stroke-opacity': S.opacity / 100 }, overlay) };
     D.path.setAttribute('d', D.base + `L${fmt(wx + 0.01)} ${fmt(wy)}`);
   } else if (tool === 'eraser') {
@@ -1010,11 +1053,17 @@ vp.addEventListener('pointermove', e => {
       for (const ev of coalesced(e)) {
         const [x, y] = toWorld(ev.clientX, ev.clientY);
         D.sx += (x - D.sx) * a; D.sy += (y - D.sy) * a;
+        if (D.F && ev.pressure > 0) { D.sp += (pressureFactor(ev.pressure) - D.sp) * 0.5; if (ev.pressure !== 0.5) D.real = true; }
         if (Math.hypot(D.sx - P[P.length-2], D.sy - P[P.length-1]) < 0.4 / S.view.k) continue;
-        P.push(D.sx, D.sy); const n = P.length / 2;
+        P.push(D.sx, D.sy); if (D.F) D.F.push(D.sp); const n = P.length / 2;
         if (n >= 3) { const i = n - 2; D.base += `Q${f(P[2*i])} ${f(P[2*i+1])} ${f((P[2*i]+P[2*i+2])/2)} ${f((P[2*i+1]+P[2*i+3])/2)}`; }
       }
-      D.path.setAttribute('d', D.base + `L${f(P[P.length-2])} ${f(P[P.length-1])}`); break;
+      if (D.F && D.real) {
+        // 筆圧つきは塗りの輪郭でプレビューする
+        D.path.setAttribute('fill', D.color); D.path.setAttribute('fill-opacity', D.op); D.path.setAttribute('stroke', 'none');
+        D.path.setAttribute('d', strokeD2(D.t, P, D.w, 2, D.F));
+      } else D.path.setAttribute('d', D.base + `L${f(P[P.length-2])} ${f(P[P.length-1])}`);
+      break;
     }
     case 'eraser': {
       for (const ev of coalesced(e)) {
@@ -1059,8 +1108,8 @@ function finish(e, cancelled) {
   switch (d.kind) {
     case 'pen': {
       const P = d.P, lx = d.sx, ly = d.sy;
-      if (Math.hypot(lx - P[P.length-2], ly - P[P.length-1]) > 0.01) P.push(lx, ly);
-      d.path.remove(); const el_ = makeStrokeEl(d.t, P, d.color, d.w, d.op, d.b);
+      if (Math.hypot(lx - P[P.length-2], ly - P[P.length-1]) > 0.01) { P.push(lx, ly); if (d.F) d.F.push(d.sp); }
+      d.path.remove(); const el_ = makeStrokeEl(d.t, P, d.color, d.w, d.op, d.b, d.real ? d.F : null);
       d.L.g.appendChild(el_); dirty(d.L); pushHistory(); break;
     }
     case 'eraser':
@@ -1127,9 +1176,10 @@ const precFor = eps => eps <= 0.1 ? 2 : eps <= 0.75 ? 1 : 0;
 function pathStr(e, prec, eps, used) {
   const m = meta(e), t = e.getAttribute('transform'), tr = t ? ` transform="${t}"` : '';
   if (m.k === 's') {
-    const P = eps > 0 ? rdp(m.loops[0], eps) : m.loops[0], i = sinfo(e), st = styleOf(i.t, i.c, i.w, i.o, i.b);
+    const i = sinfo(e), F = factorsOf(e), R = eps > 0 ? rdp(m.loops[0], eps, F, i.w / 2) : m.loops[0], G = F && (eps > 0 ? R.F : F), st = styleOf(i.t, i.c, i.w, i.o, i.b, !!F);
+    const P = R;
     if (st.fid) used.add(st.fid);
-    return `<path d="${strokeD2(i.t, P, i.w, prec)}"${Object.entries(st.a).map(([k, v]) => ` ${k}="${v}"`).join('')}${tr}/>`;
+    return `<path d="${strokeD2(i.t, P, i.w, prec, G)}"${Object.entries(st.a).map(([k, v]) => ` ${k}="${v}"`).join('')}${tr}/>`;
   }
   const loops = (eps > 0 ? m.loops.map(P => rdpClosed(P, eps)) : m.loops).filter(P => P.length >= 6), op = e.getAttribute('fill-opacity');
   return `<path d="${polyD(loops, prec)}" fill="${e.getAttribute('fill')}" fill-rule="evenodd"${op ? ` fill-opacity="${op}"` : ''}${tr}/>`;
@@ -1268,8 +1318,8 @@ function exportPDFString({ prec = 2, eps = 0, hidden = false, transparent = S.bg
       const m = meta(e); let s = 'q\n';
       if (e.getAttribute('transform')) s += getM(e).map(v => +v.toFixed(6)).join(' ') + ' cm\n';
       if (m.k === 's') {
-        const i = sinfo(e), P = eps > 0 ? rdp(m.loops[0], eps) : m.loops[0], a = i.o * L.opacity, d = dToPdf(strokeD2(i.t, P, i.w, prec), pp);
-        if (i.t === 'brush') s += `${rgb(i.c)} rg /${gs(a, 'Normal')} gs\n${d}f\n`;
+        const i = sinfo(e), F = factorsOf(e), P = eps > 0 ? rdp(m.loops[0], eps, F, i.w / 2) : m.loops[0], G = F && (eps > 0 ? P.F : F), a = i.o * L.opacity, d = dToPdf(strokeD2(i.t, P, i.w, prec, G), pp);
+        if (i.t === 'brush' || F) s += `${rgb(i.c)} rg /${gs(a, i.t === 'marker' ? 'Multiply' : 'Normal')} gs\n${d}f\n`;
         else s += `${fmt(i.w, 3)} w ${i.t === 'marker' ? 2 : 1} J 1 j ${rgb(i.c)} RG /${gs(a, i.t === 'marker' ? 'Multiply' : 'Normal')} gs\n${d}S\n`;
       } else {
         const loops = (eps > 0 ? m.loops.map(P => rdpClosed(P, eps)) : m.loops).filter(P => P.length >= 6); if (!loops.length) continue;
