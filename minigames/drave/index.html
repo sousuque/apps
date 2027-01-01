@@ -189,8 +189,10 @@ const hx=c=>'#'+c.map(v=>Math.round(clamp(v,0,255)).toString(16).padStart(2,'0')
 function box(x,y,w,h){R(x+2,y,w-4,h,'#6a68b0');R(x,y+2,w,h-4,'#6a68b0');R(x+1,y+1,w-2,h-2,'#6a68b0');R(x+2,y+1,w-4,h-2,INK);R(x+1,y+2,w-2,h-4,INK)}
 const dots=(x,y,h)=>{for(let i=0;i<h;i+=3)R(x,y+i,1,1,'#6a68b0')};
 /* 上の点数と倍率。lives は残りの数、on と off はその絵。戻り値は、その下の y */
-function hud(score,lives,most,on,off,M){
-  const w=numW(score,2),css=S*U;num(score,Math.round(clamp((PW-w)/2,64/css,PW-118/css-w)),5,2,CREAM);const d=on?on.width+1:0,all=most*d,x0=CX-all/2-(M>1?8:0);for(let i=0;i<most;i++)put(i<lives?on:off,x0+d*(i+.5),28);
+/* 横長では、点数を川の左の森に出して、光る丸太と重ならないようにする */
+const hudX=()=>X0>=80?Math.round((114/(S*U)+X0)/2):CX;
+function hud(score,lives,most,on,off,M){const CX=hudX();
+  const w=numW(score,2),css=S*U;num(score,Math.round(clamp(CX-w/2,64/css,PW-118/css-w)),5,2,CREAM);const d=on?on.width+1:0,all=most*d,x0=CX-all/2-(M>1?8:0);for(let i=0;i<most;i++)put(i<lives?on:off,x0+d*(i+.5),28);
   if(M>1){const x=Math.round(x0+all+4),y=25;for(let i=0;i<5;i++){R(x+i-1,y+1+i,3,1,INK);R(x+3-i,y+1+i,3,1,INK)}for(let i=0;i<5;i++){R(x+i,y+1+i,1,1,GOLD);R(x+4-i,y+1+i,1,1,GOLD)}num(M,x+8,y,1,GOLD)}}
 function meter(x,y,w,v,c,blink){R(x-1,y-1,w+2,6,blink&&Math.floor(time*7)&1?RED:INK);R(x,y,w,4,'#3a3462');R(x,y,Math.round(w*clamp(v,0,1)),4,c);R(x,y,Math.round(w*clamp(v,0,1)),1,'#ffffff')}
 /* 結果: 点数、集めた数、いちばんの記録との比べ。戻り値は、その下の y */
@@ -235,6 +237,8 @@ function marks(){ // 跳べる先。緑は立て直せる側、だいだいは�
   if(mode==='fall'||P.swim>0||P.hop>0)return;for(const r of reach()){const x=X0+r.o.x+(r.s-r.o.s-r.o.len/2)*r.o.skew,y=YP-(r.s-cam),c=Math.abs(P.L)<.25?'#ffffff':Math.abs(r.L)<Math.abs(P.L)?'#8dffc8':'#ff9a4a';g.globalAlpha=.85;ring(x,y,5,c);g.globalAlpha=1;const d=r.o.dir;for(let i=0;i<3;i++)R(x+d*(2-i)-.5,y-i,1,i*2+1,c)}
   const k=canPry();if(k){const x=X0+k.x+k.len*.2*k.skew,y=YP-(k.s+k.len*.7-cam);put(HAND,x+5,y+9+(Math.floor(time*6)&1)*2)}}
 function keyDraw(){for(const o of keys)if(o.key>0){const x=X0+o.x,y=YP-(o.s+o.len-cam),f=.5+.5*Math.sin(time*6);g.globalAlpha=.6+.4*f;for(let j=0;j<o.len;j+=2){const X=x+(o.len/2-j)*o.skew;R(X-o.r-3,y+j,2,2,'#ffe27a');R(X+o.r+1,y+j,2,2,'#ffe27a')}g.globalAlpha=1;for(let i=0;i<o.need;i++){const X=Math.round(x-o.need*2.5+i*5+o.len*.5*o.skew),Y=Math.round(y-10);R(X-1,Y-1,5,5,INK);R(X,Y,3,3,i<o.need-o.key?'#8dffc8':'#ffc42e')}for(let i=0;i<3;i++){const u=(time*2+i/3)%1;R(x+Math.sin(i*2.4+time)*9,y-4-u*12,2,1,'#ffffff')}}}
+/* 外す丸太の先が、画面の上か点数の下に隠れている間、金の矢印と残りの回数を出す */
+function keyArrow(){const top=X0>=80?14:56;for(const o of keys)if(o.key>0){const fx=o.len*.5*o.skew,y0=YP-(o.s+o.len-cam)-12;if(y0>=top)continue;const x=Math.round(clamp(X0+o.x+fx,12,PW-12)),y=top+(Math.floor(time*4)&1)*2;for(const[e,c]of[[1,INK],[0,'#ffe27a']]){for(let j=0;j<7;j++)R(x-j-e,y+j-e,j*2+1+e*2,1+e*2,c);R(x-2-e,y+7-e,5+e*2,6+e*2,c)}for(let i=0;i<o.need;i++){const X=Math.round(x-o.need*2.5+i*5);R(X-1,y+15,5,5,INK);R(X,y+16,3,3,i<o.need-o.key?'#8dffc8':'#ffc42e')}}}
 function guide(){
   const w=152,h=58,x=PW>330?PW-w-5:Math.round((PW-w)/2),y=PH-h-3,t=time*.5%1.5,u=clamp((t-.35)/.4,0,1);box(x,y,w,h);g.save();g.beginPath();g.rect(x+4,y+4,60,50);g.clip();R(x+4,y+4,60,50,'#14506a');for(const i of[0,1,2]){const X=x+14+i*20;R(X-7,y+2,14,54,INK);R(X-6,y+2,12,54,'#a86a3e');R(X-6,y+2,3,54,'#c08450');R(X+4,y+2,2,54,'#6a3c26')}const L=u<=0?.3+t*1.5:u<1?.7*(1-u):0,mx=x+34-20*u;if(u<.1)ring(x+14,y+34,6,'#8dffc8');man(mx,y+36-Math.sin(u*Math.PI)*10,L,0);g.restore();if(u<.1)put(HAND,x+18,y+44);
   dots(x+68,y+6,h-12);const k=Math.floor(time*3)%4;R(x+80,y+9,14,40,INK);R(x+81,y+10,12,38,'#a86a3e');R(x+81,y+10,3,38,'#c08450');if(k<3){g.globalAlpha=.6;R(x+77,y+8,2,42,'#ffe27a');R(x+95,y+8,2,42,'#ffe27a');g.globalAlpha=1}for(let i=0;i<3;i++)R(x+78+i*6,y+5,4,3,i<k?'#8dffc8':'#ffc42e');put(HAND,x+91,y+30+(Math.floor(time*6)&1)*2);
@@ -248,7 +252,7 @@ function draw(){
   if(mode==='over'){const y=PH*.77+Math.sin(time)*1;for(let i=0;i<3;i++){const X=CX-34+i*30+Math.sin(time*.3+i)*8;put(i?DUCK:DUCK,X,y+i*13);R(X-6,y+i*13+6,13,1,'#8ad0dc')}}
   else{marks();player()}for(const p of parts)R(X0+p.x,YP-(p.s-cam),2,1,p.c);
   if(mode==='fall'){g.globalAlpha=overT*.25;R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;popups(pops);if(mode==='demo')guide();
-  if(mode==='play'||mode==='fall'){hud(score,lives,3,LIFE,LIFEX,mult());if(phase==='jam')meter(CX-30,38,60,water,water>.72?RED:'#5ac0dc',water>.72)}
+  if(mode==='play'||mode==='fall'){hud(score,lives,3,LIFE,LIFEX,mult());if(phase==='jam')meter(hudX()-30,38,60,water,water>.72?RED:'#5ac0dc',water>.72);if(mode==='play')keyArrow()}
   if(mode==='over'){shade(.12);tally(res.m,res.rec,res.ref,0)}if(paused){shade(.3);put(PLAY,PW/2,PH/2)}}
 
 /* ---------- ボタンの絵 ---------- */

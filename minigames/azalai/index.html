@@ -85,7 +85,7 @@ let mode='demo',paused=false,time=0,T=0,res=null,best=+store.get('best')||0,GY=1
 function layout(){GY=tall?Math.round(PH*.5):Math.round(PH*.53);CH=62;CW=Math.min(58,(PW-14)/3);CY=tall?Math.round(PH*.66):PH-CH-6;dune=null;return tall?[CX,PH*.16]:[Math.round(PW*.13),PH*.24]}
 /* 難しさの数。use はラクダ 1 頭が 1 日に飲む水、base は人の分、hot は 1 区間ごとに暑くなる割合、wait は立ち止まっている間に 1 秒で減る水 */
 const Q={use:.29,base:.62,hot:.0062,wait:.12,price:20,far:.11,well:.8};
-let phase='pick',routes=[],sel=-1,pickI=1,leg=0,day=0,walk=0,walked=0,scroll=0,water=10,camels=4,salt=0,since=0,lives=3,score=0,sold=0,stopT=0,at_=null,parts=[],pops=[],overT=0,dry=false,night=0,trips=0,lost=0;
+let phase='pick',routes=[],sel=-1,pickI=1,leg=0,day=0,walk=0,walked=0,scroll=0,water=10,camels=4,salt=0,since=0,lives=3,score=0,sold=0,stopT=0,at_=null,parts=[],pops=[],overT=0,dry=false,night=0,trips=0,lost=0,known=new Set();
 const cap=()=>8+camels*.55,heat=()=>1+leg*Q.hot,cost=r=>r.days.reduce((s,k)=>s+(Q.base+Q.use*camels)*[1,.62,.5][k],0)*heat(),value=()=>Math.round(salt*Q.price*(1+since*Q.far)),mult=()=>1;
 const ENDS=['well','salt','oasis','camel'];
 function deal(){
@@ -94,8 +94,10 @@ function deal(){
   /* 行ける道が、少なくとも 1 つはあるようにする（水がほとんどないときを除く） */
   if(routes.every(r=>cost(r)>water-.6))routes[int(0,2)]={to:'well',days:[2],hide:false};if(!routes.some(r=>r.to==='well'||r.to==='oasis')&&Math.random()<.6)routes[int(0,2)]={to:'well',days:[int(0,1),int(0,1)].slice(0,int(1,2)),hide:false};
   phase='pick';sel=-1;bot.t=-1}
-function reset(m){begin(m);T=0;leg=m==='play'?0:8;day=0;camels=m==='play'?4:7;water=cap();salt=m==='play'?0:14;since=0;lives=3;score=0;sold=0;scroll=0;parts=[];pops=[];overT=0;dry=false;at_=null;trips=0;night=0;pickI=1;deal()}
-function choose(i){if(phase!=='pick'||!routes[i])return;sel=i;phase='walk';walk=0;walked=0;leg++;dry=false;if(mode==='play'){tone(294,.1,.2,'triangle',392);tone(110,.1,.3,'sine',90)}}
+function reset(m){begin(m);known=new Set();T=0;leg=m==='play'?0:8;day=0;camels=m==='play'?4:7;water=cap();salt=m==='play'?0:14;since=0;lives=3;score=0;sold=0;scroll=0;parts=[];pops=[];overT=0;dry=false;at_=null;trips=0;night=0;pickI=1;deal()}
+/* まだ意味を見せていない印（0 日なた、1 日かげ、2 夜、'?' 行き先が見えない） */
+const fresh=()=>mode!=='play'?[]:[0,1,2,'?'].filter(k=>!known.has(k)&&routes.some(r=>k==='?'?r.hide:r.days.includes(k)));
+function choose(i){if(phase!=='pick'||!routes[i])return;for(const k of fresh())known.add(k);sel=i;phase='walk';walk=0;walked=0;leg++;dry=false;if(mode==='play'){tone(294,.1,.2,'triangle',392);tone(110,.1,.3,'sine',90)}}
 function arrive(){
   const r=routes[sel];phase='stop';stopT=1.25;at_=r.to;const p=mode==='play';if(r.to==='well'){water=Math.min(cap(),water+cap()*Q.well);if(p)[0,2,4].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.09,.4,'sine'),i*90))}
   else if(r.to==='salt'){const n=Math.min(camels*2+2,camels*4-salt);if(salt===0)since=0;salt+=n;if(p)for(let i=0;i<3;i++)setTimeout(()=>tone(520-i*60,.1,.09,'square',300),i*110)}
@@ -203,11 +205,17 @@ function card(i){
   const r=routes[i];if(!r)return;const x=cardX(i),w=CW-2,y=CY+(phase==='pick'?0:i===sel?0:Math.min(70,walk*160))+(phase==='pick'&&pickI===i?-2:0),c=cost(r),left=phase==='pick'?water-c:0,ok=c<=water||phase!=='pick';if(phase!=='pick'&&i!==sel)return;
   R(x+1,y-1,w-2,CH+2,INK);R(x-1,y+1,w+2,CH-2,INK);R(x,y,w,CH,ok?'#f4dcb0':'#e8a088');R(x+2,y+2,w-4,CH-4,ok?'#ffeccc':'#f4b8a0');if(phase==='pick'&&pickI===i){R(x+1,y+1,w-2,2,GOLD);R(x+1,y+CH-3,w-2,2,GOLD)}
   const im=ICO[r.to];if(r.hide){for(let j=0;j<7;j++)for(let k=0;k<5;k++)if('01110 10001 00001 00110 00100 00000 00100'.split(' ')[j][k]==='1')R(x+w/2-7+k*3,y+8+j*3,3,3,'#3a4a8a')}else if(im)put(im,x+w/2,y+21);
-  const n=r.days.length,g_=Math.min(10,(w-8)/n),X=x+w/2-n*g_/2+g_/2;for(let j=0;j<n;j++){const on=phase==='walk'&&walk>j;R(X+j*g_-4,y+39,9,9,on?'#c8a070':INK);R(X+j*g_-3,y+40,7,7,r.days[j]===2?'#2a3270':r.days[j]===1?'#ffdca8':'#6ab4dc');put(SUNM[r.days[j]],X+j*g_+.5,y+43.5)}
+  const n=r.days.length,g_=Math.min(10,(w-8)/n),X=x+w/2-n*g_/2+g_/2;for(let j=0;j<n;j++){const on=phase==='walk'&&walk>j;R(X+j*g_-4,y+39,9,9,on?'#c8a070':INK);R(X+j*g_-3,y+40,7,7,r.days[j]===2?'#2a3270':r.days[j]===1?'#ffdca8':'#6ab4dc');put(SUNM[r.days[j]],X+j*g_+.5,y+43.5);if(phase==='pick'&&Math.floor(time*4)&1&&fresh().includes(r.days[j])){R(X+j*g_-5,y+38,11,1,GOLD);R(X+j*g_-5,y+48,11,1,GOLD);R(X+j*g_-5,y+38,1,11,GOLD);R(X+j*g_+5,y+38,1,11,GOLD)}}
   const W_=w-10;R(x+5,y+CH-10,W_,5,INK);R(x+6,y+CH-9,W_-2,3,'#8a6a70');const u=clamp((phase==='pick'?water:water)/cap(),0,1),v=clamp(left/cap(),0,1);if(phase==='pick'){R(x+6,y+CH-9,Math.round((W_-2)*u),3,'#b8dcec');R(x+6,y+CH-9,Math.round((W_-2)*v),3,ok?'#2a8ad8':RED)}else R(x+6,y+CH-9,Math.round((W_-2)*u),3,'#2a8ad8')}
 function guide(){
   const w=152,h=52,x=Math.round((PW-w)/2),y=tall?PH-h-6:40;box(x,y,w,h);put(CAMEL[0],x+18,y+18);for(let i=0;i<4;i++)put(SLAB,x+10+(i>>1)*6,y+12+(i&1)*3);put(NEXT,x+34,y+18);put(PALM,x+46,y+19);num(300,x+13,y+37,1,GOLD);dots(x+61,y+6,h-12);
   const n=Math.floor(time*.9)%3;for(let i=0;i<3;i++){R(x+68+i*12,y+10,10,22,n===i?GOLD:'#f4dcb0');R(x+69+i*12,y+11,8,20,'#ffeccc');for(let j=0;j<=i;j++)R(x+72+i*12,y+14+j*5,3,3,'#6ab4dc')}put(HAND,x+76+n*12,y+36);dots(x+108,y+6,h-12);const u=1-(time*.4%1.2);meter(x+115,y+13,30,u,'#2a8ad8',u<.2);const k=3-Math.floor(time*.8%4);for(let i=0;i<3;i++)put(i<k?SKIN:SKINX,x+118+i*11,y+35)}
+/* 印の説明: 1 日に減る水の量を、印ごとの青い線で比べる。「?」は、着くまで何があるか分からない */
+function legend(){
+  const L=fresh();if(!L.length||phase!=='pick')return;const cw=L.length>3?40:44,w=L.length*cw+6,h=21,x=Math.round(CX-w/2),y=CY-h-7;box(x,y,w,h);
+  L.forEach((k,i)=>{const X=x+4+i*cw,Y=y+6;if(i)R(X-1,y+4,1,h-8,'#6a68b0');if(k==='?'){qmark(X+4,Y-1,1,'#8ab0ff');put(NEXT,X+14,y+h/2);const s=[WELL,SALTP,PALM][Math.floor(time*1.2)%3],q=Math.min(15/s.height,18/s.width);g.drawImage(s,Math.round(X+27-s.width*q/2),Math.round(y+h/2-s.height*q/2),Math.round(s.width*q),Math.round(s.height*q));return}
+    R(X+2,Y,9,9,INK);R(X+3,Y+1,7,7,k===2?'#2a3270':k===1?'#ffdca8':'#6ab4dc');put(SUNM[k],X+6.5,Y+4.5);put(SKIN,X+17,y+h/2);const n=[18,11,9][k];R(X+22,Y+2,cw>40?19:16,5,'#3a3462');R(X+22,Y+2,Math.round(n*(cw>40?1:.85)),5,'#2a8ad8');R(X+22,Y+2,Math.round(n*(cw>40?1:.85)),1,'#b8dcec')})}
+const qmark=(x,y,k,c)=>'01110 10001 00001 00110 00100 00000 00100'.split(' ').forEach((r,j)=>[...r].forEach((v,i)=>{if(v==='1')R(x+i*k,y+j*k,k,k,c)}));
 /* 水が尽きたことを示す。空になった革袋と水の線から、失った塩へ矢印をのばす */
 function dryDraw(){
   const has=lost>0,w=has?112:62,h=36,x=Math.round(CX-w/2),y=Math.max(60,GY-88),b=Math.floor(time*6)&1;box(x,y,w,h);if(b){R(x+2,y,w-4,1,RED);R(x+2,y+h-1,w-4,1,RED);R(x,y+2,1,h-4,RED);R(x+w-1,y+2,1,h-4,RED)}
@@ -218,7 +226,7 @@ function draw(){
   if(!dune)duneMake();sky();const nt=night>.5?1:0;[.1,.28].forEach((f,k)=>{const o=(scroll*f)%HW;for(let x=-o;x<PW;x+=HW)g.drawImage(dune[nt][k],Math.round(x),GY-76+k*10)});R(0,GY-4,PW,PH-GY+4,nt?'#2e2e62':'#d08a52');const o=scroll%HW;for(let x=-o;x<PW;x+=HW)g.drawImage(dune[nt][2],Math.round(x),GY-50);
   for(let i=0;i<PW*(PH-GY)/150;i++){const x=((hash(i)*PW*1.3-scroll)%(PW*1.3)+PW*1.3)%(PW*1.3),y=GY+26+hash(i+70)*(PH-GY-26);R(x,y,5+hash(i+9)*10,1,hash(i+3)>.5?(nt?'#3c3c78':'#e8a868'):(nt?'#242454':'#b87444'))}place_();caravan();
   if(mode==='play'||mode==='demo'||mode==='fall')for(let i=0;i<3;i++)if(mode!=='fall')card(i);for(const p of parts)R(p.x,p.y,1,1,p.c);if(mode==='fall'){g.globalAlpha=Math.min(.5,overT*.3);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;if(dry&&(phase==='stop'&&mode==='play'||mode==='fall'))dryDraw();popups(pops);if(mode==='demo')guide();
-  if(mode==='play'&&leg<1&&phase==='pick'){const i=routes.findIndex(r=>cost(r)<=water&&r.to!=='oasis');put(HAND,cardX(Math.max(0,i))+CW/2+6,CY+CH-12-(Math.floor(time*3)&1)*3)}
+  legend();if(mode==='play'&&leg<1&&phase==='pick'){const i=routes.findIndex(r=>cost(r)<=water&&r.to!=='oasis');put(HAND,cardX(Math.max(0,i))+CW/2+6,CY+CH-12-(Math.floor(time*3)&1)*3)}
   if(mode==='play'||mode==='fall'){hud(score,lives,3,SKIN,SKINX,1);meter(CX-34,38,68,water/cap(),water/cap()<.28?RED:'#2a8ad8',water/cap()<.28);if(salt>0){const v=value(),w=numW(v,1);put(SLAB,CX-w/2-6,51);num(v,Math.round(CX-w/2)+1,48,1,CREAM)}}
   if(mode==='over'){shade(.45);tally(res.m,res.rec,res.ref,Math.min(36,Math.round(res.n/8)),SLAB,SLAB,12,3)}if(paused){shade(.3);put(PLAY,PW/2,PH/2)}}
 

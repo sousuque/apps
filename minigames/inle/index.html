@@ -85,14 +85,15 @@ const DEP=84,NETW=17;let mode='demo',paused=false,time=0,T=0,res=null,best=+stor
 function layout(){WL=tall?Math.round(PH*.45):Math.round(PH*.49);hills=null;return tall?[CX,PH*.22]:[Math.round(PW*.14),PH*.3]}
 /* 難しさの数。[はじめ, おわり]。beat は漕ぐ間合い、day は 1 日の秒数、fish は魚の泳ぐ速さ、weed は水草の多さ、gap は大きな舟が来る間隔 */
 const Q={beat:.62,day:46,fish:[5,17],weed:[.22,.62],gap:[34,17],ramp:8};
-let bx=0,v=0,face=1,lastRow=-9,oar=0,oarT=0,good=0,net=null,fishes=[],weeds=[],bubbles=[],waves_=[],motor=null,motorT=20,day=1,sun=0,got=0,lives=3,streak=0,score=0,all_=0,rest_=0,wob=0,parts=[],pops=[],overT=0,seen=0,flashQ=0;
+/* nice は、つづけてうまく漕げた回数（手応えの絵と音だけに使う） */
+let nice=0,niceT=0,bx=0,v=0,face=1,lastRow=-9,oar=0,oarT=0,good=0,net=null,fishes=[],weeds=[],bubbles=[],waves_=[],motor=null,motorT=20,day=1,sun=0,got=0,lives=3,streak=0,score=0,all_=0,rest_=0,wob=0,parts=[],pops=[],overT=0,seen=0,flashQ=0;
 const lv=()=>clamp((day-1)/Q.ramp,0,1),at=k=>lerp(Q[k][0],Q[k][1],lv()),quota=d=>Math.min(18,3+Math.round(d*1.6)),mult=()=>1+Math.min(4,Math.floor(streak/3));
 const KINDS=[{p:20,w:1},{p:40,w:1.5},{p:80,w:2}];
 function addFish(near){const s=Math.random()<.5?-1:1,x=bx+s*(near?rnd(36,80):rnd(70,190)),n=int(1,3),k=Math.random();fishes.push({x,y:rnd(.45,.85),n:k>.86?1:n,k:k>.86?2:k>.55?1:0,d:Math.random()<.5?-1:1,v:rnd(.6,1.3),s:Math.random()*9,b:0,flee:0})}
 function addWeed(){const s=Math.random()<.5?-1:1,x=bx+s*rnd(150,280);if(weeds.some(w=>Math.abs(w.x-x)<46))return;weeds.push({x,w:rnd(9,16),t:Math.random()<.3?1:0,s:Math.random()*99})}
 function reset(m){begin(m);T=0;bx=0;v=0;face=1;lastRow=-9;oarT=0;net=null;fishes=[];weeds=[];bubbles=[];waves_=[];motor=null;motorT=20;day=m==='play'?1:3;sun=0;got=0;lives=3;streak=0;score=0;all_=0;rest_=0;wob=0;parts=[];pops=[];overT=0;bot.t=.4;addFish(true);addFish(true);addFish(false)}
 /* ひと漕ぎ。前のひと漕ぎからの間合いが beat に近いほど、よく進む */
-function row(d){if(net||rest_>0)return;const g_=time-lastRow;if(g_<.16)return;const e=Math.abs(g_-Q.beat),q=g_>1.3?.72:g_<Q.beat*.6?.2:clamp(1.12-e*2.6,.35,1);good=q>.85?1:0;v+=d*46*q;face=d;lastRow=time;oarT=1;wob=Math.max(wob,q<.3?.8:.15);if(mode==='play')tone(q>.85?196:150,.1,.16,'triangle',q>.85?262:120);for(let i=0;i<4+q*4;i++)parts.push({x:bx-d*26,y:-1,vx:-d*rnd(10,40),vy:rnd(-34,-10),g:110,l:rnd(.25,.5),c:'#dff4f8'})}
+function row(d){if(net||rest_>0)return;const g_=time-lastRow;if(g_<.16)return;const e=Math.abs(g_-Q.beat),q=g_>1.3?.72:g_<Q.beat*.6?.2:clamp(1.12-e*2.6,.35,1);good=q>.85?1:0;if(good){nice=Math.min(4,nice+1);niceT=.6;for(let i=0;i<10;i++)parts.push({x:bx-d*40+rnd(-4,4),y:-14+rnd(-4,4),vx:rnd(-44,44),vy:rnd(-44,16),g:70,l:rnd(.3,.6),c:pick(['#8dffc8','#ffe27a','#ffffff'])});if(mode==='play'&&nice>1)tone(262*[1,1.125,1.25,1.5][nice-1],.07,.22,'triangle')}else nice=0;v+=d*46*q;face=d;lastRow=time;oarT=1;wob=Math.max(wob,q<.3?.8:.15);if(mode==='play')tone(q>.85?196:150,.1,.16,'triangle',q>.85?262:120);for(let i=0;i<4+q*4;i++)parts.push({x:bx-d*26,y:-1,vx:-d*rnd(10,40),vy:rnd(-34,-10),g:110,l:rnd(.25,.5),c:'#dff4f8'})}
 function cast(){if(net||rest_>0)return;net={x:bx+face*4,y:0,st:'down',t:0,got:null};wob=.4;if(mode==='play')tone(320,.1,.4,'triangle',130)}
 function landNet(){
   const w=weeds.find(w=>Math.abs(w.x-net.x)<NETW+w.w*.35);if(w){net.st='torn';net.t=0;fail();if(mode==='play')tone(160,.2,.5,'square',60);return}
@@ -106,7 +107,7 @@ function pilot(dt,k){
   if(net||rest_>0||(bot.t-=dt)>0)return;const c=fishes.filter(f=>!weeds.some(w=>Math.abs(w.x-f.x)<NETW+w.w*.35+4)).sort((a,b)=>Math.abs(a.x-bx)-a.n*14-Math.abs(b.x-bx)+b.n*14)[0];if(!c){row(face);bot.t=Q.beat;return}if(bot.f!==c){bot.f=c;bot.e=(Math.random()+Math.random()-1)*k*13;bot.t=k*.35;return}
   const d=c.x+bot.e+c.d*c.v*at('fish')*.55-(bx+v*.5+face*4);if(Math.abs(d)<9&&Math.abs(v)<34){if(weeds.some(w=>Math.abs(w.x-bx-face*4)<NETW+w.w*.35+5-k*2.5)){bot.f=null;bot.t=.3;row(Math.random()<.5?-1:1);return}cast();bot.t=k*.5;return}if(Math.abs(d)>16||Math.abs(v)<5){row(Math.sign(d));bot.t=Math.abs(d)<30?Q.beat*1.6:Q.beat*(1+(Math.random()-.5)*k*.5)}else bot.t=.12}
 function step(dt){
-  time+=dt;for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt}parts=parts.filter(p=>p.l>0&&p.y<90);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);wob=Math.max(0,wob-dt*.7);oarT=Math.max(0,oarT-dt*1.7);
+  time+=dt;for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt}parts=parts.filter(p=>p.l>0&&p.y<90);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);wob=Math.max(0,wob-dt*.7);niceT=Math.max(0,niceT-dt);oarT=Math.max(0,oarT-dt*1.7);
   const play=mode==='play';if(burn)burn.gain.setTargetAtTime(play?.022+(motor?.1*clamp(1-Math.abs(motor.x-bx)/260,0,1):0):0,ac.currentTime,.3);
   for(const b of bubbles){b.y+=26*dt;b.x+=Math.sin(time*5+b.s)*4*dt;if(b.y>=0&&!b.p){b.p=true;waves_.push({x:b.x,t:0})}}bubbles=bubbles.filter(b=>!b.p);for(const w of waves_)w.t+=dt*1.5;waves_=waves_.filter(w=>w.t<1);
   if(mode==='over')return;if(mode==='fall'){overT+=dt;if(overT>1.7)over(score,all_);return}
@@ -204,8 +205,10 @@ let sea=null,sIm=null;function lake(){
   const w=(PW+1)>>1,h=(PH-WL+1)>>1;if(!sea||sea.width!==w||sea.height!==h){sea=canvas(w,h);sIm=sea.getContext('2d').createImageData(w,h)}const px=new Uint32Array(sIm.data.buffer),t=tone3(sun),n=clamp((sun-.8)/.2,0,1),C=[mix(t[1],[40,110,120],.62),mix([52,128,132],[40,60,110],n*.7),mix([36,100,108],[28,44,90],n*.7),mix([24,74,84],[20,32,72],n*.7),mix([74,64,48],[40,34,60],n*.6),mix([96,84,58],[52,44,66],n*.6)].map(c=>pack(hx(c))),bed=DEP/2;
   for(let j=0;j<h;j++)for(let i=0;i<w;i++){const X=i*2+bx-CX,b=bay(i,j),bd=bed+Math.sin(X*.05)*2+Math.sin(X*.13)*1.2;let k;if(j>bd)k=j>bd+8+b*4?4:b<.3?4:5;else{const l=fsin(X*.05+j*.09+time*.4)*.5;k=j<1?0:clamp(Math.floor(j/bed*3.1+(b-.5)*.9+l*.5)+1,1,3)}px[j*w+i]=C[k]}
   sea.getContext('2d').putImageData(sIm,0,0);g.drawImage(sea,0,WL,w*2,h*2);for(let i=0;i<PW/14;i++){const u=hash(i*7)*PW,x=((u-bx*1+Math.sin(time*.5+i)*6)%PW+PW)%PW;R(x,WL+(i%3),6+hash(i)*8,1,'#eaf8f4')}}
+/* 漕ぐ合図。白い輪が金の的まで閉じ、いちばん進む間だけ緑に光る。t は前のひと漕ぎからの秒 */
+function cue(x,y,t){const e=t-Q.beat,ok=Math.abs(e)<.104,u=clamp(t/Q.beat,0,1),r=5+(1-u)*13;if(ok){glow(x,y,13,1);disc(x,y,7,INK);disc(x,y,6,'#3ad07a');disc(x,y,4,'#c8ffe4');ring(x,y,9,'#8dffc8');ring(x,y,10,'#8dffc8');return}disc(x,y,5,INK);ring(x,y,4,GOLD);disc(x,y,1,GOLD);if(e<0){ring(x,y,r+1,INK);ring(x,y,r,'#ffffff');ring(x,y,r-1,'#ffffff')}else{g.globalAlpha=clamp(1-e*3,.1,1);ring(x,y,5,'#8f8aa8');g.globalAlpha=1}}
 function guide(){
-  const w=152,h=58,x=PW>330?PW-w-5:Math.round((PW-w)/2),y=PH-h-3,t=time*.8%1;box(x,y,w,h);const p=t<.5?1:0;put(p?NEXT:NEXT,x+44,y+14);for(let i=0;i<2;i++)put(NEXT,x+38+i*6,y+14);R(x+10,y+32,30,3,'#a8704a');R(x+14,y+20,3,12,'#e8e0d0');line(x+18,y+18,x+9-t*4,y+42,'#c89058',2);ring(x+34,y+22,3+(1-t)*7,t>.86?'#8dffc8':'#ffffff');put(HAND,x+38,y+42-(t>.86?3:0));
+  const w=152,h=58,x=PW>330?PW-w-5:Math.round((PW-w)/2),y=PH-h-3,t=time*.8%1;box(x,y,w,h);const p=t<.5?1:0;put(p?NEXT:NEXT,x+44,y+14);for(let i=0;i<2;i++)put(NEXT,x+38+i*6,y+14);R(x+10,y+32,30,3,'#a8704a');R(x+14,y+20,3,12,'#e8e0d0');line(x+18,y+18,x+9-t*4,y+42,'#c89058',2);cue(x+35,y+26,t*(Q.beat+.1));put(HAND,x+38,y+44-(t>.84?3:0));
   dots(x+54,y+6,h-12);const u=clamp(time*.6%1.6,0,1);R(x+62,y+14,40,1,'#a8e0f0');for(let i=0;i<3;i++)ring(x+82+i*3-3,y+38-((time*16+i*9)%24),1,'#ffffff');put(FISHES[0][0],x+82,y+45);cone(x+82,y+6+u*16,24,9);dots(x+108,y+6,h-12);for(let i=0;i<5;i++)line(x+116+i*4,y+30,x+115+i*4+Math.sin(time*2+i)*2,y+14,'#4a9a5a');put(NEXT,x+137,y+14);const n=3-Math.floor(time*.8%4);for(let i=0;i<3;i++)put(i<n?NETI:NETX,x+118+i*10,y+44)}
 let bare=false;
 function draw(){
@@ -218,7 +221,7 @@ function draw(){
   if(motor){const x=CX+motor.x-bx,im=motor.d>0?MOTORB:flip(MOTORB);if(x>-60&&x<PW+60){put(im,x,WL-6+Math.sin(time*9));for(let i=0;i<8;i++)R(x-motor.d*(34+i*7),WL-2-hash(i+Math.floor(time*12))*(9-i),3,2,'#ffffff')}}
   const by=WL+Math.round(Math.sin(time*1.7)*.8+Math.sin(time*7)*wob*2);if(net){const nx=CX+net.x-bx,ny=lerp(by-44,WL+DEP-52,net.y);if(net.y<.5)0;cone(nx,ny,52,NETW-1,net.st==='torn'?1:0);line(CX-face*18,by-22,nx,ny,'#e8dcc0');if(net.got)net.got.forEach((f,k)=>{for(let i=0;i<f.n;i++)put(FISHES[f.k][i%2],nx+Math.sin(time*9+i*2+k)*5,ny+44-i*5-k*4)})}else cone(CX+face*7,by-39,38,12);
   man(CX,by);put(face>0?BOATP:BOATP,CX,by-1);R(CX-34,by+4,68,1,'#eaf8f4');
-  if(!net&&mode!=='over'&&mode!=='fall'){const g_=time-lastRow,x=CX-face*40,y=by-14;if(g_<Q.beat*1.5){const u=clamp(g_/Q.beat,0,1);ring(x,y,3+(1-u)*9,u>.82?'#8dffc8':'#ffffff');ring(x,y,3,'#ffe27a')}}
+  if(!net&&mode!=='over'&&mode!=='fall'){const g_=time-lastRow,x=CX-face*40,y=by-14;if(g_<Q.beat*1.6)cue(x,y,g_);if(niceT>0){const u=1-niceT/.6;g.globalAlpha=1-u;ring(x,y,6+u*16,GOLD);ring(x,y,7+u*16,GOLD);g.globalAlpha=1;for(let i=0;i<nice;i++)put(face>0?NEXT:BACK,CX+face*(44+i*6+u*8),by-8)}}
   for(const p of parts)R(CX+p.x-bx,WL+p.y,1,1,p.c);if(rest_>0&&mode!=='over'){const a=clamp(Math.min(rest_,1.6-rest_)*2.4,0,1);g.globalAlpha=a;R(0,0,PW,PH,'#1c2048');g.globalAlpha=1}
   if(mode==='fall'){g.globalAlpha=Math.min(.5,overT*.3);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;popups(pops);if(mode==='demo')guide();
   if(mode==='play'&&T<26&&!net){const f=fishes.slice().sort((a,b)=>Math.abs(a.x-bx)-Math.abs(b.x-bx))[0];if(f){const d=f.x-bx;if(Math.abs(d)<14)put(HAND,CX+4,WL+22+(Math.floor(time*5)&1)*2);else{const s=Math.sign(d);put(HAND,CX+s*62,WL+22+(time-lastRow>Q.beat*.85?-2:2));put(s>0?NEXT:BACK,CX+s*78,WL+20)}}}
