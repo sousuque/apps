@@ -279,6 +279,7 @@ kbd{font-family:ui-monospace,Consolas,monospace;border:1px solid var(--line);pad
     <button class="tool" id="fillShapeBtn" data-icon="rectfill" style="--c:var(--yellow)" title="図形を塗りつぶす (F)"></button>
     <button class="tool" id="mirrorXBtn" data-icon="mirrorx" style="--c:var(--green)" title="左右対称描画"></button>
     <button class="tool" id="mirrorYBtn" data-icon="mirrory" style="--c:var(--green)" title="上下対称描画"></button>
+    <button class="tool" id="palmBtn" data-icon="palm" style="--c:var(--cyan)" title="パームリジェクション：ペンだけで描く（指は2本で移動・ズーム）"></button>
     <button class="tool active" id="gridBtn" data-icon="grid" style="--c:var(--orange)" title="グリッド表示 (#)"></button>
     <div class="tb-sep"></div>
     <button class="tool" id="undoBtn" data-icon="undo" title="元に戻す (Ctrl+Z)"></button>
@@ -497,6 +498,7 @@ kbd{font-family:ui-monospace,Consolas,monospace;border:1px solid var(--line);pad
     <kbd>Ctrl+Z / Y</kbd><span>元に戻す / やり直し</span><kbd>Ctrl+A</kbd><span>全選択</span>
     <kbd>Delete</kbd><span>選択範囲を消去</span><kbd>Esc</kbd><span>選択解除</span>
     <kbd>Ctrl+S</kbd><span>プロジェクト保存</span><kbd>2本指</kbd><span>（タッチ）ズーム・移動</span>
+    <kbd>ペン</kbd><span>使うと自動でパームリジェクションがオン（指や手のひらでは描かない）</span>
   </div>
   <div class="dlg-btns"><button class="btn yellow" value="ok">OK</button></div>
 </form></dialog>
@@ -530,6 +532,7 @@ const ICONS = {
   mirrorx:['....#....','.#..#..#.','##..#..##','###.#.###','##..#..##','.#..#..#.','....#....'],
   image:  ['##########','#........#','#.##.....#','#.##..#..#','#....###.#','#...######','##########'],
 };
+ICONS.palm = ['...#.#...','.#.#.#...','.#.#.#.#.','.#.#.#.#.','.#######.','########.','.#######.','..#####..','..#####..'];
 ICONS.redo = ICONS.undo.map(r => [...r].reverse().join(''));
 ICONS.mirrory = [...ICONS.mirrorx[0]].map((_, x) => ICONS.mirrorx.map(r => r[x]).join(''));
 function pixIcon(name) {
@@ -831,8 +834,23 @@ function pick(x, y, secondary) {
 }
 
 /* ================= 入力（ポインタ） ================= */
-const pointers = new Map();
+const touches = new Map();          // 操作に使う指（手のひらと判定したものは含めない）
+const ignored = new Set();          // 手のひら・ペン使用中の指など、無視するポインタ
 let action = null, gesture = null, gestureLock = false, spaceDown = false, pendingTouch = null;
+let drawId = null, penDown = false, lastPen = -1e9;
+/* パームリジェクション */
+const PALM_KEY = 'pixelizer-penonly', PALM_SIZE = 40, PEN_GRACE = 600;
+let penOnly = false, penAuto = true;
+try { const v = localStorage.getItem(PALM_KEY); if (v === '1' || v === '0') { penOnly = v === '1'; penAuto = false; } } catch (e) {}
+function setPenOnly(on, auto) {
+  penOnly = on; $('#palmBtn').classList.toggle('active', on);
+  if (!auto) { penAuto = false; try { localStorage.setItem(PALM_KEY, on ? '1' : '0'); } catch (e) {} }
+}
+// 接触面が大きい指は手のひらとみなす
+const capture = id => { try { stage.setPointerCapture(id); } catch (e) {} };
+const isPalm = e => Math.max(e.width || 0, e.height || 0) > PALM_SIZE;
+// ペンを使っている最中・ペンを浮かせている間・離した直後の指は無視する
+const penNear = () => penDown || performance.now() - lastPen < PEN_GRACE;
 
 function toDoc(e) {
   const r = stage.getBoundingClientRect();
@@ -874,7 +892,7 @@ function moveTool(e, p) {
   requestRender();
 }
 function endTool(e) {
-  const a = action; action = null; stage.classList.remove('panning');
+  const a = action; action = null; drawId = null; stage.classList.remove('panning');
   if (!a) return;
   if (a.type === 'select' && !a.moved) S.sel = null;
   if (a.type === 'stroke' || a.type === 'shape' || a.type === 'move') commit();
@@ -885,7 +903,7 @@ function cancelAction() {
     const sn = H.undo.pop(); if (sn) restoreSnap(sn);
     action = null; afterDocChange(false);
   }
-  action = null; stage.classList.remove('panning');
+  action = null; drawId = null; stage.classList.remove('panning');
 }
 /* 範囲選択・移動 */
 function beginSelect(p) {
@@ -936,11 +954,11 @@ function clearSelection() {
 }
 
 function startPinch() {
-  const [a, b] = [...pointers.values()], r = stage.getBoundingClientRect();
+  const [a, b] = [...touches.values()], r = stage.getBoundingClientRect();
   gesture = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top, zoom: S.zoom, panX: S.panX, panY: S.panY };
 }
 function updatePinch() {
-  const [a, b] = [...pointers.values()], r = stage.getBoundingClientRect(), g = gesture;
+  const [a, b] = [...touches.values()], r = stage.getBoundingClientRect(), g = gesture;
   const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2 - r.left, cy = (a.y + b.y) / 2 - r.top;
   const nz = clamp(g.zoom * d / g.d, 0.25, 96);
   const docX = (g.cx - g.panX) / g.zoom, docY = (g.cy - g.panY) / g.zoom;
@@ -951,41 +969,66 @@ const fakeEvent = e => ({ button: e.button, clientX: e.clientX, clientY: e.clien
 
 stage.addEventListener('pointerdown', e => {
   if (e.button > 2) return;
-  stage.setPointerCapture(e.pointerId);
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (e.pointerType !== 'mouse' && pointers.size >= 2) {
-    pendingTouch = null;
-    if (action) cancelAction();
-    if (pointers.size === 2) startPinch();
-    gestureLock = true; return;
+  const id = e.pointerId, t = e.pointerType;
+  if (t === 'touch') {
+    if ((penOnly && penNear()) || isPalm(e)) { ignored.add(id); return; }
+    capture(id);
+    touches.set(id, { x: e.clientX, y: e.clientY });
+    if (touches.size >= 2) {
+      pendingTouch = null;
+      if (action && touches.has(drawId)) cancelAction();
+      if (touches.size === 2 && !action) startPinch();
+      gestureLock = true; return;
+    }
+    if (gestureLock || action) return;
+    e.preventDefault();
+    if (penOnly) return;              // ペンだけで描く設定では、指1本では描かない
+    pendingTouch = { ...fakeEvent(e), id }; return;
   }
-  if (gestureLock || action) return;
+  if (t === 'pen') {
+    penDown = true; lastPen = performance.now();
+    if (!penOnly && penAuto) { setPenOnly(true, true); toast('ペンを検出しました。指や手のひらでは描かないようにします'); }
+    // 先に触れていた手のひら・指の操作は取り消す
+    pendingTouch = null; gesture = null; gestureLock = false;
+    if (action && touches.has(drawId)) cancelAction();
+    for (const k of touches.keys()) ignored.add(k);
+    touches.clear();
+  }
+  capture(id);
+  if (action) return;
   e.preventDefault();
+  drawId = id;
   if (e.button === 1 || spaceDown) {
     action = { type: 'pan', sx: e.clientX, sy: e.clientY, px: S.panX, py: S.panY };
     stage.classList.add('panning'); return;
   }
-  if (e.pointerType === 'touch') { pendingTouch = fakeEvent(e); return; }
   beginTool(e);
 });
 stage.addEventListener('pointermove', e => {
-  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (gesture) { if (pointers.size >= 2) updatePinch(); return; }
+  const id = e.pointerId;
+  if (e.pointerType === 'pen') lastPen = performance.now();
+  if (ignored.has(id)) return;
+  if (touches.has(id)) touches.set(id, { x: e.clientX, y: e.clientY });
+  if (gesture) { if (touches.size >= 2) updatePinch(); return; }
   const p = toDoc(e);
   $('#posLabel').textContent = p.x >= 0 && p.y >= 0 && p.x < S.w && p.y < S.h ? `${p.x}, ${p.y}` : '-';
-  if (e.pointerType === 'mouse') S.hover = p;
-  if (pendingTouch && pointers.size === 1) { beginTool(pendingTouch); pendingTouch = null; }
-  if (action && pointers.has(e.pointerId)) moveTool(e, p); else requestOverlay();
+  if (e.pointerType !== 'touch') S.hover = p;
+  if (pendingTouch && pendingTouch.id === id && touches.size === 1) { drawId = id; beginTool(pendingTouch); pendingTouch = null; }
+  if (action && id === drawId) moveTool(e, p); else requestOverlay();
 });
 function endPointer(e) {
-  if (!pointers.has(e.pointerId)) return;
-  pointers.delete(e.pointerId);
-  if (gesture) { if (pointers.size < 2) gesture = null; }
-  else {
-    if (pendingTouch) { beginTool(pendingTouch); pendingTouch = null; }
-    if (action) endTool(e);
+  const id = e.pointerId;
+  if (e.pointerType === 'pen') { penDown = false; lastPen = performance.now(); }
+  if (ignored.delete(id)) return;
+  if (touches.has(id)) {
+    touches.delete(id);
+    if (gesture) { if (touches.size < 2) gesture = null; }
+    else if (pendingTouch && pendingTouch.id === id) { drawId = id; beginTool(pendingTouch); pendingTouch = null; if (action) endTool(e); }
+    else if (action && id === drawId) endTool(e);
+    if (!touches.size) gestureLock = false;
+    return;
   }
-  if (!pointers.size) gestureLock = false;
+  if (action && id === drawId) endTool(e);
 }
 stage.addEventListener('pointerup', endPointer);
 stage.addEventListener('pointercancel', endPointer);
@@ -1015,6 +1058,8 @@ $('#fillShapeBtn').onclick = () => toggle('fillShape', '#fillShapeBtn');
 $('#mirrorXBtn').onclick = () => toggle('mirrorX', '#mirrorXBtn');
 $('#mirrorYBtn').onclick = () => toggle('mirrorY', '#mirrorYBtn');
 $('#gridBtn').onclick = () => toggle('grid', '#gridBtn');
+$('#palmBtn').onclick = () => { setPenOnly(!penOnly, false); toast(penOnly ? 'パームリジェクション：オン（ペンだけで描く）' : 'パームリジェクション：オフ（指でも描ける）'); };
+$('#palmBtn').classList.toggle('active', penOnly);
 $('#undoBtn').onclick = undo;
 $('#redoBtn').onclick = redo;
 $('#zoomIn').onclick = () => zoomStep(1);
