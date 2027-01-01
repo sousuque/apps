@@ -108,6 +108,18 @@ dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
 .pts .btn{padding:1px 12px;min-height:30px}
 #panelBtn{display:none}
 
+/* 操作感の切り替え（Fresco風のときだけ出す部品） */
+#tsc,.fq{display:none;touch-action:none;-webkit-user-select:none;user-select:none;cursor:pointer}
+body[data-ui=fresco] #tsc{display:flex}
+body[data-ui=fresco] .fq{display:block}
+#tsc{position:absolute;left:88px;bottom:16px;width:64px;height:64px;border-radius:50%;border:2px solid var(--acc);background:var(--bg);z-index:5;align-items:center;justify-content:center}
+#tsc i{width:24px;height:24px;border-radius:50%;border:1px solid var(--acc)}
+#tsc.on{background:var(--acc)}
+#tsc.on i{border-color:var(--bg)}
+#tsc span{position:absolute;bottom:72px;left:0;white-space:nowrap;font-size:12px;color:var(--acc);pointer-events:none}
+.fq{text-align:center;font-size:11px;padding:8px 0;border-top:1px solid var(--line);color:var(--mute);cursor:ns-resize}
+.fq b{display:block;font-size:14px;font-weight:500;color:var(--ink)}
+
 @keyframes up{from{opacity:0;transform:translateY(16px)}}
 @media(max-width:860px){
   #panelBtn{display:inline-block}
@@ -132,6 +144,7 @@ dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
   <button class="btn" id="bZin" title="拡大">＋</button>
   <button class="btn" id="bFit">全体表示</button>
   <span class="sep"></span>
+  <label class="small" style="white-space:nowrap">操作感 <select id="uiMode"><option value="std">標準</option><option value="csp">クリスタ風</option><option value="fresco">Fresco風</option></select></label>
   <button class="btn on" id="bPalm" title="ONの間は指では描かず、ペンとマウスだけが描画します。指は1本で移動、2本でズーム／移動に使えます">パームリジェクション: ON</button>
   <button class="btn" id="panelBtn">パネル</button>
 </header>
@@ -143,8 +156,11 @@ dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
     <button data-tool="lasso" title="なげなわ選択 (L)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="9" rx="8" ry="5" stroke-dasharray="3 2.5"/><path d="M8 13.5c-1 2 0 3.5 2 4s3 1 3 2.5"/></svg>なげなわ</button>
     <button data-tool="hand" title="移動 (H / Space)"><svg viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 013 0V11M11 11V4a1.5 1.5 0 013 0v7M14 11V5.5a1.5 1.5 0 013 0V13M17 9.5a1.5 1.5 0 013 0V15a7 7 0 01-7 7h-1a7 7 0 01-5.5-2.6L4 15a1.5 1.5 0 012.2-2L8 14.5"/></svg>手のひら</button>
     <button data-tool="picker" title="スポイト (I)"><svg viewBox="0 0 24 24"><path d="M20.5 3.5a2.1 2.1 0 00-3 0L14 7l-1-1-2 2 1 1-7 7v3h3l7-7 1 1 2-2-1-1 3.5-3.5a2.1 2.1 0 000-3z"/></svg>スポイト</button>
+    <div class="fq" id="fqSize" title="上下にドラッグして太さを変更">太さ<b>4</b></div>
+    <div class="fq" id="fqOp" title="上下にドラッグして不透明度を変更">不透明度<b>100</b></div>
   </nav>
   <div id="vp"><div id="cursor"></div></div>
+  <div id="tsc" title="押している間は消しゴム。外側へ引くとスポイト"><i></i><span></span></div>
   <aside id="panel">
     <section>
       <h3>色</h3>
@@ -222,7 +238,7 @@ dialog .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
     </section>
     <section>
       <h3>操作ヒント</h3>
-      <div class="small">2本指: ズーム＆移動 / ホイール: ズーム / Shift+ホイール・Space+ドラッグ・中ボタン: 移動 / ペンの消しゴム端も使えます / [ ]: 太さ変更</div>
+      <div class="small" id="hint">2本指: ズーム＆移動 / ホイール: ズーム / Shift+ホイール・Space+ドラッグ・中ボタン: 移動 / ペンの消しゴム端も使えます / [ ]: 太さ変更</div>
     </section>
   </aside>
 </main>
@@ -274,7 +290,7 @@ const S = {
   W: 1600, H: 1200, bg: '#ffffff', bgT: false,
   tool: 'pen', color: '#1a1a1a', opacity: 100, smooth: 20,
   pen: 'pen', bleed: 10, eraseMode: 'object', prevTool: 'pen',
-  size: { pen: 4, eraser: 24 }, tol: 32, pressure: true, prStr: 80, fillRef: 'all', lassoAll: false,
+  size: { pen: 4, eraser: 24 }, tol: 32, pressure: true, prStr: 80, ui: 'std', tsc: 0, sub: '#ffffff', fillRef: 'all', lassoAll: false,
   palm: true, penSeen: false, view: { x: 0, y: 0, k: 1 }
 };
 let layers = [], activeId = null, layerSeq = 0;
@@ -282,7 +298,7 @@ let sel = null;            // {els:[], bb:[]}
 let D = null;              // 現在の描画操作
 let G = null;              // ピンチジェスチャ
 const pointers = new Map();
-let lastTap = null, lastPen = -1e9, penDown = false, spaceDown = false;
+let tap = null, lpTimer = 0, lastEnd = null, lastTap = null, lastPen = -1e9, penDown = false, spaceDown = false;
 
 /* ================= SVG 構造 ================= */
 const vp = $('#vp');
@@ -671,6 +687,7 @@ function setSize(w) {
   $('#sizeNum').value = fmt(w, 2); $('#sizeRange').value = sizeToSlider(w); updatePrev(); updateCursorSize();
 }
 function updatePrev() {
+  syncFq();
   const w = S.size[curKey()], d = $('#prevDot');
   d.style.width = d.style.height = Math.max(w, 1) + 'px';
   d.style.background = S.tool === 'eraser' ? 'transparent' : S.color;
@@ -702,9 +719,96 @@ function setTool(t) {
 }
 document.querySelectorAll('#tools button').forEach(b => b.onclick = () => setTool(b.dataset.tool));
 
+const HINTS = {
+  std: '2本指: ズーム＆移動 / ホイール: ズーム / Shift+ホイール・Space+ドラッグ・中ボタン: 移動 / ペンの消しゴム端も使えます / [ ]: 太さ変更',
+  csp: '2本指タップ: 戻す / 3本指タップ: やり直し / 指の長押し・Alt+クリック: スポイト / P: ペン・鉛筆・マーカー / B: 筆・水彩 / E: 消しゴム / G: 塗りつぶし / M: 選択 / I: スポイト / H・Space: 移動 / X: 色の入れ替え / Ctrl+D: 選択解除 / Ctrl+0: 全体表示 / Shift+クリック: 直線 / Ctrl+Alt+左右ドラッグ: 太さ',
+  fresco: '左下の丸を押しながら描くと消しゴム、外側へ引くとスポイト / 左の「太さ」「不透明度」は上下ドラッグ / 2本指タップ: 戻す / 3本指タップ: やり直し / 素早いピンチイン: 全体表示 / 指の長押し・Alt+クリック: スポイト / B: ブラシ切替 / E: 消しゴム / G: 塗り / L: 選択 / I: スポイト / Ctrl+D: 選択解除 / Ctrl+0: 全体表示'
+};
+function updateStatus() {
+  const how = S.ui === 'std' ? (S.palm ? '1本指で移動・2本指でズーム・ダブルタップで1つ戻す' : '2本指でズーム') : '2本指タップで戻す・3本指タップでやり直し・指の長押しでスポイト';
+  $('#stPalm').textContent = (S.palm ? '指では描画しません（ペン／マウスのみ・' : '指でも描画できます（') + how + '）';
+}
+function setUI(mode) {
+  S.ui = HINTS[mode] ? mode : 'std'; S.tsc = 0; document.body.dataset.ui = S.ui; $('#uiMode').value = S.ui;
+  $('#hint').textContent = HINTS[S.ui]; updateStatus(); syncTsc();
+  try { localStorage.setItem('linea.ui', S.ui); } catch (e) {}
+}
+$('#uiMode').addEventListener('change', e => { setUI(e.target.value); e.target.blur(); toast('操作感: ' + e.target.selectedOptions[0].textContent); });
+
+/* Fresco風: タッチショートカット（押している間だけ道具を切り替える丸） */
+function syncTsc() { $('#tsc').classList.toggle('on', !!S.tsc); $('#tsc span').textContent = S.tsc === 2 ? 'スポイト' : S.tsc ? '消しゴム' : ''; }
+(() => {
+  const b = $('#tsc'); let id = null, x = 0, y = 0;
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (e.pointerType === 'mouse') { S.tsc = S.tsc ? 0 : 1; syncTsc(); return; }  // マウスはクリックで固定/解除
+    id = e.pointerId; x = e.clientX; y = e.clientY; try { b.setPointerCapture(id); } catch (_) {} S.tsc = 1; syncTsc();
+  });
+  b.addEventListener('pointermove', e => { if (e.pointerId === id) { S.tsc = Math.hypot(e.clientX - x, e.clientY - y) > 28 ? 2 : 1; syncTsc(); } });
+  const up = e => { if (e.pointerId === id) { id = null; S.tsc = 0; syncTsc(); } };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('contextmenu', e => e.preventDefault());
+})();
+
+/* Fresco風: 太さ・不透明度を上下ドラッグで変更 */
+function syncFq() { $('#fqSize b').textContent = fmt(S.size[curKey()], 1); $('#fqOp b').textContent = S.opacity; }
+function dragValue(node, get, set) {
+  let d = null;
+  node.addEventListener('pointerdown', e => { e.preventDefault(); d = { id: e.pointerId, y: e.clientY, v: get() }; try { node.setPointerCapture(e.pointerId); } catch (_) {} });
+  node.addEventListener('pointermove', e => { if (d && e.pointerId === d.id) set(d.v, d.y - e.clientY); });
+  const up = () => d = null; node.addEventListener('pointerup', up); node.addEventListener('pointercancel', up);
+}
+dragValue($('#fqSize'), () => S.size[curKey()], (v, dy) => setSize(v * Math.exp(dy / 60)));
+dragValue($('#fqOp'), () => S.opacity, (v, dy) => { const r = $('#opRange'); r.value = clamp(Math.round(v + dy / 2), 1, 100); r.dispatchEvent(new Event('input')); });
+
+/* クリスタ風・Fresco風: 指のタップと長押し */
+const touchCount = () => [...pointers.values()].filter(p => p.type === 'touch').length;
+function touchBegin(e) {
+  const n = touchCount(), p = pointers.get(e.pointerId); p.x0 = p.x; p.y0 = p.y; clearTimeout(lpTimer);
+  if (n > 1) { if (tap) tap.max = Math.max(tap.max, n); return; }
+  tap = { t0: performance.now(), max: 1, moved: false, ratio: 1 };
+  if (S.ui === 'std') return;
+  const t = tap, [wx, wy] = toWorld(e.clientX, e.clientY);
+  lpTimer = setTimeout(() => {
+    if (tap !== t || t.moved || t.max > 1 || penDown || (D && !['pan', 'pen', 'fill', 'lasso'].includes(D.kind))) return;
+    abortDraw(); t.moved = true; pickColor(wx, wy);
+  }, 550);
+}
+function touchTrack(p) { if (tap && p.type === 'touch' && Math.hypot(p.x - p.x0, p.y - p.y0) > 14) { tap.moved = true; clearTimeout(lpTimer); } }
+function touchEnd(e) {
+  if (e.pointerType !== 'touch') return; clearTimeout(lpTimer);
+  if (!tap || touchCount()) return;
+  const t = tap; tap = null;
+  if (S.ui === 'std' || e.type === 'pointercancel' || penDown || performance.now() - t.t0 > 350) return;
+  if (S.ui === 'fresco' && t.max === 2 && t.ratio < 0.65) fit();
+  else if (!t.moved && t.max === 2) { undo(); toast('元に戻しました'); }
+  else if (!t.moved && t.max === 3) { redo(); toast('やり直しました'); }
+}
+
+/* クリスタ風・Fresco風のキー割り当て。処理したら true */
+function modeKey(e, k, c) {
+  if (S.ui === 'std') return false;
+  const csp = S.ui === 'csp';
+  const cycle = list => { const i = S.tool === 'pen' ? list.indexOf(S.pen) : -1; setPenType(list[(i + 1) % list.length]); setTool('pen'); };
+  if (k === 'alt') { /* Altはスポイト用。ブラウザのメニューに移らないようにする */ }
+  else if (c) {
+    if (k === 'd') clearSel();
+    else if (k === '0') { if (e.altKey) $('#bZoom').click(); else fit(); }
+    else if (k === '1' && !csp) $('#bZoom').click();
+    else if (k === '+' || k === '=' || k === ';') $('#bZin').click();
+    else if (k === '-') $('#bZout').click();
+    else return false;
+  }
+  else if (csp && k === 'p') cycle(['pen', 'pencil', 'marker']);
+  else if (k === 'b') cycle(csp ? ['brush', 'water'] : ['brush', 'water', 'pen', 'pencil', 'marker']);
+  else if (csp && k === 'm') setTool('lasso');
+  else if (k === 'x') { const a = S.color; setColor(S.sub); S.sub = a; toast('色を入れ替えました: ' + S.color); }
+  else return false;
+  e.preventDefault(); return true;
+}
+
 function setPalm(on) {
   S.palm = on; $('#bPalm').classList.toggle('on', on); $('#bPalm').textContent = 'パームリジェクション: ' + (on ? 'ON' : 'OFF');
-  $('#stPalm').textContent = on ? '指では描画しません（ペン／マウスのみ・1本指で移動・2本指でズーム・ダブルタップで1つ戻す）' :'指でも描画できます（2本指でズーム）';
+  updateStatus();
   toast(on ? 'パームリジェクション ON：ペン／マウスのみ描画' : 'パームリジェクション OFF：指でも描画できます');
 }
 $('#bPalm').onclick = () => setPalm(!S.palm);
@@ -962,7 +1066,9 @@ async function pickColor(wx, wy) {
 /* ================= ポインタ操作 ================= */
 // 筆圧 0〜1 を太さの倍率に。最大の筆圧で設定した太さになる
 const pressureFactor = p => clamp(1 - S.prStr / 100 * (1 - clamp(p, 0, 1)), 0.05, 1);
-const effTool = e => (e.pointerType === 'pen' && (e.buttons & 32)) ? 'eraser' : S.tool;
+const effTool = e => (e.pointerType === 'pen' && (e.buttons & 32)) ? 'eraser'
+  : S.ui !== 'std' && e.altKey ? 'picker'
+  : S.ui === 'fresco' && S.tsc ? (S.tsc === 2 ? 'picker' : 'eraser') : S.tool;
 function abortDraw() {
   if (!D) return;
   if (D.path) D.path.remove();
@@ -979,6 +1085,7 @@ function startGesture() {
 function updateGesture() {
   const a = pointers.get(G.ids[0]), b = pointers.get(G.ids[1]); if (!a || !b) return;
   const r = vp.getBoundingClientRect(), cx = (a.x + b.x) / 2 - r.left, cy = (a.y + b.y) / 2 - r.top;
+  if (tap) tap.ratio = Math.hypot(a.x - b.x, a.y - b.y) / G.d0;
   const k = clamp(G.k0 * Math.hypot(a.x - b.x, a.y - b.y) / G.d0, MINK, MAXK);
   S.view.k = k; S.view.x = cx - G.wx * k; S.view.y = cy - G.wy * k; applyView();
 }
@@ -995,6 +1102,7 @@ vp.addEventListener('pointerdown', e => {
   try { vp.setPointerCapture(e.pointerId); } catch (_) {}
   pointers.set(e.pointerId, { type: e.pointerType, x: e.clientX, y: e.clientY });
   if (e.pointerType === 'touch') {
+    touchBegin(e);
     const t = [...pointers.values()].filter(p => p.type === 'touch');
     if (t.length >= 2) { abortDraw(); startGesture(); return; }
     if (S.palm) {
@@ -1008,6 +1116,7 @@ vp.addEventListener('pointerdown', e => {
   }
   if (D && D.touchPan && e.pointerType !== 'touch') abortDraw();
   if (G || D) return;
+  if (S.ui === 'csp' && e.ctrlKey && e.altKey && e.button === 0) { D = { kind: 'resize', id: e.pointerId, sx: e.clientX, w: S.size[curKey()] }; return; }
   const tool = effTool(e), [wx, wy] = toWorld(e.clientX, e.clientY);
   const pan = (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) || spaceDown || tool === 'hand';
   if (pan) { D = { kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, vx: S.view.x, vy: S.view.y }; vp.style.cursor = 'grabbing'; return; }
@@ -1015,6 +1124,11 @@ vp.addEventListener('pointerdown', e => {
   if (tool === 'pen' || tool === 'eraser' || tool === 'fill') {
     const L = activeLayer();
     if (!L || L.locked || !L.visible) { toast('このレイヤーは編集できません（ロック中または非表示）'); return; }
+  }
+  if (tool === 'pen' && S.ui === 'csp' && e.shiftKey && lastEnd) {
+    // Shift+クリック: 直前の線の終点から直線を引く
+    const P = []; for (let i = 0; i <= 24; i++) P.push(lastEnd[0] + (wx - lastEnd[0]) * i / 24, lastEnd[1] + (wy - lastEnd[1]) * i / 24);
+    const L = activeLayer(); L.g.appendChild(makeStrokeEl(S.pen, P, S.color, S.size.pen, S.opacity / 100, S.bleed)); dirty(L); pushHistory(); lastEnd = [wx, wy]; return;
   }
   if (tool === 'pen') {
     const w = S.size.pen, t = S.pen;
@@ -1043,10 +1157,11 @@ vp.addEventListener('pointermove', e => {
   const [wx, wy] = toWorld(e.clientX, e.clientY);
   $('#stPos').textContent = `x: ${wx.toFixed(1)}, y: ${wy.toFixed(1)}`;
   const p = pointers.get(e.pointerId); if (!p) return;
-  p.x = e.clientX; p.y = e.clientY;
+  p.x = e.clientX; p.y = e.clientY; touchTrack(p);
   if (G && p.type === 'touch') { if (!(S.palm && penDown)) updateGesture(); return; }
   if (!D || D.id !== e.pointerId) return;
   switch (D.kind) {
+    case 'resize': setSize(D.w * Math.exp((e.clientX - D.sx) / 100)); break;
     case 'pan': S.view.x = D.vx + e.clientX - D.sx; S.view.y = D.vy + e.clientY - D.sy; applyView(); break;
     case 'pen': {
       const a = 1 - 0.92 * clamp(S.smooth / 100, 0, 1), P = D.P, f = v => fmt(v);
@@ -1095,7 +1210,7 @@ vp.addEventListener('pointermove', e => {
 
 function finish(e, cancelled) {
   const d = D; D = null;
-  if (d.kind === 'pan' && d.touchPan && !cancelled) {
+  if (d.kind === 'pan' && d.touchPan && !cancelled && S.ui === 'std') {
     // ダブルタップで1つ戻す
     const now = performance.now(), moved = Math.hypot(e.clientX - d.sx, e.clientY - d.sy);
     if (moved < 12 && now - d.t0 < 300) {
@@ -1110,7 +1225,7 @@ function finish(e, cancelled) {
       const P = d.P, lx = d.sx, ly = d.sy;
       if (Math.hypot(lx - P[P.length-2], ly - P[P.length-1]) > 0.01) { P.push(lx, ly); if (d.F) d.F.push(d.sp); }
       d.path.remove(); const el_ = makeStrokeEl(d.t, P, d.color, d.w, d.op, d.b, d.real ? d.F : null);
-      d.L.g.appendChild(el_); dirty(d.L); pushHistory(); break;
+      d.L.g.appendChild(el_); dirty(d.L); pushHistory(); lastEnd = [P[P.length-2], P[P.length-1]]; break;
     }
     case 'eraser':
       if (d.fills.size) { (async () => { busy('消去中…'); await tick(); for (const e of d.fills) if (e.parentNode) await eraseFillRaster(e, d.trail, d.r); busy(null); dirty(d.L); pushHistory(); })(); }
@@ -1131,6 +1246,7 @@ function onUp(e) {
   if (e.pointerType === 'pen') { penDown = false; lastPen = performance.now(); }
   if (G && G.ids.includes(e.pointerId)) G = null;
   if (D && D.id === e.pointerId) finish(e, e.type === 'pointercancel');
+  touchEnd(e);
 }
 vp.addEventListener('pointerup', onUp);
 vp.addEventListener('pointercancel', onUp);
@@ -1149,6 +1265,7 @@ addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]')) return;
   const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') { if (!spaceDown) { spaceDown = true; vp.style.cursor = 'grab'; cursor.style.display = 'none'; } e.preventDefault(); return; }
+  if (modeKey(e, k, c)) return;
   if (c && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (c && k === 'y') { e.preventDefault(); redo(); }
   else if (c && k === 's') { e.preventDefault(); openSave(); }
@@ -1449,7 +1566,8 @@ $('#sGo').onclick = async () => {
   if (s && s.layers && s.layers.length) { try { restore(s); } catch (e) { s = null; } }
   if (!s) { const L = newLayer(); layers.push(L); activeId = L.id; syncLayersDOM(); updatePage(); renderLayers(); }
   hist.stack = [snapshot()]; hist.idx = 0; updateHistBtns();
-  setColor(S.color); setPenType('pen'); setTool('pen'); setPalm(true); $('#toast').classList.remove('show');
+  setColor(S.color); setPenType('pen'); setTool('pen'); setPalm(true);
+  let ui = null; try { ui = localStorage.getItem('linea.ui'); } catch (e) {} setUI(ui); $('#toast').classList.remove('show');
   new ResizeObserver(() => { if (!init.done) { init.done = true; fit(); } }).observe(vp);
   fit();
 })();
