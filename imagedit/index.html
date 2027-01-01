@@ -248,6 +248,15 @@ dialog.confirm p{font-size:15px;letter-spacing:.06em}
 #bList li small,#nList li small{flex:none}
 #bList li.done small,#nList li.done small{color:var(--acc)}
 #bList li.err small,#nList li.err small{color:var(--warn)}
+#sList li{padding:6px 0;font-size:14px}
+#sList li span{flex:1;min-width:0;overflow-wrap:anywhere}
+#sList li small{flex:none}
+#sList li.done small{color:var(--acc)}
+#sList li.err small{color:var(--warn)}
+#sPrev{width:auto;max-width:100%;max-height:min(44vh,420px);margin-inline:auto}
+/* 重ねている間は、途中経過が隠れないように、使わない欄をたたむ */
+#stackDlg.run .field,#stackDlg.run .hint{display:none}
+#stackDlg.run #sList{max-height:112px}
 dialog{overflow-y:auto}
 .prog{font-size:13px;color:var(--mute);letter-spacing:.06em;margin-top:14px;min-height:1.9em}
 
@@ -304,6 +313,7 @@ body.editing{overflow:auto}
 <p class="hint">この枠に写真をドラッグ＆ドロップするか、Ctrl + V で貼り付けても開けます。</p>
 </div>
 <p class="hint" style="margin-top:14px">編集した写真をあとでまとめて出すときは <button class="link" type="button" id="startBatch">まとめて書き出し</button></p>
+<p class="hint">三脚で続けて撮った写真を重ねて、星の軌跡や花火を 1 枚にするときは <button class="link" type="button" id="startStack">比較明合成</button></p>
 <div class="accs" id="recent" hidden style="margin-top:32px">
 <div class="acc" id="recentAcc"><h3><button class="grp" type="button" aria-expanded="false" aria-controls="recentPn"><span>最近編集した写真</span><small id="recentCount"></small><i class="ic" aria-hidden="true"></i></button></h3>
 <div class="pn" id="recentPn"><div><ul class="rlist" id="recentList"></ul></div></div></div>
@@ -463,6 +473,22 @@ body.editing{overflow:auto}
 <p class="hint" id="bFmtHint"></p>
 <p class="prog" id="bProg" role="status"></p>
 <div class="acts"><button class="btn" type="button" id="bClose">閉じる</button><button class="btn pri" type="submit" id="bGo">書き出す</button></div>
+</form>
+</dialog>
+
+<dialog id="stackDlg">
+<form method="dialog" id="stackForm">
+<h2>比較明合成<small id="sCount"></small></h2>
+<p class="hint" style="margin:-14px 0 18px">三脚で固定して続けて撮った写真を重ね、同じ場所のいちばん明るい色を残します。結果は新しい写真として開き、元の写真は変わりません。</p>
+<div class="field"><span>写真</span><div class="row"><button class="btn" type="button" id="sPick">写真を選ぶ</button><button class="link" type="button" id="sAdd" hidden>追加する</button></div></div>
+<ul class="hist-list" id="sList" style="margin:-8px 0 20px"></ul>
+<p class="hint" id="sBad" role="status" hidden style="margin:-8px 0 20px"><span id="sBadMsg"></span> <button class="link del" type="button" id="sDrop">合わない写真をまとめて外す</button></p>
+<div class="field"><span>補正</span>
+<div class="chips" id="sMode"><button type="button" class="chip" data-v="none" aria-pressed="true">補正なし</button><button type="button" class="chip" data-v="current" aria-pressed="false">今の写真の補正を全部に</button></div>
+<p class="hint" id="sModeHint"></p></div>
+<canvas id="sPrev" class="wmprev" width="10" height="10" aria-label="途中経過" hidden></canvas>
+<p class="prog" id="sProg" role="status"></p>
+<div class="acts"><button class="btn" type="button" id="sClose">閉じる</button><button class="btn pri" type="submit" id="sGo">重ねる</button></div>
 </form>
 </dialog>
 
@@ -754,6 +780,14 @@ function ljpegDecode(u8, start, end) {
   return { data: out, w, h, clrs, bits };
 }
 
+/* ---------- 比較明合成のときに、どの写真でも揃えるもの ----------
+   FIX があるときだけ使う（ふつうに開くときは null）。crop：写真の範囲、white：白レベル。
+   PEF の写真の範囲は絵の明るさから決めているので、夜の写真では 1 枚ごとにずれることがある。
+   AREA は、昼の写真で決まる範囲 [記録の幅, 高さ, 左, 上, 幅, 高さ]。実物で確かめた機種だけを書く */
+let FIX = null;
+const AREA = { "PENTAX K-1 Mark II": [7392, 4950, 4, 18, 7380, 4932] };
+const areaOf = (model, W, H) => { const a = AREA[model]; return a && a[0] === W && a[1] === H ? a.slice(2) : null; };
+
 /* ---------- RAW 全体 ---------- */
 function collectIfds(T, first) {
   const list = []; let off = first, guard = 0;
@@ -820,6 +854,7 @@ function decodeRaw(buf, name) {
     cropW = W; cropH = H;
     const cc = CAMS[model] && CAMS[model].crop;
     if (cc) { cropX = cc[0]; cropY = cc[1]; cropW = cc[2] || W - cropX; cropH = cc[3] || H - cropY; }
+    else if (FIX && (FIX.crop || areaOf(model, W, H))) [cropX, cropY, cropW, cropH] = FIX.crop || areaOf(model, W, H);
     else { // 周囲の遮光部を自動で外す（左端は黒レベル付近、K-1 などは黒レベルより低い値で上・右にもある）
       const bl = Math.max(...black);
       const colM = x => { let s = 0, n = 0; for (let y = 0; y < H; y += 16) { s += raw[y * W + x]; n++; } return s / n; };
@@ -904,12 +939,18 @@ function finishRaw({ raw, W, H, cropX, cropY, cropW, cropH, black, wb, cfa, bps,
   const clipped = top > cfaData.length / 3 * 0.0003;
   if (clipped && maxv < white) white = maxv;
   if (clipped) white -= (white - Math.max(...black)) * 0.004;
+  if (FIX) {
+    const full = (cam && cam.white) || ((1 << bps) - 1), own = clipped && white > full * 0.7 ? white : 0;   // この写真の飽和の値。暗いだけの写真は数えない
+    white = FIX.white || own || full;
+    // 揃える値より低い所で飽和していたら、そこを白まで上げる（白とびした星に色が付かないように）
+    if (own && own < white) { const top = Math.ceil(white); for (let i = 0; i < cfaData.length; i++) if (cfaData[i] >= own && cfaData[i] < top) cfaData[i] = top; }
+  }
   if (!wb) wb = [2, 1, 1.5];
   const wbn = [wb[0] / wb[1], 1, wb[2] / wb[1]];
   const mat = cam ? camToRgb(cam.m) : [1,0,0, 0,1,0, 0,0,1];
   return {
     kind: "raw", width: cropW, height: cropH, cfa, cfaData, black, white, wb: wbn, mat,
-    known: !!cam, info, orientation: info.orientation, bps
+    known: !!cam, info, orientation: info.orientation, bps, ...(FIX ? { crop: [cropX, cropY, cropW, cropH] } : {})
   };
 }
 
@@ -1183,7 +1224,7 @@ function developCr3(buf, r) {
 
 /* ---------- CR3（ISO BMFF） ----------
    撮影情報と、カメラが中に入れた、いちばん大きい JPEG の場所、RAW の本体の場所を調べる */
-function readCr3(buf) {
+function readCr3(buf, size = buf.byteLength) {   // size：ファイル全体の大きさ（はじめの部分だけを渡すとき）
   const dv = new DataView(buf), u8 = new Uint8Array(buf), tag = o => String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]), jpegs = [], cmt = {}; let raw = null, meta = null;
   const jpeg = (o, n) => {
     if (o < 0 || n < 100 || o + n > u8.length || u8[o] !== 0xff || u8[o + 1] !== 0xd8) return;
@@ -1205,7 +1246,7 @@ function readCr3(buf) {
       const q = p + h, e = p + n;
       if (t === "trak") {
         track.size = track.off = track.cmp = track.iad = track.ctmd = null; walk(q, e, depth + 1);
-        if (track.off != null && track.size && track.off + track.size <= u8.length) {
+        if (track.off != null && track.size && track.off + track.size <= size) {
           if (track.cmp) { const w = dv.getUint32(track.cmp + 8); if (!raw || w > raw.w) raw = { ...track, w }; }   // いちばん大きい RAW
           else if (track.ctmd) meta = { ...track };
           else jpeg(track.off, track.size);
@@ -1241,8 +1282,125 @@ function readCr3(buf) {
   return { best, info, orientation, raw, meta };
 }
 
+/* ---------- 大きさ・向き・撮影日時だけを読む（比較明合成の一覧） ----------
+   buf は、ファイルのはじめの部分でもよい。足りなければ例外にして、全体を渡し直してもらう。
+   w・h は向きを直したあとの大きさ。展開するまで分からないものは 0 */
+function headInfo(buf, name, base, size) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf), str = (o, n) => String.fromCharCode(...u8.subarray(o, o + n));
+  const out = (w, h, i, raw) => { const ori = (i && i.orientation) || 1; return { w: ori > 4 ? h : w, h: ori > 4 ? w : h, ori, date: (i && i.date) || "", model: raw ? i.model : "" }; };
+  const jpeg = (o, i) => {
+    for (let p = o + 2; ;) {
+      if (dv.getUint8(p) !== 0xff) throw new Error("写真として読めませんでした");
+      const m = u8[p + 1]; if (m === 0xff) { p++; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return out(dv.getUint16(p + 7), dv.getUint16(p + 5), i);
+      if (m === 0xda) throw new Error("写真として読めませんでした");
+      p += 2 + dv.getUint16(p + 2);
+    }
+  };
+  if (u8[0] === 0xff && u8[1] === 0xd8) { let i = null; try { i = parseJpegExif(buf); } catch (er) { } return jpeg(0, i); }
+  if (u8[0] === 0x89 && str(1, 3) === "PNG") return out(dv.getUint32(16), dv.getUint32(20), pngInfo(buf));
+  if (str(0, 4) === "RIFF" && str(8, 4) === "WEBP") {
+    const t = str(12, 4), u24 = o => u8[o] | u8[o + 1] << 8 | u8[o + 2] << 16;
+    if (t === "VP8X") return out(u24(24) + 1, u24(27) + 1);
+    if (t === "VP8L") { const v = dv.getUint32(21, true); return out((v & 16383) + 1, (v >> 14 & 16383) + 1); }
+    return out(dv.getUint16(26, true) & 16383, dv.getUint16(28, true) & 16383);
+  }
+  if (str(4, 4) === "ftyp" && /\.cr3$/i.test(name || "")) {
+    const r = readCr3(buf, size), t = r.raw;
+    if (base === "raw" && t && camOf(r.info.model)) {
+      const a = t.iad ? [8, 9, 10, 11].map(i => dv.getUint16(t.iad + 4 + i * 2)) : [0, 0, dv.getUint32(t.cmp + 8) - 1, dv.getUint32(t.cmp + 12) - 1];
+      return out((a[2] - a[0] + 1) & ~1, (a[3] - a[1] + 1) & ~1, { ...r.info, orientation: r.orientation }, true);
+    }
+    if (u8.length < size || !r.best) throw new Error("この CR3 の中に、開ける画像がありませんでした。");
+    return out(r.best.w, r.best.h, { ...r.info, orientation: r.orientation });
+  }
+  if (u8[0] !== u8[1] || u8[0] !== 0x49 && u8[0] !== 0x4d) throw new Error("写真として読めませんでした");
+  const T = new Tiff(buf, 0, u8[0] === 0x49), ifds = collectIfds(T, T.u32(4)), ex = T.ifd(T.val(ifds[0][0x8769])), i = readExif(T, ifds[0], ex);
+  if (/canon/i.test(i.make)) { const s = T.arr(T.ifd(ex[0x927c].off)[0xe0]); return out(s[7] - s[5] + 1, s[8] - s[6] + 1, i, true); }
+  const r = ifds.filter(t => t[0x106] && T.val(t[0x106]) === 32803).sort((a, b) => T.val(b[0x100]) * T.val(b[0x101]) - T.val(a[0x100]) * T.val(a[0x101]))[0] || ifds[0], W = T.val(r[0x100]), H = T.val(r[0x101]);
+  const c = CAMS[i.model] && CAMS[i.model].crop, a = c ? [c[0], c[1], c[2] || W - c[0], c[3] || H - c[1]] : areaOf(i.model, W, H);
+  return out(a ? a[2] : 0, a ? a[3] : 0, i, true);
+}
+
+/* ---------- 比較明合成の結果を残す PNG ----------
+   RGB の 8 ビットか 16 ビット。ブラウザは 16 ビットの PNG を 8 ビットで開くので、自分で読む。
+   自分が書いたものだけを見分けられるように、IHDR のすぐ後ろに tEXt「Imagedit」を置き、撮影情報も入れる */
+const PCRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
+function pngInfo(buf) {
+  const u8 = new Uint8Array(buf, 0, Math.min(buf.byteLength, 1 << 16)), s = (o, n) => String.fromCharCode(...u8.subarray(o, o + n));
+  if (s(37, 13) !== "tEXtImagedit\0") return null;
+  try { return JSON.parse(s(50, new DataView(buf).getUint32(33) - 9)); } catch (er) { return null; }
+}
+async function pngWrite(d, w, h, bits, info) {
+  const text = JSON.stringify(info || {}).replace(/[^ -~]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")), bytes = t => Uint8Array.from(t, c => c.charCodeAt(0));
+  const done = []; let part = [], size = 0;
+  const chunk = (type, data) => {
+    const a = new Uint8Array(8), z = new Uint8Array(4); let c = 0xffffffff;
+    new DataView(a.buffer).setUint32(0, data.length); a.set(bytes(type), 4);
+    for (let i = 4; i < 8; i++) c = PCRC[(c ^ a[i]) & 255] ^ (c >>> 8);
+    for (let i = 0; i < data.length; i++) c = PCRC[(c ^ data[i]) & 255] ^ (c >>> 8);
+    new DataView(z.buffer).setUint32(0, ~c >>> 0); part.push(a, data, z); size += data.length;
+    if (size > 1.6e7) { done.push(new Blob(part)); part = []; size = 0; }
+  };
+  const ih = new Uint8Array(13), iv = new DataView(ih.buffer); iv.setUint32(0, w); iv.setUint32(4, h); ih[8] = bits; ih[9] = 2;
+  part.push(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10])); chunk("IHDR", ih); chunk("tEXt", bytes("Imagedit\0" + text)); chunk("sRGB", new Uint8Array(1));
+  const cs = new CompressionStream("deflate"), wr = cs.writable.getWriter(), rd = cs.readable.getReader(), n = w * 3, len = 1 + n * bits / 8;
+  const read = (async () => { for (; ;) { const { done: end, value } = await rd.read(); if (end) return; chunk("IDAT", value); } })();
+  const write = (async () => {
+    for (let y = 0; y < h; y += 64) {
+      const R = Math.min(64, h - y), b = new Uint8Array(R * len);
+      for (let r = 0; r < R; r++) {
+        let o = r * len; const i = (y + r) * n; b[o++] = 1;   // 左の画素との差
+        if (bits === 16) for (let x = 0; x < n; x++) { const v = d[i + x], p = x > 2 ? d[i + x - 3] : 0; b[o++] = (v >> 8) - (p >> 8); b[o++] = v - p; }
+        else for (let x = 0; x < n; x++) b[o++] = d[i + x] - (x > 2 ? d[i + x - 3] : 0);
+      }
+      await wr.write(b);
+    }
+    await wr.close();
+  })();
+  await Promise.all([read, write]);
+  chunk("IEND", new Uint8Array(0));
+  return new Blob([...done, ...part], { type: "image/png" });
+}
+async function pngRead(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf), w = dv.getUint32(16), h = dv.getUint32(20), bits = u8[24], info = pngInfo(buf) || {};
+  if (bits !== 8 && bits !== 16 || u8[25] !== 2 || u8[28] || !w || !h || w * h > 4e8) throw new Error("写真として読めませんでした");
+  const ds = new DecompressionStream("deflate"), wr = ds.writable.getWriter(), rd = ds.readable.getReader(), n = w * 3, bpp = 3 * bits / 8, len = n * bits / 8;
+  const write = (async () => {
+    for (let p = 8; p + 12 <= u8.length;) { const k = dv.getUint32(p); if (dv.getUint32(p + 4) === 0x49444154) for (let o = 0; o < k; o += 1 << 20) await wr.write(u8.subarray(p + 8 + o, p + 8 + Math.min(k, o + (1 << 20)))); p += 12 + k; }
+    await wr.close();
+  })();
+  const out = bits === 16 ? new Uint16Array(w * h * 3) : new Uint8Array(w * h * 4).fill(255);
+  let L = new Uint8Array(len), U = new Uint8Array(len), f = -1, at = 0, y = 0;
+  const row = () => {
+    for (let i = 0; i < len; i++) {
+      const a = i < bpp ? 0 : L[i - bpp], b = U[i], c = i < bpp ? 0 : U[i - bpp];
+      if (f === 1) L[i] += a; else if (f === 2) L[i] += b; else if (f === 3) L[i] += a + b >> 1;
+      else if (f === 4) { const q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); L[i] += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+    }
+    if (bits === 16) for (let x = 0, o = y * n; x < n; x++) out[o + x] = L[x * 2] << 8 | L[x * 2 + 1];
+    else for (let x = 0, o = y * w * 4; x < n; x += 3, o += 4) { out[o] = L[x]; out[o + 1] = L[x + 1]; out[o + 2] = L[x + 2]; }
+    [L, U] = [U, L]; f = -1; at = 0; y++;
+  };
+  const read = (async () => {
+    for (; ;) {
+      const { done, value } = await rd.read(); if (done) return;
+      for (let i = 0; i < value.length && y < h;) {
+        if (f < 0) { f = value[i++]; continue; }
+        const k = Math.min(len - at, value.length - i); L.set(value.subarray(i, i + k), at); at += k; i += k; if (at === len) row();
+      }
+    }
+  })();
+  await Promise.all([read, write]);
+  if (y !== h) throw new Error("写真の途中までしか記録がありません");
+  return { w, h, bits, info, data: out };
+}
+
 self.onmessage = function (e) {
-  const { id, type, buf, name } = e.data;
+  const { id, type, buf, name, opt } = e.data;
+  const job = type === "png" ? pngWrite(opt.bits === 16 ? new Uint16Array(buf) : new Uint8Array(buf), opt.w, opt.h, opt.bits, opt.info) : type === "unpng" ? pngRead(buf) : null;
+  if (job) { job.then(r => self.postMessage({ id, ok: true, result: r }, r.data ? [r.data.buffer] : []), er => self.postMessage({ id, ok: false, error: String(er && er.message || er) })); return; }
+  FIX = (type === "raw" || type === "cr3") && opt || null;
   try {
     if (type === "raw") {
       const r = decodeRaw(buf, name); r.info = { ...r.info, ...moreInfo(buf) };
@@ -1259,7 +1417,7 @@ self.onmessage = function (e) {
       let info = null; try { info = parseJpegExif(buf); } catch (er) { info = null; }
       if (info) info = { ...info, ...moreInfo(buf) };
       self.postMessage({ id, ok: true, result: info });
-    }
+    } else if (type === "head") self.postMessage({ id, ok: true, result: headInfo(buf, name, e.data.base, opt.size) });
   } catch (err) {
     self.postMessage({ id, ok: false, error: String(err && err.message || err) });
   }
@@ -1349,7 +1507,7 @@ document.addEventListener("keydown", e => {
 const worker = new Worker(URL.createObjectURL(new Blob([$("#worker-src").textContent], { type: "text/javascript" })));
 let wseq = 0; const wcb = new Map();
 worker.onmessage = e => { const c = wcb.get(e.data.id); wcb.delete(e.data.id); if (e.data.ok) c.res(e.data.result); else c.rej(new Error(e.data.error)); };
-const work = (type, buf, name, base) => new Promise((res, rej) => { const id = ++wseq; wcb.set(id, { res, rej }); worker.postMessage({ id, type, buf, name, base }, [buf]); });
+const work = (type, buf, name, base, opt) => new Promise((res, rej) => { const id = ++wseq; wcb.set(id, { res, rej }); worker.postMessage({ id, type, buf, name, base, opt }, [buf]); });
 
 /* =========================================================
    WebGL2
@@ -1404,6 +1562,10 @@ void main(){
 rgb: `
 uniform sampler2D uImg;
 void main(){ vec4 t = texelFetch(uImg, ivec2(gl_FragCoord.xy), 0); o = vec4(toLin(t.rgb), t.a); }`,
+// 16bit sRGB → リニア（比較明合成の結果）
+rgb16: `
+uniform usampler2D uImg;
+void main(){ o = vec4(toLin(vec3(texelFetch(uImg, ivec2(gl_FragCoord.xy), 0).rgb) / 65535.), 1.); }`,
 // ネガ変換：地の色との比 → 濃度 → 明るさ（どれも 10 を底にした対数）。uA と uS は negUniforms で決める
 neg: `
 uniform sampler2D uSrc; uniform vec3 uBase, uA, uS; uniform mat3 uWB; uniform int uMono;
@@ -1704,7 +1866,9 @@ void main(){
   }
   if (uClip == 1) { float smx = max(s.r, max(s.g, s.b)); if (smx >= 0.998) s = uClipHi; else if (smx <= 0.003) s = uClipLo; }
   if (uShowMask >= 0 && uShowMask < uMN) { float mv = 0.; for (int i = 0; i < 8; i++) if (i == uShowMask) mv = mw[i]; s = mix(s, uMaskCol, mv * 0.55); }
+#ifndef FINE
   if (uFlat == 0) s += (hash(gl_FragCoord.xy) - 0.5) / 255.;
+#endif
   o = vec4(clamp(s, 0., 1.), texture(uSrc, uv).a);
 }`,
 // 画面へ
@@ -1736,6 +1900,8 @@ function compile(fsrc) {
   return { p, u };
 }
 if (GLOK) for (const k in FS) PR[k] = compile(FS[k]);
+// 8 ビットにするときの縞を防ぐ細かい揺らぎを、入れない本処理（比較明合成。16 ビットで受け取る）。使うときに作る
+const mainFine = () => PR.mainFine || (PR.mainFine = compile("\n#define FINE\n" + FS.main));
 
 function setU(info, v) {
   const l = info.loc;
@@ -1761,13 +1927,14 @@ function run(P, target, vp, U, T) {
 }
 const FMT = GLOK ? {
   f16: [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT], rg16: [gl.RG16F, gl.RG, gl.HALF_FLOAT],
-  u8: [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE], u16: [gl.R16UI, gl.RED_INTEGER, gl.UNSIGNED_SHORT]
+  u8: [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE], u16: [gl.R16UI, gl.RED_INTEGER, gl.UNSIGNED_SHORT],
+  rgb16: [gl.RGB16UI, gl.RGB_INTEGER, gl.UNSIGNED_SHORT], f32: [gl.RGBA32F, gl.RGBA, gl.FLOAT]
 } : {};
 function tex(w, h, fmt) {
   const t = gl.createTexture(), F = FMT[fmt];
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, F[0], w, h, 0, F[1], F[2], null);
-  const f = fmt === "u16" ? gl.NEAREST : gl.LINEAR;
+  const f = fmt === "u16" || fmt === "rgb16" || fmt === "f32" ? gl.NEAREST : gl.LINEAR;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   t.w = w; t.h = h; t.fmt = fmt; return t;
@@ -2084,19 +2251,22 @@ function drawCr3() {
 }
 $("#cr3Btn").addEventListener("click", () => cr3Switch(S.cr3 === "raw" ? "jpeg" : "raw"));
 
-// ファイル → 元データ（画面には触れない）。base は、CR3 をどちらから開くか（raw / jpeg）
-async function decodeFile(file, base) {
+// ファイル → 元データ（画面には触れない）。base は、CR3 をどちらから開くか（raw / jpeg）、fix は、比較明合成でどの写真でも揃えるもの
+async function decodeFile(file, base, fix) {
     const buf = await file.arrayBuffer();
     const u8 = new Uint8Array(buf, 0, Math.min(16, buf.byteLength));
     const isTiff = (u8[0] === 0x49 && u8[1] === 0x49) || (u8[0] === 0x4d && u8[1] === 0x4d);
     const isCr3 = u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70 && /\.cr3$/i.test(file.name || "");
-    const cr3 = isCr3 ? await work("cr3", buf, file.name, base) : null;
+    const cr3 = isCr3 ? await work("cr3", buf, file.name, base, fix) : null;
     let src;
-    if (isTiff || (cr3 && cr3.dev)) {
-      const r = isTiff ? await work("raw", buf, file.name) : cr3.dev;
+    if (u8[0] === 0x89 && buf.byteLength > 60 && String.fromCharCode(...new Uint8Array(buf, 37, 13)) === "tEXtImagedit\0") {   // 比較明合成の結果
+      const r = await work("unpng", buf, file.name);
+      src = { kind: "rgb", W: r.w, H: r.h, data: r.data, info: r.info, known: true, rot: 0, alpha: false, cr3: "", why: "", deep: r.bits === 16 };
+    } else if (isTiff || (cr3 && cr3.dev)) {
+      const r = isTiff ? await work("raw", buf, file.name, base, fix) : cr3.dev;
       const k = { 1: 0, 3: 2, 6: 1, 8: 3 }[r.orientation] || 0;
       src = { kind: "raw", W: r.width, H: r.height, data: r.cfaData, info: r.info, known: r.known, rot: k,
-        cfa: r.cfa, black: r.black, scale: r.black.map((b, i) => r.wb[r.cfa[i]] / (r.white - b)), mat: r.mat, unit: r.black.map(b => 1 / (r.white - b)), cr3: cr3 ? "raw" : "", solo: !!(cr3 && cr3.solo) };
+        cfa: r.cfa, black: r.black, scale: r.black.map((b, i) => r.wb[r.cfa[i]] / (r.white - b)), mat: r.mat, unit: r.black.map(b => 1 / (r.white - b)), cr3: cr3 ? "raw" : "", solo: !!(cr3 && cr3.solo), ...(fix ? { crop: r.crop, white: r.white, wb: r.wb } : {}) };
     } else {
       const exifP = cr3 ? cr3.info : work("exif", buf.slice(0), file.name).catch(() => null);
       const bmp = await createImageBitmap(cr3 ? new Blob([cr3.jpeg], { type: "image/jpeg" }) : file, { imageOrientation: cr3 ? "none" : "from-image", premultiplyAlpha: "none" }).catch(() => { throw new Error("写真として読めませんでした"); });
@@ -2164,7 +2334,7 @@ async function loadSource(src, quiet) {
   buildLow();
   if (quiet) return;
   $("#fname").textContent = S.name;
-  $("#dims").textContent = S.W + " × " + S.H;
+  $("#dims").textContent = S.W + " × " + S.H + (S.deep ? " · 16bit" : "");
   $("#exif").textContent = exifLine(S.info);
   drawCr3();
   if (S.kind === "raw" && !S.known) toast("この機種の色の変換表がないため、色が正しく出ないことがあります。", true);
@@ -2190,11 +2360,12 @@ function setBusy(t) { const b = $("#busy"); b.hidden = !t; if (t) b.textContent 
 
 /* ---------- 元データ → リニア RGB のタイル ---------- */
 function uploadRegion(x, y, w, h) {
-  const t = pooled("up_" + S.kind, w, h, S.kind === "raw" ? "u16" : "u8");
+  const t = pooled("up_" + S.kind, w, h, S.kind === "raw" ? "u16" : S.deep ? "rgb16" : "u8");
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.pixelStorei(gl.UNPACK_ROW_LENGTH, S.W); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
   if (S.kind === "raw") gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED_INTEGER, gl.UNSIGNED_SHORT, S.data);
+  else if (S.deep) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, S.data);
   else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, S.data);
   gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
   return t;
@@ -2208,7 +2379,7 @@ function linearize(x, y, w, h, name, cam) {
     run(PR.raw, out, [0, 0, w, h], { uOff: [x, y], uReg: [rx, ry], uImg: [S.W, S.H], uBlack: S.black, uScale: cam ? S.unit : S.scale, uPat: S.cfa, uMat: glM(cam ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : S.mat) }, { uRaw: up });
   } else {
     const up = uploadRegion(x, y, w, h);
-    run(PR.rgb, out, [0, 0, w, h], {}, { uImg: up });
+    run(S.deep ? PR.rgb16 : PR.rgb, out, [0, 0, w, h], {}, { uImg: up });
   }
   return out;
 }
@@ -2576,7 +2747,7 @@ function renderMain(target, vp, oi, ox, oy, sc, tile, p, opt) {
   Object.assign(U, maskUniforms(p), { uShowMask: opt.overlay && UI.mode === "mask" && UI.maskOverlay ? UI.maskSel : -1, uMaskCol: [0.93, 0.27, 0.22] });
   ensureBrushes(p);
   const br = S.br || [dummy2D(), dummy2D()];
-  run(PR.main, target, vp, U, { uSrc: tile.D, uM: tile.M, uLow: S.low, uCurve: curveTexture(p.curve), uLut: lut ? lut.tex : dummyLut(), uBr0: br[0], uBr1: br[1] });
+  run(opt.fine ? mainFine() : PR.main, target, vp, U, { uSrc: tile.D, uM: tile.M, uLow: S.low, uCurve: curveTexture(p.curve), uLut: lut ? lut.tex : dummyLut(), uBr0: br[0], uBr1: br[1] });
 }
 /* ---------- 写真の色（動画に渡す LUT） ----------
    画素ごとに決まる補正だけを、色の表にする。すべての色を並べた小さな絵に、同じ本処理をかけて読み取る。
@@ -2948,6 +3119,9 @@ $("#panels").innerHTML =
      <div class="sub" style="margin-top:22px"><span>保存したフィルム</span></div>
      <ul class="hist-list" id="negFilms"></ul>
      <div class="row" id="negSaveRow" hidden style="gap:10px;flex-wrap:nowrap"><input class="in" id="negName" placeholder="フィルムの名前" maxlength="60" autocomplete="off" style="flex:1"><button class="btn" type="button" id="negSave" style="flex:none">保存</button></div>`) +
+  acc("stack", "比較明合成", "lighten",
+    `<p class="hint" style="margin-top:0">三脚で固定して続けて撮った写真を重ね、星の軌跡・花火・車の光跡などを 1 枚にします。今の写真の補正を、重ねる写真すべてに同じようにかけることもできます。</p>
+     <button class="btn" type="button" id="toStack" style="margin-top:10px">写真を選ぶ…</button>`) +
   acc("basic", "基本補正", "basic",
     `<div class="sub"><span>ホワイトバランス</span><span class="row"><button class="link" type="button" id="pickWB" aria-pressed="false" title="写真の中の白・灰色の部分をクリック">スポイト</button><button class="link" type="button" id="asShot">撮影時</button></span></div>
      ${slider("temp")}${slider("tint")}
@@ -4890,6 +5064,193 @@ $("#nBatch").addEventListener("click", () => {
 });
 
 /* =========================================================
+   比較明合成
+   ・写真を 1 枚ずつ読み、補正して、同じ場所の R・G・B ごとにいちばん明るい値を残す。持っておくのは、重ねた結果の 1 枚分だけ
+   ・RAW は現像してから重ねる。写真の範囲・白レベル・ホワイトバランスなど、写真ごとに決まる値は、全部で同じものを使う
+   ・基準にする写真と重ねる順は、撮影日時（同じなら名前）で決める。だから、選んだ順番では結果が変わらない
+   ========================================================= */
+const ST = { files: [], mode: "none", busy: false, cancel: false, done: false, run: 0 };
+// 次の描画や操作に順番を渡す。setTimeout は、タブが裏にあると 1 分に 1 回まで遅くなるので使わない
+const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+const stackBase = () => ST.mode === "current" && S && S.cr3 === "jpeg" ? "jpeg" : "raw";   // CR3 は、全部を同じほうから開く
+const headKey = h => h.w + "x" + h.h + ":" + h.ori;
+// いちばん多い大きさと向き（同じ数なら、文字の順で先のもの）。合わない写真に理由（f.odd）を付ける
+function stackMark() {
+  const n = new Map(); for (const f of ST.files) if (f.head?.w) { const k = headKey(f.head); n.set(k, (n.get(k) || 0) + 1); }
+  const top = [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0], ref = top && ST.files.find(f => f.head?.w && headKey(f.head) === top[0]).head;
+  for (const f of ST.files) f.odd = f.head?.w ? oddOf(f.head, ref) : "";
+}
+const oddOf = (h, ref) => headKey(h) === headKey(ref) ? "" : h.w === ref.w && h.h === ref.h || h.w === ref.h && h.h === ref.w ? "向きが違います" : "大きさが違います";
+function stackUI() {
+  const ul = $("#sList"), top = ul.scrollTop, odd = ST.files.filter(f => f.odd).length, wait = ST.files.some(f => f.head === undefined), editing = S && document.body.classList.contains("editing");
+  $("#sCount").textContent = ST.files.length ? ST.files.length + " 枚" : "";
+  ul.innerHTML = ST.files.map((f, i) => {
+    const size = f.head?.w ? f.head.w + " × " + f.head.h : "", t = f.status || (f.head === undefined ? "確認中…" : [size, f.odd || (f.head ? "" : "読めません")].filter(Boolean).join(" · "));
+    return `<li class="prow ${f.cls || (f.odd || f.head === null ? "err" : "")}"><span>${esc(f.file.name)}</span><small>${esc(t)}</small>${ST.busy || ST.done ? "" : `<button class="link del" type="button" data-i="${i}" aria-label="${esc(f.file.name)}を外す">外す</button>`}</li>`;
+  }).join(""); ul.scrollTop = top;
+  $("#sBad").hidden = !odd || ST.busy || ST.done; $("#sBadMsg").textContent = odd + " 枚は、ほかの写真と大きさか向きが違うため、重ねられません。";
+  $("#sPick").disabled = $("#sAdd").disabled = ST.busy; $("#sAdd").hidden = !ST.files.length || ST.done;
+  if (!ST.busy && !editing) ST.mode = "none";
+  $$("#sMode .chip").forEach(c => { c.setAttribute("aria-pressed", c.dataset.v === ST.mode); c.disabled = ST.busy || c.dataset.v === "current" && !editing; });
+  $("#sModeHint").textContent = ST.mode === "none" ? "写真を、開いたときの見た目のまま重ねます。RAW のホワイトバランスは、いちばん早く撮った写真に揃えます。" + (editing || ST.busy ? "" : "写真を開いてから始めると、その写真の補正をかけて重ねることもできます。") : "今開いている写真の補正（切り抜き・修復・マスクは除く）を、すべての写真に同じ値でかけてから重ねます。";
+  $("#sClose").textContent = ST.busy ? "中止" : "閉じる"; $("#stackDlg").classList.toggle("run", ST.busy);
+  $("#sGo").disabled = ST.busy || ST.done || wait || odd > 0 || ST.files.filter(f => f.head !== null).length < 2;
+}
+// 一覧に入れた写真の大きさと向きを、はじめの部分だけを読んで調べる
+async function stackCheck() {
+  const run = ++ST.run, base = stackBase();
+  stackMark(); stackUI();
+  for (const f of ST.files.slice()) {
+    if (f.head !== undefined) continue;
+    const read = async n => work("head", await f.file.slice(0, n).arrayBuffer(), f.file.name, base, { size: f.file.size });
+    let h = null;
+    try { h = await read(1 << 20).catch(er => { if (f.file.size > 1 << 20) return read(f.file.size); throw er; }); } catch (er) { console.warn(f.file.name, er); }
+    if (run !== ST.run) return;
+    f.head = h; stackMark(); stackUI();
+  }
+}
+function stackPick(add) {
+  const el = document.createElement("input"); el.type = "file"; el.multiple = true; el.accept = $("#file").accept;
+  el.onchange = () => stackFiles([...el.files], add);
+  el.click();
+}
+function stackFiles(files, add) {
+  const had = add && !ST.done ? ST.files : [], keys = new Set(had.map(f => fileKey(f.file)));
+  ST.files = [...had, ...files.filter(f => !keys.has(fileKey(f))).map(file => ({ file }))]; ST.done = false;
+  $("#sProg").textContent = ""; $("#sPrev").hidden = true; return stackCheck();
+}
+function openStack() {
+  if (ST.done) { ST.files = []; ST.done = false; }
+  setNegTool(null); if (UI.mode !== "edit" && S) setMode("edit");
+  $("#sProg").textContent = ""; $("#sPrev").hidden = true; ST.mode = "none";
+  for (const f of ST.files) { f.status = f.cls = ""; if (/\.cr3$/i.test(f.file.name)) f.head = undefined; }   // CR3 は、どちらから開くかで大きさが違う
+  stackCheck(); $("#stackDlg").showModal();
+}
+$("#startStack").addEventListener("click", openStack); $("#toStack").addEventListener("click", openStack);
+$("#sPick").addEventListener("click", () => stackPick(false)); $("#sAdd").addEventListener("click", () => stackPick(true));
+$("#sList").addEventListener("click", e => {
+  const b = e.target.closest("[data-i]"); if (!b || ST.busy) return;
+  const i = +b.dataset.i; ST.files.splice(i, 1); stackMark(); stackUI();
+  const L = $$("#sList [data-i]"); (L[Math.min(i, L.length - 1)] || $("#sPick")).focus();
+});
+$("#sDrop").addEventListener("click", () => { ST.files = ST.files.filter(f => !f.odd); stackMark(); stackUI(); $("#sGo").focus(); });
+$$("#sMode .chip").forEach(c => c.addEventListener("click", () => {
+  if (c.disabled) return; const b = stackBase(); ST.mode = c.dataset.v;
+  if (b !== stackBase()) for (const f of ST.files) if (/\.cr3$/i.test(f.file.name)) f.head = undefined;
+  stackCheck();
+}));
+const stackStop = () => { ST.cancel = true; $("#sProg").textContent = "中止しています…"; };
+$("#sClose").addEventListener("click", () => { if (ST.busy) stackStop(); else $("#stackDlg").close(); });
+$("#stackDlg").addEventListener("cancel", e => { if (ST.busy) { e.preventDefault(); stackStop(); } });
+$("#stackDlg").addEventListener("close", () => { if (ST.busy) stackStop(); });
+$("#stackForm").addEventListener("submit", async e => { e.preventDefault(); if (!ST.busy && !$("#sGo").disabled) await runStack(); });
+
+// 重ねた結果。d は RGB の並び。8 ビットで始め、RAW や補正をかけた写真が来たら 16 ビットにする
+function stackDeep(A) { if (A.bits === 16) return; const d = new Uint16Array(A.d.length); for (let i = 0; i < d.length; i++) d[i] = A.d[i] * 257; A.d = d; A.bits = 16; }
+// 補正のない写真は、値をそのまま比べる。透明なところは、その分だけ暗いものとして扱う
+function stackPlain(A, src) {
+  if (src.deep) stackDeep(A);
+  const d = A.d, s = src.data, m = A.bits === 16 && !src.deep ? 257 : 1, step = src.deep ? 3 : 4;
+  for (let i = 0, o = 0; o < d.length; i += step, o += 3) {
+    let r = s[i], g = s[i + 1], b = s[i + 2];
+    if (src.alpha && s[i + 3] < 255) { const a = s[i + 3] / 255; r = Math.round(r * a); g = Math.round(g * a); b = Math.round(b * a); }
+    r *= m; g *= m; b *= m; if (r > d[o]) d[o] = r; if (g > d[o + 1]) d[o + 1] = g; if (b > d[o + 2]) d[o + 2] = b;
+  }
+}
+// 現像や補正の要る写真は、書き出しと同じ処理を原寸でかけ、16 ビットで受け取って比べる。中止したら false
+async function stackDraw(A, src, set, same) {
+  stackDeep(A); freeSource();
+  UI.maskSel = UI.spotSel = -1; presetBase = null;
+  S = src; DEF = defaults(S.kind, S.rot); P = clone(DEF); if (set) applySettings(set);
+  buildProxy(); buildLow();
+  if (negOn(P)) { const cam = negCam(P.neg.type); if (!same.neg.has(cam)) { const n = negUse(P); if (n) same.neg.set(cam, { ...clone(n), cam, each: false }); } if (same.neg.has(cam)) P.neg = clone(same.neg.get(cam)); }
+  syncNeg(); if (same.atm) S.atm = same.atm;
+  const oi = outInfo(P.geo, false), T = TILE - MARGIN * 2 - 8, d = A.d;
+  for (let ty = 0; ty < oi.h; ty += T) for (let tx = 0; tx < oi.w; tx += T) {
+    await breathe(); if (ST.cancel) return false;
+    const tw = Math.min(T, oi.w - tx), th = Math.min(T, oi.h - ty), t = pooled("stF", tw, th, "f32");
+    renderMain(t, [0, 0, tw, th], oi, tx, ty, 1, fullTile(srcBox(oi, tx, ty, tw, th, MARGIN), "e", P), P, { fine: true });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo(t));
+    const px = A.px && A.px.length >= tw * th * 4 ? A.px : A.px = new Float32Array(tw * th * 4); gl.readPixels(0, 0, tw, th, gl.RGBA, gl.FLOAT, px);
+    for (let y = 0, i = 0; y < th; y++) for (let x = 0, o = ((ty + y) * A.w + tx) * 3; x < tw; x++, i += 4, o += 3) {
+      const a = S.alpha ? px[i + 3] * 65535 : 65535, r = px[i] * a + .5 | 0, g = px[i + 1] * a + .5 | 0, b = px[i + 2] * a + .5 | 0;
+      if (r > d[o]) d[o] = r; if (g > d[o + 1]) d[o + 1] = g; if (b > d[o + 2]) d[o + 2] = b;
+    }
+  }
+  return true;
+}
+// 途中経過の絵。1 点につき 4 × 4 か所の平均
+function stackPreview(A) {
+  const k = Math.min(1, 480 / Math.max(A.w, A.h)), w = Math.max(1, Math.round(A.w * k)), h = Math.max(1, Math.round(A.h * k)), c = $("#sPrev"), im = new ImageData(w, h), sh = A.bits === 16 ? 257 * 16 : 16;
+  for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 4) {
+    let r = 0, g = 0, b = 0;
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const q = (Math.min(A.h - 1, Math.floor((y + (j + .5) / 4) / h * A.h)) * A.w + Math.min(A.w - 1, Math.floor((x + (i + .5) / 4) / w * A.w))) * 3; r += A.d[q]; g += A.d[q + 1]; b += A.d[q + 2]; }
+    im.data[o] = r / sh; im.data[o + 1] = g / sh; im.data[o + 2] = b / sh; im.data[o + 3] = 255;
+  }
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } c.getContext("2d").putImageData(im, 0, 0); c.hidden = false;
+}
+const leftTime = ms => ms < 9e4 ? "残り約 " + Math.max(10, Math.ceil(ms / 1e4) * 10) + " 秒" : "残り約 " + Math.round(ms / 6e4) + " 分";
+async function runStack() {
+  const editing = S && document.body.classList.contains("editing"), orig = editing ? S.file : null, origKey = editing ? S.key : null, origName = editing ? S.name : null, s0 = S;
+  ST.busy = true; ST.cancel = false; for (const f of ST.files) f.status = f.cls = ""; stackUI();
+  const say = (f, t, cls) => { f.status = t; f.cls = cls || ""; stackUI(); }, show = f => { const u = $("#sList"), l = u.children[ST.files.indexOf(f)]; u.scrollTop = l.offsetTop - u.offsetTop - u.clientHeight + l.offsetHeight; }, when = f => f.head?.date || "~", cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  // 大きさの分かっているものを先に。基準は、その中でいちばん早く撮ったもの
+  const list = ST.files.slice().sort((a, b) => !b.head?.w - !a.head?.w && !a.head?.w - !b.head?.w || cmp(when(a), when(b)) || cmp(a.file.name, b.file.name) || a.file.size - b.file.size || a.file.lastModified - b.file.lastModified);
+  const same = { raw: new Map(), neg: new Map(), atm: 0 }, skipped = [], base = stackBase(), A = { w: 0, h: 0, bits: 8, d: null, px: null };
+  let set = null, ref = null, n = 0, file = null, t0 = 0, broke = false;
+  UI.batch = true;
+  try {
+    if (editing) await saveNow();
+    if (ST.mode === "current" && editing) {
+      set = pick(P, SET_KEYS); syncNeg(); same.atm = S.atm;
+      const ng = negUse(P); if (ng) same.neg.set(negCam(ng.type), { ...clone(ng), cam: negCam(ng.type), each: false });
+      if (S.kind === "raw") { const wb = []; S.cfa.forEach((c, i) => { wb[c] = S.scale[i] / S.unit[i]; }); same.raw.set(S.info.model, { wb, white: 1 / S.unit[0] + S.black[0] }); }
+    }
+    for (let i = 0; i < list.length && !ST.cancel; i++) {
+      const f = list[i], k = i && t0 ? (performance.now() - t0) / i * (list.length - i) : 0;
+      $("#sProg").textContent = `${i + 1} / ${list.length} 枚` + (i > 1 ? "・" + leftTime(k) : ""); say(f, "重ねています…"); show(f); t0 ||= performance.now();
+      await breathe();
+      try {
+        const keep = same.raw.get(f.head?.model) || {}, src = await decodeFile(f.file, base, { crop: keep.crop, white: keep.white });
+        if (ST.cancel) break;
+        const [w, h] = src.rot & 1 ? [src.H, src.W] : [src.W, src.H], head = { w, h, ori: f.head ? f.head.ori : 1 };
+        if (ref) { const odd = oddOf(head, ref); if (odd) throw new Error(odd); if (!src.why !== !ref.why) throw new Error("RAW から現像できません"); }
+        if (src.kind === "raw") {
+          const r = same.raw.get(src.info.model) || {}; r.crop ||= src.crop; r.white ||= src.white; r.wb ||= src.wb; same.raw.set(src.info.model, r);
+          src.scale = src.black.map((b, j) => r.wb[src.cfa[j]] / (r.white - b)); src.unit = src.black.map(b => 1 / (r.white - b));
+        }
+        if (!ref) { A.w = w; A.h = h; A.d = new Uint8Array(w * h * 3); }
+        if (!set && src.kind === "rgb" && !src.rot) stackPlain(A, src); else if (!await stackDraw(A, src, set, same)) break;
+        ref ||= { ...head, why: src.why, name: f.file.name, info: src.info }; n++; say(f, "重ねました", "done"); stackPreview(A);
+      } catch (err) { console.error(f.file.name, err); const why = err.message || "読めません"; skipped.push([f.file.name, why]); say(f, "飛ばしました：" + why, "err"); }
+    }
+    A.px = null;
+    if (!ST.cancel && n > 1) {
+      $("#sProg").textContent = "仕上げています…"; await breathe();
+      const { orientation, software, ...info } = ref.info || {}, d = A.d; A.d = null;
+      const blob = await work("png", d.buffer, "", "", { w: A.w, h: A.h, bits: A.bits, info });
+      if (!ST.cancel) file = new File([blob], `${ref.name.replace(/\.[^.]+$/, "")}_比較明${n}枚.png`, { type: "image/png", lastModified: Date.now() });
+    }
+  } catch (err) { console.error(err); broke = true; file = null; toast("重ねられませんでした。" + (err.message ? "（" + err.message + "）" : ""), true); }
+  finally {
+    A.d = A.px = null; UI.batch = false;
+    if (file) { freeSource(); S = null; P = null; await openFile(file); }
+    // 開いていた写真に戻す（補正は自動保存から復元される）
+    else if (S !== s0) { if (orig) await openFile(orig, { key: origKey, name: origName }); else { freeSource(); S = null; P = null; } }
+    else if (S) { syncNeg(); requestRender(); }
+    ST.busy = false; ST.done = !!file; if (!file) for (const f of ST.files) if (f.cls !== "err") f.status = f.cls = "";
+    stackUI();
+  }
+  const lost = skipped.length ? `飛ばした写真 ${skipped.length} 枚：` + skipped.map(([a, b]) => `${a}（${b}）`).join("、") : "";
+  if (!file) { $("#sPrev").hidden = true; $("#sProg").textContent = ST.cancel ? "中止しました。元の写真は変わっていません。" : broke ? "重ねられませんでした。元の写真は変わっていません。" : ["重ねられる写真が 2 枚に足りませんでした。", lost].join(""); return; }
+  if (!S) { download(file, file.name); $("#sProg").textContent = "重ねた写真を開けなかったため、ファイルに保存しました。" + lost; return; }
+  const kept = await recentQ.then(() => idbGet("files", S.key));
+  if (!kept) toast("空きが足りず、重ねた写真をこの端末に残せませんでした。閉じる前に書き出してください。", true);
+  $("#sProg").textContent = `${n} 枚を重ねて、新しい写真として開きました。` + lost;
+  if (!skipped.length && kept) { $("#stackDlg").close(); toast(n + " 枚を重ねました"); } else $("#sProg").scrollIntoView({ block: "nearest" });
+}
+
+/* =========================================================
    開く（ボタン・ドロップ・貼り付け・URL）
    ========================================================= */
 $$("[data-open]").forEach(b => b.addEventListener("click", () => $("#file").click()));
@@ -5143,7 +5504,7 @@ const placed = to => to === "atelia" || to === "folia";
 Link?.init({
   app: "imagedit", slot: "#exportBtn", toast,
   current: () => S && S.key ? { doc: S.key, name: S.name, key: S.key.startsWith("ln:") ? S.key.slice(3) : undefined } : null,
-  check: () => { if (UI.mode === "crop") setMode("edit"); return $("#exportDlg").open ? "書き出しの画面を閉じてから操作してください" : ""; },
+  check: () => { if (ST.busy) return "比較明合成が終わってから操作してください"; if (UI.mode === "crop") setMode("edit"); return $("#exportDlg").open ? "書き出しの画面を閉じてから操作してください" : ""; },
   save: () => saveNow(),
   // 元の写真が残っていれば、前の補正の続きから直す。残っていなければ、届いた写真（今の見た目）から始めるか、同じ写真を開いてもらう
   async open(it) {
@@ -5180,7 +5541,7 @@ Link?.init({
     const fmt = S.alpha || design && S.mime === "image/png" ? "png" : "jpeg", base = S.name.replace(/\.[^.]+$/, "");
     await keepLinked(S.root || S.key);
     // 何も変えていなければ、画質を落とさないように写真をそのまま渡す
-    if (design && !size && S.kind === "rgb" && /^image\/(jpeg|png|webp)$/.test(S.mime) && JSON.stringify(P) === JSON.stringify(DEF)) return { blob: S.file, name: base + { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" }[S.mime] };
+    if (design && !size && S.kind === "rgb" && !S.deep && /^image\/(jpeg|png|webp)$/.test(S.mime) && JSON.stringify(P) === JSON.stringify(DEF)) return { blob: S.file, name: base + { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" }[S.mime] };
     const keep = { fmt: EX.fmt, size: EX.size, meta: EX.meta }, px = $("#exQ").value;
     Object.assign(EX, { fmt, size: String(size), meta: "drop", cancel: false });
     $("#exQ").value = 95;
