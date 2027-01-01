@@ -42,6 +42,7 @@ canvas{image-rendering:pixelated}
 <button class="b" id="snd" aria-label="音"></button>
 <button id="go" aria-label="はじめる"></button>
 <div id="over" aria-hidden="true"><button id="again" aria-label="もういちど"></button></div>
+<script src="../howto.js"></script>
 <script>
 (()=>{'use strict';
 const $=i=>document.getElementById(i),cv=$('c');let g=cv.getContext('2d');
@@ -82,8 +83,8 @@ function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
    x は 0〜FW、y は北（神殿の奥）へ行くほど大きい。部屋の長さは RL で、北の端に門のある壁が立つ */
 let mode='demo',paused=false,time=0,T=0,res=null,best=+store.get('best')||0,FW=220,OX=0,cam=0;const RL=150,WT=12,WALLH=44;
 function layout(){const o=FW;FW=Math.min(PW-(tall?8:40),236);OX=Math.round((PW-FW)/2);tex=null;sh=null;if(rooms.length&&o!==FW&&mode!=='over'){const k=FW/o;for(const r of rooms){r.door*=k;for(const c of r.cols)c.x*=k;for(const c of r.wins)c.x*=k;for(const c of r.bugs)c.x*=k;if(r.jar)r.jar.x*=k}me.x*=k}return tall?[CX,PH*.24]:[Math.max(24,OX*.5),PH*.36]}
-/* 難しさの数。[はじめ, おわり]。burn は日なたで水がなくなるまでの秒、idle は影の中での秒、day は 1 日の長さ、miss は柱の欠ける割合 */
-const Q={burn:[9.5,4.2],idle:[125,68],ramp:280,day:[46,34],miss:[.08,.42],gate:.2,jar:.26,v:47};
+/* 難しさの数。[はじめ, おわり]。burn は日なたで水がなくなるまでの秒、idle は影の中での秒、day は 1 日の長さ、miss は柱の欠ける割合、hold は最初の一歩まで太陽を止めておく秒の上限 */
+const Q={burn:[9.5,4.2],idle:[125,68],ramp:280,day:[46,34],miss:[.08,.42],gate:.2,jar:.26,v:47,hold:28};
 let rooms=[],me={x:100,y:20,f:1,w:0},day=.15,water=1,score=0,gates=0,chain=0,parts=[],pops=[],overT=0,held={},ptr=null,pid=-1,hot=0,dirX=0,dirY=0,night=0;
 const lv=()=>clamp(T/Q.ramp,0,1),at=k=>lerp(Q[k][0],Q[k][1],lv()),mult=()=>1+Math.min(4,chain),BY=()=>PH*(tall?.68:.72),sx=x=>x+OX,sy=y=>BY()-(y-cam),roomAt=y=>rooms.find(r=>r.n===Math.floor(y/RL));
 /* 影の向き（朝は西、昼は北、夕方は東）と、高さ 1 あたりの長さ */
@@ -94,7 +95,7 @@ function addRoom(n){const hall=n>1&&n%3===2,y=n*RL,r={n,hall,y,door:FW*(n<1?.5:r
   for(let i=0;i<3;i++){for(let q=0;q<40;q++){const b={x:rnd(12,FW-12),y:y+rnd(26+i*36,54+i*36),t:0};if(r.cols.some(c=>Math.hypot(c.x-b.x,c.y-b.y)<c.r+7))continue;r.bugs.push(b);break}}
   if(n>0&&n%2===1)for(let q=0;q<40;q++){const b={x:rnd(14,FW-14),y:y+rnd(60,120)};if(r.cols.some(c=>Math.hypot(c.x-b.x,c.y-b.y)<c.r+9))continue;r.jar=b;break}
   rooms.push(r)}
-function reset(m){begin(m);T=m==='play'?0:60;rooms=[];for(let i=-1;i<4;i++)addRoom(i);me={x:FW/2+30,y:10,f:1,w:0};cam=0;day=m==='play'?.16:.2;water=1;score=0;gates=0;chain=0;parts=[];pops=[];overT=0;held={};ptr=null;hot=0;dirX=dirY=0;night=0;bot.t=0;bot.w=0}
+function reset(m){begin(m);T=m==='play'?0:60;rooms=[];for(let i=-1;i<4;i++)addRoom(i);me={x:FW/2,y:16,f:1,w:0};cam=0;day=m==='play'?.16:.2;water=1;score=0;gates=0;chain=0;parts=[];pops=[];overT=0;held={};ptr=null;hot=0;dirX=dirY=0;night=0;bot.t=0;bot.w=0}
 /* 日なたなら true */
 function lit(x,y,S=sun()){const n=Math.floor(y/RL),r=rooms.find(q=>q.n===n);if(!r||night>0)return false;if(r.hall)return r.wins.some(w=>Math.abs(x-w.x-S.x*w.a*S.k*.5)<w.r&&Math.abs(y-w.y-S.y*8)<w.r*.7);
   const s=rooms.find(q=>q.n===n-1),wy=n*RL,t=(y-wy)/S.y;if(t<WALLH*S.k){const hx=x-S.x*t;if(!s||Math.abs(hx-s.door)>17||hx<0||hx>FW)return false}
@@ -110,7 +111,7 @@ function step(dt){
   time+=dt;for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt}parts=parts.filter(p=>p.l>0);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);
   if(burn)burn.gain.setTargetAtTime(mode==='play'?.012+hot*.03:0,ac.currentTime,.4);if(mode==='over')return;if(mode==='fall'){overT+=dt;if(overT>1.8)over(score,gates);return}
   T+=dt;if(mode==='play')music(dt);if(mode==='demo'){pilot(dt,.5);water=.8;if(T>200)T=60}
-  if(night>0){night-=dt;if(night<=0)day=.02}else{day+=dt/at('day');if(day>=.98)night=3.2}
+  if(night>0){night-=dt;if(night<=0)day=.02}else if(mode==='demo'||me.w>0||T>Q.hold){day+=dt/at('day');if(day>=.98)night=3.2}
   if(!botOn&&mode==='play'){dirX=(held.r||0)-(held.l||0);dirY=(held.u||0)-(held.d||0);if(!dirX&&!dirY&&ptr){const dx=ptr[0]-sx(me.x),dy=sy(me.y)-6-ptr[1],d=Math.hypot(dx,dy);if(d>4){dirX=dx/d;dirY=dy/d}}const l=Math.hypot(dirX,dirY);if(l>1){dirX/=l;dirY/=l}}
   const vx=dirX*Q.v*dt,vy=dirY*Q.v*dt;me.go=Math.hypot(dirX,dirY)>.1;if(me.go)me.w+=dt;if(Math.abs(dirX)>.2)me.f=Math.sign(dirX);const n0=Math.floor(me.y/RL);
   if(!blocked(me.x+vx,me.y+vy)){me.x+=vx;me.y+=vy}else if(!blocked(me.x+vx,me.y))me.x+=vx;else if(!blocked(me.x,me.y+vy))me.y+=vy;else{const c=roomAt(me.y)?.cols.find(c=>Math.hypot(c.x-me.x,(c.y-me.y)*1.15)<c.r+5);if(c){const s=(me.x-c.x)*-dirY+(me.y-c.y)*dirX>0?1:-1,x=me.x-dirY*s*Q.v*dt,y=me.y+dirX*s*Q.v*dt;if(!blocked(x,y)){me.x=x;me.y=y}}else if(Math.abs(dirY)>.4){const q=rooms.find(r=>r.n===n0);if(q&&Math.abs(q.door-me.x)<24){const x=me.x+Math.sign(q.door-me.x)*Q.v*dt*.8;if(!blocked(x,me.y))me.x=x}}}
@@ -203,7 +204,7 @@ function shadows(S){if(!sh)sh=canvas(PW,PH);const main_=g;g=sh.getContext('2d');
 function sundial(){const w=54,x=tall?8:PW-w-8,y=tall?52:42;R(x-1,y-1,w+2,22,INK);R(x,y,w,20,night>0?'#1a1a4a':'#5a3a6a');for(let i=0;i<=24;i++){const a=Math.PI*(1-i/24);R(x+w/2+Math.cos(a)*22,y+17-Math.sin(a)*13,1,1,'#c8a0b0')}if(night<=0){const a=Math.PI*day;const X=x+w/2+Math.cos(a)*22,Y=y+17-Math.sin(a)*13;disc(X,Y,3,'#ffd23a');const S=sun(),l=Math.min(18,S.k*7);line(x+w/2,y+16,x+w/2+S.x*l,y+16-S.y*l*.4,'#1a1030',2);R(x+w/2-1,y+9,3,9,'#f4dca4')}else{disc(x+w/2,y+8,4,'#f4ecd0');disc(x+w/2+2,y+7,3,'#1a1a4a')}}
 function guide(){
   const w=152,h=58,x=PW>330?PW-w-5:Math.round((PW-w)/2),y=PH-h-3,u=(time*.25)%1,a=Math.PI*(1-u),k=Math.min(1.6,1/Math.tan(.35+.8*Math.sin(Math.PI*u)));box(x,y,w,h);R(x+5,y+6,64,46,'#f0d49a');for(let t=0;t<17*k;t++)disc(x+37+Math.cos(a)*t,y+40-Math.sin(a)*t*.8,3,'#8a7a98');R(x+34,y+22,7,20,INK);R(x+35,y+23,5,18,'#e0b878');R(x+34,y+20,7,3,'#4a8a5a');disc(x+37-Math.cos(a)*24,y+11+Math.abs(Math.cos(a))*4,3,'#ff9a2a');const t=13*k+2;put(MAN[Math.floor(time*6)&1][Math.cos(a)<0?0:1],x+37+Math.cos(a)*t,y+36-Math.sin(a)*t*.8);
-  dots(x+74,y+6,h-12);put(MAN[0][0],x+86,y+20);disc(x+94,y+9,2,'#ff9a2a');put(NEXT,x+98,y+20);put(DROPX,x+106,y+20);put(BUG,x+82,y+43);put(BUG,x+92,y+43);put(BUG,x+102,y+43);dots(x+114,y+6,h-12);const v=3-Math.floor(time*.7%4);for(let i=0;i<3;i++)put(i<v?DROP:DROPX,x+121+i*10,y+20);put(CROSS,x+131,y+42)}
+  dots(x+74,y+6,h-12);put(MAN[0][0],x+86,y+20);disc(x+94,y+9,2,'#ff9a2a');put(NEXT,x+98,y+20);put(DROPX,x+106,y+20);put(BUG,x+82,y+43);put(BUG,x+92,y+43);put(BUG,x+102,y+43);dots(x+114,y+6,h-12);const L5=5-Math.floor(time*1.1%6);for(let i=0;i<5;i++)put(i<L5?DROP:DROPX,x+132+(i<3?i-1:i-3.5)*10,y+(i<3?14:26));put(CROSS,x+132,y+43)}
 let bare=false;
 function draw(){
   tex=tex||texMake();const S=sun();R(0,0,PW,PH,'#b88a50');for(let i=0;i<PH/6+1;i++)for(const s of[0,1]){const Y=((i*6+Math.round(cam))%(PH+6)+PH+6)%(PH+6)-6;R(s?PW-OX:0,Y,OX,1,'#a87a44')}
@@ -211,7 +212,7 @@ function draw(){
   shadows(S);if(day>.78||day<.1){g.globalAlpha=.16;R(0,0,PW,PH,'#ff7a3a');g.globalAlpha=1}
   for(const s of[0,1]){const x=s?OX+FW:OX-5;R(x,0,5,PH,'#e4c084');R(s?x:x+4,0,1,PH,'#8a643a');R(s?x+4:x,0,1,PH,INK)}
   for(const r of rooms)for(const b of r.bugs)if(!b.t){const X=sx(b.x),Y=sy(b.y);put(BUG,X,Y-2);if(Math.floor(time*3+b.x)%4===0)R(X+3,Y-5,1,1,'#ffffff')}
-  const L=[];for(const r of rooms){L.push({y:r.y+RL,f:()=>wall(r)});for(const c of r.cols)L.push({y:c.y,f:()=>{const s=COL[c.o?1:0],X=sx(c.x),Y=sy(c.y)+5;const hid=me.y>c.y&&me.y<c.y+s.height-6&&Math.abs(me.x-c.x)<13;g.globalAlpha=hid?.55:1;g.drawImage(s,Math.round(X-s.width/2),Math.round(Y-s.height));g.globalAlpha=1}});if(r.jar)L.push({y:r.jar.y,f:()=>put(JAR,sx(r.jar.x),sy(r.jar.y)-3)})}
+  const L=[];for(const r of rooms){L.push({y:r.y+RL,f:()=>{/* 後ろにいる間は、柱と同じように透かす */const d=me.y-r.y-RL;g.globalAlpha=d>0&&d<26&&Math.abs(me.x-r.door)>13?.55:1;wall(r);g.globalAlpha=1}});for(const c of r.cols)L.push({y:c.y,f:()=>{const s=COL[c.o?1:0],X=sx(c.x),Y=sy(c.y)+5;const hid=me.y>c.y&&me.y<c.y+s.height-6&&Math.abs(me.x-c.x)<13;g.globalAlpha=hid?.55:1;g.drawImage(s,Math.round(X-s.width/2),Math.round(Y-s.height));g.globalAlpha=1}});if(r.jar)L.push({y:r.jar.y,f:()=>put(JAR,sx(r.jar.x),sy(r.jar.y)-3)})}
   L.push({y:me.y,f:()=>{const fr=me.go?Math.floor(me.w*7)&1:0,X=sx(me.x),Y=sy(me.y);put(MAN[fr][me.f<0?0:1],X,Y-6);if(hot>.5&&mode==='play'&&Math.floor(time*6)&1){R(X-1,Y-22,3,4,'#7ad0f0');R(X,Y-23,1,1,'#7ad0f0')}}});L.sort((a,b)=>b.y-a.y).forEach(o=>o.f());
   for(const p of parts)R(sx(p.x),sy(p.y),2,2,p.c);if(mode==='fall'){g.globalAlpha=Math.min(.55,overT*.32);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;sundial();popups(pops,2);if(mode==='demo')guide();
   if(mode==='play'&&T<7&&!me.go)put(HAND,sx(me.x)+6,sy(me.y)-34+(Math.floor(time*3)&1)*2);
@@ -253,6 +254,7 @@ trial(sec,k){reset('play');let t=0;for(;t<sec*30&&mode==='play';t++)sim(k);botOn
 trials(list,n=3,sec=1200){const o={},t=performance.now();for(const k of list)o[k]=Array.from({length:n},()=>this.trial(sec,k)).join('  ');o.ms=Math.round(performance.now()-t);return o},
 cost(q=40){const t=performance.now();for(let i=0;i<q;i++)draw();return +((performance.now()-t)/q).toFixed(1)},
 shot(){bare=true;draw();const u=cv.toDataURL();bare=false;return u}};
+window.Howto&&Howto({get mode(){return mode},get paused(){return paused},pause(){pause(true)}});
 })();
 </script>
 </body>

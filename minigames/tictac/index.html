@@ -42,6 +42,7 @@ canvas{image-rendering:pixelated}
 <button class="b" id="snd" aria-label="音"></button>
 <button id="go" aria-label="はじめる"></button>
 <div id="over" aria-hidden="true"><button id="again" aria-label="もういちど"></button></div>
+<script src="../howto.js"></script>
 <script>
 (()=>{'use strict';
 const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d');
@@ -242,6 +243,18 @@ function tray(){
   for(const o of gears)if(!o.fix&&o.p<0&&!(drag&&drag.o===o)){gear(BX+o.x,BY+o.y,o.r,o.th);disc(BX+o.x,BY+o.y,1,INK)}
   if(drag){const o=drag.o;gear(BX+o.x,BY+o.y,o.r,o.th,.92);disc(BX+o.x,BY+o.y,1,INK)}}
 function box(x,y,w,h){R(x+2,y,w-4,h,'#6a68b0');R(x,y+2,w,h-4,'#6a68b0');R(x+1,y+1,w-2,h-2,'#6a68b0');R(x+2,y+1,w-4,h-2,INK);R(x+1,y+2,w-2,h-4,INK)}
+/* 歯車がつながって回っているのに、見本と違うとき: 左は向き、右は速さ（棒の数が今の速さ、金の印が見本の速さ）。違う方が赤い。
+   向きが違うときは、今の向き（赤と ×）と見本の向き（緑）をかわるがわる見せる */
+const SPIN=spr('..WWW.... .W...W... W.....W.. W....WWW. W.....W.. .W....... ..WWW....',INK,{W:'#8dffc8'}),SPINX=spr('..WWW.... .W...W... W.....W.. W....WWW. W.....W.. .W....... ..WWW....',INK,{W:RED}),SPINL=[flip_(SPIN),flip_(SPINX)];
+function flip_(s){const o=document.createElement('canvas');o.width=s.width;o.height=s.height;const q=o.getContext('2d');q.translate(o.width,0);q.scale(-1,1);q.drawImage(s,0,0);return o}
+function differ(){
+  if(jam||win>0||slide>0||mode!=='play')return;const L=onBoard();job.goal.forEach((q,i)=>{const n=job.piv.findIndex(p=>p.t===i),p=job.piv[n],o=L.find(o=>o.p===n);if(!o||!o.on||drag&&drag.o===o||meets(L,job,i))return;
+    const dir=Math.sign(o.w)===q[0],v=rank(o.r),spd=v===q[1],w=42,h=19,x=Math.round(clamp(BX+p.x-w/2,BX+2,BX+BW-w-2)),y=Math.round(p.y>BH/2?BY+p.y-o.r-h-5:BY+p.y+o.r+5),b=Math.floor(time*2)&1;box(x,y,w,h);
+    {const D=dir||!b?q[0]:-q[0],bad=!dir&&b;put(D>0?(bad?SPINX:SPIN):SPINL[bad?1:0],x+(bad?7:11),y+h/2);if(bad)put(CROSS,x+15,y+h/2+3)}R(x+20,y+4,1,h-8,'#6a68b0');
+    for(let k=1;k<=4;k++){const H=k*2+1;R(x+21+k*4,y+h-4-H,3,H,k<=v?(spd?'#8dffc8':RED):'#4a4478');if(k===q[1]&&(spd||b))R(x+21+k*4,y+h-6-H,3,1,GOLD)}})}
+/* ふさがっている軸、もう歯車のある軸の近くまで運んだら、置けない印を出す */
+let full=null;const taken=()=>{const o=drag&&drag.mv&&drag.o;return o?job.piv.findIndex((p,i)=>(p.cap||gears.some(q=>q!==o&&q.p===i))&&Math.hypot(p.x-o.x,p.y-o.y)<13):-1};
+function noDraw(){const i=drag?(near_()<0?taken():-1):full&&time-full.t<.8?full.p:-1,p=job.piv[i];if(!p||win>0)return;const x=BX+p.x,y=BY+p.y;disc(x,y,9,INK);ring(x,y,9,RED);ring(x,y,8,RED);put(CROSS,x+.5,y+.5)}
 /* はじめの 2 つだけ、しばらく手が止まっていたら、はめ方を見せる */
 function hint(){if(mode!=='play'||done>1||drag||win>0||jobT<2.5)return;const s=job.sol.find(([p])=>!gears.some(o=>o.p===p));if(!s)return;const o=gears.find(o=>!o.fix&&o.p<0&&o.r===s[1]);if(!o)return;const p=job.piv[s[0]],t=clamp(time*.6%1.5,0,1),e=t*t*(3-2*t),x=lerp(o.x,p.x,e)+BX,y=lerp(o.y,p.y,e)+BY;gear(x,y,o.r,0,.45,false);put(HAND,x+5,y+8)}
 function guide(){
@@ -261,7 +274,7 @@ function draw(){
   const s=mode==='demo'?2:Math.floor(clamp(T/300,0,1)*7);if(!back||s!==stage){stage=s;back=backMake()}g.drawImage(back,0,0);
   /* 雪 */for(const[x,y,w,h]of WIN)for(let i=0;i<9;i++){const u=(hash(i+x)+time*(.07+hash(i+x+5)*.06))%1,X=x+((hash(i*3+x)*w+Math.sin(time+i)*3)%w+w)%w;if(Math.abs(X-x-w/2)>1.5)R(X,y+u*h,i%3?1:2,i%3?1:2,'#ffffff')}
   const n=done;slots.forEach(([x,y],i)=>{const k=n>slots.length?n-slots.length+i:i;if(k<n)clock(k,x,y)});if(stage>3)for(const s of tall?[0]:[-1,1])glow(CX+s*(BW/2+30),tall?BY-24:BY+14,34,(stage-3)*.16);
-  board();tray();for(const p of parts)R(p.x,p.y,1,1,p.c);if(mode==='fall'){g.globalAlpha=Math.min(.5,overT*.3);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;hint();
+  board();tray();for(const p of parts)R(p.x,p.y,1,1,p.c);if(mode==='fall'){g.globalAlpha=Math.min(.5,overT*.3);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;differ();noDraw();hint();
   for(const p of pops)num(p.n,clamp(Math.round(p.x-numW(p.n,3)/2),2,PW),Math.round(p.y-(1.4-p.l)*9),3,GOLD);
   if(mode==='demo')guide();
   if(mode==='play'||mode==='fall'){const w=numW(score,2),css=S*U;num(score,Math.round(clamp((PW-w)/2,64/css,PW-118/css-w)),5,2,CREAM);const W=52,x=CX-26-(mult()>1?8:0),y=24,low=power<.22&&Math.floor(time*6)&1;R(x-1,y-1,W+2,6,low?RED:INK);R(x,y,W,4,'#3a3462');R(x,y,Math.round(W*power),4,power<.22?RED:'#5aa8ff');R(x,y,Math.round(W*power),1,power<.22?'#ff9aa0':'#c8e8ff');
@@ -286,7 +299,7 @@ function near_(){const o=drag&&drag.o;if(!o)return-1;let b=13,r=-1;job.piv.forEa
 function pause(v){if(mode!=='play')return;if(v&&drag){drag.o.p=-1;drag=null}paused=v;icon('pau',v?'play':'pause');if(burn&&v)burn.gain.setTargetAtTime(0,ac.currentTime,.04)}
 cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();audio();if(paused){pause(false);return}if(mode!=='play'||drag||win>0||slide>0)return;const[x,y]=pt(e);let b=1,o=null;for(const q of gears){if(q.fix)continue;const d=Math.hypot(q.x-x,q.y-y)/Math.max(13,q.r+3);if(d<b){b=d;o=q}}if(!o)return;const up=e.pointerType==='touch'?16:0;drag={id:e.pointerId,o,was:o.p,dx:o.x-x,dy:o.y-y,x0:x,y0:y,up,mv:false};if(o.p>=0)lift(o);tone(900,.05,.04,'square',1200)});
 addEventListener('pointermove',e=>{const d=drag;if(!d||d.id!==e.pointerId||paused)return;const[x,y]=pt(e);if(!d.mv&&Math.hypot(x-d.x0,y-d.y0)>4)d.mv=true;if(d.mv){d.o.x=x+d.dx;d.o.y=y+d.dy-d.up}});
-const end=e=>{const d=drag;if(!d||d.id!==e.pointerId)return;const p=d.mv?near_():-1;drag=null;if(e.type==='pointerup'&&p>=0)drop(d.o,p)};addEventListener('pointerup',end);addEventListener('pointercancel',end);addEventListener('contextmenu',e=>e.preventDefault());
+const end=e=>{const d=drag;if(!d||d.id!==e.pointerId)return;const p=d.mv?near_():-1,t=p<0?taken():-1;drag=null;if(e.type!=='pointerup')return;if(p>=0)drop(d.o,p);else if(t>=0){full={p:t,t:time};tone(170,.1,.14,'square',120)}};addEventListener('pointerup',end);addEventListener('pointercancel',end);addEventListener('contextmenu',e=>e.preventDefault());
 $('go').addEventListener('click',()=>{audio();if(mode==='demo')reset('play')});$('again').addEventListener('click',()=>{audio();if(mode==='over')reset('play')});
 addEventListener('keydown',e=>{if(e.code==='Escape'||e.code==='KeyP')pause(!paused)});
 $('pau').addEventListener('click',e=>{pause(!paused);e.currentTarget.blur()});icon('snd',muted?'mute':'sound');
@@ -306,6 +319,7 @@ trial(sec,k){reset('play');let t=0;for(;t<sec*30&&mode==='play';t++)sim(k);botOn
 check(k,n=40){let bad=0,g0=0,tr=0;const t=performance.now();for(let i=0;i<n;i++){const j=make(k),L=[{...j.base},...j.sol.map(([p,r])=>({x:j.piv[p].x,y:j.piv[p].y,r,p}))];if(j.k!==k)g0++;if(run(L)||!j.goal.every((_,i)=>meets(L,j,i)))bad++;tr+=j.tray.length}return{k,bad,easy:g0,tray:+(tr/n).toFixed(1),ms:+((performance.now()-t)/n).toFixed(1)}},
 cost(q=60){const t=performance.now();for(let i=0;i<q;i++)draw();return(performance.now()-t)/q},
 shot(){bare=true;draw();const u=cv.toDataURL();bare=false;return u}};
+window.Howto&&Howto({get mode(){return mode},get paused(){return paused},pause(){pause(true)}});
 })();
 </script>
 </body>

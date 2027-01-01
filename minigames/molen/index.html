@@ -42,6 +42,7 @@ canvas{image-rendering:pixelated}
 <button class="b" id="snd" aria-label="音"></button>
 <button id="go" aria-label="はじめる"></button>
 <div id="over" aria-hidden="true"><button id="again" aria-label="もういちど"></button></div>
+<script src="../howto.js"></script>
 <script>
 (()=>{'use strict';
 const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d');
@@ -85,6 +86,8 @@ function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
    「帆布を全部張って真正面を向いたとき、1 分に羽根が何枚通るか」で表す。spd はいまの速さ（同じ単位） */
 let mode='demo',paused=false,time=0,T=0,wf=28,wv=88,tf=28,tv=88,next=null,evT=9,squall=false,rain=0,rainT=40,dark=0,flash=0,cap=0,capT=0,cl=1,clT=1,spd=0,th=.6,wh=0,heat=0,stop_=0,lev=.3,flow=0,raw=0,bonus=0,gt=0,blooms=0,parts=[],pops=[],puffs=[],clouds=[],overT=0,res=null,tick=0,badA=0,badC=0,best=+store.get('best')||0;
 const CLOTH=[.39,.57,.77,1],LOW=72,HIGH=98,HOT=104,FIELD=130,WIND=[88,113,152,222];
+/* DOZE 秒なにもしないと居眠りになり、点と倍率がのびない。idle は最後にさわってからの秒、was はそのときの向きと帆布 */
+const DOZE=18;let idle=0,was='';const doze=()=>mode==='play'&&idle>DOZE;
 const mult=()=>1+Math.min(4,Math.floor(gt/7)),level=()=>clamp(T/210,0,1),green=()=>spd>=LOW&&spd<=HIGH&&stop_<=0;
 const face=e=>{const c=Math.max(0,Math.cos(e*RAD));return c*c},cloth=c=>{const i=clamp(Math.floor(c),0,2);return lerp(CLOTH[i],CLOTH[i+1],clamp(c-i,0,1))};
 /* 速さから、くみ上げる力（0〜1）。速すぎると、水が水車を越えて戻る */
@@ -95,7 +98,7 @@ function gale(){
   if(T<16)k=1;else if(T<45)k=r<.3?0:r<.65?1:2;else k=r<.2?0:r<.45?1:r<.8-.1*L?2:3;
   return{f:clamp(tf+s*d,-66,66),v:WIND[k]*rnd(.96,1.05),q:k===3}}
 function reset(m){
-  mode=m;T=0;wf=tf=m==='play'?34:-20;wv=tv=88;next=null;evT=m==='play'?11:6;squall=false;rain=0;rainT=34;cap=capT=0;cl=clT=m==='play'?1:3;spd=m==='play'?20:70;heat=0;stop_=0;lev=.3;flow=0;raw=0;bonus=0;gt=0;blooms=m==='play'?0:7;ground=null;parts=[];pops=[];overT=0;badA=badC=0;held.l=held.r=false;drag=null;paused=false;
+  mode=m;T=0;wf=tf=m==='play'?34:-20;wv=tv=88;next=null;evT=m==='play'?11:6;squall=false;rain=0;rainT=34;cap=capT=0;cl=clT=m==='play'?1:3;spd=m==='play'?20:70;heat=0;stop_=0;lev=.3;flow=0;raw=0;bonus=0;gt=0;idle=0;blooms=m==='play'?0:7;ground=null;parts=[];pops=[];overT=0;badA=badC=0;held.l=held.r=false;drag=null;paused=false;
   $('over').classList.remove('show');$('over').setAttribute('aria-hidden','true');$('again').tabIndex=-1;$('pau').hidden=m!=='play';$('go').hidden=m!=='demo';icon('pau','pause')}
 const setCloth=v=>{v=clamp(v,0,3);if(v===clT)return;clT=v;if(mode==='play'){tone(210+v*50,.09,.12,'triangle',260+v*60)}};
 const bestCloth=()=>{let b=0,m=1e9;CLOTH.forEach((k,i)=>{const d=Math.abs(wv*k-85);if(d<m){m=d;b=i}});return b};
@@ -132,7 +135,7 @@ function step(dt){
   if(mode==='demo')lev=clamp(lev+(inn-flow*.05)*dt,.12,.7);else lev=clamp(lev+(inn-flow*.05)*dt,0,1);
   if(flow>.15&&Math.random()<dt*24*flow)parts.push({x:CX+20,y:BZ-3,vx:rnd(14,34),vy:rnd(-20,-6),g:110,l:rnd(.25,.45),c:pick(['#eaffff','#a8e0f0'])});
   if(spd>HIGH&&stop_<=0)for(let i=0;i<2;i++)if(Math.random()<dt*(spd-HIGH)*2.2)parts.push({x:CX+rnd(-4,10),y:WC-19,vx:rnd(-62,-22),vy:rnd(-46,-16),g:150,l:rnd(.45,.8),c:pick(['#eaffff','#6cc4f0'])});
-  if(play||mode==='demo'){gt=green()?Math.min(35,gt+dt):Math.max(0,gt-dt*4);const v=flow*10*dt;if(play)bonus+=v*mult();raw+=v;if(raw>=FIELD){raw-=FIELD;bloom()}}
+  if(play||mode==='demo'){const h=capT+'/'+clT+(drag?'d':'');idle=h!==was||drag?0:idle+dt;was=h;gt=green()&&!doze()?Math.min(35,gt+dt):Math.max(0,gt-dt*4);const v=doze()?0:flow*10*dt;if(play)bonus+=v*mult();raw+=v;if(raw>=FIELD){raw-=FIELD;bloom()}}
   if(play){badA=Math.abs(wf-capT)>24?badA+dt:0;badC=badA<=0&&clT!==bestCloth()?badC+dt:0;
     if(lev>.78&&(tick-=dt)<0){tick=lerp(1.3,.5,(lev-.78)/.22);tone(660,.11,.35,'triangle',650);tone(1320,.04,.2,'sine')}
     if(lev>=1){mode='fall';overT=0;drag=null;$('pau').hidden=true;tone(300,.2,1.6,'triangle',90)}}
@@ -310,6 +313,8 @@ function box(x,y,w,h){R(x+2,y,w-4,h,'#6a68b0');R(x,y+2,w,h-4,'#6a68b0');R(x+1,y+
 function hint(){
   if(mode!=='play'||T>60)return;const b=Math.sin(time*5)*4;if(badA>1.6){const s=wf>capT?1:-1,x=CX+s*20,y=BASE-24;put(HAND,x+b*s,y);for(let i=0;i<2;i++)put(s>0?NEXT:BACK,x+s*(13+i*6)+b*s,y)}
   else if(badC>1.6){const u=bestCloth()>clT,x=CX,y=BASE-26;put(HAND,x,y-(u?b:-b));for(let i=0;i<2;i++)put(u?UP:DOWN,x+13,y+(i*5-2)*(u?1:-1))}}
+/* 手を止めている印（居眠り）。この間は点が入らない */
+const ZED=spr('WWWWWW WWWWWW ...WW. ..WW.. .WW... WWWWWW WWWWWW',INK),zzz=(x,y)=>{for(let i=0;i<3;i++){const u=(time*.5+i/3)%1;g.globalAlpha=u<.15?u/.15:u>.75?(1-u)*4:1;put(ZED,x+u*13+Math.sin(u*9)*2,y-u*19)}g.globalAlpha=1};
 function guide(){
   const w=152,h=58,X=PW>330?PW-w-6:Math.round((PW-w)/2),y=PH-h-(PW>330?6:2),p=time%6;box(X,y,w,h);
   /* 左: 左右で向き、上下で帆布 */
@@ -331,7 +336,7 @@ function draw(){
   if(mode==='fall'){g.globalAlpha=Math.min(.5,overT*.28);R(0,0,PW,PH,INK);g.globalAlpha=1}
   if(mode!=='over')dial();if(bare)return;if(mode!=='over')gauge(CX-32,WC+30,64,spd,heat);hint();
   for(const p of pops)num(p.n,clamp(Math.round(p.x-numW(p.n,3)/2),2,PW),Math.round(p.y-(1.7-p.l)*9),3,GOLD);
-  if(mode==='demo')guide();
+  if(doze()){const[x,y]=at(cap+180,.98);zzz(x+5,y-12)}if(mode==='demo')guide();
   if(mode==='play'||mode==='fall'){const v=Math.floor(bonus),w=numW(v,2),css=S*U;num(v,Math.round(clamp((PW-w)/2,64/css,PW-118/css-w)),5,2,CREAM);
     const M=mult(),X=CX-9,Y=24;if(M>1){for(let i=0;i<5;i++){R(X+i-1,Y+1+i,3,1,INK);R(X+3-i,Y+1+i,3,1,INK)}for(let i=0;i<5;i++){R(X+i,Y+1+i,1,1,GOLD);R(X+4-i,Y+1+i,1,1,GOLD)}num(M,X+8,Y-1,1,GOLD)}
     R(CX-13,Y+9,26,3,INK);R(CX-12,Y+10,Math.round(24*(M>4?1:gt%7/7)),1,GOLD)}
@@ -375,6 +380,7 @@ wait(sec){for(let i=0;i<sec*60;i++)step(1/60);draw();return this.s},
 trial(sec,k){reset('play');let t=0,g_=0,b=0,p=0;for(;t<sec*30&&mode==='play';t++){sim(k);if(green())g_++;if(stop_>0&&p<=0)b++;p=stop_}botOn=false;const r={t:Math.round(t/30),score:Math.floor(bonus),blooms,green:+(g_/t).toFixed(2),brakes:b,lev:+lev.toFixed(2)};reset('demo');return r},
 cost(q=60){const t=performance.now();for(let i=0;i<q;i++)draw();return(performance.now()-t)/q},
 shot(){bare=true;draw();const u=cv.toDataURL();bare=false;return u}};
+window.Howto&&Howto({get mode(){return mode},get paused(){return paused},pause(){pause(true)}});
 })();
 </script>
 </body>
