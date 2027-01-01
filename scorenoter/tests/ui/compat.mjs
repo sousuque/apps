@@ -19,8 +19,8 @@ export default {
   },
   async 以前の楽譜の音(R, open) {
     const a = await ready(open, NEW), b = await ready(open, OLD); let worst = 0;
-    for (const [name, s] of oldScores(B, 5)) { const x = await a.ev(sound, s), y = (await b.ev(sound, s))[0]; for (const c of x) { R.eq(name + ' の長さ', c.length, y.length); const d = Math.max(...c.map((v, i) => Math.abs(v - y[i]))); worst = Math.max(worst, d); R.is(name + ' の大きさの移り変わりが同じ', d < .004, d); } }
-    R.note('0.1 秒ごとの大きさの違いは、いちばん大きい所で ' + worst.toExponential(1));
+    for (const [name, s] of oldScores(B, 5)) { const x = await a.ev(sound, s), y = (await b.ev(sound, s))[0]; for (const c of x) { R.eq(name + ' の長さ', c.length, y.length); const rms = L => Math.sqrt(L.reduce((a, v) => a + v * v, 0) / L.length), d = 20 * Math.log10(rms(c) / rms(y)); worst = Math.max(worst, Math.abs(d)); R.is(name + ' の大きさが、計算で作っていた前の音と近い', Math.abs(d) < 7, d); R.is(name + ' の鳴っていた所は、今も鳴る', c.every((v, i) => y[i] < .01 || Math.max(v, c[i + 1] || 0, c[i - 1] || 0) > .0008)); } }
+    R.note('大きさの違いは、いちばん大きい所で ' + worst.toFixed(1) + ' dB');
   },
   async 描き直しの速さ(R, open) {
     const S = B.newScore({ insts: Array(10).fill('violin'), bars: 100 }); for (let p = 0; p < 10; p++) B.writeNotes(S, p, 0, 0, 0, Array(100).fill('c5/8 d5/8 e5/8 f5/8 g5/4 a5/4').join('|')); const s = JSON.stringify(S), T = { [NEW]: [], [OLD]: [] };

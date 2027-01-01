@@ -4,14 +4,14 @@
    値は "キー キー …"（先頭を画面に出す）。Num は テンキー。
    ========================================================= */
 const COMMON={
-  input:"N",slur:"S",repeat:"R",play:"Space",esc:"Escape",del:"Delete",backDel:"Backspace",
+  slur:"S",repeat:"R",play:"Space",esc:"Escape",del:"Delete",backDel:"Backspace",
   prev:"Left",next:"Right",prevBar:"Ctrl+Left",nextBar:"Ctrl+Right",extPrev:"Shift+Left",extNext:"Shift+Right",extUp:"Shift+Up",extDown:"Shift+Down",headUp:"Alt+Up",headDown:"Alt+Down",
   diaUp:"Up",diaDown:"Down",octUp:"Ctrl+Up",octDown:"Ctrl+Down",semiUp:"Shift+PageUp",semiDown:"Shift+PageDown",
   undo:"Ctrl+Z",redo:"Ctrl+Y Ctrl+Shift+Z",copy:"Ctrl+C",cut:"Ctrl+X",paste:"Ctrl+V",delBars:"Ctrl+Backspace",
   ly:"Ctrl+L",ch:"Ctrl+K",tx:"Ctrl+E",open:"Ctrl+O",save:"Ctrl+S",print:"Ctrl+P",export:"Ctrl+Shift+S",zoomIn:"Ctrl+= Ctrl++ Ctrl+;",zoomOut:"Ctrl+-"
 };
 const KEYMAPS={
-  flat:{...COMMON,
+  flat:{...COMMON,editMode:"I",
     dur1:"1",dur2:"2",dur4:"3",dur8:"4",dur16:"5",dur32:"6",dur64:"7",rest:"8",grace:"9",durUp:"Alt+Shift+Right",durDown:"Alt+Shift+Left",dot:".",tie:",",
     sharp:"=",flat:"-",natural:"0",sharpLast:"Shift+=",flatLast:"Shift+-",naturalLast:"Shift+0",respell:"J",
     tu2:"Shift+2",tu3:"Shift+3",tu4:"Shift+4",tu5:"Shift+5",tu6:"Shift+6",tu7:"Shift+7",tu9:"Shift+9",
@@ -20,7 +20,7 @@ const KEYMAPS={
     cresc:"Shift+, <",dim:"Shift+. >","art:trill":"Shift+T",modeNote:"Ctrl+2",modeArt:"Ctrl+3",modeOrn:"Ctrl+4",modeDyn:"Ctrl+5",
     addBar:"Ctrl+Shift+Enter",brkLine:"Ctrl+Enter",rs:"[",re:"]",resume:"Shift+Space",playStart:"Ctrl+Space",loop:"L",zoom100:"Ctrl+0",fit:"Ctrl+1",full:"Ctrl+Shift+F",panels:"Ctrl+\\",help:"Alt+/ ?",
     pedal:"P",ottava:"Ctrl+Shift+8",ottavb:"Ctrl+Shift+9",rn:"Ctrl+Shift+K",fb:"Ctrl+B",record:"Shift+R"},
-  sibelius:{...COMMON,
+  sibelius:{...COMMON,input:"N",
     dur1:"Num6",dur2:"Num5",dur4:"Num4",dur8:"Num3",dur16:"Num2",dur32:"Num1",rest:"Num0",dot:"Num.",tie:"NumEnter",natural:"Num7",sharp:"Num8",flat:"Num9","art:accent":"Num/","art:stacc":"Num*","art:tenuto":"Num-",respell:"Enter",brkLine:"Enter",brkPage:"Ctrl+Enter",
     tu2:"Ctrl+2",tu3:"Ctrl+3",tu4:"Ctrl+4",tu5:"Ctrl+5",tu6:"Ctrl+6",tu7:"Ctrl+7",tu9:"Ctrl+9",
     up2:"2",up3:"3",up4:"4",up5:"5",up6:"6",up7:"7",up8:"8",up9:"9",dn2:"Shift+2",dn3:"Shift+3",dn4:"Shift+4",dn5:"Shift+5",dn6:"Shift+6",dn7:"Shift+7",dn8:"Shift+8",dn9:"Shift+9",
@@ -68,7 +68,7 @@ function keyJoin(L){
 /* 操作に付いたキー（先頭の 1 つ）。Flat.io 式の切り替え先にあるものは「Ctrl+3 → 1」 */
 function keyFor(set,cmd){const k=keyList(set,cmd)[0];if(k)return keyShow(k);if(set==="flat")for(const m in KEYMODES){const i=KEYMODES[m].indexOf(cmd);if(i>=0)return keyShow(keyList(set,m)[0])+" → "+(i+1)}else for(const m in PADMODES)for(const k in PADMODES[m])if(PADMODES[m][k]===cmd)return keyShow(keyList(set,m)[0])+" → "+keyShow(k);return""}
 /* 一覧。[見出し, [[説明, 操作の並び か 文字], …]]。その割り当てにない操作の行は出さない */
-const KEYROWS=[["入力",[["入力の入り切り",["input"]],["音を置く ／ 和音に足す","A〜G ／ Shift+A〜G"],["音価（全・2 分・4 分・8 分・16 分・32 分）",["dur1","dur2","dur4","dur8","dur16","dur32"]],["64 分音符",["@dur64"]],["音価を長く・短く",["durUp","durDown"]],["付点",["dot"]],["休符",["rest"]],["次の音の ♯・♭・♮（選択中は変える）",["sharp","flat","natural"]],["直前の音の ♯・♭・♮",["sharpLast","flatLast","naturalLast"]],["タイ",["tie"]],["連符（2〜7・9）",["tu2","tu3","tu4","tu5","tu6","tu7","tu9"]],["上に音程を足す（2 度から）",["up2","up3","up4","up5","up6","up7","up8","up9"]],["下に音程を足す（2 度から）",["dn2","dn3","dn4","dn5","dn6","dn7","dn8","dn9"]],["声部 1〜4",["voice0","voice1","voice2","voice3"],"voice0"],["声部の切り替え ／ 声部 2",["voiceT","voice1"],"voiceT"],["TAB だけの段：フレット ／ 弦を選ぶ","0〜9 ／ ↑・↓"],["TAB だけの段：隣の弦へ移す","Ctrl+↑ ／ Ctrl+↓"],["MIDI キーボードで録音",["record"]],["録音の設定",["recordSet"]]]],
+const KEYROWS=[["入力",[["入力の入り切り",["input"]],["編集モード（メロディ・和音・挿入）",["editMode"]],["音を置く ／ 和音に足す","A〜G ／ Shift+A〜G"],["音価（全・2 分・4 分・8 分・16 分・32 分）",["dur1","dur2","dur4","dur8","dur16","dur32"]],["64 分音符",["@dur64"]],["音価を長く・短く",["durUp","durDown"]],["付点",["dot"]],["休符",["rest"]],["次の音の ♯・♭・♮（選択中は変える）",["sharp","flat","natural"]],["直前の音の ♯・♭・♮",["sharpLast","flatLast","naturalLast"]],["タイ",["tie"]],["連符（2〜7・9）",["tu2","tu3","tu4","tu5","tu6","tu7","tu9"]],["上に音程を足す（2 度から）",["up2","up3","up4","up5","up6","up7","up8","up9"]],["下に音程を足す（2 度から）",["dn2","dn3","dn4","dn5","dn6","dn7","dn8","dn9"]],["声部 1〜4",["voice0","voice1","voice2","voice3"],"voice0"],["声部の切り替え ／ 声部 2",["voiceT","voice1"],"voiceT"],["TAB だけの段：フレット ／ 弦を選ぶ","0〜9 ／ ↑・↓"],["TAB だけの段：隣の弦へ移す","Ctrl+↑ ／ Ctrl+↓"],["MIDI キーボードで録音",["record"]],["録音の設定",["recordSet"]]]],
 ["編集",[["調に沿って上げる・下げる",["diaUp","diaDown"]],["1 オクターブ上げる・下げる",["octUp","octDown"]],["半音上げる・下げる",["semiUp","semiDown"]],["異名同音に替える",["respell"]],["移調",["transpose"]],["棒の向きを逆にする",["flip"]],["段をまたぐ：下の段へ・上の段へ",["crossDown","crossUp"]],["位置の手直しを戻す",["resetPos"]],["前後の音へ",["prev","next"]],["前後の小節へ",["prevBar","nextBar"]],["パートの最初・最後へ",["first","last"]],["小節番号へ移る",["goBar"]],["上下の段へ",["staffUp","staffDown"]],["和音の中の音を選ぶ",["headUp","headDown"]],["選択を前後に広げる",["extPrev","extNext"]],["選択を小節ごとに広げる",["extPrevBar","extNextBar"]],["選択を上下の段に広げる",["extUp","extDown"]],["今のパートを選択",["selPart"]],["すべてを選択",["selAll"]],["取り消し・やり直し",["undo","redo"]],["切り取り・コピー・貼り付け",["cut","copy","paste"]],["選んだ範囲を後ろにくり返す",["repeat"]],["選んだものを削除",["del","backDel"]]]],
 ["記号",[["スラー",["slur"]],["クレッシェンド・デクレッシェンド",["cresc","dim"]],["数字キーの役割：音価・奏法・装飾・強弱",["modeNote","modeArt","modeOrn","modeDyn"],"modeArt"],["テンキーの役割：音価・音価と前打音・トレモロ",["modeNote","modeMore","modeTrem"],"modeTrem"],["トリル",["art:trill"]],["転回ターン",["@art:iturn"]],["トレモロ",["@trem"]],["トレモロの線 1〜4 本",["@trem1"]],["2 つの音符のトレモロ",["@tremPair"]],["グリッサンド",["@gliss"]],["符頭：×・ひし形",["headX","headDia"]],["アクセント・スタッカート・テヌート",["art:accent","art:stacc","art:tenuto"]],["歌詞・コードネーム・文字",["ly","ch","tx"]],["和音記号（ローマ数字）・数字付き低音",["rn","fb"]],["音部記号・調号・拍子",["clef","key","ts"]],["前打音",["grace"]],["8va・8vb",["ottava","ottavb"]],["ペダル",["pedal"]],["線・記号のパレット",["lines","symbols"]],["練習番号",["reh"]],["速度のことば",["tempo"]]]],
 ["小節とパート",[["小節を後ろに足す",["addBar"]],["小節を末尾に足す",["endBar"]],["小節をまとめて足す",["addBars"]],["小節を削除",["delBars"]],["反復の開始・終了",["rs","re"]],["改行（小節を選んで）",["brkLine"]],["改ページ（小節を選んで）",["brkPage"]],["パートを追加",["addPart"]],["総譜とパート譜の切り替え",["partView"]],["パートと音量",["mixer"]]]],

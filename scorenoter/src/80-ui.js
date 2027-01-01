@@ -100,4 +100,4 @@ function drawKeys(box){box.replaceChildren(chips(KEYSETS,KB.set,setKeys),el("p",
 const keyTable=()=>drawKeys(el("div",{class:"keys"}));
 /* 操作の名前を持つボタンの説明を、今のキーに合わせる */
 const relabel=(r=document)=>$$("[data-cmd]",r).forEach(b=>{b.title=ttl(b.dataset.label,b.dataset.cmd)});
-function setKeys(v){KB.set=v;KB.mode="modeNote";LS.set("keys",v);$$(".keys").forEach(drawKeys);relabel();if(E.S){refreshLeft(true);refresh()}}
+function setKeys(v){if(E.S&&E.input)setInput(false);KB.set=v;KB.mode="modeNote";LS.set("keys",v);$$(".keys").forEach(drawKeys);buildBar();$("#ed").classList.toggle("flat",isFlat());relabel();if(E.S){FL.at=null;refreshLeft(true);refresh();markSel()}}

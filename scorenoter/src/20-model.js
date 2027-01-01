@@ -202,12 +202,12 @@ const cellOf=(S,mi,pi,si)=>S.measures[mi].st[S.parts[pi].id][si];
 /* 声部は 4 つまで。使っていない途中の声部は null。0・2 番（声部 1・3）は棒が上、1・3 番は下 */
 const VOICES=4,lowVoice=vi=>vi%2===1;
 function voiceOf(S,mi,pi,si,vi){const c=cellOf(S,mi,pi,si);while(c.v.length<vi)c.v.push(null);if(!c.v[vi])c.v[vi]=[restBar(S)];return c.v[vi]}
-/* 休みだけの声部を片づける */
+/* 休みだけの声部を片づける。e.q は、長さを選んで置いた休符（休みだけの小節でも、全休符にまとめない） */
 const bare=e=>e.r&&!e.tu&&!e.ch&&!e.dy&&!e.tx&&!e.rn&&!e.fb&&!e.adj&&!(e.ar&&e.ar.length)&&!e.hid;
 /* S.busy の間は片づけない（読み込みの途中で、休みの連符だけの声部が消えないように） */
 function tidy(S,mi){if(S.busy)return;for(const p of S.parts)for(const c of S.measures[mi].st[p.id]){
   for(let vi=c.v.length-1;vi>0;vi--)if(!c.v[vi]||c.v[vi].every(e=>e.r&&!e.ch&&!e.dy&&!e.tx&&!e.rn&&!e.fb)){if(vi===c.v.length-1)c.v.length=vi;else c.v[vi]=null}
-  const L=c.v[0];if(!(L.length===1&&L[0].mr)&&L.every(bare))c.v[0]=[restBar(S)]}}
+  const L=c.v[0];if(!(L.length===1&&L[0].mr)&&L.every(e=>bare(e)&&!e.q))c.v[0]=[restBar(S)]}}
 const addMeasure=S=>{const last=S.measures[S.measures.length-1],m=emptyMeasure(S);if(last.bl==="final"){delete last.bl;m.bl="final"}S.measures.push(m);return m};
 
 /* items（連符の深さ lv の並び）の t が連符の中なら、いちばん内側から順に、入る連符に置く。戻り値：{id, end 終わりの位置}、連符の途中で入らないときは false、連符の外か頭のときは null（頭なら連符ごと置き換えられる） */
@@ -266,6 +266,28 @@ function breakTuplet(S,id){const o=buildIndex(S).map.get(id);if(!o||!o.e.tu)retu
 /* 長さを変える。中身と id は保つ */
 function setDuration(S,id,d,dots){const o=buildIndex(S).map.get(id);if(!o)return null;const e=clone(o.e);delete e.mr;e.d=d;e.dots=dots;const r=putEvent(S,o,e);prune(S);return r}
 
+/* 声部の中で、場所 c（mi,t）にかかっている音符か休符 */
+const evAt=(ix,c)=>(ix.seq[c.pi+"."+c.si+"."+c.vi]||[]).find(o=>o.mi===c.mi&&c.t>=o.t-1&&c.t<o.t+o.dur-1);
+/* 声部の、位置 abs から後ろにある中身を delta だけ後ろ（負なら前）へずらす。id は保つ。連符が小節線をまたぐことになるときは false（途中まで書き換えるので、写しで試してから使う） */
+function shiftTail(S,pi,si,vi,abs,delta){
+  const q=(buildIndex(S).seq[pi+"."+si+"."+vi]||[]).filter(o=>o.abs>=abs-1),full=o=>!bare(o.e);let last=q.length-1;while(last>=0&&!full(q[last]))last--;
+  const G=[];for(let i=0;i<=last;i++){const o=q[i],u=tuRoot(o.e.tu),g=G[G.length-1];if(u&&g&&g.u===u.i)g.evs.push(clone(o.e));else if(u||full(o))G.push({abs:o.abs,u:u&&u.i,evs:[clone(o.e)],dur:o.dur})}
+  const a=Math.min(abs,abs+delta),end=last<0?abs:q[last].abs+q[last].dur;if(end>a)clearRange(S,pi,si,vi,a,end-a);S.busy=1;
+  try{for(const g of G){const to=g.abs+delta;let at=attrs(S);while(to>=total(at)-1){addMeasure(S);at=attrs(S)}if(g.u){if(putTuplet(S,pi,si,vi,to,g.evs,true)==null)return false;continue}
+      const mi=measureAt(at,to+.5),e=g.evs[0];if(e.mr){const s=SHAPES.find(x=>x.t<=g.dur);e.d=s.d;if(s.dots)e.dots=s.dots}putEvent(S,{mi,pi,si,vi,t:Math.max(0,to-at[mi].abs)},e,{flat:true})}}finally{delete S.busy}
+  for(let i=0;i<S.measures.length;i++)tidy(S,i);prune(S);return true}
+/* 場所 c の休符を、長さ d・dots に合わせる（音を置いて進んだ先の休符）。後ろの休符が足りなければ変えない */
+function fitRest(S,c,d,dots){
+  const ix=buildIndex(S),o=evAt(ix,c);if(!o||o.e.mr||!bare(o.e)||Math.abs(o.t-c.t)>1)return;const want=durTicks(d,dots),q=ix.seq[o.k];let end=o.t+o.dur,i=o.i+1;
+  while(end-o.t<want-1&&q[i]&&q[i].mi===o.mi&&bare(q[i].e))end+=q[i++].dur;if(end-o.t<want-1||Math.abs(o.dur-want)<1)return;
+  const e={id:o.e.id,d,r:1};if(dots)e.dots=dots;cellOf(S,o.mi,o.pi,o.si).v[o.vi].splice(o.ei,i-o.i,e,...fromItems(mkRests(S,o.t+want,end,ix.at[o.mi].ts)))}
+/* 休符 id の長さを d・dots に変える。短くしたら、元の長さを同じ休符で埋める。長くしたら、小節の終わりまでの範囲で後ろのものを使う */
+function splitRest(S,id,d,dots){
+  const ix=buildIndex(S),o=ix.map.get(id);if(!o||!o.e.r||o.e.tu)return false;const A=ix.at[o.mi],want=durTicks(d,dots),len=Math.min(A.cap-o.t,Math.max(want,o.dur)),out=[];let t=o.t;
+  while(o.t+len-t>=want-1){const e={id:out.length?nid(S):id,d,r:1,q:1};if(dots)e.dots=dots;out.push({dur:want,evs:[e],tu:null});t+=want}
+  const R=mkRests(S,t,o.t+len,A.ts);R.forEach(r=>{r.evs[0].q=1});if(!out.length&&R.length)R[0].evs[0].id=id;out.push(...R);for(const k of["ch","dy","tx","rn","fb"])if(o.e[k])out[0].evs[0][k]=o.e[k];
+  const L=voiceOf(S,o.mi,o.pi,o.si,o.vi);cellOf(S,o.mi,o.pi,o.si).v[o.vi]=fromItems(overwrite(S,toItems(L,A.cap),o.t,len,out,A.ts));prune(S);return true}
+
 /* ---------- 選んだものへの操作。sel = [{id, n?}]（n は和音の中の番号） ---------- */
 const uniq=a=>[...new Set(a)];
 function eachEvent(S,ids,fn){const ix=buildIndex(S);for(const id of uniq(ids)){const o=ix.map.get(id);if(o)fn(o.e,o,ix)}}
@@ -274,12 +296,13 @@ const headOf=(e,n)=>n<0?e.gr&&e.gr[-1-n]:e.n&&e.n[n];
 function eachNote(S,sel,fn,gr){const ix=buildIndex(S),seen=new Set(),evs=new Set(),go=(n,o)=>{if(n&&!seen.has(n)){seen.add(n);fn(n,o,ix)}};for(const s of sel){const o=ix.map.get(s.id);if(!o||!o.e.n)continue;if(s.n<0){go(headOf(o.e,s.n),o);continue}evs.add(o.e);o.e.n.forEach((n,i)=>{if(s.n==null||s.n===i)go(n,o)});if(gr&&s.n==null&&o.e.gr)o.e.gr.forEach(g=>go(g,o))}
   evs.forEach(sortNotes)}
 function sortNotes(e){e.n.sort((a,b)=>a.p-b.p||a.a-b.a);const s=new Set();e.n=e.n.filter(n=>{const k=n.p+","+n.a;if(s.has(k))return false;s.add(k);return true})}
-function deleteSel(S,sel){
+/* stay なら、消した音符の所に同じ長さの休符を残す（休みだけになった小節も、まとめない） */
+function deleteSel(S,sel,stay){
   const ix=buildIndex(S),mis=new Set(),drop=new Map(),gd=new Set();
   for(const s of sel){const o=ix.map.get(s.id);if(!o)continue;mis.add(o.mi);if(s.n<0){gd.add(headOf(o.e,s.n));continue}if(s.n!=null&&o.e.n&&o.e.n.length>1){const d=drop.get(o.e);if(d!=="all")drop.set(o.e,(d||new Set()).add(s.n))}else drop.set(o.e,"all")}
   for(const[e,d]of drop){if(d!=="all"&&d.size<e.n.length){e.n=e.n.filter((_,i)=>!d.has(i));continue}
     if(e.r){for(const k of["ch","dy","tx","ar","ly","hid","rn","fb","adj"])delete e[k];continue}
-    for(const k of["n","ar","ly","stem","bm","tx","dy","gr","gs","tr","tp","xs","adj"])delete e[k];e.r=1}
+    for(const k of["n","ar","ly","stem","bm","tx","dy","gr","gs","tr","tp","xs","adj"])delete e[k];e.r=1;if(stay)e.q=1}
   if(gd.size)for(const s of sel){const o=ix.map.get(s.id),e=o&&o.e;if(e&&e.gr){e.gr=e.gr.filter(g=>!gd.has(g));if(!e.gr.length){delete e.gr;delete e.gs}}}
   mis.forEach(mi=>tidy(S,mi));prune(S);
 }

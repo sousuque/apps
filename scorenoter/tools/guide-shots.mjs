@@ -3,10 +3,18 @@ process.env.WEBFONT = '1';
 import fs from 'node:fs';
 const { start, menu, press, wait } = await import('../tests/lib.mjs');
 const want = process.argv[2] || '', B = await start(), SC = 2;
+/* 「きらきら星」。n 小節目まで音を入れ、コードネームは c 個まで付ける */
+const star = (p, n, c, all) => p.ev((n, c, all) => { const S = newScore({ title: 'きらきら星', composer: 'フランス民謡', insts: ['voice'], bars: 12, bpm: 100 }), A = 'c4/4 c4/4 g4/4 g4/4 | a4/4 a4/4 g4/2 | f4/4 f4/4 e4/4 e4/4 | d4/4 d4/4 c4/2', B = 'g4/4 g4/4 f4/4 f4/4 | e4/4 e4/4 d4/2', a = writeNotes(S, 0, 0, 0, 0, [A, B, B, A].join(' | ').split(' | ').slice(0, n).join(' | ')), e = i => buildIndex(S).map.get(a[i]).e; [[0, 'C'], [4, 'F'], [6, 'C'], [7, 'F'], [9, 'C'], [11, 'G7'], [13, 'C']].slice(0, c).forEach(([i, t]) => { e(i).ch = t; if (all && a[i + 28]) e(i + 28).ch = t; }); if (all) { e(0).dy = 'mf'; e(14).dy = 'p'; e(28).dy = 'mf'; const ly = [...'ドドソソララソ', 'ファ', 'ファ', ...'ミミレレド'], m = ['ソ', 'ソ', 'ファ', 'ファ', 'ミ', 'ミ', 'レ']; [...ly, ...m, ...m, ...ly].forEach((t, i) => setLyric(e(i), 0, { t })); } openScore(checkScore(S)); togglePanels(); setZoom(1); work.scrollTop = 0; }, n, c, !!all);
+/* 紙の上の範囲。組段 a〜b */
+const sysBox = (p, a, b, top = 0, bot = 0) => p.ev((a, b, top, bot) => { const x = E.L.sys[a], y = E.L.sys[b], r = pageEls[0].box.getBoundingClientRect(), k = pxmm(); return [Math.round(r.x), Math.round(r.y + (x.top - 3 + top) * k), Math.round(r.width), Math.round((y.bot - x.top + 6 - top + bot) * k)]; }, a, b, top, bot);
 const shots = {
+  async chord(p) { await star(p, 4, 5); await p.ev(() => { setSel([{ id: E.ix.seq['0.0.0'].filter(o => o.e.n)[11].e.id }]); startText('ch'); }); await p.type('G7'); await wait(300); return sysBox(p, 0, 0, -2); },
+  async select(p) { await star(p, 6, 7); await p.ev(() => selectBars(4, 5, 0, 0)); await wait(300); return sysBox(p, 0, 1); },
+  async context(p) { await star(p, 12, 7, true); await p.ev(() => selectBars(1, 1, 0, 0)); const q = await p.ev(() => { const x = xAt(E.L, 1, PPQ), r = pageEls[0].box.getBoundingClientRect(), k = pxmm(); return [r.x + x.x * k + 8, r.y + (x.sys.ys[0] + 2) * k]; }); await p.click(...q, { button: 'right' }); await wait(400); return [q[0] - 260, q[1] - 110, 718, 560]; },
+  async page(p) { await p.ev(() => { openScore(demoScore()); for (const i of ['i-note', 'i-mark', 'i-text', 'i-bar', 'i-lay']) secOpen[i] = false; secOpen['i-song'] = secOpen['i-page'] = true; refreshRight(); document.querySelector('#pn-i-song').parentNode.scrollIntoView(); }); await wait(500); return [980, 85, 300, 689]; },
   async screen(p) { await p.ev(() => { openScore(demoScore()); fitZoom(); }); await wait(2200); return [0, 0, 1280, 800]; },
   async input(p) {
-    await p.ev(() => { const S = newScore({ title: 'きらきら星', composer: 'フランス民謡', insts: ['voice'], bars: 12 }); openScore(S); fitZoom(); writeNotes(E.S, 0, 0, 0, 0, 'c4/4 c4/4 g4/4 g4/4 | a4/4 a4/4'); commit('音'); E.last = E.ix.seq['0.0.0'][5].e.id; setInput(true); E.cur = { mi: 1, pi: 0, si: 0, vi: 0, t: PPQ * 2 }; E.dur = 4; E.sel = [{ id: E.last }]; markSel(); refresh(); });
+    await p.ev(() => { const S = newScore({ title: 'きらきら星', composer: 'フランス民謡', insts: ['voice'], bars: 12 }); openScore(S); fitZoom(); writeNotes(E.S, 0, 0, 0, 0, 'c4/4 c4/4 g4/4 g4/4 | a4/4 a4/4'); commit('音'); fGo({ mi: 1, pi: 0, si: 0, vi: 0, t: PPQ * 2 }); });
     await wait(2200); return [0, 48, 980, 300];
   },
   async parts(p) { await p.ev(() => { const S = newScore({ insts: ['voice', 'piano', 'cello'], bars: 4 }); autoPan(S); openScore(S); }); await wait(300); const h = await p.ev(() => { const r = document.querySelector('#lBody > div').getBoundingClientRect(); return Math.ceil(r.bottom - 85 + 12); }); return [0, 85, 260, Math.min(h, 480)]; },

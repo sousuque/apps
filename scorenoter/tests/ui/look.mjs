@@ -19,7 +19,7 @@ export default {
     const notes = await p.ev(() => perform(E.S).notes.length), data = await p.ev(() => JSON.stringify(E.S.measures)); await menu(p, '表示', '休みの段を隠す'); R.eq('組段ごとに、休みのパートが隠れる', await p.ev(() => E.L.sys.map(s => s.hid)), [null, ['ヴァイオリン', 'ピアノ'], ['ヴァイオリン']]); R.eq('データは変わらない', await p.ev(() => JSON.stringify(E.S.measures)), data); R.eq('鳴る音も変わらない', await p.ev(() => perform(E.S).notes.length), notes);
     R.eq('隠れた数が画面に出る', await p.ev(() => [...document.querySelectorAll('.ov .hid text')].map(t => t.textContent)), ['＋3 段', '＋1 段']); R.is('状態の帯にも出る', await p.ev(() => /休みの段を隠しています/.test(document.querySelector('#sView').textContent))); R.is('書き出す絵には、印が入らない', await p.ev(() => !fileSVG(E.L.pages[0], 'mincho', 'x', true).includes('段'))); await p.shot('hide');
     // 隠れたパートに入力を始めると、そのパートが出る
-    await p.ev(() => { E.cur = { mi: 4, pi: 1, si: 0, vi: 0, t: 0 }; }); await p.key('N'); R.eq('入力中のパートは隠さない', await p.ev(() => E.L.sys[1].hid), ['ピアノ']); await p.key('C'); await p.key('Escape'); R.eq('音を入れたら、そのまま出ている', await p.ev(() => E.L.sys[1].hid), ['ピアノ']);
+    await p.ev(() => fGo({ mi: 4, pi: 1, si: 0, vi: 0, t: 0 })); R.eq('カーソルのあるパートは隠さない', await p.ev(() => E.L.sys[1].hid), ['ピアノ']); await p.key('C'); await p.ev(() => fGo({ mi: 4, pi: 0, si: 0, vi: 0, t: 0 })); R.eq('音を入れたら、そのまま出ている', await p.ev(() => E.L.sys[1].hid), ['ピアノ']);
     await p.ev(() => setSel([])); await p.key('Ctrl+Z'); await p.key('Ctrl+Z'); R.eq('取り消すと、段が戻る', await p.ev(() => E.L.sys.map(s => s.hid)), [null, null, null]);
   },
 };

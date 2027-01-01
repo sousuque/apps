@@ -8,12 +8,12 @@ export default {
   async TABだけの楽譜に数字キーで入れる(R, open) {
     const p = await ready(open); await score(p, () => newScore({ insts: ['guitar'], bars: 3, bpm: 120 })); await parts(p, 'TAB 譜', 'TAB だけ'); R.eq('段は TAB の 1 つだけ', await p.ev(() => [E.L.F.length, E.L.F[0].str.length]), [1, 6]);
     // 公式のとおり：0〜9 がフレット、Shift+数字が音価、↑↓ が弦
-    await p.key('N'); await p.key('Shift+4'); await p.key('5'); await p.key('7'); await wait(1000); await p.key('Down'); await p.key('8'); await wait(1000); await p.key('1'); await p.key('2'); await p.key('Escape');
-    R.eq('続けて打つと 2 桁、間を空けると次の音', await frets(p), '1-5 1-7 2-8 2-12'); R.eq('8 分音符で入る', (await text(p)).split(' | ')[0].split(' ').slice(0, 4).every(x => x.endsWith('/8')), true);
+    await p.key('Shift+4'); await p.key('5'); await p.key('Right'); await p.key('7'); await p.key('Right'); await p.key('Down'); await p.key('8'); await p.key('Right'); await p.key('1'); await p.key('2');
+    R.eq('数字はカーソルの弦に置き、→ で次へ。続けて打つと 2 桁', await frets(p), '1-5 1-7 2-8 2-12'); R.eq('8 分音符で入る', (await text(p)).split(' | ')[0].split(' ').slice(0, 4).every(x => x.endsWith('/8')), true);
     // 和音：同じ拍の別の弦に打つと、足される
-    await p.key('N'); await p.ev(() => { E.cur = { mi: 1, pi: 0, si: 0, vi: 0, t: 0 }; E.str = 5; E.typed = null; }); await p.key('Shift+3'); await p.key('3'); await p.key('Left'); for (const [k, s] of [['2', 4], ['0', 3], ['1', 2], ['0', 1]]) { await p.ev(s => { E.str = s; E.typed = null; }, s); await p.key(k); } await p.key('Escape'); R.eq('C の形', (await frets(p)).split(' ')[4], '5-3+4-2+3-0+2-1+1-0');
+    await p.ev(() => { fGo({ mi: 1, pi: 0, si: 0, vi: 0, t: 0 }); E.str = 5; E.typed = null; }); await p.key('Shift+3'); await p.key('3'); for (const [k, s] of [['2', 4], ['0', 3], ['1', 2], ['0', 1]]) { await p.ev(s => { E.str = s; E.typed = null; }, s); await p.key(k); } R.eq('C の形', (await frets(p)).split(' ')[4], '5-3+4-2+3-0+2-1+1-0');
     // マウス：弦を押して置き、数字で替える
-    await p.key('N'); await p.click(...await spot(p, 3, 2, 0)); await p.key('Escape'); R.eq('弦を押すと、その弦の開放', (await frets(p)).split(' ')[5], '3-0'); await p.key('9'); R.eq('選んだ音のフレットを替える', (await frets(p)).split(' ')[5], '3-9'); await p.key('Ctrl+Down'); R.eq('同じ高さのまま、隣の弦へ', (await frets(p)).split(' ')[5], '4-14');
+    await p.click(...await spot(p, 3, 2, 0)); await p.key('0'); R.eq('弦を押して数字を打つと、その弦に置く', (await frets(p)).split(' ')[5], '3-0'); await p.key('9'); R.eq('選んだ音のフレットを替える', (await frets(p)).split(' ')[5], '3-9'); await p.key('Ctrl+Down'); R.eq('同じ高さのまま、隣の弦へ', (await frets(p)).split(' ')[5], '4-14');
     await p.shot('tab-only'); await p.ev(() => { while (E.hp) undo(); }); R.eq('最初まで取り消せる', await p.ev(() => [E.S.parts[0].tab ?? 0, E.ix.seq['0.0.0'].some(o => o.e.n)]), [0, false]);
   },
   async チューニングとカポ(R, open) {
@@ -28,7 +28,7 @@ export default {
     const N = await p.ev(() => { const P = perform(E.S); return P.notes.map(n => ({ m: n.m, t: n.t / PPQ, d: n.dur / PPQ, b: n.b && [bendAt(n.b, 0), bendAt(n.b, PPQ * .5), +bendAt(n.b, PPQ * .99).toFixed(2)] })); });
     R.eq('チョーキング：半音 2 つぶん上がる', N[0].b, [0, 2, 2]); R.eq('上げてから戻る', N[1].b, [0, 2, 0]); R.eq('スライド：次の音（3 半音上）へ', N[4].b.map(v => Math.round(v)), [0, 0, 3]); R.is('ビブラート：揺れる', N[6].b != null); R.is('パームミュート：短い', N[7].d < .25, N[7].d); R.is('ハンマリング：つながる', N[2].d === 1, N[2].d); await p.ev(() => setSel([])); await p.shot('techs');
     // 音声の波形で、高さを測る（はじめと、上がり切ったあと）
-    const hz = await p.ev(async () => { const S = E.S, [d] = await renderSong(S, perform(S), { sr: 22050, mono: true }), at = t => { const s = Math.round(t * 22050), n = 2200; let best = 0, bl = 1; for (let l = 40; l < 110; l++) { let v = 0; for (let i = 0; i < n; i++) v += d[s + i] * d[s + i + l]; if (v > best) { best = v; bl = l; } } const c = l => { let v = 0; for (let i = 0; i < n; i++) v += d[s + i] * d[s + i + l]; return v; }, x = c(bl - 1), y = c(bl), z = c(bl + 1); return 22050 / (bl + (x - z) / (2 * (x - 2 * y + z))); }; return [at(.02), at(.6)]; });
+    const hz = await p.ev(async () => { const S = E.S, [d] = await renderSong(S, perform(S), { sr: 22050, mono: true }), at = t => { const s = Math.round(t * 22050), n = 2200; let best = 0, bl = 1; for (let l = 40; l < 110; l++) { let v = 0; for (let i = 0; i < n; i++) v += d[s + i] * d[s + i + l]; if (v > best) { best = v; bl = l; } } for (let l = 40; l < bl * .6; l++) { /* 倍の長さの周期を、取り違えない */ let v = 0; for (let i = 0; i < n; i++) v += d[s + i] * d[s + i + l]; if (v > best * .85) { bl = l; best = v; while (true) { let w = 0; for (let i = 0; i < n; i++) w += d[s + i] * d[s + i + bl + 1]; if (w <= best) break; best = w; bl++; } break; } } const c = l => { let v = 0; for (let i = 0; i < n; i++) v += d[s + i] * d[s + i + l]; return v; }, x = c(bl - 1), y = c(bl), z = c(bl + 1); return 22050 / (bl + (x - z) / (2 * (x - 2 * y + z))); }; return [at(.02), at(.6)]; });
     R.near('波形でも、はじめは A4', 1200 * Math.log2(hz[0] / 440), 0, 35); R.near('上がり切ると B4', 1200 * Math.log2(hz[1] / 440), 200, 35);
   },
 };

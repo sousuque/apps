@@ -4,11 +4,12 @@
 let REC=null;   /* 録音中だけ：{ loc 置く所, P 伴奏の演奏データ, notes 録れた音, held 押している鍵, o 設定, metro 元のメトロノーム, box 上の帯 } */
 const toggleRecord=()=>REC?stopRecord(true):startRecord();
 /* 録り始める所：カーソル、選んだ音符、なければ曲の頭 */
-function recordLoc(){const o=E.input?E.cur:selObjs()[0]||{mi:0,pi:E.L.F[0].pi,si:E.L.F[0].si,vi:E.voice};return{mi:Math.min(o.mi,E.S.measures.length-1),pi:o.pi,si:o.si,vi:E.input?E.cur.vi:selObjs().length?o.vi:E.voice}}
+function recordLoc(){const o=E.input?E.cur:selObjs()[0]||{mi:0,pi:E.L.F[0].pi,si:E.L.F[0].si,vi:E.voice};return{mi:Math.min(o.mi,E.S.measures.length-1),pi:o.pi,si:o.si,vi:E.input?E.cur.vi:selObjs().length?o.vi:E.voice}}/* 伴奏の楽器の録音を、先に用意しておく */
 async function startRecord(){
   if(REC)return;if(PL.on)stopPlay();closeInline(true);if(!midi)await toggleMidi(true);if(!midi)return;if(!midi.inputs.size)return toast("MIDI キーボードが見つかりません。つないでから、もう一度押してください",true);
   if(!LS.get("record",null)&&!await recordDlg(true))return;if(!E.S||REC)return;
   const o=takeOpts(LS.get("record",{})),loc=recordLoc(),part=E.S.parts[loc.pi],staves=part.staves===2&&o.split?[0,1]:[loc.si],T=takeBacking(E.S,{...loc,staves,from:loc.mi,back:o.back}),P=perform(T),from=P.bars[loc.mi].t;
+  if(!PL.ready(P,T)){toast("楽器の音を読み込んでいます…");await Promise.race([PL.prepare(P,T),new Promise(r=>setTimeout(r,20000))]);if(!E.S||REC)return}
   E.take=null;REC={loc,P,o,from,notes:[],held:new Map(),metro:PL.metro};PL.metro=o.click;
   try{PL.play(P,T,{from,count:o.count})}catch(e){PL.metro=REC.metro;REC=null;return toast("音を出せませんでした（このブラウザは Web Audio に対応していません）",true)}
   REC.tm=el("span",{class:"mono"},"");REC.n=el("span",{class:"mono"},"0 音");REC.box=el("div",{class:"recbar",role:"status"},el("i",{class:"rdot","aria-hidden":"true"}),el("b",null,"録音中"),el("span",null,`${part.name}　声部 ${loc.vi+1}`),REC.tm,REC.n,el("span",{class:"sp"}),el("button",{class:"btn sm pri",type:"button",onclick:()=>stopRecord(true)},"止めて譜面にする"),el("button",{class:"btn sm",type:"button",onclick:()=>stopRecord(false)},"捨てる"));
