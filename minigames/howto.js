@@ -57,7 +57,7 @@ window.Howto=G=>{
     e.preventDefault();e.stopImmediatePropagation();if(e.repeat)return;if(locked())more();else again.click()},true);
   addEventListener('keyup',e=>{if(e.code==='Escape')esc=false;if(G.mode==='over'&&e.target===again&&e.code==='Space')e.preventDefault()},true);
   /* ---------- 画面の切り替わりを見る ---------- */
-  function sync(){how.hidden=!(G.mode==='demo'||G.mode==='play'&&G.paused);const o=over.classList.contains('show');if(o&&!was){shown=performance.now();until=shown+WAIT;tick()}was=o}
+  function sync(L){how.hidden=!(G.mode==='demo'||G.mode==='play'&&G.paused);const o=over.classList.contains('show');if(o&&(!was||L&&L.some(r=>r.target===over))){shown=performance.now();until=shown+WAIT;tick()}was=o}
   const m=new MutationObserver(sync);m.observe($('pau'),{attributes:true,childList:true});m.observe($('go'),{attributes:true,attributeFilter:['hidden']});m.observe(over,{attributes:true,attributeFilter:['class']});sync();
 };
 })();

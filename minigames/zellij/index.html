@@ -92,6 +92,8 @@ const COL={b:'#2f66c8',g:'#2f9a68',y:'#f4b83e',n:'#8f4c2c',w:'#f6ecd4',k:'#2c223
 const turn=([x,y])=>[-y,x],rotOf=(type,d)=>{let v=type===1?[-1,-1]:[0,-1];for(let r=0;r<4;r++){if(v[0]===d[0]&&v[1]===d[1])return r;v=turn(v)}return 0};
 const same=(p,c)=>p.type===c.type&&p.A===c.A&&p.B===c.B,fits=(p,c)=>same(p,c)&&(p.type===0||p.type===3||p.rot===c.rot);
 /* type 0 星 / 1 角の星 / 2 辺の星 / 3 十字 / 4 花びら */
+/* 記憶の窓のはじめのうちは、見本を長く見せ、空ける枚数も減らす。{窓の番号: [足す秒, 空ける枚数]} */
+const MEM={3:[3.9,5],6:[1.8,7]};
 function make(k){
   const mem=k%3===0,m=k===1?1:k<5||k===6?2:3,G=pick(['w','k','b']),cells=[],seen=new Set(),used=new Set(),hue=Object.keys(COL).filter(c=>c!==G);
   cells.push({x:0,y:0,k:0,type:0,A:G==='b'?'y':'b',B:'y',rot:0,on:true,orb:-1});let orb=0;
@@ -99,9 +101,9 @@ function make(k){
     let type,d,A,B,key,t=0;do{type=y===0?pick([2,4,2,4,0,3]):x===y?pick([1,1,1,0,3]):pick([1,2,4]);const s=Math.random()<.5?-1:1;d=y===0?[s,0]:x===y?[s,s]:type===1?[s,Math.random()<.5?-1:1]:pick([[1,0],[-1,0],[0,1],[0,-1]]);
       if(type===0||type===3)d=[0,-1];[A,B]=shuffle([...hue]);key=type+A+B}while(used.has(key)&&t++<30);used.add(key);
     for(const[a,b,c,e]of[[1,0,0,1],[-1,0,0,1],[1,0,0,-1],[-1,0,0,-1],[0,1,1,0],[0,-1,1,0],[0,1,-1,0],[0,-1,-1,0]]){const X=a*x+b*y,Y=c*x+e*y;if(seen.has(X+','+Y))continue;seen.add(X+','+Y);cells.push({x:X,y:Y,k:x,type,A,B,rot:type===0||type===3?0:rotOf(type,[a*d[0]+b*d[1],c*d[0]+e*d[1]]),on:true,orb})}orb++}
-  const want=[0,4,6,6,9,11,8,14,17,11][k]||Math.min(24,14+k-(mem?6:0)),left={};for(const c of cells)left[c.orb]=(left[c.orb]||0)+1;
+  const want=MEM[k]?MEM[k][1]:[0,4,6,6,9,11,8,14,17,11][k]||Math.min(24,14+k-(mem?6:0)),left={};for(const c of cells)left[c.orb]=(left[c.orb]||0)+1;
   let h=0;const cut=c=>{if(h<want&&c.on&&c.orb>=0&&left[c.orb]>1){c.on=false;c.hole=true;left[c.orb]--;h++}};for(let r=1;r<=m;r++)cut(pick(cells.filter(c=>c.k===r)));for(const c of shuffle(cells.slice()))cut(c);
-  cells.sort((a,b)=>a.y-b.y||a.x-b.x);return{m,mem,G,cells,h,c:cellSize(m),phase:mem?'show':'fit',t:0,wait:2.4+.32*h,lit:[],glow:0}}
+  cells.sort((a,b)=>a.y-b.y||a.x-b.x);return{m,mem,G,cells,h,c:cellSize(m),phase:mem?'show':'fit',t:0,wait:2.4+.32*h+(MEM[k]?MEM[k][0]:0),lit:[],glow:0}}
 const need=c=>({type:c.type,A:c.A,B:c.B,rot:Math.random()*4|0,spin:0});
 function open(k){n=k;pan=make(k);queue=shuffle(pan.cells.filter(c=>c.hole).map(need));tray=[0,1,2].map(()=>queue.shift()||null);held=null;bot.st='think';bot.t=1.2;light(true)}
 function reset(m){

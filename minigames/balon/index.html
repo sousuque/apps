@@ -85,12 +85,14 @@ function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
 /* ---------- 世界 ---------- */
 let mode='demo',paused=false,hold=false,b=null,cam=0,time=0,obs=[],flies=[],path=[],parts=[];
 let res=null,nextX=0,slotN=0,lives=3,count=0,chain=0,inv=0,shake=0,flash=0,overT=0,shown=false,tail=[],best=+store.get('best')||0;
+/* ランプが FULL 個そろっている間は、お守り 1 つで CHARM 点。点は、進んだ距離とお守りの合計 */
+const FULL=5,CHARM=3;let bonus=0,pops=[];const total=()=>metres()+bonus;
 const BX=()=>W*.28,GH=34,ground=()=>H-GH,metres=()=>Math.floor(cam/14);
 const diff=()=>clamp(cam/14000,0,1);
 const speed=()=>(155+85*diff())*clamp(W/760,.74,1.12);
 function reset(m){
   mode=m;cam=0;obs=[];flies=[];parts=[];path=[{x:0,y:H*.46},{x:W*.6,y:H*.46}];nextX=W*1.05;slotN=0;
-  lives=3;count=0;chain=0;inv=0;shake=0;flash=0;overT=0;shown=false;hold=false;paused=false;
+  bonus=0;pops=[];lives=3;count=0;chain=0;inv=0;shake=0;flash=0;overT=0;shown=false;hold=false;paused=false;
   b={y:H*.46,vy:0,heat:.45,cheer:0};tail=Array.from({length:5},(_,i)=>({x:BX()-10*i,y:b.y+80+12*i}));
   $('over').classList.remove('show');$('over').setAttribute('aria-hidden','true');$('again').tabIndex=-1;
   $('pau').hidden=m!=='play';$('go').hidden=m!=='demo';icon('pau','pause');
@@ -160,17 +162,18 @@ function step(dt){
     if(mode!=='fall'&&Math.abs(o.x-cam-x)<140&&(touch(o,x,b.y,29)||touch(o,x,b.y+58,10)))hit()}
   for(const f of flies)if(!f.got&&mode!=='fall'){const d=Math.min(Math.hypot(f.x-cam-x,f.y-b.y),Math.hypot(f.x-cam-x,f.y-b.y-45));
     if(d<48){f.got=true;burst(x,f.y,5,GOLD,70);
-      if(play){tone(SCALE[Math.min(chain++,11)]*2,.16,.5);if(++count>=10){count=0;b.cheer=1;if(lives<5)lives++;burst(x,b.y,22,GOLD,190);[4,7,9,11].forEach((n,i)=>setTimeout(()=>tone(SCALE[n]*2,.15,.7),i*80))}}}}
+      if(play){tone(SCALE[Math.min(chain++,11)]*2,.16,.5);if(lives>=FULL){bonus+=CHARM;pops.push({x,y:f.y-20,l:.8})}else if(++count>=10){count=0;b.cheer=1;lives++;burst(x,b.y,22,GOLD,190);[4,7,9,11].forEach((n,i)=>setTimeout(()=>tone(SCALE[n]*2,.15,.7),i*80))}}}}
     else if(!f.got&&!f.miss&&f.x-cam<x-60){f.miss=true;chain=0}
   obs=obs.filter(o=>o.x>cam-160);flies=flies.filter(f=>!f.got&&f.x>cam-40);
   if(hold&&Math.random()<dt*26)parts.push({x:x+rnd(-5,5),y:b.y+44,vx:-sp*.3,vy:rnd(10,50),l:.4,m:.4,c:'#ffdf8f',r:rnd(1,2.6)});
+  for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);
   for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=60*dt;p.l-=dt}parts=parts.filter(p=>p.l>0);
   if(play&&ac&&(noteT-=dt)<0){noteT=[.45,.9,.9,1.35][Math.random()*4|0];tone(SCALE[Math.random()*7|0],.07,1.6,'triangle')}
   if(burn)burn.gain.setTargetAtTime(play&&hold?.32:0,ac.currentTime,.06);
   if(mode==='fall'){overT+=dt;if(overT>1.900)finish()}
 }
 function finish(){
-  mode='over';const m=metres(),rec=m>best,ref=Math.max(best,m,1);if(rec){best=m;store.set('best',m)}
+  mode='over';const m=total(),rec=m>best,ref=Math.max(best,m,1);if(rec){best=m;store.set('best',m)}
   res={m,rec,ref};
   $('over').classList.add('show');$('over').setAttribute('aria-hidden','false');$('again').tabIndex=0;overT=performance.now();
   if(rec)[0,4,7,9].forEach((n,i)=>setTimeout(()=>tone(SCALE[n]*2,.14,.8),200+i*130));
@@ -326,14 +329,15 @@ function draw(){
   dress();g.save();if(shake>0)g.translate(Math.round(Math.sin(time*70)*3*shake),Math.round(Math.cos(time*57)*2*shake));
   scenery();for(const o of obs)if(o.t==='spire')hazard(o);foreground();for(const o of obs)if(o.t!=='spire')hazard(o);
   for(const f of flies)if(f.x-cam<W+30)fly(P(f.x-cam),P(f.y+Math.sin(time*3+f.p)*4),f.p);
-  if(best&&mode!=='demo'){const x=P(best*14-cam+BX());if(x>-10&&x<PW+10){R(x-1,P(ground())-19,3,23,INK);R(x,P(ground())-18,1,22,CREAM);g.drawImage(FLAG[Math.floor(time*4)&1],x,P(ground())-18)}}
+  if(best&&mode!=='demo'){const x=P(Math.max(0,best-bonus)*14-cam+BX());if(x>-10&&x<PW+10){R(x-1,P(ground())-19,3,23,INK);R(x,P(ground())-18,1,22,CREAM);g.drawImage(FLAG[Math.floor(time*4)&1],x,P(ground())-18)}}
   balloon();for(const p of parts){const s=p.r>2.6&&p.l>.25?2:1;R(p.x/U,p.y/U,s,s,p.c)}g.restore();
   if(bare)return;
   if(flash>.4&&!calm){g.globalAlpha=.35;R(0,0,PW,PH,RED);g.globalAlpha=1}
   if(mode==='demo'){chevron(P(BX())+25,P(b.y),hold);guide()}
   if(mode==='play'||mode==='fall'){
-    const m=metres(),w=36+numW(m,2),css=S*U,x=Math.round(clamp((PW-w)/2,66/css,Math.max(66/css,PW-116/css-w)));
-    if(b.cheer>0||count>0)glow(x+3,10,9,.8);put(b.cheer>0||count>0?LON:LOFF,x+3.5,14);pips(x+11,10,count);num(m,x+36,7,2,CREAM);
+    for(const p of pops){const X=P(p.x)+8,Y=P(p.y)-Math.round((.8-p.l)*16);R(X-1,Y+2,7,3,INK);R(X+1,Y,3,7,INK);R(X,Y+3,5,1,GOLD);R(X+2,Y+1,1,5,GOLD);num(CHARM,X+7,Y,1,GOLD)}
+    const m=total(),w=36+numW(m,2),css=S*U,x=Math.round(clamp((PW-w)/2,66/css,Math.max(66/css,PW-116/css-w)));
+    if(b.cheer>0||count>0||lives>=FULL)glow(x+3,10,9,.8);put(b.cheer>0||count>0||lives>=FULL?LON:LOFF,x+3.5,14);pips(x+11,10,lives>=FULL?10:count);num(m,x+36,7,2,CREAM);
     if(cam<speed()*3.5&&mode==='play')chevron(P(BX())+25,P(b.y),hold)}
   if(mode==='over')result();
   if(paused){shade(.3);put(PLAY,PW/2,PH/2)}
@@ -373,7 +377,7 @@ let last=0,acc=0;
 function loop(t){const d=Math.min(.05,(t-last)/1000||0);last=t;if(!paused){acc+=d;while(acc>=1/120){step(1/120);acc-=1/120}}draw();requestAnimationFrame(loop)}
 resize();reset('demo');requestAnimationFrame(loop);
 /* 動作確認用 */
-window.__balon={get s(){return{mode,m:metres(),lives,count,y:b.y/H,paused,diff:diff()}},run(sec,ai){for(let i=0;i<sec*120&&mode!=='over';i++){if(ai&&mode==='play')hold=auto();step(1/120)}if(mode==='play')hold=false;draw();return this.s},start(){reset('play')},shot(){bare=true;draw();const u=cv.toDataURL();bare=false;return u},trial(sec,ai){reset('play');let hits=0,prev=lives,t=0;for(;t<sec*120&&mode==='play';t++){hold=ai?auto():false;step(1/120);if(lives<prev)hits++;prev=lives}const r={t:t/120,hits,m:metres()};reset('demo');return r}};
+window.__balon={get s(){return{mode,m:metres(),bonus,score:total(),lives,count,y:b.y/H,paused,diff:diff()}},run(sec,ai){for(let i=0;i<sec*120&&mode!=='over';i++){if(ai&&mode==='play')hold=auto();step(1/120)}if(mode==='play')hold=false;draw();return this.s},start(){reset('play')},shot(){bare=true;draw();const u=cv.toDataURL();bare=false;return u},trial(sec,ai){reset('play');let hits=0,prev=lives,t=0;for(;t<sec*120&&mode==='play';t++){hold=ai?auto():false;step(1/120);if(lives<prev)hits++;prev=lives}const r={t:t/120,hits,m:metres()};reset('demo');return r}};
 window.Howto&&Howto({get mode(){return mode},get paused(){return paused},pause(){pause(true)}});
 })();
 </script>

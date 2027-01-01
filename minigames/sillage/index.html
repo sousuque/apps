@@ -83,8 +83,9 @@ function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
    香りの瓶。row は 0 が上の段（軽くて、すぐ消える）、2 が下の段（重くて、消えない）。k は波の細かさ、p は波のずれ、h は音の高さ */
 const NOTE=[{row:0,k:6,p:0,h:784,c:'#ffe04a',d:'#b89a1c'},{row:0,k:8,p:0,h:988,c:'#8af0b0',d:'#3a9a64'},{row:0,k:7,p:1.57,h:880,c:'#c8a0ff',d:'#7a54b8'},{row:1,k:3,p:0,h:392,c:'#ff7aa8',d:'#b83a6a'},{row:1,k:4,p:0,h:494,c:'#fff4e0',d:'#b8a88a'},{row:1,k:5,p:1.57,h:587,c:'#ffb04a',d:'#b86a1c'},{row:2,k:1,p:0,h:98,c:'#d8885a',d:'#7a4428'},{row:2,k:2,p:0,h:147,c:'#e8c89a',d:'#8a6a44'},{row:2,k:1,p:1.57,h:123.5,c:'#7ab89a',d:'#3a6a54'}];
 let mode='demo',paused=false,time=0,T=0,res=null,best=+store.get('best')||0;
-/* 難しさの数。[はじめ, おわり]。dry は花がしおれきるまでの秒、fade は 1 秒に減る割合（段ごと）、fit は完成とみなす差 */
-const Q={dry:[74,40],ramp:260,gain:.15,per:.028,slip:.06,fade:[.045,.012,0],fit:.42};
+/* 難しさの数。[はじめ, おわり]。dry は花がしおれきるまでの秒、fade は 1 秒に減る割合（段ごと）、fit は完成とみなす差、
+   mark は使われている香りの印を見せる問題の数、kinds は [この問題まで, 香りの種類の少ない方, 多い方] */
+const Q={mark:2,kinds:[[4,1,1],[8,2,2],[13,2,3],[19,3,3],[1e9,3,4]],dry:[96,52],ramp:260,gain:.15,per:.028,slip:.06,fade:[.045,.012,0],fit:.42};
 let amt=[],goal=[],parts=[],pops=[],drops=[],power=1,score=0,done=0,streak=0,win=0,jobT=0,clean=true,total=0,overT=0,wob=0,slide=0,bots_=[],waveA=[],beatT=0,bi=0,shake=0,peek=0;
 const mult=()=>1+Math.min(4,Math.floor(streak/2)),level=()=>clamp(T/Q.ramp,0,1),ROWH=[0,1,2];
 let WX=60,WY=36,WW=240,WH=76,OX=90,OY=122,CW=44,RH=36,FX=300,FY=180;
@@ -93,8 +94,8 @@ function layout(){
   back=null;return tall?[CX,PH*.16]:[Math.max(30,(CX-CW*1.5)/2-6),PH*.68]}
 const spot=i=>[OX+CW*(i%3+.5),OY+RH*(NOTE[i].row+.5)+4];
 function recipe(k){
-  const n=k<3?1:k<5?2:k<10?int(2,3):k<16?3:int(3,4),pool=[6,7,8,3,4,5,0,1,2].slice(0,k<2?3:k<4?6:9),g_=Array(9).fill(0);let c=0;for(let t=0;t<200&&c<n;t++){const i=pick(pool);if(g_[i])continue;if(NOTE[i].row===0&&g_[0]+g_[1]+g_[2]>0&&k<14)continue;g_[i]=NOTE[i].row===0?int(1,k<9?1:2):int(1,k<4?2:k<12?2:3);c++}return g_}
-function next(){goal=recipe(done+1);amt=Array(9).fill(0);total=0;jobT=0;win=0;clean=true;slide=1;peek=done<6?99:done<12?3.2:0;bot.t=-1;bot.n=0}
+  const q=Q.kinds.find(q=>k<=q[0]),n=int(q[1],q[2]),pool=[6,7,8,3,4,5,0,1,2].slice(0,k<2?3:k<4?6:9),g_=Array(9).fill(0);let c=0;for(let t=0;t<200&&c<n;t++){const i=pick(pool);if(g_[i])continue;if(NOTE[i].row===0&&g_[0]+g_[1]+g_[2]>0&&k<14)continue;g_[i]=NOTE[i].row===0?int(1,k<9?1:2):int(1,k<4?2:k<12?2:3);c++}return g_}
+function next(){goal=recipe(done+1);amt=Array(9).fill(0);total=0;jobT=0;win=0;clean=true;slide=1;peek=done<Q.mark?99:0;bot.t=-1;bot.n=0}
 function reset(m){begin(m);T=0;power=1;score=0;done=0;streak=0;parts=[];pops=[];drops=[];overT=0;bots_=[];if(m==='demo')done=5;next();if(m==='demo')for(let i=0;i<5;i++)bots_.push(i)}
 const wave=(a,x)=>{let y=0;for(let i=0;i<9;i++)if(a[i])y+=a[i]*(NOTE[i].row===2?1.25:NOTE[i].row===1?1:.8)*Math.sin(NOTE[i].k*x*TAU+NOTE[i].p);return y};
 const diff=()=>amt.reduce((s,v,i)=>s+Math.abs(v-goal[i]),0);
@@ -103,7 +104,7 @@ function pour(){if(win>0||total<.3)return;for(let i=0;i<20;i++)parts.push({x:FX+
 /* 自動操縦: 重い香りから順に入れる人のまね。skill は 1 手の秒数のめやすで、大きいほど間違える */
 const bot={t:-1,n:0};
 function pilot(dt,skill){
-  if(win>0||slide>0)return;if(bot.t<0)bot.t=skill*(.9+.75*goal.filter(v=>v).length);if((bot.t-=dt)>0)return;bot.t=skill*rnd(.35,.65);const fly=i=>drops.filter(d=>d.i===i).length;
+  if(win>0||slide>0)return;if(bot.t<0)bot.t=skill*(.9+.75*goal.filter(v=>v).length)*(peek>0?1:1.6);if((bot.t-=dt)>0)return;bot.t=skill*rnd(.35,.65);const fly=i=>drops.filter(d=>d.i===i).length;
   if(amt.some((v,i)=>NOTE[i].row>0&&v+fly(i)>goal[i]+.5)){pour();bot.t=skill;return}
   for(const i of[6,7,8,3,4,5,0,1,2])if(amt[i]+fly(i)<goal[i]-.45){if(Math.random()<skill*.03){drip(int(0,8))}else drip(i);return}}
 function step(dt){
@@ -198,8 +199,9 @@ function waves(){
   const inX=slide>0?slide*w:0,ok=win>0;
   if(peek>0&&!ok){goal.forEach((v,i)=>{if(v){const a=Array(9).fill(0);a[i]=v;g.globalAlpha=Math.min(1,peek)*.38;let p=null;for(let u=0;u<w;u+=1){const Y=Math.round(my-wave(a,u/w)*k);if(u&&u%3===0)R(x+u,Y,2,1,NOTE[i].c);p=Y}g.globalAlpha=1}})}
   const curve=(a,c,t,al)=>{g.globalAlpha=al;let p=null;for(let u=0;u<w;u++){if(u<inX)continue;const Y=Math.round(my-clamp(wave(a,u/w)*k,-am,am));const y0=p===null?Y:Math.min(p,Y),h_=p===null?1:Math.abs(Y-p)+1;R(x+u,y0-(t>1?1:0),1,h_+t-1,c);p=Y}g.globalAlpha=1};
+  /* 見本との差を、うすい桃色で埋める。残った形が、まだ足りない香り */if(!ok&&slide<=0&&amt.some(v=>v>.05))for(let u=0;u<w;u+=2){const a=Math.round(my-clamp(wave(goal,u/w)*k,-am,am)),b=Math.round(my-clamp(wave(amt,u/w)*k,-am,am));R(x+u,Math.min(a,b),1,Math.abs(a-b),'rgba(255,154,192,.3)')}
   curve(goal,'#8f86c0',4,.75);curve(goal,'#e8e0ff',1,.9);const n=amt.reduce((a,b)=>a+b,0);if(n>.05||mode==='play'){const lit=amt.map((v,i)=>wob>0?v*(1+Math.sin(wob*20)*wob*.12):v);curve(lit,ok?'#fff3b0':'#ff9ac0',ok?3:2,1)}
-  /* はじめのうちは、使われている香りを見せる */if(peek>0&&!ok){let i=0;goal.forEach((v,j)=>{if(v){for(let n=0;n<v;n++){const X=x+w-9-i*9,Y=y+6+n*7;R(X-1,Y-1,7,7,INK);R(X,Y,5,5,NOTE[j].c);R(X,Y,2,1,'#ffffff')}i++}})}}
+  /* はじめの 2 つだけ、使われている香りを見せる */if(peek>0&&!ok){let i=0;goal.forEach((v,j)=>{if(v){for(let n=0;n<v;n++){const X=x+w-9-i*9,Y=y+6+n*7;R(X-1,Y-1,7,7,INK);R(X,Y,5,5,NOTE[j].c);R(X,Y,2,1,'#ffffff')}i++}})}}
 function organ(){
   for(let i=0;i<9;i++){const[x,y]=spot(i),f=drops.some(d=>d.i===i&&d.t<.25);put(BOT[i],x-6,y-2+(f?-2:0));put(ICON9[i],x+11,y-7);const n=NOTE[i];for(let u=0;u<14;u++)R(x+5+u,y+5-Math.round(Math.sin(u/14*TAU*Math.min(n.k,6)*.5+n.p)*2.4),1,2,n.c)}}
 function flask(){

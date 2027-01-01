@@ -84,14 +84,15 @@ function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
 const NR=6,NC=8,C=22;let mode='demo',paused=false,time=0,T=0,res=null,best=+store.get('best')||0,GX=90,GY=60;
 function layout(){GX=Math.round(CX-NC*C/2);GY=tall?Math.round(PH*.38):Math.round((PH-NR*C)*.62);back=null;return tall?[CX,PH*.13]:[Math.max(32,GX/2-4),PH*.34]}
 /* 難しさの数。[はじめ, おわり]。push は 1 列進む間隔（秒）、kinds は衣装の数 */
-const Q={push:[7.2,3.3],ramp:230,kinds:[4,6],bpm:128,lose:.055,gain:.02,doze:10};
-/* rest は最後に入れ替えてからの秒。Q.doze をこえると居眠りで、ひとりでにそろっても点と調和が増えない */
-let rest=0;const doze=()=>mode==='play'&&rest>Q.doze;
+const Q={push:[7.2,3.3],ramp:230,kinds:[4,6],bpm:128,lose:.055,gain:.02,doze:10,sag:[.004,.02],ease:60,grace:6};
+/* still は最後に踊らせてからの秒。grace をこえると調和が減り始める。減る速さは sag の [はじめ, ease 秒をすぎたあと]。
+   rest は最後に入れ替えてからの秒。Q.doze をこえると居眠りで、ひとりでにそろっても点と調和が増えない */
+let rest=0,still=0;const sagging=()=>mode==='play'&&floatT<=0&&still>Q.grace;const doze=()=>mode==='play'&&rest>Q.doze;
 let grid=[],har=.6,score=0,danced=0,combo=0,pushT=6,beat=0,sel=null,drag=null,floatT=0,scroll=0,parts=[],pops=[],crowd=[],overT=0,flash=0,lastB=0,fever=0;
 const lv=()=>clamp(T/Q.ramp,0,1),kinds=()=>Math.round(lerp(Q.kinds[0],Q.kinds[1],clamp(lv()*1.25,0,1))),mult=()=>1+Math.min(4,combo);
 const man=(k,ox=0,oy=0)=>({k,f:false,ox,oy,out:0,s:Math.random()*9});
 function column(prev,prev2){const a=[];for(let r=0;r<NR;r++){let k,t=0;do k=int(0,kinds()-1);while(t++<20&&(r>1&&a[r-1].k===k&&a[r-2].k===k||prev&&prev2&&prev[r]?.k===k&&prev2[r]?.k===k));a.push(man(k))}return a}
-function reset(m){begin(m);rest=0;T=m==='play'?0:80;grid=Array.from({length:NR},()=>Array(NC).fill(null));const cols=[];for(let c=NC-1;c>=3;c--)cols.push(column(cols[cols.length-1],cols[cols.length-2]));cols.reverse().forEach((a,i)=>a.forEach((m,r)=>grid[r][3+i]=m));har=.6;score=0;danced=0;combo=0;pushT=5;beat=0;lastB=0;sel=null;drag=null;floatT=0;parts=[];pops=[];crowd=[];overT=0;flash=0;fever=0;bot.t=1}
+function reset(m){begin(m);rest=0;still=0;T=m==='play'?0:80;grid=Array.from({length:NR},()=>Array(NC).fill(null));const cols=[];for(let c=NC-1;c>=3;c--)cols.push(column(cols[cols.length-1],cols[cols.length-2]));cols.reverse().forEach((a,i)=>a.forEach((m,r)=>grid[r][3+i]=m));har=.6;score=0;danced=0;combo=0;pushT=5;beat=0;lastB=0;sel=null;drag=null;floatT=0;parts=[];pops=[];crowd=[];overT=0;flash=0;fever=0;bot.t=1}
 const idle=m=>m&&!m.out&&Math.abs(m.ox)<3&&Math.abs(m.oy)<3;
 /* そろっている踊り手を探す。戻り値は [行, 列] の集まり */
 function find(){const S=new Map(),big=[];const scan=(L)=>{let i=0;while(i<L.length){const a=grid[L[i][0]][L[i][1]];let j=i+1;if(a&&!a.out)while(j<L.length){const b=grid[L[j][0]][L[j][1]];if(!b||b.out||b.k!==a.k)break;j++}if(a&&j-i>=3){for(let q=i;q<j;q++)S.set(L[q].join(),L[q]);if(j-i>3)big.push([L[i+1],a.k])}i=j}};for(let r=0;r<NR;r++)scan(Array.from({length:NC},(_,c)=>[r,c]));for(let c=0;c<NC;c++)scan(Array.from({length:NR},(_,r)=>[r,c]));return{S:[...S.values()],big}}
@@ -104,7 +105,7 @@ function push(){let lost=0;const a=column(grid.map(r=>r[NC-1]),grid.map(r=>r[NC-
 function dance(){ // 拍に合わせて、そろった踊り手を踊らせる
   const{S,big}=find();if(!S.length){combo=0;return false}const kset=new Set();for(const[r,c]of S){const m=grid[r][c];if(m.f)kset.add(m.k)}if(kset.size)for(let r=0;r<NR;r++)for(let c=0;c<NC;c++){const m=grid[r][c];if(m&&!m.out&&kset.has(m.k)&&!S.some(q=>q[0]===r&&q[1]===c))S.push([r,c])}
   const flags=big.filter(([p])=>!grid[p[0]][p[1]].f);for(const[r,c]of S){if(flags.some(([p])=>p[0]===r&&p[1]===c)){grid[r][c].f=true;grid[r][c].pop=.5;continue}grid[r][c].out=.01}
-  if(doze()){combo=0;return true}const n=S.length;danced+=n;const v=n*10*(n>3?1.5:1)*mult();if(mode==='play'){score+=Math.round(v);pops.push({n:Math.round(v),x:GX+(S[0][1]+.5)*C,y:GY+S[0][0]*C-4,l:1});for(let i=0;i<Math.min(5,2+combo);i++)setTimeout(()=>tone(SCALE[(i*2+combo)%12]*2,.08,.3,'triangle'),i*55)}combo++;if(floatT<=0){har=Math.min(1,har+Q.gain*n);if(har>=1){floatT=7.5;fever=1;har=.72;if(mode==='play')[0,2,4,7,9,11].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.1,.8,'triangle'),i*90))}}return true}
+  if(doze()){combo=0;return true}const n=S.length;still=0;danced+=n;const v=n*10*(n>3?1.5:1)*mult();if(mode==='play'){score+=Math.round(v);pops.push({n:Math.round(v),x:GX+(S[0][1]+.5)*C,y:GY+S[0][0]*C-4,l:1});for(let i=0;i<Math.min(5,2+combo);i++)setTimeout(()=>tone(SCALE[(i*2+combo)%12]*2,.08,.3,'triangle'),i*55)}combo++;if(floatT<=0){har=Math.min(1,har+Q.gain*n);if(har>=1){floatT=7.5;fever=1;har=.72;if(mode==='play')[0,2,4,7,9,11].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.1,.8,'triangle'),i*90))}}return true}
 /* 自動操縦: そろえられる入れ替えを探す人のまね。先頭に近い所と、人数の多い所を先にする */
 const bot={t:0};
 function pilot(dt,k){
@@ -113,7 +114,7 @@ function pilot(dt,k){
 function step(dt){
   time+=dt;for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt}parts=parts.filter(p=>p.l>0);for(const p of pops)p.l-=dt;pops=pops.filter(p=>p.l>0);for(const q of crowd)q.l-=dt*1.4;crowd=crowd.filter(q=>q.l>0);flash=Math.max(0,flash-dt*4);
   const o=beat;beat+=dt*Q.bpm/60;if(Math.floor(o*4)!==Math.floor(beat*4))drum(Math.floor(beat*4)%16);if(burn)burn.gain.setTargetAtTime(mode==='play'?.02+.05*fever:0,ac.currentTime,.3);if(mode==='over')return;if(mode==='fall'){overT+=dt;if(overT>1.8)over(score,danced);return}
-  T+=dt;rest+=dt;if(mode==='demo'){pilot(dt,.8);har=clamp(har,.3,1);if(T>200)T=80}floatT=Math.max(0,floatT-dt);fever=Math.max(0,floatT>0?1:fever-dt);scroll+=dt*(floatT>0?0:5);
+  T+=dt;rest+=dt;still=floatT>0?0:still+dt;if(sagging())har-=dt*lerp(Q.sag[0],Q.sag[1],clamp((T-Q.ease*.6)/(Q.ease*.8),0,1))*clamp((still-Q.grace)/4,0,1);if(mode==='demo'){pilot(dt,.8);har=clamp(har,.3,1);if(T>200)T=80}floatT=Math.max(0,floatT-dt);fever=Math.max(0,floatT>0?1:fever-dt);scroll+=dt*(floatT>0?0:5);
   for(const row of grid)for(let c=0;c<NC;c++){const m=row[c];if(!m)continue;const s=C*6.5*dt;m.ox-=clamp(m.ox,-s,s);m.oy-=clamp(m.oy,-s,s);if(m.pop>0)m.pop-=dt;if(m.out){m.out+=dt*2.3;if(m.out>=1){const r=grid.indexOf(row),x=GX+(c+.5)*C,y=GY+(r+.5)*C;crowd.push({x,y,k:m.k,l:1});for(let i=0;i<7;i++)parts.push({x,y,vx:rnd(-50,50),vy:rnd(-70,-10),g:130,l:rnd(.4,.9),c:pick(COL[m.k])});row[c]=null}}}
   if(Math.floor(beat)!==lastB){lastB=Math.floor(beat);if(!grid.some(r=>r.some(m=>m&&m.out))){close_();if(!grid.some(r=>r.some(m=>m&&(Math.abs(m.ox)>4||Math.abs(m.oy)>4))))if(dance())flash=1}}
   if(floatT<=0&&(pushT-=dt)<0){if(grid.some(r=>r.some(m=>m&&m.out)))pushT=.1;else{pushT=lerp(Q.push[0],Q.push[1],lv())/(1+Math.max(0,T-Q.ramp)/260);push()}}
@@ -216,7 +217,7 @@ function draw(){
   for(const q of crowd){const u=1-q.l,y=q.bad?q.y:lerp(q.y,GY-40,u*u),x=q.bad?q.x-u*30:q.x+Math.sin(u*9)*6;g.globalAlpha=q.l;put(DAN[q.k][Math.floor(time*9)&1],x,y);g.globalAlpha=1}for(const p of parts)R(p.x,p.y,2,2,p.c);
   if(floatT<=0&&mode==='play'&&pushT<1.2)for(let i=0;i<3;i++)put(BACK,GX+NC*C+8+i*6-(1.2-pushT)*6,GY+n/2);if(mode==='fall'){g.globalAlpha=Math.min(.5,overT*.3);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;if(doze())zzz(GX+NC*C/2,GY-8);popups(pops,2);if(mode==='demo')guide();
   if(mode==='play'&&danced<9&&T>1.5&&!drag){const m=tip();if(m){const u=clamp(time*.8%1.5,0,1),[a,b]=m;put(HAND,GX+(lerp(a[1],b[1],u)+.5)*C+3,GY+(lerp(a[0],b[0],u)+.5)*C+6)}}
-  if(mode==='play'||mode==='fall'){hud(score,0,0,null,null,combo>1?mult():1);meter(CX-34,combo>1?37:26,68,har,har<.3?RED:'#3ad0c0',har<.3)}
+  if(mode==='play'||mode==='fall'){hud(score,0,0,null,null,combo>1?mult():1);meter(CX-34,combo>1?37:26,68,har,har<.3?RED:'#3ad0c0',har<.3);if(sagging()&&Math.floor(time*3)&1)put(DOWN,CX+42,combo>1?40:29)}
   if(mode==='over'){shade(.45);tally(res.m,res.rec,res.ref,Math.min(30,Math.round(res.n/10)),DAN[0][0],DAN[5][0],10,3)}if(paused){shade(.3);put(PLAY,PW/2,PH/2)}}
 let tipT=-9,tipV=null;function tip(){if(time-tipT<.5)return tipV;tipT=time;tipV=null;for(let r=0;r<NR&&!tipV;r++)for(let c=0;c<NC&&!tipV;c++)for(const[dr,dc]of[[1,0],[0,1]]){const A=grid[r]?.[c],B=grid[r+dr]?.[c+dc];if(!idle(A)||!idle(B)||A.k===B.k)continue;grid[r][c]=B;grid[r+dr][c+dc]=A;const f=find().S.length;grid[r][c]=A;grid[r+dr][c+dc]=B;if(f){tipV=[[r,c],[r+dr,c+dc]];break}}return tipV}
 

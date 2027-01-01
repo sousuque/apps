@@ -86,9 +86,13 @@ let nextX=0,rowN=0,nextHut=0,lives=3,bonus=0,got=0,streak=0,gauge=0,storm=0,inv=
 const AIR=.72,PEAK=70,UP_H=46,GRACE=.2,GAUGE=24,STORM=7,WARN0=1.35,WARN1=.95; // UP_H は上の氷の道の高さ
 const metres=()=>Math.floor(cam/14),score=()=>metres()+bonus,diff=()=>clamp(cam/21000,0,1),speed=()=>lerp(168,318,diff())*clamp(W/760,.72,1.08),mult=()=>Math.min(5,1+Math.floor(streak/10)),pick=a=>a[Math.random()*a.length|0],lead=()=>cam+LX;
 function reset(m){
-  mode=m;cam=0;sp=150;h=0;vy=0;air=false;lev=0;coyote=0;duck=false;want=0;path=[];things=[];sparks=[];parts=[];pops=[];nextX=LX+W*.62;rowN=0;nextHut=m==='demo'?9e9:6200;
+  mode=m;cam=0;sp=150;h=0;vy=0;air=false;lev=0;coyote=0;duck=false;want=0;path=[];things=[];sparks=[];parts=[];pops=[];nextX=LX+W*.62;rowN=0;cleared=0;nextHut=m==='demo'?9e9:6200;
   lives=3;bonus=0;got=0;streak=0;gauge=0;storm=0;inv=0;shake=0;overT=0;hue=0;warned=false;flipAt=time+(m==='demo'?9:19);cheer=0;paused=false;
   $('over').classList.remove('show');$('over').setAttribute('aria-hidden','true');$('again').tabIndex=-1;$('pau').hidden=m!=='play';$('go').hidden=m!=='demo';icon('pau','pause')}
+/* 当たりの判定は、先頭の犬（LX）だけで決まる。後ろの犬とそりは、同じ所を遅れて跳ぶだけで、当たらない。
+   はじめの ZONE 個の障害物には、先頭の犬がここで跳べば越えられる帯を雪の上に出す */
+const ZONE=4;let cleared=0;
+function zone(){const v=sp,x=lead(),o=things.find(o=>(o.t==='log'||o.t==='crack')&&!o.done&&o.b>x-4);if(!o)return null;const f=u=>u*AIR*v;/* 高さ 22 をこえているのは、跳んでいる間の 9〜91% */return o.t==='log'?{o,a:o.b+6-f(.9),b:o.a-6-f(.1)}:{o,a:o.b+2-f(1),b:o.a+4}}
 const FIRST=['fire','log','log','bough','crack','bough','gorge','log','bough','gorge'];
 function arc(x,n,top){for(let i=0;i<n;i++){const u=(i+.5)/n*2-1;sparks.push({x:x+u*sp*AIR*.36,h:16+(1-u*u)*top,p:i})}}
 function spawn(){
@@ -147,6 +151,7 @@ function step(dt){
     if(o.t==='hut'){if(x>o.x){o.done=true;cheer=1.4;bonus+=play?50:0;if(lives<3)lives++;if(play){pops.push({n:50,x:LX,y:sy(74),l:1.1,g:true});[0,2,4,7].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.14,.6,'triangle'),i*90))}}}
     else if(o.t==='log'){if(x+6>o.a&&x-6<o.b&&h<22&&inv<=0)hit()}
     else if(o.t==='bough'){if(x+7>o.a&&x-7<o.b&&(!duck||h>8)&&inv<=0)hit()}}
+  for(const o of things)if((o.t==='log'||o.t==='crack')&&!o.past&&x>o.b+8){o.past=true;cleared++}
   things=things.filter(o=>o.b>cam-380);
   if(!fall)for(const s of sparks){if(s.dead)continue;const dx=s.x-x;if(Math.abs(dx)<17&&Math.abs(s.h-h-(duck?8:14))<25){s.dead=s.got=true;got++;streak++;if(storm<=0)gauge=Math.min(GAUGE,gauge+1);const n=10*mult()*(storm>0?2:1);if(play){bonus+=n;tone(SCALE[3+streak%8]*2,.09,.22,'triangle')}burst(LX,sy(s.h),4,[GLOW[hue],CREAM],80,40);
       if(gauge>=GAUGE&&storm<=0){gauge=0;storm=STORM;cheer=1;if(play)[0,2,4,5,7,9].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.16,.8,'triangle'),i*70))}}
@@ -289,6 +294,8 @@ function draw(){
   skyIm=skyIm||buildSky();g.save();if(shake>0)g.translate(Math.round(Math.sin(time*70)*3*shake),Math.round(Math.cos(time*57)*2*shake));g.drawImage(skyIm,0,0);aurora();far();ground();
   for(const o of things)if(o.t==='hut')thing(o);roads();for(const o of things)if(o.t!=='hut'&&o.t!=='gorge'&&o.t!=='crack')thing(o);
   for(const s of sparks){if(s.dead)continue;const x=(s.x-cam)/U,y=GP-s.h/U+Math.sin(time*4+s.p)*1.2;if(x<-8||x>PW+8)continue;glow(x,y,6,.6);put(SPARK[Math.floor(time*6+s.p)&1][hue],x+.5,y+.5)}
+  if(mode==='play'&&!bare&&cleared<ZONE&&!air){const z=zone();if(z){const a=Math.round((z.a-cam)/U),b=Math.round((z.b-cam)/U),x=Math.round(LX/U),on=x>=a&&x<=b;if(a<PW){R(a,GP-1,b-a,1,on?'#ffffff':'#8dffc8');R(a,GP,b-a,4,on?'#5affb0':'#3ad07a');for(let i=a+2+(Math.floor(time*12)%6);i<b-2;i+=6)R(i,GP+1,2,2,'#d8ffe8');for(const e of[a,b])R(e-1,GP-5,2,9,on?'#ffffff':'#8dffc8')}
+    /* 先頭の犬の印 */if(z.a-lead()<sp*1.6){const Y=GP-27+(Math.floor(time*5)&1);for(const[p,c]of[[1,INK],[0,on?'#5affb0':GOLD]])for(let j=0;j<5;j++)R(x-4+j-p,Y+j-p,9-j*2+p*2,1+p*2,c);if(on)put(HAND,x+5,GP+14)}}}
   team();if(mode!=='fall'&&mode!=='over'){const f=fox(),c=tail();glow(f.x-9,f.y,warned?17:12,warned?1:.75);put(FOX[c][Math.floor(time*9)&1],f.x,f.y);if(warned)ring(Math.round(f.x-9),Math.round(f.y),9+((time*2)%1)*8,GLOW[1-hue])}
   for(const p of parts)R(p.x/U,p.y/U,p.r,p.r,p.c);
   for(let i=0;i<34;i++){const v=.3+hash(i)*.7,x=((hash(i+30)*PW-cam/U*v*.5-time*6*v+Math.sin(time+i)*4)%PW+PW)%PW,y=(hash(i+60)*PH+time*(9+v*16))%PH;R(x,y,v>.8?2:1,v>.8?2:1,v>.6?'#ffffff':'#a9bce6')}
@@ -314,7 +321,9 @@ ICON.go=spr('............ ...KK....... ...KKKK..... ...KKKKKK... ...KKKKKKKK. ..
    軽く押して離すと跳び、押し続けると伏せる。キーなら ↑ とスペースで跳び、↓ で伏せる */
 let press_=0,pressed=false,keyDuck=false,botOn=false;
 function pause(v){if(mode!=='play')return;paused=v;press_=0;pressed=keyDuck=false;icon('pau',v?'play':'pause');if(burn&&v)burn.gain.setTargetAtTime(0,ac.currentTime,.04)}
-cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();audio();if(paused){pause(false);return}if(mode==='play'){press_=time;pressed=false}});
+/* 次が跳ぶだけの障害物で、もうすぐ（QUICK 秒以内）なら、指を離すのを待たずに、押したときに跳ぶ。伏せる枝が近いときは、これまでどおり */
+const QUICK=.75,soon=()=>{const x=lead(),o=things.find(o=>o.t!=='hut'&&o.b>x-4);return!!o&&(o.t==='log'||o.t==='crack')&&o.a-x<sp*QUICK};
+cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();audio();if(paused){pause(false);return}if(mode==='play'){if(!air&&soon()){jump();return}press_=time;pressed=false}});
 const lift=()=>{if(press_&&!pressed&&mode==='play'&&!paused)jump();press_=0;pressed=false};addEventListener('pointerup',lift);addEventListener('pointercancel',()=>{press_=0;pressed=false});addEventListener('contextmenu',e=>e.preventDefault());
 $('go').addEventListener('click',()=>{audio();if(mode==='demo')reset('play')});$('again').addEventListener('click',()=>{audio();if(mode==='over')reset('play')});
 const UPS=['ArrowUp','Space','KeyW'],DOWNS=['ArrowDown','KeyS'];

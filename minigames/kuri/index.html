@@ -83,8 +83,8 @@ function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
    上から見た牧場。x0〜x1、y0〜y1 が柵の内側 */
 let mode='demo',paused=false,time=0,T=0,res=null,best=+store.get('best')||0,x0=10,x1=300,y0=50,y1=190;
 function layout(){x0=8;x1=PW-8;y0=tall?66:46;y1=PH-8;back=null;if(pen&&mode!=='over')field();return tall?[CX,PH*.6]:[PW*.2,PH*.44]}
-/* 難しさの数。[はじめ, おわり]。sun は日が沈むまでの秒、n は羊の数 */
-const Q={sun:[62,40],ramp:300,n:[3,11],gain:.085,all:.16,scare:46,v:96,bark:3.2};
+/* 難しさの数。[はじめ, おわり]。first は最初の牧場だけの、日が沈むまでの秒。sun はそのあとの秒、n は羊の数 */
+const Q={first:105,sun:[62,40],ramp:300,n:[3,11],gain:.085,all:.16,scare:46,v:96,bark:3.2};
 let sheep=[],dog={x:60,y:120,vx:0,vy:0,f:1,a:0},pen=null,trees=[],power=1,score=0,done=0,round=0,streak=0,roundT=0,barkT=0,wave_=0,parts=[],pops=[],overT=0,held={},ptr=null,pid=-1,go=[0,0],win=0,bleat=0;
 const lv=()=>clamp(T/Q.ramp,0,1),at=k=>lerp(Q[k][0],Q[k][1],lv()),mult=()=>1+Math.min(4,streak);
 /* 新しい牧場。囲いは、上・左・右のどこかの柵ぎわ */
@@ -121,7 +121,7 @@ function step(dt){
     if(inPen(s.x,s.y,-4)&&win<=0){s.in_=.01;done++;power=Math.min(1,power+Q.gain*(sheep.length>7?.8:1));if(p){const v=20*mult();score+=v;pops.push({n:v,x:s.x,y:s.y-12,l:.9});tone(SCALE[Math.min(11,2+sheep.filter(q=>q.in_).length)],.08,.3,'triangle')}
       if(sheep.every(q=>q.in_)){win=1.9;const b=Math.max(20,Math.round((40+sheep.length*12-roundT*1.6)/5)*5)*mult();streak=Math.min(4,streak+(roundT<24+sheep.length*5?1:0));power=Math.min(1,power+Q.all);if(p){score+=b;pops.push({n:b,x:clamp(pen.gx,40,PW-40),y:clamp(pen.gy+(pen.s?-34:22),50,PH-20),l:1.7});[0,4,7,11].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.09,.6,'triangle'),i*100))}}}}
   if(win<=0)roundT+=dt;if((bleat-=dt)<0){bleat=rnd(2.5,6);if(p)tone(rnd(330,420),.035,.3,'sawtooth',300)}
-  if(p&&win<=0){power-=dt/at('sun')*(1+Math.max(0,T-Q.ramp)/240);if(power<=0){power=0;mode='fall';overT=0;ptr=null;go=[0,0];$('pau').hidden=true;tone(300,.2,1.6,'triangle',90)}}}
+  if(p&&win<=0){power-=dt/(round===0?Q.first:at('sun'))*(1+Math.max(0,T-Q.ramp)/240);if(power<=0){power=0;mode='fall';overT=0;ptr=null;go=[0,0];$('pau').hidden=true;tone(300,.2,1.6,'triangle',90)}}}
 /* 牧場の、のんびりした旋律。その場で作り、既存の曲は使わない */
 const KS=[293.7,329.6,370,440,493.9,587.3,659.3,740];let nt=1,ni=3,nb=0;function music(dt){if((nt-=dt)>0)return;nt=.22*pick([1,1,2,2,3]);nb++;ni=clamp(ni+pick([-2,-1,-1,1,1,2]),0,7);tone(KS[ni],.04,.4,'triangle');if(nb%5===0)tone(pick([146.8,196,220])/1,.06,.9,'triangle')}
 const state=()=>({T:+T.toFixed(1),power:+power.toFixed(2),score,done,round,left:sheep.filter(s=>!s.in_).length,dog:[Math.round(dog.x),Math.round(dog.y)],bark:+Math.max(0,barkT).toFixed(1),pen:[Math.round(pen.gx),Math.round(pen.gy)]}),brief=()=>[done,round,score];
@@ -202,6 +202,11 @@ function tree(t){const x=t.x,y=t.y;g.globalAlpha=.3;R(x-9,y,20,4,INK);g.globalAl
 function guide(){
   const w=152,h=58,x=PW>330?PW-w-5:Math.round((PW-w)/2),y=PH-h-3,u=clamp((time*.45%1.5),0,1);box(x,y,w,h);R(x+5,y+6,70,46,'#7ab850');R(x+58,y+16,17,24,'#c8a868');R(x+58,y+15,17,2,'#e8c898');R(x+58,y+40,17,2,'#e8c898');const a=lerp(x+30,x+62,u);for(const[i,j]of[[0,-6],[-9,1],[1,6]])put(SHEEP[Math.floor(time*6)&1][0],a+i,y+28+j);put(DOG[Math.floor(time*9)&1][0],a-28,y+29);put(HAND,a-22,y+42);
   dots(x+80,y+6,h-12);put(DOG[0][0],x+93,y+26);for(let i=0;i<3;i++){const r=6+((time*14+i*6)%18);g.globalAlpha=1-r/24;for(let q=-.7;q<=.7;q+=.12)R(x+97+Math.cos(q)*r,y+23+Math.sin(q)*r,1,1,'#ffffff');g.globalAlpha=1}put(HAND,x+94,y+42);dots(x+110,y+6,h-12);const L5=5-Math.floor(time*1.1%6);for(let i=0;i<5;i++)put(i<L5?SUNI:SUNX,x+130+(i<3?i-1:i-3.5)*12,y+(i<3?14:26));put(CROSS,x+130,y+43)}
+/* 最初の牧場で 1 頭も入らないうちは、犬が回りこむ場所（羊をはさんで囲いの反対側）と、羊の進む先を示す */
+function lead_(){
+  const S=sheep.filter(s=>!s.in_);if(!S.length)return;const s=S.sort((a,b)=>Math.hypot(a.x-pen.gx,a.y-pen.gy)-Math.hypot(b.x-pen.gx,b.y-pen.gy))[0],near=S.filter(q=>Math.hypot(q.x-s.x,q.y-s.y)<46),mx=near.reduce((a,q)=>a+q.x,0)/near.length,my=near.reduce((a,q)=>a+q.y,0)/near.length,dx=mx-pen.gx,dy=my-pen.gy,D=Math.hypot(dx,dy)||1,u=dx/D,v=dy/D;
+  for(let i=12+(3-time*10%3)*3;i<D-10;i+=9){const x=mx-u*i,y=my-v*i;for(const[p,c]of[[1,INK],[0,GOLD]])for(let j=0;j<4;j++)for(const k of[-1,1])R(x+u*j-v*k*j-p,y+v*j+u*k*j-p,1+p*2,1+p*2,c)}
+  const x=clamp(mx+u*34,x0+8,x1-8),y=clamp(my+v*34,y0+8,y1-8),on=Math.hypot(dog.x-x,dog.y-y)<13;ring(x,y,9+Math.sin(time*5)*1.5,on?'#8dffc8':'#ffffff');ring(x,y,10+Math.sin(time*5)*1.5,INK);if(!on){g.globalAlpha=.55;put(DOG[0][u>0?1:0],x,y);g.globalAlpha=1;if(!ptr)put(HAND,x+4,y+10)}}
 let bare=false;
 function draw(){
   const key_=round%4+'/'+y0;if(!back||backK!==key_){backK=key_;back=backMake(round%4)}g.drawImage(back,0,0);rail(x0-4,y0,x1+4,y0);penArt();penRails(false);
@@ -210,7 +215,7 @@ function draw(){
   L.push({y:pen.y+pen.h+1,f:()=>penRails(true)});L.sort((a,b)=>a.y-b.y).forEach(o=>o.f());for(const p of parts)R(p.x,p.y,2,2,p.c);
   if(!bare&&mode==='play'&&win<=0&&roundT<5&&Math.floor(time*4)&1){const s=pen.s;put(s===0?UP:s===1?BACK:NEXT,pen.gx+(s===1?12:s===2?-12:0),pen.gy+(s===0?10:0))}
   if(power<.5){g.globalAlpha=(.5-power)*.5;R(0,0,PW,PH,'#ff7a3a');g.globalAlpha=1}if(mode==='fall'){g.globalAlpha=Math.min(.55,overT*.32);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;popups(pops,2);if(mode==='demo')guide();
-  if(mode==='play'&&T<9&&!ptr&&!go[0]&&!go[1])put(HAND,dog.x+18,dog.y+14+(Math.floor(time*3)&1)*2);
+  if(mode==='play'&&round===0&&!done&&win<=0)lead_();else if(mode==='play'&&T<9&&!ptr&&!go[0]&&!go[1])put(HAND,dog.x+18,dog.y+14+(Math.floor(time*3)&1)*2);
   if(mode==='play'||mode==='fall')hud(score,Math.ceil(power*5),5,SUNI,SUNX,mult());if(mode==='over'){shade(.5);tally(res.m,res.rec,res.ref,res.n,SHEEP[0][0],SHEEP[0][0],10,24)}if(paused){shade(.3);put(PLAY,PW/2,PH/2)}}
 /* ---------- ボタンの絵 ---------- */
 const ICON={home:'.....WW..... ....WWWW.... ...WW..WW... ..WW....WW.. .WW......WW. WW........WW .WW......WW. .WW......WW. .WW..WW..WW. .WW..WW..WW. .WW..WW..WW. .WWWWWWWWWW.',

@@ -81,25 +81,28 @@ function tone(f,v,len,type='square',to=f){if(type==='square')v*=.36;
 }
 /* ---------- 世界 ----------
    pat[段][目] は図案の色。done[目] は、いまの段の結び終わった目 */
-const W_=17,H_=16,YARN=[['#a8243e','#d85a6a','#6a1428'],['#1f3f7a','#4a74b8','#12264c'],['#e8dcc0','#fff8e8','#b0a080'],['#e0a030','#ffd070','#a06a18'],['#2f7a5a','#5ab08a','#1a4a38'],['#5a3426','#8a5a44','#381e16']];
+/* 図案の大きさ [横の目, 段]。1 枚ごとに大きくなり、最後は FULL。壁に掛ける絨毯（保存名 rugs）は、いつも FULL の大きさで残す */
+const SIZES=[[9,8],[11,10],[13,12],[15,14],[17,16]],FULL=[17,16];let W_=17,H_=16;const YARN=[['#a8243e','#d85a6a','#6a1428'],['#1f3f7a','#4a74b8','#12264c'],['#e8dcc0','#fff8e8','#b0a080'],['#e0a030','#ffd070','#a06a18'],['#2f7a5a','#5ab08a','#1a4a38'],['#5a3426','#8a5a44','#381e16']];
 let mode='demo',paused=false,time=0,T=0,res=null,best=+store.get('best')||0,C=8,LX=20,LY=60,CH=5,MX=20,MY=40,SY=200;
-function layout(){if(tall){C=Math.floor((PW-24)/W_);LX=Math.round(CX-W_*C/2);LY=Math.round(PH*.43);CH=5;MX=Math.round(CX-W_*CH/2);MY=48;SY=PH-Math.round(PH*.13)}else{C=Math.min(9,Math.floor((PH-96)/H_));LX=Math.round(CX-W_*C/2+(PW>330?44:36));LY=40;CH=PW>330?6:5;MX=Math.max(8,Math.round((LX-W_*CH)/2)-4);MY=46;SY=PH-26}back=null;return tall?[CX,MY+H_*CH/2-19]:[MX+W_*CH/2,MY+H_*CH/2-19]}
+function layout(){if(tall){C=Math.min(17,Math.floor((PW-24)/W_));LX=Math.round(CX-W_*C/2);LY=Math.round(PH*.43)+Math.round((16*Math.floor((PW-24)/17)-H_*C)/2);CH=Math.min(9,Math.floor(85/W_));MX=Math.round(CX-W_*CH/2);MY=48;SY=Math.min(PH-16,Math.max(PH-Math.round(PH*.13),Math.round(PH*.43)+16*Math.floor((PW-24)/17)+25))}else{C=Math.min(13,Math.floor((PH-96)/H_));LX=Math.round(CX-W_*C/2+(PW>330?44:36));LY=40+Math.max(0,Math.round((16*Math.min(9,Math.floor((PH-96)/16))-H_*C)/2));CH=Math.min(10,Math.floor((PW>330?102:85)/W_));MX=Math.max(8,Math.round((LX-W_*CH)/2)-4);MY=46;SY=PH-26}back=null;return tall?[CX,MY+H_*CH/2-19]:[MX+W_*CH/2,MY+H_*CH/2-19]}
 /* 難しさの数。[はじめ, おわり]。sun は日が沈むまでの秒、gain は 1 段で戻る量、slip は間違いで減る量 */
 const Q={sun:[88,46],ramp:330,gain:.105,slip:.03,rug:.2};
 let pat=[],woven=[],row=0,done=[],col=0,cur=0,power=1,score=0,rugs=0,rows=0,streak=0,clean=true,beatT=0,win=0,parts=[],pops=[],overT=0,bad=null,no=0,wall=[],drag=false;
-try{wall=JSON.parse(store.get('rugs')||'[]').filter(r=>typeof r==='string'&&r.length===W_*H_).slice(-6)}catch(e){}
-const mult=()=>1+Math.min(4,Math.floor(streak/4)),level=()=>clamp(T/Q.ramp,0,1),nCol=()=>Math.min(6,3+Math.floor(no/1)+(no>0?1:0)),hideR=()=>no>=2,cloak=()=>no>=4;
+try{wall=JSON.parse(store.get('rugs')||'[]').filter(r=>typeof r==='string'&&r.length===FULL[0]*FULL[1]).slice(-6)}catch(e){}
+const mult=()=>1+Math.min(4,Math.floor(streak/4)),level=()=>clamp(T/Q.ramp,0,1),nCol=()=>Math.min(6,3+Math.floor(no/1)+(no>0?1:0)),hideR=()=>no>=3,cloak=()=>no>=5,part=()=>W_/FULL[0];
 /* 左右対称の図案。まん中のひし形、四すみ、ふちの帯を重ねる */
 function design(k){const n=Math.min(6,k<1?4:k<2?5:6),R_=s=>hash(k*17.3+s*7.1+seed),c=[0,1,2,3,4,5].sort((a,b)=>hash(a*3.3+k+seed)-hash(b*3.3+k+seed)).slice(0,n),m=(W_-1)/2,h=(H_-1)/2,st=1+Math.floor(R_(1)*3),q=4.4+R_(2)*2,P=[];for(let y=0;y<H_;y++){const L=[];for(let x=0;x<W_;x++){const a=Math.abs(x-m),b=Math.abs(y-h),d=a+b*(.8+R_(3)*.4),e=Math.min(x,W_-1-x,y,H_-1-y);let v=c[0];if(e===0)v=c[1];else if(e===1)v=(Math.round(a)+(y<2||y>H_-3?0:y))%st===0?c[2]:c[3%n];else if(d<1.6)v=c[4%n];else if(d<q-1)v=(Math.round(d)%2)?c[2]:c[1];else if(d<q)v=c[3%n];else if(a+b>m+h-3-R_(4)*2)v=c[1];else if((Math.round(a*2)+y*2)%(5+Math.floor(R_(5)*3))===0)v=c[2+Math.floor(R_(6)*2)%Math.max(1,n-2)];L.push(v)}P.push(L)}return P}
 let seed=0;
-function nextRug(){seed=Math.floor(Math.random()*1000);pat=design(no);woven=[];row=0;fresh()}
+/* 小さい絨毯は、ふちの色で囲んで FULL の大きさにする */
+function framed(){const[a,b]=FULL,x0=(a-W_)>>1,y0=(b-H_)>>1;let s='';for(let y=0;y<b;y++)for(let x=0;x<a;x++){const u=x-x0,v=y-y0;s+=u>=0&&v>=0&&u<W_&&v<H_?pat[v][u]:pat[0][0]}return s}
+function nextRug(){[W_,H_]=SIZES[Math.min(no,SIZES.length-1)];const go=$('go').style,q=layout();go.left=q[0]*S*U+'px';go.top=q[1]*S*U+'px';seed=Math.floor(Math.random()*1000);pat=design(no);woven=[];row=0;fresh()}
 function fresh(){done=Array(W_).fill(-1);clean=true;bot.t=-1}
-function reset(m){begin(m);T=0;power=1;score=0;rugs=0;rows=0;streak=0;win=0;parts=[];pops=[];overT=0;bad=null;no=0;col=0;cur=0;beatT=0;drag=false;nextRug();if(m==='demo'){no=1;for(let i=0;i<7;i++)woven.push(pat[i].slice());row=7}col=pat[row][0]}
+function reset(m){begin(m);T=0;power=1;score=0;rugs=0;rows=0;streak=0;win=0;parts=[];pops=[];overT=0;bad=null;no=m==='demo'?2:0;col=0;cur=0;beatT=0;drag=false;nextRug();if(m==='demo'){for(let i=0;i<7;i++)woven.push(pat[i].slice());row=7}col=pat[row][0]}
 const ry=r=>LY+(H_-1-r)*C;
 function knot(x){if(win>0||beatT>0||x<0||x>=W_||done[x]>=0)return;const want=pat[row][x];if(want!==col){if(bad&&bad.x===x&&bad.t>.12)return;bad={x,c:col,t:.45};power-=Q.slip;clean=false;streak=0;drag=false;if(mode==='play')tone(150,.14,.16,'square',90);return}
   done[x]=col;cur=Math.min(W_-1,x+1);if(mode==='play')tone(SCALE[(col*2+x%3)%12],.05,.12,'triangle');parts.push({x:LX+(x+.5)*C,y:ry(row),vx:rnd(-10,10),vy:rnd(-24,-8),g:80,l:.4,c:YARN[col][1]});
-  if(done.every(v=>v>=0)){beatT=.42;rows++;if(clean)streak++;woven.push(pat[row].slice());power=Math.min(1,power+Q.gain);const v=30*mult();if(mode==='play'){score+=v;pops.push({n:v,x:LX+W_*C/2,y:ry(row)-6,l:.9});setTimeout(()=>tone(110,.2,.1,'square',70),140);setTimeout(()=>tone(105,.2,.1,'square',70),290)}}}
-function finishRug(){win=2.4;rugs++;no++;wall.push(pat.map(r=>r.join('')).join(''));wall=wall.slice(-6);if(mode==='play'){try{store.set('rugs',JSON.stringify(wall))}catch(e){}const v=400*mult();score+=v;pops.push({n:v,x:LX+W_*C/2,y:LY+H_*C/2-10,l:1.5});power=Math.min(1,power+Q.rug);[0,2,4,7,9,11].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.1,1,'triangle'),i*110))}else wall.pop()}
+  if(done.every(v=>v>=0)){beatT=.42;rows++;if(clean)streak++;woven.push(pat[row].slice());power=Math.min(1,power+Q.gain*part());const v=Math.round(30*part())*mult();if(mode==='play'){score+=v;pops.push({n:v,x:LX+W_*C/2,y:ry(row)-6,l:.9});setTimeout(()=>tone(110,.2,.1,'square',70),140);setTimeout(()=>tone(105,.2,.1,'square',70),290)}}}
+function finishRug(){win=2.4;rugs++;no++;wall.push(framed());wall=wall.slice(-6);if(mode==='play'){try{store.set('rugs',JSON.stringify(wall))}catch(e){}const v=Math.round(400*part()*H_/FULL[1]/10)*10*mult();score+=v;pops.push({n:v,x:LX+W_*C/2,y:LY+H_*C/2-10,l:1.5});power=Math.min(1,power+Q.rug*part());[0,2,4,7,9,11].forEach((d,i)=>setTimeout(()=>tone(SCALE[d]*2,.1,1,'triangle'),i*110))}else wall.pop()}
 /* 自動操縦: 色のかたまりごとに、糸を選んでなぞる人のまね */
 const bot={t:-1};
 function pilot(dt,k){if(win>0||beatT>0)return;if(bot.t<0)bot.t=k*(.5+(hideR()?.25:0));if((bot.t-=dt)>0)return;const i=done.findIndex(v=>v<0);if(i<0)return;const want=pat[row][i];if(col!==want){if(Math.random()<k*.03){col=pick([0,1,2,3,4,5].filter(c=>c!==want));knot(i);bot.t=k*.4;return}col=want;bot.t=k*rnd(.25,.42);return}knot(i);bot.t=pat[row][i+1]===col?.05+k*.03:k*rnd(.1,.2)}
@@ -189,14 +192,14 @@ function loom(){
     const u=Math.floor(time*4)&1?'#ffffff':GOLD;R(LX-2,y-2,w+4,1,u);R(LX-2,y+C+1,w+4,1,u);if(mode==='play'&&!drag)R(LX+cur*C,y-4,C,2,'#8dffc8')}
   if(beatT>0){const y=ry(row)-12+(Math.abs(Math.sin(beatT*15))*-7);R(LX+w*.2,y-6,w*.6,6,INK);R(LX+w*.2+1,y-5,w*.6-2,4,'#c8925a');for(let i=LX+w*.2+2;i<LX+w*.8-1;i+=3)R(i,y,1,7,'#e8c890')}}
 function yarns(){for(let i=0;i<6;i++){const[x,y]=yx(i),on=col===i,q=on?-3:0,Y=YARN[i];g.globalAlpha=pat.flat().includes(i)?1:.3;disc(x+1,y+2,10,'rgba(20,10,20,.4)');disc(x,y+q,10,INK);disc(x,y+q,9,Y[0]);for(let k=0;k<5;k++){const a=k*.62-1.2;line(x+Math.cos(a+2.2)*7.5,y+q+Math.sin(a+2.2)*7.5,x+Math.cos(a)*7.5,y+q+Math.sin(a)*7.5,k%2?Y[1]:Y[2])}if(on)ring(x,y+q,12,'#ffffff');g.globalAlpha=1}}
-function rug(s,x,y,k){R(x-1,y-1,W_*k+2,H_*k+2,INK);for(let r=0;r<H_;r++)for(let c=0;c<W_;c++)R(x+c*k,y+(H_-1-r)*k,k,k,YARN[+s[r*W_+c]]?.[0]||'#888888');for(let c=0;c<W_*k;c+=2){R(x+c,y-3,1,2,'#f4ead0');R(x+c,y+H_*k+1,1,2,'#f4ead0')}}
+function rug(s,x,y,k){const[W_,H_]=FULL;R(x-1,y-1,W_*k+2,H_*k+2,INK);for(let r=0;r<H_;r++)for(let c=0;c<W_;c++)R(x+c*k,y+(H_-1-r)*k,k,k,YARN[+s[r*W_+c]]?.[0]||'#888888');for(let c=0;c<W_*k;c+=2){R(x+c,y-3,1,2,'#f4ead0');R(x+c,y+H_*k+1,1,2,'#f4ead0')}}
 const SUNI=spr('..y..y.. y.yyyy.y .yYYYYy. yyYWWYyy yyYWWYyy .yYYYYy. y.yyyy.y ..y..y..',INK,{y:'#ff9a3a',Y:'#ffd23a',W:'#fff3b0'}),SUNX=spr('........ ..xxxx.. .xxxxxx. .xxxxxx. .xxxxxx. .xxxxxx. ..xxxx.. ........',INK,{x:'#4a4668'});
 function guide(){
   const w=152,h=58,x=PW>330?PW-w-5:Math.round((PW-w)/2),y=PH-h-3,t=time*.4%1.3,P=[0,0,1,1,0,0],u=clamp(t*1.3,0,1),n=Math.floor(u*6.01);box(x,y,w,h);for(let i=0;i<6;i++)R(x+10+i*7,y+9,6,6,YARN[P[i]][0]);R(x+8,y+7,45,1,GOLD);R(x+8,y+16,45,1,GOLD);for(let i=0;i<13;i++)R(x+11+i*3.4,y+21,1,12,'#d8ccb0');for(let i=0;i<n;i++)cell(x+10+i*7,y+24,P[i],7);const c=P[Math.min(5,n)];for(let i=0;i<2;i++){disc(x+22+i*18,y+46,6,INK);disc(x+22+i*18,y+46,5,YARN[i][0]);if(i===c)ring(x+22+i*18,y+46,7,'#ffffff')}put(HAND,x+14+Math.min(5,n)*7,y+36);
   dots(x+62,y+6,h-12);for(let i=0;i<6;i++){R(x+70+i*5,y+12,5,5,YARN[P[i]+(i%2)*2][0]);R(x+70+i*5,y+17,5,5,YARN[P[i]][0])}R(x+84,y+9,1,17,RED);put(NEXT,x+92,y+17);put(BACK,x+78,y+34);put(NEXT,x+92,y+34);dots(x+104,y+6,h-12);const L5=5-Math.floor(time*1.1%6);for(let i=0;i<5;i++)put(i<L5?SUNI:SUNX,x+127+(i<3?i-1:i-3.5)*12,y+(i<3?14:26));put(CROSS,x+127,y+43)}
 let bare=false;
 function draw(){
-  const k=mode==='demo'?0:clamp(Math.floor((1-power)*4),0,3);if(!back||backK!==k){backK=k;back=backMake(k)}g.drawImage(back,0,0);if(!tall&&LX+W_*C+16+W_*2<PW)wall.slice(-3).forEach((s,i)=>rug(s,Math.round((LX+W_*C+12+PW)/2-W_),44+i*44,2));chart();loom();yarns();
+  const k=mode==='demo'?0:clamp(Math.floor((1-power)*4),0,3);if(!back||backK!==k){backK=k;back=backMake(k)}g.drawImage(back,0,0);if(!tall&&LX+W_*C+16+FULL[0]*2<PW)wall.slice(-3).forEach((s,i)=>rug(s,Math.round((LX+W_*C+12+PW)/2-FULL[0]),44+i*44,2));chart();loom();yarns();
   for(const p of parts)R(p.x,p.y,2,1,p.c);if(mode==='fall'){g.globalAlpha=Math.min(.55,overT*.32);R(0,0,PW,PH,INK);g.globalAlpha=1}if(bare)return;popups(pops,2);if(mode==='demo')guide();
   if(mode==='play'&&rows<2&&win<=0&&beatT<=0&&!drag){const i=done.findIndex(v=>v<0);if(i>=0){const c=pat[row][i];if(c!==col){const p=yx(c);put(HAND,p[0]+4,p[1]+8+(Math.floor(time*3)&1)*2)}else put(HAND,LX+(i+.5)*C+3+(time*12%16),ry(row)+C+8)}}
   if(mode==='play'||mode==='fall')hud(score,Math.ceil(power*5),5,SUNI,SUNX,mult());if(mode==='over'){shade(.5);const y=tally(res.m,res.rec,res.ref,0),n=Math.min(3,wall.length);for(let i=0;i<n;i++)rug(wall[wall.length-1-i],Math.round(CX-(n*40)/2+i*40+3),Math.round(tall?PH*.72:Math.min(y+6,PH*.38)),2)}if(paused){shade(.3);put(PLAY,PW/2,PH/2)}}
