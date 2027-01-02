@@ -310,7 +310,7 @@ body.editing{overflow:auto}
 <p class="intro">写真を開いて、補正して、書き出す。処理はすべてこの端末の中で行い、写真はどこにも送りません。</p>
 <div class="drop" id="drop">
 <div class="row"><button class="btn pri" type="button" data-open>写真を選ぶ</button></div>
-<p class="hint">この枠に写真をドラッグ＆ドロップするか、Ctrl + V で貼り付けても開けます。</p>
+<p class="hint">この枠に写真をドラッグ＆ドロップするか、Ctrl + V で貼り付けても開けます。作品ファイル（.imgd）も、ここから開けます。</p>
 </div>
 <p class="hint" style="margin-top:14px">編集した写真をあとでまとめて出すときは <button class="link" type="button" id="startBatch">まとめて書き出し</button></p>
 <p class="hint">三脚で続けて撮った写真を重ねて、星の軌跡や花火を 1 枚にするときは <button class="link" type="button" id="startStack">比較明合成</button></p>
@@ -327,6 +327,7 @@ body.editing{overflow:auto}
 <li><span>PENTAX の RAW</span><small>.pef — K-5 / K-1 Mark II</small></li>
 <li><span>Canon の RAW</span><small>.cr2 — EOS 6D</small></li>
 <li><span>Canon の CR3</span><small>.cr3 — EOS M50、R、R50 ほか</small></li>
+<li><span>Imagedit の作品</span><small>.imgd — 写真と補正をまとめたもの</small></li>
 </ul>
 <p class="note">CR3 は RAW から現像し、カメラが中に入れた JPEG にも切り替えられます。C-RAW（小さく圧縮した RAW）も現像します。色の変換表にない機種の CR3 は、JPEG を開きます。表にない機種の RAW は、色の変換表がないため色が正しく出ないことがあります。</p>
 </div></section>
@@ -344,6 +345,7 @@ body.editing{overflow:auto}
 <li><span>全体表示／100%</span><kbd>Z</kbd></li>
 <li><span>白とび・黒つぶれの表示</span><kbd>J</kbd></li>
 <li><span>書き出し</span><kbd>Ctrl + E</kbd></li>
+<li><span>作品ファイルに保存</span><kbd>Ctrl + S</kbd></li>
 <li><span>スライダーを初期値に戻す</span><kbd>ダブルクリック</kbd></li>
 </ul>
 </div></section>
@@ -359,6 +361,7 @@ body.editing{overflow:auto}
 <button class="link hide-m" type="button" id="redo" title="やり直し（Ctrl + Shift + Z）">やり直し</button>
 <button class="mb" type="button" data-help aria-haspopup="true" aria-expanded="false">ヘルプ</button>
 <button class="theme hide-m" type="button" data-theme-toggle>テーマ：自動</button>
+<button class="link hide-m" type="button" data-savework title="写真と補正を 1 つのファイル（.imgd）に保存（Ctrl + S）">作品を保存</button>
 <button class="btn" type="button" data-open>開く</button>
 <button class="btn pri" type="button" id="exportBtn">書き出す</button>
 </div>
@@ -397,6 +400,7 @@ body.editing{overflow:auto}
 <form method="dialog" id="exportForm">
 <h2>書き出し<small id="exSize"></small></h2>
 <p class="hint" style="margin:-14px 0 18px"><button class="link" type="button" id="toBatch">ほかの写真もまとめて書き出す</button></p>
+<p class="hint" style="margin:-8px 0 18px">補正の続きを別の端末でするときは <button class="link" type="button" data-savework>作品ファイル（.imgd）に保存</button> します。元の写真がそのまま入り、位置情報も残ります。</p>
 <div class="field"><span>設定</span><div class="chips" id="epList"></div>
 <div class="row" style="margin-top:8px;gap:14px"><button class="link" type="button" id="epAdd">今の設定を保存</button><button class="link del" type="button" id="epDel" hidden>この設定を削除</button></div>
 <div class="row" id="epNew" hidden style="margin-top:8px;flex-wrap:nowrap;gap:14px"><input class="in" id="epName" placeholder="設定の名前（例：ブログ用）" maxlength="40" autocomplete="off" spellcheck="false"><button class="btn" type="button" id="epSave" style="flex:none">保存</button></div></div>
@@ -506,7 +510,7 @@ body.editing{overflow:auto}
 </form>
 </dialog>
 
-<input type="file" id="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,.pef,.PEF,.cr2,.CR2,.cr3,.CR3" hidden>
+<input type="file" id="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,.pef,.PEF,.cr2,.CR2,.cr3,.CR3,.imgd" hidden>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
 <script type="text/plain" id="worker-src">
@@ -4394,6 +4398,7 @@ addEventListener("keydown", e => {
   if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
   if (mod && e.key.toLowerCase() === "e") { e.preventDefault(); openExport(); return; }
+  if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); if (!e.repeat) saveWork(); return; }
   if (typing || mod || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === "\\" && !e.repeat && UI.mode !== "crop") { UI.before = true; requestRender(); }
@@ -4961,7 +4966,7 @@ function openBatch() {
 $("#toBatch").addEventListener("click", openBatch);
 $("#startBatch").addEventListener("click", openBatch);
 $("#bPick").addEventListener("click", () => {
-  const f = document.createElement("input"); f.type = "file"; f.multiple = true; f.accept = $("#file").accept;
+  const f = document.createElement("input"); f.type = "file"; f.multiple = true; f.accept = $("#file").accept.replace(",.imgd", "");
   f.onchange = () => { B.files = [...f.files].map(file => ({ file, name: file.name })); batchUI(); };
   f.click();
 });
@@ -5030,7 +5035,7 @@ $("#negOthers").addEventListener("click", () => {
   setNegTool(null); Object.assign(NB, { files: [], done: false }); $("#nProg").textContent = ""; negDlgUI(); $("#negDlg").showModal();
 });
 $("#nPick").addEventListener("click", () => {
-  const f = document.createElement("input"); f.type = "file"; f.multiple = true; f.accept = $("#file").accept;
+  const f = document.createElement("input"); f.type = "file"; f.multiple = true; f.accept = $("#file").accept.replace(",.imgd", "");
   f.onchange = () => { NB.files = [...f.files].map(file => ({ file, name: file.name })); NB.done = false; $("#nProg").textContent = ""; negDlgUI(); };
   f.click();
 });
@@ -5110,7 +5115,7 @@ async function stackCheck() {
   }
 }
 function stackPick(add) {
-  const el = document.createElement("input"); el.type = "file"; el.multiple = true; el.accept = $("#file").accept;
+  const el = document.createElement("input"); el.type = "file"; el.multiple = true; el.accept = $("#file").accept.replace(",.imgd", "");
   el.onchange = () => stackFiles([...el.files], add);
   el.click();
 }
@@ -5255,7 +5260,7 @@ async function runStack() {
    ========================================================= */
 $$("[data-open]").forEach(b => b.addEventListener("click", () => $("#file").click()));
 // 書き出しなどの画面を開いている間に写真を替えると、処理の途中で中身が入れ替わってしまう
-function userOpen(f) { if (!f) return; if (document.querySelector("dialog[open]")) toast("開いている画面を閉じてから、写真を開いてください", true); else openFile(f); }
+function userOpen(f) { if (!f) return; if (document.querySelector("dialog[open]")) toast("開いている画面を閉じてから、写真を開いてください", true); else if (isWork(f)) openWork(f); else openFile(f); }
 $("#file").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; userOpen(f); });
 const drop = $("#drop");
 addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
@@ -5491,6 +5496,141 @@ function confirmBox(title, msg, okLabel) {
   }
   renderRecent();
 })();
+
+/* =========================================================
+   作品ファイル（.imgd）
+   中身は ZIP（圧縮なし）：work.json（補正の履歴・写真の名前・LUT の見出し）、photo（開いた写真そのもの）、lut/(番号).bin（Float32）。
+   開くときは、この端末にある補正を上書きしない。同じ写真に違う補正があれば、コピーとして開く
+   ========================================================= */
+const WORK_V = 1, isWork = f => /\.imgd$/i.test(f.name || "");
+// ファイルの値は、決まった形のものだけを使う。d は、形の手本（はじめの値）
+const plain = (v, n = 0) => typeof v === "number" ? (Number.isFinite(v) ? v : 0) : typeof v === "boolean" ? v : typeof v === "string" ? v.slice(0, 200) : !v || typeof v !== "object" || n > 5 ? null : Array.isArray(v) ? v.map(x => plain(x, n + 1)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x, n + 1)]));
+const nums = (v, n) => Array.isArray(v) && v.length >= n && v.every(x => Number.isFinite(x) || Array.isArray(x) && x.length > 1 && x.every(Number.isFinite));
+const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
+function shape(d, v) {
+  if (d === null) return plain(v ?? null);
+  if (Array.isArray(d)) return nums(v, d.length) && Array.isArray(v[0]) === Array.isArray(d[0]) ? v : d;
+  if (typeof d === "object") return Object.fromEntries(Object.keys(d).map(k => [k, shape(d[k], isObj(v) ? v[k] : undefined)]));
+  return typeof v === typeof d && (typeof v !== "number" || Number.isFinite(v)) ? (typeof v === "string" ? v.slice(0, 200) : v) : d;
+}
+const LUT_ID = /^lut_[a-z0-9]{1,40}$/;
+function cleanLook(v) {
+  v = isObj(v) ? v : {}; const p = shape(defaults("rgb"), v), all = (o, ks) => isObj(o) && ks.every(k => Number.isFinite(o[k]));
+  if (!LUT_ID.test(p.lut.id)) p.lut.id = null;
+  if (!nums(p.geo.persp.quad, 4)) p.geo.persp.quad = null;
+  const c = p.geo.crop; if (!(c.w > 0 && c.h > 0)) p.geo.crop = { x: 0, y: 0, w: 1, h: 1 };
+  p.geo.rot = ((Math.round(p.geo.rot) % 4) + 4) % 4;
+  p.spots = (Array.isArray(v.spots) ? v.spots : []).filter(s => all(s, ["x", "y", "r", "sx", "sy"]) && (s.pts === undefined || nums(s.pts, 2))).map(s => plain(s));
+  p.masks = (Array.isArray(v.masks) ? v.masks : []).filter(m => isObj(m) && ["brush", "linear", "radial", "full"].includes(m.type)).slice(0, MAXMASK).map(m => {
+    const o = { ...plain({ ...m, map: null, strokes: null }), ...shape({ name: "マスク", invert: false, amount: 100, rad: MASK_DEF.rad, adj: MASK_DEF.adj }, m) }, g = m.map;
+    o.range = { ...(isObj(o.range) ? o.range : {}), ...shape({ kind: "none", lo: 0, hi: 100, smooth: 20, tol: 30 }, m.range) };
+    o.strokes = (Array.isArray(m.strokes) ? m.strokes : []).filter(s => all(s, ["r", "feather", "flow"]) && nums(s.pts, 2)).map(s => plain(s));
+    if (!all(m.lin, ["x0", "y0", "x1", "y1"])) o.lin = null;
+    if (!all(m.radc, ["cx", "cy", "rx", "ry"])) o.radc = null;
+    if (isObj(g) && [g.w, g.h].every(n => Number.isInteger(n) && n > 0 && n <= 4096) && typeof g.d === "string" && g.d.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(g.d)) o.map = { ...plain(g), d: g.d }; else delete o.map;
+    return o;
+  });
+  return p;
+}
+// 中身が同じ補正か（項目の並びの違いは見ない）
+const sortKeys = v => Array.isArray(v) ? v.map(sortKeys) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v, lookKey = p => JSON.stringify(sortKeys(cleanLook(p)));
+
+async function packWork() {
+  const s = S, from = Math.max(0, Math.min(hi, hist.length - 60)), L = clone(hist.slice(from)), at = hi - from, files = [], luts = [];
+  for (const id of new Set(L.map(h => h.p.lut?.id).filter(Boolean))) {
+    const e = LUTS.get(id); if (!e || !LUT_ID.test(id)) continue;
+    const name = `lut/${luts.length}.bin`; luts.push({ id, name: e.name, size: e.size, min: [...e.min], max: [...e.max], file: name }); files.push({ name, blob: new Blob([e.data]) });
+  }
+  // 開いたあとで元のファイルが動かされていれば、端末に残した写真を使う
+  let photo = s.file; try { await photo.slice(0, 1).arrayBuffer(); } catch (e) { photo = await fileOf(s.key); if (!photo) throw new Error("元の写真を読めませんでした"); }
+  const work = { app: "imagedit", kind: "work", v: WORK_V, name: s.name, photo: { file: "photo", name: photo.name || s.name, type: photo.type, at: photo.lastModified || 0 }, cr3: s.cr3 || "", hi: at, hist: L, luts };
+  const zip = await makeZip([{ name: "work.json", blob: new Blob([JSON.stringify(work)]) }, { name: "photo", blob: photo }, ...files]);
+  return new Blob([zip], { type: "application/octet-stream" });   // ZIP のままだと、.zip を足すブラウザがある
+}
+let workBusy = false;
+async function saveWork() {
+  if (!S || !S.key || workBusy) return;
+  if (Keep?.away) { toast("別のタブで編集しています。そのタブで保存してください", true); return; }
+  workBusy = true; setNegTool(null); presetLeave(); if (UI.mode === "crop") setMode("edit");
+  const name = S.name.replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_") || "写真";
+  try { download(await packWork(), name + ".imgd"); toast("作品ファイルに保存しました"); }
+  catch (e) { console.error(e); toast("作品ファイルに保存できませんでした" + (/[ぁ-ん]/.test(e.message) ? "：" + e.message : ""), true); }
+  workBusy = false;
+}
+// ZIP の目次を読み、名前で中身を取り出す関数を返す。中身が壊れていれば、取り出すときに止める
+async function openZip(file) {
+  const bad = () => new Error("ファイルが壊れています"), view = async (a, b) => new DataView(await file.slice(a, b).arrayBuffer());
+  const t0 = Math.max(0, file.size - 65557), t = await view(t0, file.size); let e = t.byteLength - 22;
+  while (e >= 0 && t.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw bad();
+  const n = t.getUint16(e + 10, true), off = t.getUint32(e + 16, true), c = await view(off, off + t.getUint32(e + 12, true)), M = new Map(), dec = new TextDecoder();
+  for (let i = 0, p = 0; i < n; i++) {
+    if (p + 46 > c.byteLength || c.getUint32(p, true) !== 0x02014b50) throw bad();
+    const nl = c.getUint16(p + 28, true);
+    M.set(dec.decode(new Uint8Array(c.buffer, p + 46, Math.min(nl, c.byteLength - p - 46))), { how: c.getUint16(p + 10, true), crc: c.getUint32(p + 16, true), len: c.getUint32(p + 20, true), size: c.getUint32(p + 24, true), at: c.getUint32(p + 42, true) });
+    p += 46 + nl + c.getUint16(p + 30, true) + c.getUint16(p + 32, true);
+  }
+  return async (name, max = 2 ** 31) => {
+    const x = M.get(name); if (!x || x.size > max || ![0, 8].includes(x.how)) throw bad();
+    const h = await view(x.at, x.at + 30); if (h.byteLength < 30 || h.getUint32(0, true) !== 0x04034b50) throw bad();
+    const a = x.at + 30 + h.getUint16(26, true) + h.getUint16(28, true); let b = file.slice(a, a + x.len);
+    if (x.how === 8) b = await new Response(b.stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob().catch(() => { throw bad(); });
+    const d = new Uint8Array(await b.arrayBuffer()); if (d.length !== x.size || crc32(d) !== x.crc) throw bad();
+    return d;
+  };
+}
+async function readWork(f) {
+  const get = await openZip(f); let j;
+  try { j = JSON.parse(new TextDecoder().decode(await get("work.json", 2 ** 28))); } catch (e) { throw e.message === "ファイルが壊れています" ? e : new Error("ファイルが壊れています"); }
+  if (!j || j.app !== "imagedit" || j.kind !== "work") throw new Error("Imagedit の作品ファイルではありません");
+  if (!(j.v <= WORK_V)) throw new Error("新しい版の Imagedit で作ったファイルです");
+  const q = isObj(j.photo) ? j.photo : {}, L = (Array.isArray(j.hist) ? j.hist : []).filter(h => isObj(h) && isObj(h.p)).slice(-300).map(h => ({ label: String(h.label || "補正").slice(0, 100), p: cleanLook(h.p) }));
+  if (!L.length) throw new Error("ファイルが壊れています");
+  const luts = [];
+  for (const u of Array.isArray(j.luts) ? j.luts : []) {
+    if (!isObj(u) || !LUT_ID.test(u.id) || !(Number.isInteger(u.size) && u.size >= 2 && u.size <= 256) || ![u.min, u.max].every(x => nums(x, 3))) continue;
+    const d = await get(String(u.file)), data = new Float32Array(d.buffer, d.byteOffset, d.byteLength >> 2); if (data.length !== u.size ** 3 * 3) throw new Error("ファイルが壊れています");
+    luts.push([u.id, { name: String(u.name || "LUT").slice(0, 200), size: u.size, min: u.min.slice(0, 3), max: u.max.slice(0, 3), data }]);
+  }
+  const name = String(q.name || j.name || "写真").slice(0, 200), type = /^image\/[\w.+-]+$/.test(q.type) ? q.type : "";
+  return { file: new File([await get("photo")], name, { type, lastModified: Number.isFinite(q.at) ? q.at : 0 }), name: String(j.name || name).slice(0, 200), cr3: ["raw", "jpeg"].includes(j.cr3) ? j.cr3 : "", hist: L, hi: clamp(Math.round(j.hi) || 0, 0, L.length - 1), luts };
+}
+async function openWork(f) {
+  if (!GLOK) { toast("このブラウザでは WebGL2 が使えないため編集できません。", true); return; }
+  if (workBusy) return; workBusy = true;
+  try {
+    const w = await readWork(f);
+    if (S && S.key && saveTimer) await saveNow();
+    for (const [id, e] of w.luts) if (!LUTS.has(id)) { LUTS.set(id, e); await idbPut("luts", id, e); }
+    renderLuts();
+    // 補正の記録は、2 つ以上の履歴があるときだけ読み戻される
+    if (w.hist.length < 2) { w.hist.push({ label: "作品ファイル", p: clone(w.hist[0].p) }); w.hi = 1; }
+    const rec = { name: w.name, t: Date.now(), hi: w.hi, hist: w.hist }, look = lookKey(w.hist[w.hi].p), edited = r => !!(r && r.hist && r.hist.length > 1);
+    // CR3 をどちらから開くかは、同じ写真のコピーで共通。この端末と違うときは、別の写真として扱う
+    let root = fileKey(w.file); if (w.cr3 && edited(await idbGet("edits", root)) && await cr3Base(root) !== w.cr3) root += ":" + w.cr3;
+    const mine = ((await idbGet("kv", "recent")) || []).filter(r => rootOf(r) === root), own = await idbGet("edits", root);
+    for (const k of new Set([root, ...mine.map(r => r.key)])) {
+      const r = await idbGet("edits", k); if (!edited(r) || lookKey(r.hist[clamp(r.hi, 0, r.hist.length - 1)].p) !== look) continue;
+      if (!S || S.key !== k) await openFile(w.file, { key: k, name: r.name || w.name, quiet: true });
+      if (S && S.key === k) toast("作品ファイルと同じ補正が、この端末にありました。続きから編集できます");
+      return;
+    }
+    // 読み込み直した直後は、前のページがまだ写真を持っていることがあるので、少し待つ
+    const held = async () => { for (let i = 0; i < 10; i++) { if (!await Keep?.busy(root)) return false; await new Promise(r => setTimeout(r, 100)); } return true; };
+    if (edited(own) || await held()) {
+      if (await openCopy(w.file, w.name, rec, root)) { await saveNow(); toast("この端末にある補正を残して、「" + S.name + "」として開きました"); }
+      return;
+    }
+    if (w.cr3) await cr3Keep(root, w.cr3);
+    await idbPut("edits", root, rec);
+    await openFile(w.file, { key: root, name: w.name, quiet: true });
+    if (!S || S.key !== root) { await idbDel("edits", root); return; }   // 写真を開けなかった。理由は openFile が出している
+    if (hist.length < 2) loadHist(rec);   // 端末に保存できないとき
+    await saveNow(); toast("作品ファイルを開きました");
+  } catch (e) { console.error(e); toast("「" + f.name + "」を開けませんでした" + (/[ぁ-ん]/.test(e.message) ? "：" + e.message : ""), true); }
+  finally { workBusy = false; }
+}
+$$("[data-savework]").forEach(b => b.addEventListener("click", () => { $("#exportDlg").close(); saveWork(); }));
 
 /* =========================================================
    moviedit・Moxion・atelia との受け渡し（../applink.js）
