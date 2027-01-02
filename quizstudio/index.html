@@ -789,6 +789,7 @@ body { margin: 0; }
     <div id="list-tabs" class="qm-lists" role="group" aria-label="開いている一覧"></div>
     <div class="qm-toolbar">
       <button id="load-btn" class="qm-btn" type="button">⭱ CSVを読み込む</button>
+      <button id="template-btn" class="qm-btn" type="button" title="問題を書き込むためのCSVファイル。見出しと記入例が入っています">⭳ CSVの型</button>
       <button id="new-btn" class="qm-btn" type="button">＋ 新しい一覧</button>
       <div class="qm-export-group">
         <input id="filename-input" class="qm-filename-input" maxlength="40" aria-label="一覧の名前" title="一覧の名前。CSVのファイル名にもなります" />
@@ -798,7 +799,7 @@ body { margin: 0; }
       <span id="count-span" class="qm-count">0問</span>
       <button id="sync-btn" class="qm-btn" type="button" title="ほかの端末と問題をそろえる">⇅ 同期</button>
     </div>
-    <p class="qm-hint">CSVは「question, answer, genre, status」の列に対応しています（1行目は見出し行でも可、genre・statusは省略可）。見出し行があれば「yomi（読み）, alts（別解）, explanation（解説）」も読み込めます。複数のCSVファイルを選択、またはドラッグ＆ドロップすると、それぞれを別の一覧として開けます（1つにまとめることもできます）。</p>
+    <p class="qm-hint">「CSVの型」をダウンロードし、記入例を消して問題を書き込むと、そのまま読み込めます。CSVは「question, answer, genre, status」の列に対応しています（1行目は見出し行でも可、genre・statusは省略可）。見出し行があれば「yomi（読み）, alts（別解）, explanation（解説）」も読み込めます。複数のCSVファイルを選択、またはドラッグ＆ドロップすると、それぞれを別の一覧として開けます（1つにまとめることもできます）。</p>
     <input type="file" id="file-input" accept=".csv" class="qm-hidden" multiple />
 
     <div id="panel-solve" class="qm-hidden">
@@ -1019,6 +1020,7 @@ body { margin: 0; }
     tabCreateBtn: document.getElementById('tab-create-btn'),
     statusArea: document.getElementById('status-area'),
     loadBtn: document.getElementById('load-btn'),
+    templateBtn: document.getElementById('template-btn'),
     newBtn: document.getElementById('new-btn'),
     filenameInput: document.getElementById('filename-input'),
     exportBtn: document.getElementById('export-btn'),
@@ -1642,6 +1644,7 @@ body { margin: 0; }
         '<p>CSVを読み込むか、「作成」タブから問題を追加してください。</p>' +
         '<div class="qm-empty-actions">' +
         '<button class="qm-btn qm-btn-primary" type="button" data-action="empty-load">⭱ CSVを読み込む</button>' +
+        '<button class="qm-btn" type="button" data-action="empty-template">⭳ CSVの型</button>' +
         '<button class="qm-btn" type="button" data-action="empty-create">✎ 作成タブへ</button>' +
         '</div></div>';
       renderBulkBar();
@@ -2342,6 +2345,7 @@ body { margin: 0; }
         '<p>CSVを読み込むか、「作成」タブから問題を追加してください。</p>' +
         '<div class="qm-empty-actions">' +
         '<button class="qm-btn qm-btn-primary" type="button" data-action="empty-load">⭱ CSVを読み込む</button>' +
+        '<button class="qm-btn" type="button" data-action="empty-template">⭳ CSVの型</button>' +
         '<button class="qm-btn" type="button" data-action="empty-create">✎ 作成タブへ</button>' +
         '</div></div>';
       return;
@@ -2566,22 +2570,37 @@ body { margin: 0; }
     renderModal();
   });
 
+  var CSV_HEADER = ['question', 'answer', 'genre', 'status', 'yomi', 'alts', 'explanation'];
   function exportList(list, quizzes) {
-    var rows = [['question', 'answer', 'genre', 'status', 'yomi', 'alts', 'explanation']].concat(
+    var rows = [CSV_HEADER].concat(
       quizzes.map(function (q) { return [q.question, q.answer, q.genre || '', q.status || STATUS_OPTIONS[0], q.yomi || '', getAlts(q).join('\n'), q.explanation || '']; })
     );
-    var csv = unparseCSV(rows);
-    var blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    downloadCSV(list.id === BOX_LIST_ID ? 'quiznote' : list.name, rows);
+  }
+  function downloadCSV(name, rows) {
+    var blob = new Blob(['\uFEFF' + unparseCSV(rows)], { type: 'text/csv;charset=utf-8;' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
-    var name = (list.id === BOX_LIST_ID ? 'quiznote' : list.name).replace(/[\\/:*?"<>|]/g, '_');
     a.href = url;
-    a.download = name + '.csv';
+    a.download = name.replace(/[\\/:*?"<>|]/g, '_') + '.csv';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   }
+
+  // A file to write questions into: the same columns as a saved list, with two examples.
+  // The second example has only what is required.
+  function downloadTemplate() {
+    downloadCSV('quizstudioの型', [
+      CSV_HEADER,
+      ['（記入例）『吾輩は猫である』や『坊っちゃん』を書いた小説家は誰でしょう？', '夏目漱石', '文学', STATUS_OPTIONS[2], 'なつめそうせき', '漱石\n夏目金之助', '別解は、1つのマスの中で改行して並べます。statusは「' + STATUS_OPTIONS.join('」「') + '」のどれかです。'],
+      ['（記入例）日本で一番高い山は何でしょう？', '富士山', '', '', '', '', '']
+    ]);
+    showStatus('success', 'CSVの型をダウンロードしました。記入例を消して問題を書き込み、「CSVを読み込む」で開いてください。');
+  }
+  el.templateBtn.addEventListener('click', downloadTemplate);
+
   el.exportBtn.addEventListener('click', function () {
     if (state.quizzes.length === 0) {
       showStatus('error', 'エクスポートする問題がありません。');
@@ -2835,6 +2854,7 @@ body { margin: 0; }
     var id = rowEl ? rowEl.getAttribute('data-id') : null;
 
     if (action === 'empty-load') { el.fileInput.click(); }
+    else if (action === 'empty-template') { downloadTemplate(); }
     else if (action === 'empty-create') { setActiveTab('create'); }
     else if (action === 'edit-row') {
       state.editingId = id;
@@ -2958,6 +2978,8 @@ body { margin: 0; }
       judgeSolo('none');
     } else if (action === 'solo-export-csv') {
       exportSoloResults();
+    } else if (action === 'empty-template') {
+      downloadTemplate();
     } else if (action === 'empty-load') {
       el.fileInput.click();
     } else if (action === 'empty-create') {

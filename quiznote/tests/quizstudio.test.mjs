@@ -24,3 +24,17 @@ test('quiznote の CSV を quizstudio で読む', () => {
   assert.deepEqual(got.map(({ id, ...q }) => q),
     list.map(q => ({ question: q.question, answer: q.answer, genre: q.genre, yomi: q.yomi, alts: ['別 1', '別2'], explanation: q.explanation, status: { seed: '作成途中', draft: '作成途中', checked: '裏取り中', done: '完成' }[q.stage] })));
 });
+
+test('quizstudio の「CSVの型」を、そのまま quizstudio で読む', () => {
+  const csv = new Function([
+    cut('  var STATUS_OPTIONS', '\n'), cut('  function unparseCSV', '  // ---- status banner'), cut('  var CSV_HEADER', '  function exportList'),
+    cut('  function downloadTemplate', '  el.templateBtn'),
+    'var out; function showStatus() {} function downloadCSV(name, rows) { out = unparseCSV(rows); } downloadTemplate(); return out;',
+  ].join('\n'))();
+  const got = read(csv);
+  assert.equal(got.length, 2);
+  assert.ok(got.every(q => q.question.startsWith('（記入例）') && q.answer));
+  assert.deepEqual([got[0].genre, got[0].status, got[0].yomi, got[0].alts], ['文学', '完成', 'なつめそうせき', ['漱石', '夏目金之助']]);
+  assert.ok(got[0].explanation);
+  assert.equal(got[1].status, '作成途中');
+});
